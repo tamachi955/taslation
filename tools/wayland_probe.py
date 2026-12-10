@@ -61,7 +61,26 @@ container of the official ubuntu:26.04 image):
   starts it itself with its own log, printed where the request is refused with what wlr-screencopy offers for a
   frame, and looks for the layer-shell surface in the frame), read by a
   gst-launch-1.0 helper (pipewiresrc) and by a Python process of the probe's own with GStreamer's appsink through
-  PyGObject (`child-frames`: every frame's arrival and the colour at given points).
+  PyGObject (`child-frames`: every frame's arrival and the colour at given points); a portal frontend some program had
+  the bus start before the bus's activation environment was set is replaced by one started with it (`--replace`);
+* where the compositor has wlr-layer-shell, the product's candidate for the layer (`WaylandLayer`: a layer surface of
+  a pure-Python client of the probe's own in the shape of the X11 port's overlay - its picture in a memory file shared
+  with the compositor, its input region, its pointer events), as R over the maximised native window: where it is
+  drawn, presses through it with its input region empty and taken by it where its region covers them (changed while
+  shown), moved, hidden and shown again; and what a layer surface anchored to every edge is given (exclusive zone 0
+  and -1) without a panel and with stand-in panels - a layer-shell one at the top, then at the bottom; on KWin a
+  window of plasma-shell's panel role - against the maximised window's frame and, on KWin, its window stream;
+* the keys (sway: wlroots' virtual-keyboard protocol; GNOME and KWin: their test-only input's keyboard) while the
+  native window has the keyboard's focus: whether the X11 layer's root grabs of F9 and Ctrl+F9 get any; and a layer
+  surface asking for the keyboard - exclusive, none, on demand before and after a press on it -;
+* over the full-screen native window: an X pane moved over the layer-shell surface (which is drawn over which), and
+  what is still drawn over the window after a press on it; in the window streams, what lies over the window (the X
+  layer, the layer-shell surface) read in the window's own frame;
+* last, the session ended and the compositor started again with two outputs (weston aside): the native window full
+  screen on each, which output a layer surface given none is put on and one given the second, the monitor streams'
+  sizes; on sway, where the job made a render node (vgem: a try), this session draws with wlroots' GL renderer on it
+  and asks again what wlr-screencopy offers and what the portal's stream gives. Its facts are named "two outputs:
+  ...".
 
 A restore token of the ScreenCast portal (a person's consent kept for the next session) cannot be had without a
 person, so none is tried for: the request is made, left waiting and closed, as every consent dialog is.
@@ -77,21 +96,23 @@ bounded time.
 
 What it never does: run anywhere but in its own workflow on GitHub's Linux runners (`on_its_runner`: GITHUB_ACTIONS
 and GITHUB_WORKFLOW say so), touch a display or a bus it did not start, answer or get around a consent dialog. Input
-(presses of the first button, nothing else) is sent only into the compositor the probe itself started, headless,
-onto the probe's own windows and before any portal request: on sway through wlroots' virtual-pointer protocol on the
-probe's own socket and sway's seat command on its own IPC socket, on GNOME through Mutter's remote-desktop D-Bus
-interface once the bus name is seen to belong to the probe's own gnome-shell, on KWin through its fake-input
-protocol. Test-only switches, each named in the fact it serves: GNOME Shell's --unsafe-mode (Shell.Eval for the
-windows' places and Mutter's pick, Shell.Screenshot, Introspect: what a normal program is refused, which the last
-step checks with the mode turned off), KWin's KWIN_SCREENSHOT_NO_PERMISSION_CHECKS (its ScreenShot2 interface for the
-probe's screenshots) and KWIN_WAYLAND_NO_PERMISSION_CHECKS (the restricted globals - fake input - offered to the
-probe without a desktop file). The pictures kept (DIR/shots) are of the probe's own headless session: its windows,
-the compositor's own panel and the portals' dialogs.
+(presses of the first button, the keys F9 and Ctrl+F9, nothing else) is sent only into the compositor the probe
+itself started, headless, onto the probe's own windows and before any portal request: on sway through wlroots'
+virtual-pointer and virtual-keyboard protocols on the probe's own socket and sway's seat command on its own IPC
+socket, on GNOME through Mutter's remote-desktop D-Bus interface once the bus name is seen to belong to the probe's
+own gnome-shell, on KWin through its fake-input protocol; the second session gets none. Test-only switches, each named
+in the fact it serves: GNOME Shell's --unsafe-mode (Shell.Eval for the windows' places and Mutter's pick,
+Shell.Screenshot, Introspect: what a normal program is refused, which the last step of the first session checks with
+the mode turned off), KWin's KWIN_SCREENSHOT_NO_PERMISSION_CHECKS (its ScreenShot2 interface for the probe's
+screenshots) and KWIN_WAYLAND_NO_PERMISSION_CHECKS (the restricted globals - fake input, screencast, plasma shell -
+offered to the probe without a desktop file). The pictures kept (DIR/shots) are of the probe's own headless session:
+its windows, the compositor's own panel and the portals' dialogs.
 
 Standard library, and what Ubuntu's archive gives: PyGObject (Gio for D-Bus, GTK 3, gtk-layer-shell, GStreamer), Tk,
 NumPy and Pillow (for the X side, which imports the X11 port's modules from this checkout, and for the pictures). A
-minimal Wayland client of its own (`Wire`, the wire protocol over the compositor's socket) lists the globals, the
-seat and the outputs and makes the virtual pointer."""
+minimal Wayland client of its own (`Wire`, the wire protocol over the compositor's socket, descriptors passed beside
+the messages) lists the globals, the seat and the outputs, makes the virtual pointer and the virtual keyboard, the
+layer surfaces (`WaylandLayer`) and KWin's stand-in panel (`PlasmaPanel`)."""
 
 from __future__ import annotations
 
@@ -118,9 +139,10 @@ SCHEMA = 1
 
 WORKFLOW_NAME = "Wayland probe"  # .github/workflows/wayland-probe.yml's `name`: GITHUB_WORKFLOW in its jobs
 COMPOSITORS = ("sway", "weston", "gnome", "kwin")
-# The run's own deadline (seconds): a run that went as it should took 20 s (weston) to 62 s (GNOME) on the runners;
-# the workflow's job ends at 15 minutes whatever happens, its packages taking one to three
-DEADLINE_S = 420.0
+# The run's own deadline (seconds): round 5's runs took 22 s (weston) to 140 s (KWin 5.27) on the runners, before
+# round 6's steps and its second session; the workflow's job ends at 15 minutes whatever happens, its packages taking
+# one to three, sway's render node at most two more
+DEADLINE_S = 400.0
 DESKTOP_NAMES = {"sway": "sway", "weston": "weston", "gnome": "GNOME", "kwin": "KDE"}  # XDG_CURRENT_DESKTOP
 SOCKET = "wayland-probe"  # the Wayland socket's name where the compositor takes one
 WIDTH, HEIGHT = 1280, 1024  # the headless output
@@ -128,21 +150,29 @@ NATIVE_TITLE, NATIVE_APP_ID = "WaylandProbe Native", "waylandprobe-native"
 VIEWER_TITLE = "WaylandProbe XViewer"  # a managed XWayland window standing in for a viewer under XWayland
 LAYER_TITLE = "WaylandProbe Layer"
 BTN_LEFT = 0x110  # evdev's first button (linux/input-event-codes.h)
+# the keys the key test sends - evdev's (linux/input-event-codes.h) -, F9's X keysym (X11/keysymdef.h), X's Control
+KEY_LEFTCTRL, KEY_F9 = 29, 67
+XK_F9, CONTROL_MASK = 0xFFC6, 1 << 2
+SECOND = (1024, 768)  # the second output of the second session (`two_outputs`): its size tells it from the first
 
 # The colours of the probe's own windows (RGB) and where they are, in the output's logical coordinates at scale 1:
 # (x, y, width, height). XA: a Tk override-redirect window, opaque, taking the pointer on its left half alone (Shape's
 # input region); XB: the X11 port's overlay (an ARGB override-redirect window), its left half opaque, its right half
 # clear, no input region; XC: a Tk override-redirect window at whole-window opacity 0.5 (_NET_WM_WINDOW_OPACITY); L: a
-# layer-shell surface on the overlay layer with an empty input region; XViewer: a managed XWayland window.
+# layer-shell surface on the overlay layer with an empty input region; XViewer: a managed XWayland window; R: the
+# probe's own layer-shell client (`WaylandLayer`, the product's candidate), its left half opaque, its right half
+# clear; K: one of it asking for the keyboard (`keys_test`).
 GREEN, RED, BLUE = (0, 200, 0), (255, 0, 0), (0, 0, 255)
 MAGENTA, YELLOW, CYAN, WHITE = (255, 0, 255), (255, 255, 0), (0, 255, 255), (255, 255, 255)
+ORANGE, PURPLE = (255, 128, 0), (128, 0, 255)
 RECTS = {"XA": (100, 100, 300, 200), "XB": (500, 100, 300, 200), "XC": (100, 420, 300, 200),
-         "L": (500, 420, 300, 200), "XViewer": (900, 120, 300, 200)}
+         "L": (500, 420, 300, 200), "XViewer": (900, 120, 300, 200), "R": (100, 700, 360, 200),
+         "K": (560, 700, 200, 120)}
 XC_ALPHA = 0.5
 XC_OVER_GREEN = tuple(round(m * XC_ALPHA + g * (1 - XC_ALPHA)) for m, g in zip(MAGENTA, GREEN))
 PALETTE = {"green (native)": GREEN, "red (XA)": RED, "blue (XB)": BLUE, "magenta (XC opaque)": MAGENTA,
            "yellow (layer)": YELLOW, "cyan (XViewer)": CYAN, "XC blended over green": XC_OVER_GREEN,
-           "white (XD)": WHITE, "black": (0, 0, 0)}
+           "white (XD)": WHITE, "orange (raw layer)": ORANGE, "purple (keys layer)": PURPLE, "black": (0, 0, 0)}
 # the largest distance (per channel) at which a pixel is named after a colour of `PALETTE`: the probe's fills are
 # exact, and a blend done otherwise than linearly in sRGB values (a compositor's gamma-correct blending) is told by its
 # numbers ("other (...)") rather than taken for the blend or for grey
@@ -202,6 +232,9 @@ TAKE_WAYS: dict[str, str] = {
 # is made empty once it is shown, over its left third; XE, the X11 port's own overlay (its input region empty from
 # before it is shown, as the overlay makes it), over its middle third; its right third is the control.
 XD_PART, XE_PART = (0, 3), (1, 3)  # (which third of the XViewer, of how many)
+# Over the full-screen native window (`panes_over_full`): XB moved so that its opaque half lies over L's right part;
+# where both lie, a point of XB's outside L and one of L's that XB leaves free
+OVERLAP_AT, OVERLAP_POINT, XB_ALONE, L_FREE = (650, 470), (725, 545), (725, 645), (575, 520)
 # The content a native window shows for the stream measures (`child_native`): "pattern", blocks of seeded colours that
 # a match can find; "count", one colour that names the count of the change (red = the count, green and blue fixed).
 PATTERN_SEED, PATTERN_BLOCK = 1913, 16
@@ -335,9 +368,11 @@ class Report:
         self.lock = threading.Lock()
         self.started = time.time()
         self.doing = ""  # the step under way (`step`): what a deadline names
+        self.prefix = ""  # put before every topic: the second session's facts ("two outputs: ...")
         out.mkdir(parents=True, exist_ok=True)
 
     def fact(self, topic: str, result: Any, **details: Any) -> None:
+        topic = self.prefix + topic
         text = " ".join(str(result).split())
         print(f"wayland: {self.compositor} {topic}: {text}", flush=True)
         with self.lock:
@@ -393,7 +428,7 @@ def step(rep: Report, topic: str, fn: Callable[..., Any], *args: Any, **kwargs: 
     as it starts (``wayland-step:``, with the seconds since the run began) and named while it runs (`Report.doing`)."""
     before = rep.doing
     rep.doing = topic
-    print(f"wayland-step: {rep.compositor} {topic} (at {time.time() - rep.started:.1f} s)", flush=True)
+    print(f"wayland-step: {rep.compositor} {rep.prefix}{topic} (at {time.time() - rep.started:.1f} s)", flush=True)
     try:
         return fn(*args, **kwargs)
     except Exception as e:  # (anything: the probe goes on to the next question)
@@ -527,10 +562,11 @@ def split_messages(buffer: bytearray) -> list[tuple[int, int, bytes]]:
 
 
 class Args:
-    """An event's arguments, read in their order."""
+    """An event's arguments, read in their order; *fds*: the descriptors received and not yet taken (`fd`)."""
 
-    def __init__(self, body: bytes) -> None:
+    def __init__(self, body: bytes, fds: list[int] | None = None) -> None:
         self.body, self.at = body, 0
+        self.fds = fds if fds is not None else []
 
     def u32(self) -> int:
         value = struct.unpack_from("<I", self.body, self.at)[0]
@@ -550,6 +586,21 @@ class Args:
         self.at += size + (-size % 4)
         return raw.decode("utf-8", "replace")
 
+    def fixed(self) -> float:
+        """A wl_fixed argument (signed 24.8)."""
+        return self.i32() / 256.0
+
+    def array(self) -> bytes:
+        size = self.u32()
+        raw = self.body[self.at: self.at + size]
+        self.at += size + (-size % 4)
+        return raw
+
+    def fd(self) -> int:
+        """The descriptor the event carried - sent beside its bytes, which have no room for it, in the events'
+        order -, now the handler's to close; -1 where none came. A handler of an event that carries one takes it."""
+        return self.fds.pop(0) if self.fds else -1
+
 
 class Wire:
     """A Wayland client of the probe's own, speaking the wire protocol on the compositor's socket (standard library
@@ -564,6 +615,7 @@ class Wire:
         self.handlers: dict[int, Callable[[int, Args], None]] = {}
         self.errors: list[str] = []
         self.globals: dict[int, tuple[str, int]] = {}  # name -> (interface, version)
+        self.fds: list[int] = []  # descriptors received and not yet taken by an event's handler (`Args.fd`)
         self.registry = self.new_id()
         self.handlers[self.registry] = self._registry_event
         self.send(1, 1, u32(self.registry))  # wl_display.get_registry
@@ -573,8 +625,14 @@ class Wire:
         self.next_id += 1
         return self.next_id - 1
 
-    def send(self, obj: int, opcode: int, args: bytes = b"") -> None:
-        self.sock.sendall(message(obj, opcode, args))
+    def send(self, obj: int, opcode: int, args: bytes = b"", fds: tuple[int, ...] | list[int] = ()) -> None:
+        """A request; *fds*, its descriptor arguments (which take no room in its bytes), sent beside it
+        (SCM_RIGHTS): the compositor has descriptors of its own of them once it is sent."""
+        data = message(obj, opcode, args)
+        if fds:
+            self.sock.sendmsg([data], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array("i", fds).tobytes())])
+        else:
+            self.sock.sendall(data)
 
     def _registry_event(self, opcode: int, args: Args) -> None:
         if opcode == 0:  # global
@@ -588,13 +646,12 @@ class Wire:
         ready, _, _ = select.select([self.sock], [], [], max(0.0, timeout))
         if not ready:
             return
-        data, ancillary, _flags, _address = self.sock.recvmsg(1 << 16, socket.CMSG_SPACE(16 * 4))
-        for level, kind, payload in ancillary:  # (no event the probe asks for carries one: closed)
+        data, ancillary, _flags, _address = self.sock.recvmsg(1 << 16, socket.CMSG_SPACE(28 * 4))
+        for level, kind, payload in ancillary:  # (a keymap's, wl_keyboard.keymap: kept for its event's handler)
             if level == socket.SOL_SOCKET and kind == socket.SCM_RIGHTS:
                 fds = array.array("i")
                 fds.frombytes(payload[: len(payload) - len(payload) % fds.itemsize])
-                for fd in fds:
-                    os.close(fd)
+                self.fds.extend(fds)
         if not data:
             raise WireError("the compositor closed the connection" + (f" ({self.errors[-1]})" if self.errors else ""))
         self.inbox += data
@@ -606,7 +663,22 @@ class Wire:
                 continue
             handler = self.handlers.get(obj)
             if handler is not None:
-                handler(opcode, Args(body))
+                handler(opcode, Args(body, self.fds))
+        if not self.inbox:  # (every whole message handled: a descriptor no handler took is closed)
+            self._close_fds()
+
+    def _close_fds(self) -> None:
+        for fd in self.fds:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        self.fds.clear()
+
+    def dispatch(self) -> None:
+        """Every event the compositor has sent so far read and handed on, without waiting for more."""
+        while select.select([self.sock], [], [], 0)[0]:
+            self.pump(0)
 
     def roundtrip(self, timeout: float = 5.0) -> None:
         """Every request sent so far handled by the compositor and its events read (wl_display.sync)."""
@@ -637,6 +709,7 @@ class Wire:
         return new
 
     def close(self) -> None:
+        self._close_fds()
         try:
             self.sock.close()
         except OSError:
@@ -825,6 +898,694 @@ class KWinFakeInput(Pointer):
     def button(self, pressed: bool) -> None:
         self.wire.send(self.id, 2, u32(BTN_LEFT) + u32(1 if pressed else 0))  # button
         self.wire.roundtrip()
+
+    def key(self, code: int, pressed: bool) -> None:
+        """The key of evdev's *code* pressed or let go (keyboard_key, version 4 on): KWin's own keyboard, its
+        modifiers following its keys."""
+        if self.version < 4:
+            raise WireError(f"KWin's fake input v{self.version} has no keys (from version 4)")
+        self.wire.send(self.id, 10, u32(code) + u32(1 if pressed else 0))  # keyboard_key
+        self.wire.roundtrip()
+
+
+# ---------------------------------------------------------------------------------------------- a layer of its own
+# wlr-layer-shell-unstable-v1 (wlr-protocols): the layers, the edges a surface is anchored to, the keyboard's modes
+LAYER_TOP, LAYER_OVERLAY = 2, 3
+EDGE_TOP, EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT = 1, 2, 4, 8
+EDGES = EDGE_TOP | EDGE_BOTTOM | EDGE_LEFT | EDGE_RIGHT
+KEYBOARD_NONE, KEYBOARD_EXCLUSIVE, KEYBOARD_ON_DEMAND = 0, 1, 2
+SHM_ARGB8888 = 0  # wl_shm's format: premultiplied B, G, R, A bytes as they lie in memory - the overlay's picture
+# `Overlay.presses`' and `Overlay.key_events`' kinds (X's ButtonPress, ButtonRelease, MotionNotify, KeyPress,
+# KeyRelease), and X's buttons for evdev's (BTN_LEFT, BTN_RIGHT, BTN_MIDDLE)
+PRESS, RELEASE, MOVE, KEY_PRESS, KEY_RELEASE = 4, 5, 6, 2, 3
+X_BUTTONS = {0x110: 1, 0x111: 3, 0x112: 2}
+# the X cursor font's shapes (X11/cursorfont.h: left_ptr, hand2, xterm, fleur, watch, crosshair) -> cursor-shape-v1's
+CURSOR_SHAPES = {68: 1, 60: 4, 152: 9, 52: 13, 150: 6, 34: 8}
+NO_GRAB = -2  # `WaylandLayer.grab_key`'s error: no client is given a key wherever the keyboard's focus is
+PLASMA_PANEL, PANEL_ALWAYS_VISIBLE = 2, 1  # org_kde_plasma_surface's panel role and its behaviour
+XKB_V1 = 1  # the keymap format of wl_keyboard and of the virtual keyboard
+# A keymap as text, its parts named from xkeyboard-config (the compositor's libxkbcommon finds them): the virtual
+# keyboard's (sway), which has no keymap until its client gives one
+XKB_KEYMAP = (b'xkb_keymap {\n  xkb_keycodes { include "evdev+aliases(qwerty)" };\n'
+              b'  xkb_types { include "complete" };\n  xkb_compat { include "complete" };\n'
+              b'  xkb_symbols { include "pc+us+inet(evdev)" };\n};\n')
+
+
+def region_rects(boxes: Any) -> list[tuple[int, int, int, int]]:
+    """`Overlay.take`'s boxes (left, top, right, bottom in the surface) as wl_region.add's rectangles (x, y, width,
+    height); an empty box leaves nothing."""
+    out = []
+    for left, top, right, bottom in boxes:
+        left, top, right, bottom = int(left), int(top), int(right), int(bottom)
+        if right > left and bottom > top:
+            out.append((left, top, right - left, bottom - top))
+    return out
+
+
+def button_event(code: int, pressed: bool, held: int) -> tuple[int, int, int, int]:
+    """A wl_pointer.button in `Overlay.presses`' form: (PRESS or RELEASE, X's button - 0 for one X has no number for -,
+    the state as X gives it - the buttons held before the event, Button1Mask and on -, the buttons held after)."""
+    button = X_BUTTONS.get(int(code), 0)
+    mask = 1 << (7 + button) if button else 0
+    after = (held | mask) if pressed else (held & ~mask)
+    return (PRESS if pressed else RELEASE), button, held, after
+
+
+def shm_buffer(wire: Wire, shm: int, picture: Any, released: Callable[[int], None] | None = None) -> int:
+    """A wl_buffer of *picture* (premultiplied BGRA bytes, height x width x 4: wl_shm's ARGB8888 as it lies in
+    memory) in a memory file of its own (memfd_create) shared with the compositor through a pool made for it alone;
+    *released* told the buffer's id when the compositor lets it go (wl_buffer.release). The buffer's id; this process
+    keeps no descriptor of the file."""
+    if getattr(picture, "ndim", 0) != 3 or picture.shape[2] != 4 or str(picture.dtype) != "uint8":
+        raise ValueError(f"not a BGRA picture: {getattr(picture, 'dtype', '?')} {getattr(picture, 'shape', '?')}")
+    height, width = int(picture.shape[0]), int(picture.shape[1])
+    data = memoryview(picture.tobytes(order="C"))
+    size = len(data)
+    fd = os.memfd_create("waylandprobe", getattr(os, "MFD_CLOEXEC", 1))
+    try:
+        os.ftruncate(fd, size)
+        os.lseek(fd, 0, os.SEEK_SET)
+        done = 0
+        while done < size:
+            done += os.write(fd, data[done:])
+        pool = wire.new_id()
+        wire.send(shm, 0, u32(pool) + i32(size), fds=[fd])  # create_pool(id, fd, size)
+    finally:
+        os.close(fd)  # (sent: the compositor has a descriptor of its own)
+    buffer = wire.new_id()
+    if released is not None:
+        wire.handlers[buffer] = lambda opcode, _args: released(buffer) if opcode == 0 else None
+    wire.send(pool, 0, u32(buffer) + i32(0) + i32(width) + i32(height) + i32(width * 4) + u32(SHM_ARGB8888))
+    wire.send(pool, 1)  # destroy: the buffer keeps the memory as long as it lives
+    return buffer
+
+
+class WaylandLayer:
+    """THE PRODUCT'S CANDIDATE, tried here: the see-through layer's surface on a Wayland compositor that has
+    wlr-layer-shell (wlr-protocols' wlr-layer-shell-unstable-v1), in the shape of the X11 port's overlay
+    (`taslation.capture.x11.overlay.Overlay`: `show`, `move`, `hide`, `raise_`, `take`, `listen`, `presses`,
+    `pending`, `fileno`, `buttons`, `set_cursor`, `key_events`, `grab_key`, `close`), in pure Python - a connection
+    of its own speaking the wire protocol (`Wire`), no toolkit:
+
+    * a layer surface on the overlay layer (over every window, a full-screen one too), placed by its margins from the
+      output's top and left edges (anchored to them), exclusive zone -1 (placed from the output's edges whatever
+      panels reserve, reserving nothing), on the output given or the one the compositor chooses;
+    * its picture (premultiplied BGRA, as the overlay takes it: wl_shm's ARGB8888) put in a memory file of its own
+      (memfd) shared with the compositor (wl_shm), a new one at each `show`, the one before destroyed once the
+      compositor has let it go (wl_buffer.release);
+    * click-through by its input region (wl_surface.set_input_region), applied at the surface's next commit: empty
+      unless boxes are given (`take`);
+    * the pointer's enter, moves, presses and releases where it takes the pointer (wl_pointer: places in the surface,
+      as the overlay's are in its window), the compositor's implicit grab keeping a press its own until released;
+    * no key wherever the keyboard's focus is - Wayland gives a client none (the GlobalShortcuts portal gives a
+      program its shortcuts once a person has bound them) -: `grab_key` says so; the keyboard's focus where it asks
+      for it (`keyboard`: exclusive; on demand from layer-shell v4, given by a press on it);
+    * the cursor over it a shape of cursor-shape-v1 where the compositor has it (`set_cursor`, by the X cursor
+      font's shapes the overlay takes).
+
+    Not shown, it is not on the screen at all; hidden (`hide`), the compositor forgets its place, and `show` asks
+    again. `WireError` where it cannot be made (no layer shell, no wl_shm)."""
+
+    def __init__(self, path: str, namespace: str = "waylandprobe", layer: int = LAYER_OVERLAY, zone: int = -1,
+                 anchors: int = EDGE_TOP | EDGE_LEFT, keyboard: int = KEYBOARD_NONE,
+                 output: int | None = None) -> None:
+        self.namespace, self.layer, self.zone, self.anchors = namespace, layer, zone, anchors
+        self.keyboard_mode = keyboard
+        self.surface = self.role = self.seat = self.shapes = self.output = 0
+        self.pointer = self.keyboard_id = self.cursor = 0
+        self.compositor_version = self.shell_version = self.seat_version = 0
+        self.shown = self.closed = False
+        self.placed: tuple[int, int, int, int] | None = None  # (x, y, width, height) on the output of the picture
+        self.configured: tuple[int, int] | None = None  # the size the compositor's last configure gave
+        self.configure_ms: float | None = None  # from the commit without a picture to the configure
+        self.drawn_ms: float | None = None  # from the last picture's commit to the compositor's frame callback
+        self.entered: list[str] = []  # the outputs the surface is on (wl_surface.enter), by their names
+        self.formats: list[int] = []  # wl_shm's formats
+        self.focused = False  # the keyboard's focus is the surface's (wl_keyboard.enter, leave)
+        self.keymap_size = 0
+        self.counts = {"pointer enter": 0, "motion": 0, "button": 0, "keyboard enter": 0, "key": 0}
+        self._serial: int | None = None  # a configure not acknowledged yet
+        self._configured_at = 0.0
+        self._input: tuple[tuple[int, int, int, int], ...] = ()  # the boxes that take the pointer
+        self._buttons: list[tuple[int, int, int, int, int]] = []
+        self._keys: list[tuple[int, int, int, int]] = []
+        self._held = 0  # the buttons held, as X's state has them (Button1Mask and on)
+        self._mods = 0  # the modifiers (wl_keyboard.modifiers: depressed, latched, locked)
+        self._at = (0, 0)
+        self._moves = self._listening = False
+        self._want_keys = keyboard != KEYBOARD_NONE
+        self._caps = 0
+        self._enter_serial: int | None = None
+        self._shape = 0
+        self._buffers: set[int] = set()
+        self._let_go: set[int] = set()
+        self._current = 0
+        self._outputs: dict[int, str] = {}
+        self.wire = Wire(path)
+        try:
+            self._bind(output)
+        except BaseException:
+            self.wire.close()
+            raise
+
+    def _bind(self, output: int | None) -> None:
+        w = self.wire
+        found = {name: w.find(name) for name in ("wl_compositor", "wl_shm", "zwlr_layer_shell_v1", "wl_seat",
+                                                  "wp_cursor_shape_manager_v1")}
+        if found["zwlr_layer_shell_v1"] is None:
+            raise WireError("the compositor has no layer shell (zwlr_layer_shell_v1)")
+        if found["wl_compositor"] is None or found["wl_shm"] is None:
+            raise WireError("the compositor has no wl_compositor or no wl_shm")
+        self.compositor_version = min(found["wl_compositor"][1], 4)
+        self.compositor = w.bind(found["wl_compositor"][0], "wl_compositor", self.compositor_version)
+        self.shm = w.bind(found["wl_shm"][0], "wl_shm", 1, self._shm_event)
+        self.shell_version = min(found["zwlr_layer_shell_v1"][1], 4)
+        self.shell = w.bind(found["zwlr_layer_shell_v1"][0], "zwlr_layer_shell_v1", self.shell_version)
+        if found["wl_seat"] is not None:
+            self.seat_version = min(found["wl_seat"][1], 5)
+            self.seat = w.bind(found["wl_seat"][0], "wl_seat", self.seat_version, self._seat_event)
+        if found["wp_cursor_shape_manager_v1"] is not None:
+            self.shapes = w.bind(found["wp_cursor_shape_manager_v1"][0], "wp_cursor_shape_manager_v1", 1)
+        for name, (interface, version) in sorted(w.globals.items()):
+            if interface == "wl_output":
+                oid = w.bind(name, "wl_output", min(version, 4))
+                self._outputs[oid] = f"output {len(self._outputs) + 1}"
+                w.handlers[oid] = self._output_event(oid)
+        if output is not None:
+            if not 0 <= output < len(self._outputs):
+                raise WireError(f"no output {output + 1}: the compositor has {len(self._outputs)}")
+            self.output = list(self._outputs)[output]
+        w.roundtrip()
+
+    # (the compositor's events)
+    def _output_event(self, oid: int) -> Callable[[int, Args], None]:
+        def handle(opcode: int, args: Args) -> None:
+            if opcode == 4:  # name (version 4)
+                self._outputs[oid] = args.string() or self._outputs[oid]
+        return handle
+
+    def _shm_event(self, opcode: int, args: Args) -> None:
+        if opcode == 0:  # format
+            self.formats.append(args.u32())
+
+    def _seat_event(self, opcode: int, args: Args) -> None:
+        if opcode == 0:  # capabilities: a pointer or a keyboard that came since is asked for now
+            self._caps = args.u32()
+            self._devices()
+
+    def _devices(self) -> None:
+        w = self.wire
+        if self._listening and self._caps & 1 and not self.pointer:
+            self.pointer = w.new_id()
+            w.handlers[self.pointer] = self._pointer_event
+            w.send(self.seat, 0, u32(self.pointer))  # get_pointer
+            if self.shapes:
+                self.cursor = w.new_id()
+                w.send(self.shapes, 1, u32(self.cursor) + u32(self.pointer))  # get_pointer(cursor_shape_device, ...)
+        if self._want_keys and self._caps & 2 and not self.keyboard_id:
+            self.keyboard_id = w.new_id()
+            w.handlers[self.keyboard_id] = self._keyboard_event
+            w.send(self.seat, 1, u32(self.keyboard_id))  # get_keyboard
+
+    def _surface_event(self, opcode: int, args: Args) -> None:
+        if opcode in (0, 1):  # enter(output), leave(output)
+            name = self._outputs.get(args.u32(), "an output not bound")
+            if opcode == 0 and name not in self.entered:
+                self.entered.append(name)
+            elif opcode == 1 and name in self.entered:
+                self.entered.remove(name)
+
+    def _role_event(self, opcode: int, args: Args) -> None:
+        if opcode == 0:  # configure(serial, width, height)
+            serial = args.u32()
+            self.configured = (args.u32(), args.u32())
+            self._configured_at = time.monotonic()
+            if self.shown:  # (a new size or place while shown: acknowledged, applied at the next commit)
+                self.wire.send(self.role, 6, u32(serial))  # ack_configure
+                self.wire.send(self.surface, 6)  # commit
+            else:
+                self._serial = serial
+        elif opcode == 1:  # closed: the compositor took the surface away
+            self.closed, self.shown = True, False
+
+    def _pointer_event(self, opcode: int, args: Args) -> None:
+        if opcode == 0:  # enter(serial, surface, x, y)
+            self._enter_serial = args.u32()
+            args.u32()
+            self._at = (round(args.fixed()), round(args.fixed()))
+            self.counts["pointer enter"] += 1
+            if self._shape and self.cursor:
+                self.wire.send(self.cursor, 1, u32(self._enter_serial) + u32(self._shape))  # set_shape
+            if self._moves:
+                self._buttons.append((MOVE, self._at[0], self._at[1], 0, self._held | self._mods))
+        elif opcode == 2:  # motion(time, x, y)
+            args.u32()
+            self._at = (round(args.fixed()), round(args.fixed()))
+            self.counts["motion"] += 1
+            if self._moves:
+                self._buttons.append((MOVE, self._at[0], self._at[1], 0, self._held | self._mods))
+        elif opcode == 3:  # button(serial, time, button, state)
+            args.u32()
+            args.u32()
+            code, state = args.u32(), args.u32()
+            kind, button, before, self._held = button_event(code, state == 1, self._held)
+            self.counts["button"] += 1
+            self._buttons.append((kind, self._at[0], self._at[1], button, before | self._mods))
+        del self._buttons[:-256]
+
+    def _keyboard_event(self, opcode: int, args: Args) -> None:
+        if opcode == 0:  # keymap(format, fd, size)
+            args.u32()
+            fd = args.fd()
+            self.keymap_size = args.u32()
+            if fd >= 0:
+                os.close(fd)
+        elif opcode == 1:  # enter(serial, surface, keys)
+            self.focused = True
+            self.counts["keyboard enter"] += 1
+        elif opcode == 2:  # leave(serial, surface)
+            self.focused = False
+        elif opcode == 3:  # key(serial, time, key, state): X's keycode is evdev's and 8
+            args.u32()
+            when, key, state = args.u32(), args.u32(), args.u32()
+            self.counts["key"] += 1
+            self._keys.append((KEY_PRESS if state == 1 else KEY_RELEASE, key + 8, self._mods, when))
+            del self._keys[:-256]
+        elif opcode == 4:  # modifiers(serial, depressed, latched, locked, group)
+            args.u32()
+            self._mods = args.u32() | args.u32() | args.u32()
+
+    def _released(self, buffer: int) -> None:
+        self._let_go.add(buffer)
+        if buffer != self._current:
+            self._destroy_buffer(buffer)
+
+    def _destroy_buffer(self, buffer: int) -> None:
+        if buffer in self._buffers:
+            self.wire.send(buffer, 0)  # destroy
+            self._buffers.discard(buffer)
+        self._let_go.discard(buffer)
+        self.wire.handlers.pop(buffer, None)
+
+    def _drawn(self, callback: int, started: float) -> None:
+        self.wire.handlers.pop(callback, None)
+        if self.drawn_ms is None:
+            self.drawn_ms = round(1000.0 * (time.monotonic() - started), 1)
+
+    # (the requests)
+    def _set_input(self) -> None:
+        w = self.wire
+        region = w.new_id()
+        w.send(self.compositor, 1, u32(region))  # create_region
+        for x, y, width, height in region_rects(self._input):
+            w.send(region, 1, i32(x) + i32(y) + i32(width) + i32(height))  # add
+        w.send(self.surface, 5, u32(region))  # set_input_region (empty: every press goes through)
+        w.send(region, 0)  # destroy (the surface keeps its own copy)
+
+    def _configure(self, width: int, height: int, at: tuple[int, int]) -> bool:
+        """The layer surface made (once) and set - its edges, zone, keyboard, size, margins (all of them each time: an
+        unmapped surface is as it was made), its input region once - and committed without a picture; the
+        compositor's configure waited for (2 s) and acknowledged. Whether it came."""
+        w = self.wire
+        if not self.surface:
+            self.surface = w.new_id()
+            w.handlers[self.surface] = self._surface_event
+            w.send(self.compositor, 0, u32(self.surface))  # create_surface
+            self.role = w.new_id()
+            w.handlers[self.role] = self._role_event
+            w.send(self.shell, 0, u32(self.role) + u32(self.surface) + u32(self.output) + u32(self.layer)
+                   + wstring(self.namespace))  # get_layer_surface(id, surface, output or none, layer, namespace)
+            self._set_input()
+        w.send(self.role, 1, u32(self.anchors))  # set_anchor
+        w.send(self.role, 2, i32(self.zone))  # set_exclusive_zone
+        w.send(self.role, 4, u32(self.keyboard_mode))  # set_keyboard_interactivity
+        w.send(self.role, 0, u32(width) + u32(height))  # set_size
+        w.send(self.role, 3, i32(at[1]) + i32(0) + i32(0) + i32(at[0]))  # set_margin(top, right, bottom, left)
+        self._serial = None
+        asked = time.monotonic()
+        w.send(self.surface, 6)  # commit without a picture: the compositor answers with a configure
+        end = asked + 2.0
+        while self._serial is None and not self.closed and time.monotonic() < end:
+            w.pump(end - time.monotonic())
+        if self._serial is None:
+            return False
+        self.configure_ms = round(1000.0 * (self._configured_at - asked), 1)
+        w.send(self.role, 6, u32(self._serial))  # ack_configure
+        self._serial = None
+        return True
+
+    def _put(self, picture: Any) -> bool:
+        """*picture* attached, damaged whole and committed with a frame callback (`drawn_ms`): the surface shown."""
+        w = self.wire
+        height, width = int(picture.shape[0]), int(picture.shape[1])
+        buffer = shm_buffer(w, self.shm, picture, self._released)
+        self._buffers.add(buffer)
+        w.send(self.surface, 1, u32(buffer) + i32(0) + i32(0))  # attach
+        if self.compositor_version >= 4:
+            w.send(self.surface, 9, i32(0) + i32(0) + i32(width) + i32(height))  # damage_buffer
+        else:
+            w.send(self.surface, 2, i32(0) + i32(0) + i32(width) + i32(height))  # damage
+        callback, started = w.new_id(), time.monotonic()
+        self.drawn_ms = None
+        w.handlers[callback] = lambda _opcode, _args: self._drawn(callback, started)
+        w.send(self.surface, 3, u32(callback))  # frame
+        w.send(self.surface, 6)  # commit
+        before, self._current = self._current, buffer
+        if before and before in self._let_go:
+            self._destroy_buffer(before)
+        self.shown = True
+        w.roundtrip()
+        return self.shown and not self.closed
+
+    def composited(self) -> bool:
+        """Always: a Wayland compositor blends every surface by its alpha."""
+        return True
+
+    def show(self, picture: Any, at: tuple[int, int]) -> bool:
+        """*picture* (premultiplied BGRA, height x width x 4) shown with its top-left corner at *at* on the output
+        (its margins from the output's top and left edges), over every window. Whether it is shown: False where the
+        compositor gave no configure within 2 s or took the surface away."""
+        height, width = int(picture.shape[0]), int(picture.shape[1])
+        x, y = int(at[0]), int(at[1])
+        if self.closed or width <= 0 or height <= 0:
+            return False
+        if not self.shown:  # (made, or unmapped by `hide`: asked again)
+            if not self._configure(width, height, (x, y)):
+                return False
+        elif self.placed is not None:
+            if (width, height) != self.placed[2:]:
+                self.wire.send(self.role, 0, u32(width) + u32(height))  # set_size
+            if (x, y) != self.placed[:2]:
+                self.wire.send(self.role, 3, i32(y) + i32(0) + i32(0) + i32(x))  # set_margin
+        shown = self._put(picture)
+        if shown:
+            self.placed = (x, y, width, height)
+        return shown
+
+    def move(self, at: tuple[int, int]) -> bool:
+        """The picture shown moved to *at* (its margins, applied at the commit). Whether it was: False with none."""
+        if not self.shown or self.placed is None:
+            return False
+        x, y = int(at[0]), int(at[1])
+        self.wire.send(self.role, 3, i32(y) + i32(0) + i32(0) + i32(x))  # set_margin
+        self.wire.send(self.surface, 6)  # commit
+        self.wire.roundtrip()
+        self.placed = (x, y) + self.placed[2:]
+        return not self.closed
+
+    def hide(self) -> None:
+        """The surface taken off the screen (no picture attached: unmapped); `show` brings it back."""
+        if self.surface and self.shown:
+            self.shown = False
+            self.wire.send(self.surface, 1, u32(0) + i32(0) + i32(0))  # attach(none)
+            self.wire.send(self.surface, 6)  # commit
+            self.wire.roundtrip()
+        self.shown = False
+
+    def raise_(self) -> None:
+        """Nothing to do: a surface of the overlay layer lies over every window; among the layer's own surfaces the
+        compositor keeps the order they were mapped in."""
+
+    def take(self, boxes: Any) -> bool:
+        """The pointer taken in *boxes* (left, top, right, bottom in the surface) alone, let through everywhere else;
+        with none, let through everywhere - applied at the surface's next commit (made here when it is shown)."""
+        if self.closed:
+            return False
+        self._input = tuple((int(a), int(b), int(c), int(d)) for a, b, c, d in boxes)
+        if self.surface:
+            self._set_input()
+            if self.shown:
+                self.wire.send(self.surface, 6)  # commit
+            self.wire.roundtrip()
+        return True
+
+    def listen(self, moves: bool = False) -> bool:
+        """The pointer's presses and releases where the surface takes it - and its moves over it, with *moves* -, to be
+        read with `presses`. Whether the seat has a pointer now (it is asked for as soon as the seat has one)."""
+        self._listening, self._moves = True, moves
+        if self.seat:
+            self._devices()
+            self.wire.roundtrip()
+        return bool(self.pointer)
+
+    def _read(self) -> None:
+        if self.closed:
+            return
+        try:
+            self.wire.dispatch()
+        except (OSError, WireError):
+            self.closed, self.shown = True, False
+
+    def presses(self) -> list[tuple[int, int, int, int, int]]:
+        """The presses, releases and moves since the last call, the oldest first, as `Overlay.presses` gives them:
+        (PRESS, RELEASE or MOVE, x, y in the surface, X's button - 0 for a move -, the buttons and modifiers held as
+        it came, X's masks)."""
+        self._read()
+        out, self._buttons = self._buttons, []
+        return out
+
+    def pending(self) -> bool:
+        """Whether a press, a move or a key is waiting (`presses`, `key_events`): what came is read, not waited for."""
+        self._read()
+        return bool(self._buttons or self._keys)
+
+    def fileno(self) -> int:
+        """The connection's descriptor, for a wait on it with others; -1 once closed."""
+        try:
+            return self.wire.sock.fileno()
+        except OSError:
+            return -1
+
+    def buttons(self) -> int:
+        """The buttons and modifiers held as the last events told them (X's masks); a Wayland client cannot ask."""
+        self._read()
+        return self._held | self._mods
+
+    def set_cursor(self, shape: int) -> bool:
+        """The cursor over the surface made the X cursor font's *shape*, as cursor-shape-v1 names it (`CURSOR_SHAPES`),
+        now if the pointer is over it, else as it comes. Whether the compositor has the protocol and the shape."""
+        named = CURSOR_SHAPES.get(int(shape), 0)
+        if not named or not self.shapes:
+            return False
+        self._shape = named
+        if self.cursor and self._enter_serial is not None:
+            self.wire.send(self.cursor, 1, u32(self._enter_serial) + u32(named))  # set_shape(serial, shape)
+            self.wire.roundtrip()
+        return True
+
+    def keyboard(self, mode: int) -> bool:
+        """The keyboard's focus asked for - KEYBOARD_EXCLUSIVE: the surface takes it from every window while shown;
+        KEYBOARD_ON_DEMAND (layer-shell v4 on): given by a press on it, as a window's - or let go (KEYBOARD_NONE); the
+        keys that come read with `key_events`. Whether the compositor's layer shell has the mode."""
+        if mode == KEYBOARD_ON_DEMAND and self.shell_version < 4:
+            return False
+        self.keyboard_mode = mode
+        self._want_keys = self._want_keys or mode != KEYBOARD_NONE
+        if self.seat:
+            self._devices()
+        if self.role:
+            self.wire.send(self.role, 4, u32(mode))  # set_keyboard_interactivity
+            if self.shown:
+                self.wire.send(self.surface, 6)  # commit
+        self.wire.roundtrip()
+        return True
+
+    def key_events(self) -> list[tuple[int, int, int, int]]:
+        """The keys that came while the surface had the keyboard's focus (`keyboard`), as `Overlay.key_events` gives
+        them: (KEY_PRESS or KEY_RELEASE, X's keycode, the modifiers, the compositor's time)."""
+        self._read()
+        out, self._keys = self._keys, []
+        return out
+
+    def grab_key(self, keysym: int, modifiers: int) -> tuple[int, int, tuple[int, ...]]:
+        """Never: a Wayland compositor gives no client a key wherever the keyboard's focus is - (0, NO_GRAB, ())."""
+        return 0, NO_GRAB, ()
+
+    def ungrab_key(self, keycode: int, sets: Any) -> None:
+        """Nothing to let go (`grab_key`)."""
+
+    def numlock(self) -> int:
+        return 0
+
+    def stretch(self) -> tuple[int, int] | None:
+        """(the probe's) The surface asked for the size the compositor gives (0 x 0, anchored as made - to every edge,
+        `EDGES` -) and committed without a picture: the configure's size - with exclusive zone 0 the output less what
+        others reserve, with -1 the whole output -; None where none came within 2 s."""
+        return self.configured if self._configure(0, 0, (0, 0)) else None
+
+    def fill(self) -> bool:
+        """(the probe's) `stretch`, then a clear picture of the size given put in it: mapped, so that the compositor
+        says which output it is on (`entered`). Whether it is shown."""
+        size = self.stretch()
+        if not size or not size[0] or not size[1]:
+            return False
+        np = _numpy()
+        shown = self._put(np.zeros((size[1], size[0], 4), np.uint8))
+        self.placed = (0, 0, size[0], size[1]) if shown else None
+        return shown
+
+    def drawn(self, timeout: float = 2.0) -> float | None:
+        """(the probe's) The milliseconds from the last picture's commit to the compositor's frame callback - the
+        compositor drew it -, waited for up to *timeout* seconds; None where none came."""
+        end = time.monotonic() + timeout
+        while self.drawn_ms is None and not self.closed and time.monotonic() < end:
+            try:
+                self.wire.pump(end - time.monotonic())
+            except (OSError, WireError):
+                break
+        return self.drawn_ms
+
+    def outputs(self) -> list[str]:
+        """(the probe's) The outputs' names, in the order `output` counts them."""
+        return list(self._outputs.values())
+
+    def close(self) -> None:
+        """The surface and everything of it destroyed, the connection closed: nothing of it is left."""
+        w = self.wire
+        try:
+            if self.role:
+                w.send(self.role, 7)  # destroy
+            if self.surface:
+                w.send(self.surface, 0)  # destroy
+            for buffer in list(self._buffers):
+                w.send(buffer, 0)  # destroy
+            if self.cursor:
+                w.send(self.cursor, 0)  # destroy
+            if self.seat_version >= 3:
+                if self.pointer:
+                    w.send(self.pointer, 1)  # release
+                if self.keyboard_id:
+                    w.send(self.keyboard_id, 0)  # release
+            w.roundtrip(2.0)
+        except (OSError, WireError):
+            pass
+        finally:
+            w.close()
+            self.surface = self.role = 0
+            self.shown, self.closed, self.placed, self._buffers = False, True, None, set()
+
+
+class PlasmaPanel:
+    """(KWin, test-only) A stand-in for Plasma's own panel: a toplevel window (xdg-shell) given plasma-shell's panel
+    role (org_kde_plasma_shell, plasma-wayland-protocols; a restricted global KWin offers the probe by its test switch
+    KWIN_WAYLAND_NO_PERMISSION_CHECKS) at *at*, always visible - the kind of window whose strut KWin keeps out of a
+    maximised window's area -, *width* x *height*, grey."""
+
+    def __init__(self, path: str, width: int, height: int, at: tuple[int, int]) -> None:
+        self.wire = w = Wire(path)
+        try:
+            found = {n: w.find(n) for n in ("wl_compositor", "wl_shm", "xdg_wm_base", "org_kde_plasma_shell")}
+            missing = [n for n, f in found.items() if f is None]
+            if missing:
+                raise WireError("KWin offers no " + ", ".join(missing))
+            compositor = w.bind(found["wl_compositor"][0], "wl_compositor", min(found["wl_compositor"][1], 4))
+            shm = w.bind(found["wl_shm"][0], "wl_shm", 1)
+            base = w.bind(found["xdg_wm_base"][0], "xdg_wm_base", 1)
+            w.handlers[base] = lambda opcode, args: w.send(base, 3, u32(args.u32())) if opcode == 0 else None  # pong
+            shell = w.bind(found["org_kde_plasma_shell"][0], "org_kde_plasma_shell",
+                           min(found["org_kde_plasma_shell"][1], 6))
+            surface = w.new_id()
+            w.send(compositor, 0, u32(surface))  # create_surface
+            plasma = w.new_id()
+            w.send(shell, 0, u32(plasma) + u32(surface))  # get_surface
+            w.send(plasma, 3, u32(PLASMA_PANEL))  # set_role
+            w.send(plasma, 2, i32(at[0]) + i32(at[1]))  # set_position
+            w.send(plasma, 4, u32(PANEL_ALWAYS_VISIBLE))  # set_panel_behavior
+            serials: list[int] = []
+            xdg = w.new_id()
+            w.handlers[xdg] = lambda opcode, args: serials.append(args.u32()) if opcode == 0 else None
+            w.send(base, 2, u32(xdg) + u32(surface))  # get_xdg_surface
+            top = w.new_id()
+            w.send(xdg, 1, u32(top))  # get_toplevel
+            w.send(top, 2, wstring("WaylandProbe Panel"))  # set_title
+            w.send(surface, 6)  # commit without a picture: the first configure
+            end = time.monotonic() + 2.0
+            while not serials and time.monotonic() < end:
+                w.pump(end - time.monotonic())
+            if not serials:
+                raise WireError("KWin gave the panel no configure within 2 s")
+            w.send(xdg, 4, u32(serials[-1]))  # ack_configure
+            np = _numpy()
+            picture = np.full((height, width, 4), 96, np.uint8)
+            picture[:, :, 3] = 255
+            buffer = shm_buffer(w, shm, picture)
+            w.send(surface, 1, u32(buffer) + i32(0) + i32(0))  # attach
+            w.send(surface, 2, i32(0) + i32(0) + i32(width) + i32(height))  # damage
+            w.send(surface, 6)  # commit
+            w.roundtrip()
+        except BaseException:
+            w.close()
+            raise
+
+    def close(self) -> None:
+        """The panel gone with its connection (the compositor destroys a client's objects with it)."""
+        self.wire.close()
+
+
+class VirtualKeyboard:
+    """(sway, test-only) A keyboard of the virtual-keyboard protocol (zwp_virtual_keyboard_manager_v1, which wlroots
+    offers every client) on a connection of its own on the probe's own sway, its keymap given as text (`XKB_KEYMAP`):
+    `key` by evdev's codes, Control's modifier sent with Control's key (the protocol carries the modifiers apart from
+    the keys); `stop` destroys it - the seat then has no keyboard of the probe's."""
+
+    how = "the virtual-keyboard protocol (wlroots)"
+
+    def __init__(self, path: str, keymap: bytes) -> None:
+        self.wire = w = Wire(path)
+        self.mods = 0
+        try:
+            manager, seat = w.find("zwp_virtual_keyboard_manager_v1"), w.find("wl_seat")
+            if manager is None or seat is None:
+                raise WireError("the compositor has no zwp_virtual_keyboard_manager_v1 or no seat")
+            seat_id = w.bind(seat[0], "wl_seat", 1)
+            bound = w.bind(manager[0], "zwp_virtual_keyboard_manager_v1", 1)
+            self.id = w.new_id()
+            w.send(bound, 0, u32(seat_id) + u32(self.id))  # create_virtual_keyboard(seat, id)
+            data = keymap.rstrip(b"\0") + b"\0"
+            fd = os.memfd_create("waylandprobe-keymap", getattr(os, "MFD_CLOEXEC", 1))
+            try:
+                done = 0
+                while done < len(data):
+                    done += os.write(fd, data[done:])
+                w.send(self.id, 0, u32(XKB_V1) + u32(len(data)), fds=[fd])  # keymap(format, fd, size)
+            finally:
+                os.close(fd)
+            w.roundtrip()
+        except BaseException:
+            w.close()
+            raise
+
+    def key(self, code: int, pressed: bool) -> None:
+        w = self.wire
+        w.send(self.id, 1, u32(int(time.monotonic() * 1000) & 0xFFFFFFFF) + u32(code) + u32(1 if pressed else 0))
+        if code == KEY_LEFTCTRL:  # (the modifiers: depressed, latched, locked, group)
+            self.mods = (self.mods | CONTROL_MASK) if pressed else (self.mods & ~CONTROL_MASK)
+            w.send(self.id, 2, u32(self.mods) + u32(0) + u32(0) + u32(0))
+        w.roundtrip()
+
+    def stop(self) -> None:
+        try:
+            self.wire.send(self.id, 3)  # destroy
+            self.wire.roundtrip(2.0)
+        except (OSError, WireError):
+            pass
+        self.wire.close()
+
+
+def drm_devices(folder: str = "/dev/dri") -> list[tuple[str, str]]:
+    """The machine's DRM device nodes (cards, render nodes) with their kernel drivers' names; [] where none."""
+    try:
+        names = sorted(n for n in os.listdir(folder) if n.startswith(("card", "renderD")))
+    except OSError:
+        return []
+    found = []
+    for name in names:
+        try:
+            driver = os.path.basename(os.readlink(f"/sys/class/drm/{name}/device/driver"))
+        except OSError:
+            driver = "driver unknown"
+        found.append((f"{folder}/{name}", driver))
+    return found
 
 
 # ---------------------------------------------------------------------------------------------- D-Bus (PyGObject's Gio)
@@ -1317,10 +2078,11 @@ def say(text: str) -> None:
 
 def child_native(_args: argparse.Namespace) -> int:
     """A native Wayland window (GTK 3, GDK_BACKEND=wayland) filled with GREEN, maximised; on stdin "fullscreen",
-    "unfullscreen", "maximize", "unmaximize", "plain" (GREEN), "pattern" (`pattern_colours`' blocks, from the
-    window's top-left corner), "animate SECONDS FPS" (the "count" picture, its count one higher FPS times a second
-    for SECONDS, then still - each count said with the moment it was drawn: "drew N T") and "quit"; each press said
-    ("press native")."""
+    "fullscreen-on N" (full screen on GDK's monitor N: xdg_toplevel.set_fullscreen with its output), "unfullscreen",
+    "maximize", "unmaximize", "plain" (GREEN), "pattern" (`pattern_colours`' blocks, from the window's top-left
+    corner), "animate SECONDS FPS" (the "count" picture, its count one higher FPS times a second for SECONDS, then
+    still - each count said with the moment it was drawn: "drew N T") and "quit"; each press said ("press native"),
+    each key pressed ("key native CODE NAME STATE": evdev's code, the key's name, the modifiers' state)."""
     import gi
 
     gi.require_version("Gtk", "3.0")
@@ -1370,6 +2132,8 @@ def child_native(_args: argparse.Namespace) -> int:
     area.connect("button-press-event", lambda _w, e: say(f"press native {e.x:.0f} {e.y:.0f} {e.button}") or True)
     win.connect("button-press-event", lambda _w, e: say(f"press native {e.x:.0f} {e.y:.0f} {e.button}"))
     win.connect("window-state-event", lambda _w, e: say(f"state {int(e.new_window_state)}"))
+    win.connect("key-press-event", lambda _w, e: say(f"key native {e.hardware_keycode - 8} "
+                                                     f"{Gdk.keyval_name(e.keyval)} {int(e.state)}"))
     win.connect("focus-in-event", lambda *_: say("focus native in"))
     win.connect("focus-out-event", lambda *_: say("focus native out"))
     win.connect("destroy", lambda *_: Gtk.main_quit())
@@ -1400,6 +2164,9 @@ def child_native(_args: argparse.Namespace) -> int:
         if command == "fullscreen":
             win.fullscreen()
             win.present()  # (a compositor may keep a full-screen window that is not focused in the normal layer)
+        elif command == "fullscreen-on":
+            win.fullscreen_on_monitor(win.get_screen(), int(rest[0]))
+            win.present()
         elif command == "unfullscreen":
             win.unfullscreen()
         elif command == "maximize":
@@ -1505,9 +2272,10 @@ def child_x(_args: argparse.Namespace) -> int:
       port's, MAGENTA, its input region empty as made) over the XViewer's thirds ("xd at ..."); "xb-take left|none
       [WAY]", "xe-take all|none [WAY]": the overlay's input region changed while shown (`Overlay.take`), then WAY of
       TAKE_WAYS done to the window; "xh-show", "xh-hide": XH, a clear overlay taking the pointer over XB's left half
-      from its first showing; "move-xb X Y"; "quit".
+      from its first showing; "move-xb X Y"; "grab KEYSYM MODIFIERS": XB's connection grabbing the key on the root
+      (`Overlay.grab_key`: "x-grab ..."); "quit".
 
-    Each press said ("x-press NAME x y button")."""
+    Each press said ("x-press NAME x y button"), each key a grab brings ("x-key NAME KIND KEYCODE STATE")."""
     import tkinter as tk
 
     sys.path.insert(0, str(ROOT))
@@ -1630,6 +2398,8 @@ def child_x(_args: argparse.Namespace) -> int:
             for kind, px, py, button, _state in found.presses():
                 if kind == modules["xlib"].BUTTON_PRESS:
                     say(f"x-press {name} {px} {py} {button}")
+            for kind, keycode, state, _time in found.key_events():
+                say(f"x-key {name} {kind} {keycode} {state}")
         root.after(50, poll)
 
     def make_xd() -> str:
@@ -1744,6 +2514,9 @@ def child_x(_args: argparse.Namespace) -> int:
                 say("x-xh hidden")
             elif command == "move-xb" and "XB" in overlays:
                 say(f"x-moved XB: {overlays['XB'].move((int(words[1]), int(words[2])))}")
+            elif command == "grab" and "XB" in overlays:
+                keycode, error, sets = overlays["XB"].grab_key(int(words[1], 0), int(words[2], 0))
+                say(f"x-grab {words[1]} {words[2]}: keycode {keycode}, error {error}, {len(sets)} modifier set(s)")
         except Exception as e:  # (an answer all the same: the probe waits for one)
             say(f"x-error {command}: {type(e).__name__}: {e}")
         say(f"did {command}")
@@ -1877,6 +2650,7 @@ class Probe:
         self.scale = 1.0
         self.gnome_shell = False
         self.runs: list[FramesRun] = []  # the frames children started (the deadline kills them too)
+        self.kwin_outputs: dict[int, int] = {}  # (an output's index -> its wl_output bound for stream_output)
 
     # ------------------------------------------------------------------ processes
     def spawn(self, name: str, argv: list[str], env: dict[str, str] | None = None) -> subprocess.Popen:
@@ -1955,6 +2729,8 @@ class Probe:
         code, out, _err = sh(["dpkg-query", "-W", "-f", "${Package} ${Version} ${db:Status-Abbrev}\\n"] + packages)
         installed = [" ".join(line.split()[:2]) for line in out.splitlines() if line.split()[-1:] == ["ii"]]
         self.rep.fact("packages", ", ".join(installed) or "none of them")
+        # (a render node only where the job made one - sway's job tries vgem -, used by the second session alone)
+        self.rep.fact("DRM devices", ", ".join(f"{path} ({driver})" for path, driver in drm_devices()) or "none")
 
     def start_pipewire(self) -> None:
         self.spawn("pipewire", ["pipewire"])
@@ -1980,7 +2756,7 @@ class Probe:
             self.rep.fact("start", "no: the compositor did not start headless here",
                           log=self.log_tail(self.compositor, 30))
             return False
-        if not self.display and not self.without_x:
+        if not self.display and not self.without_x and self.want_x:
             new = wait_for(lambda: sorted(self.x_sockets() - before), 20)
             if new:
                 self.display = ":" + new[0].lstrip("X")
@@ -2023,14 +2799,17 @@ class Probe:
 
     def _start_sway(self) -> bool:
         env_file, script = self.runtime / "sway-env", self.runtime / "sway-started.sh"
+        env_file.unlink(missing_ok=True)  # (the first session's, where this is the second's)
         self._started_script(script, env_file, then_sleep=False)
         x, y, w, h = RECTS["XViewer"]
         config = self.runtime / "sway.conf"
+        outputs = [f"output HEADLESS-1 resolution {WIDTH}x{HEIGHT} position 0 0 scale 1"]
+        if self.outputs > 1:
+            outputs.append(f"output HEADLESS-2 resolution {SECOND[0]}x{SECOND[1]} position {WIDTH} 0 scale 1")
         # XWayland started at the first X client ("enable", sway's lazy start), not with sway ("force", round 1): the
         # virtual pointer is made before the X windows, so XWayland starts with a seat that has a pointer - in round 1
         # it started on a seat with none, and no press reached an X window
-        config.write_text("\n".join([
-            f"output HEADLESS-1 resolution {WIDTH}x{HEIGHT} position 0 0 scale 1",
+        config.write_text("\n".join(outputs + [
             "default_border none", "default_floating_border none", "focus_follows_mouse no", "xwayland enable",
             f'for_window [title="^{VIEWER_TITLE}$"] floating enable, move absolute position {x} {y}',
             f"exec {script}", ""]), "utf-8")
@@ -2041,7 +2820,10 @@ class Probe:
         (portal_dir / "config").write_text("[screencast]\nchooser_type=none\noutput_name=HEADLESS-1\nmax_fps=30\n",
                                            "utf-8")
         env = dict(self.env, WLR_BACKENDS="headless", WLR_LIBINPUT_NO_DEVICES="1", WLR_RENDERER="pixman",
-                   WLR_HEADLESS_OUTPUTS="1")
+                   WLR_HEADLESS_OUTPUTS=str(self.outputs))
+        if self.render_node:  # (the second session, where the job made a render node: wlroots' GL renderer on it,
+            # Mesa's software rasteriser drawing - a try, `two_outputs`)
+            env.update(WLR_RENDERER="gles2", WLR_RENDER_DRM_DEVICE=self.render_node, LIBGL_ALWAYS_SOFTWARE="1")
         self.compositor_proc = self.spawn("sway", ["sway", "--config", str(config)], env)
         said = self._env_file(env_file, 30)
         if not said.get("WAYLAND_DISPLAY"):
@@ -2066,6 +2848,8 @@ class Probe:
     def _start_gnome(self) -> bool:
         argv = ["gnome-shell", "--headless", "--unsafe-mode", "--virtual-monitor", f"{WIDTH}x{HEIGHT}",
                 "--wayland-display", SOCKET]
+        if self.outputs > 1:  # (Mutter takes its switch again for each virtual monitor)
+            argv[5:5] = ["--virtual-monitor", f"{SECOND[0]}x{SECOND[1]}"]
         self.compositor_proc = self.spawn("gnome", argv)
         if self._socket_up(SOCKET, 60):
             self.wayland = SOCKET
@@ -2090,10 +2874,16 @@ class Probe:
         does not do so leaves in the job's log (lines "wayland-log:") the end of KWin's log, the processes started
         since the probe began, and every thread's stack of the stuck KWin (gdb, by sudo where the runner allows it: the
         probe's own KWin alone)."""
-        code, out, err = sh(["kwin_wayland", "--help"], env=self.env, timeout=20)
+        # (round 5, KWin 6: `--help` - a Qt program - had the session bus start the portal before the probe had set
+        # the bus's activation environment: the portal knew no desktop and loaded no backend of KDE's. Run without
+        # the bus, it starts nothing)
+        env = {k: v for k, v in self.env.items() if k != "DBUS_SESSION_BUS_ADDRESS"}
+        code, out, err = sh(["kwin_wayland", "--help"], env=env, timeout=20)
         listed = sorted(set(re.findall(r"--[a-z][a-z-]+", out + err)))
         self.rep.fact("kwin options", " ".join(listed) or f"none read (exit {code}: {first_line(err)})")
         switches = [s for s in KWIN_SWITCHES if s in listed]
+        if self.outputs > 1 and "--output-count" in listed:  # (the second session: its virtual outputs alike)
+            switches += ["--output-count", str(self.outputs)]
         # (round 3, KWin 5.27: XWayland 23.2.6 died of a segmentation fault as it started, after its "linux_dmabuf_
         # feedback ... Failed to fetch DRM device" - its glamor finding no DRM device on the runner -, and KWin's main
         # thread waited for it for good in xcb_connect_to_fd. XWAYLAND_NO_GLAMOR, XWayland's own switch, leaves glamor
@@ -2207,13 +2997,32 @@ class Probe:
         say("stacks", [ln for b in main for ln in b] + [ln for b in others for ln in b[:7]][:160])
 
     def connect_bus(self) -> None:
-        self.bus = Bus()
+        if self.bus is None:
+            self.bus = Bus()
         names = ("WAYLAND_DISPLAY", "DISPLAY", "XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE", "XDG_RUNTIME_DIR",
                  "XDG_CONFIG_HOME", "SWAYSOCK")
         activation = {k: self.env[k] for k in names if self.env.get(k)}
         if self.compositor == "kwin":  # (xdg-desktop-portal-kde, a Qt program, on Wayland: Qt 5 would take X11)
             activation["QT_QPA_PLATFORM"] = "wayland"
         self.bus.update_activation_environment(activation)
+        frontend = "/usr/libexec/xdg-desktop-portal"
+        if PORTAL_NAME in self.bus.names() and Path(frontend).exists():
+            # (a program had the bus start the portal before the activation environment was set - round 5, KWin 6:
+            # it knew no desktop and loaded no backend of KDE's -, or the first session's portal, its backends tied
+            # to that session's compositor: one started with this session's environment takes its name over)
+            proc = self.spawn("portal", [frontend, "--replace"], self.wayland_env())
+
+            def owned() -> bool:
+                try:
+                    return self.bus.owner_pid(PORTAL_NAME) == proc.pid
+                except DBusError:  # (no owner for a moment while the name passes)
+                    return False
+
+            took = wait_for(owned, 10, every=0.2)
+            self.rep.fact("portal frontend", "running before the activation environment was set: replaced by one "
+                          "started with the session's environment (--replace), "
+                          + ("which owns the name" if took else
+                             f"which did not take the name within 10 s ({self.log_tail('portal', 3)})"))
         if self.compositor == "sway":
             # xdg-desktop-portal-wlr started by the probe itself, before the portal would start it, with its own log
             # at the DEBUG level (-l; -r takes the bus name over): round 3's screen cast was refused with "Operation
@@ -2504,6 +3313,9 @@ class Probe:
         self.look("max")
         if self.pointer is not None:
             step(self.rep, "press test", self.press_test)
+        step(self.rep, "raw layer-shell client", self.raw_layer)
+        step(self.rep, "layer areas", self.layer_areas)
+        step(self.rep, "keys", self.keys_test)
         native.command("fullscreen")
         time.sleep(2.5)
         step(self.rep, "X full", self.x_facts, "full")
@@ -2512,6 +3324,7 @@ class Probe:
             self.children["x"].command("raise")
             time.sleep(1.5)
             self.look("full+raise")
+        step(self.rep, "panes over the full-screen window", self.panes_over_full)
 
     def look(self, phase: str) -> None:
         """The screen of *phase* ("max": the native window maximised; "full": full screen; "full+raise": the X
@@ -2574,6 +3387,11 @@ class Probe:
     viewer_rect: tuple[int, int, int, int] | None = None
     xover_points: dict[str, tuple[tuple[int, int], tuple[int, int, int]]] = {}  # (`x_over_x`'s, for `cast_viewer`)
     shot_how = ""
+    raw: WaylandLayer | None = None  # (`raw_layer`'s, while its presses are made)
+    keys_layer: WaylandLayer | None = None  # (`keys_on_layer`'s)
+    outputs = 1  # the compositor's outputs (2 in the second session, `two_outputs`)
+    want_x = True  # whether the start waits for XWayland's display (not in the second session)
+    render_node = ""  # the render node sway's second session draws on, where the job made one
 
     # ------------------------------------------------------------------ the presses
     def open_pointer(self) -> Any:
@@ -2627,6 +3445,8 @@ class Probe:
         xwin = self.children.get("x")
         for c in self.children.values():
             c.new_lines()
+        if self.raw is not None:
+            self.raw.presses()  # (only what this press brings)
         if moved:  # (from a few pixels away first: the pointer moves onto the point, whatever it last did)
             pointer.move(point[0] + 5, point[1] + 5)
             time.sleep(0.15)
@@ -2655,8 +3475,15 @@ class Probe:
                     who.append("layer")
                 elif line.startswith("x-press "):
                     who.append(line.split()[1])
-        got = ", ".join(sorted(set(who))) or "nobody of the probe's"
         notes = []
+        if self.raw is not None:
+            events = self.raw.presses()
+            pressed = [e for e in events if e[0] == PRESS]
+            if pressed:
+                who.append("raw layer")
+                notes.append(f"the raw layer's press at {pressed[0][1:3]} in it (button {pressed[0][3]}), "
+                             f"{sum(e[0] == MOVE for e in events)} move(s) over it")
+        got = ", ".join(sorted(set(who))) or "nobody of the probe's"
         held = details.get("X held")
         if isinstance(held, dict) and held:
             there = abs(held.get("x", -9) - point[0]) <= 2 and abs(held.get("y", -9) - point[1]) <= 2
@@ -2829,6 +3656,460 @@ class Probe:
         self.rep.fact(f"X {phase}: window in front (_NET_ACTIVE_WINDOW)", str(found.get("front")))
         self.rep.fact(f"X {phase}: the root's copy where the native window is", str(found.get("root copy")))
 
+    # ------------------------------------------------------------------ the product's candidate: a layer of its own
+    def has_layer_shell(self) -> bool:
+        return self.wire is not None and self.wire.find("zwlr_layer_shell_v1") is not None
+
+    def raw_layer(self) -> None:
+        """The product's candidate for the layer where the compositor has wlr-layer-shell (`WaylandLayer`, pure
+        Python), as R over the maximised native window: shown - its left half opaque orange, its right half clear -
+        and looked at; presses on both halves with its input region empty, then with its left half taken while shown
+        (the pointer not moved since, then moved onto the point) and let go again; its pointer events; moved, hidden
+        and shown again, each looked at; its cursor's shape."""
+        if not self.has_layer_shell():
+            self.rep.fact("raw layer-shell client", "not tried: no layer shell (zwlr_layer_shell_v1) here")
+            return
+        np = _numpy()
+        x, y, w, h = RECTS["R"]
+        picture = np.zeros((h, w, 4), np.uint8)
+        picture[:, : w // 2] = (0, 128, 255, 255)  # (premultiplied BGRA: opaque orange; the right half clear)
+        started = time.monotonic()
+        layer = WaylandLayer(str(self.runtime / self.wayland), namespace="waylandprobe-raw")
+        self.raw = layer
+        try:
+            shown = layer.show(picture, (x, y))
+            took_ms = round(1000.0 * (time.monotonic() - started), 1)
+            drawn = layer.drawn(2.0)
+            listening = layer.listen(moves=True)
+            layer.pending()
+            formats = ", ".join({0: "ARGB8888", 1: "XRGB8888"}.get(f, f"{f:#x}") for f in layer.formats[:6])
+            self.rep.fact("raw layer-shell client",
+                          f"{'shown' if shown else 'not shown'} in {took_ms} ms (connection, globals, configure, "
+                          f"picture): layer shell v{layer.shell_version}, wl_compositor v{layer.compositor_version}; "
+                          f"configure {layer.configured} after {layer.configure_ms} ms; the compositor's frame "
+                          f"callback {f'{drawn} ms after the commit' if drawn is not None else 'none within 2 s'}; "
+                          f"on {', '.join(layer.entered) or 'no output told'}; wl_shm formats {formats or 'none'}"
+                          f"{'...' if len(layer.formats) > 6 else ''}; a pointer "
+                          f"{'yes' if listening else 'not yet (the seat has none)'}; cursor shapes "
+                          f"{'yes (wp_cursor_shape_manager_v1)' if layer.shapes else 'no'}; protocol errors: "
+                          f"{'; '.join(layer.wire.errors) or 'none'}")
+            if not shown:
+                return
+            self.look_raw("shown", (x, y))
+            left, right = (x + w // 4, y + h // 2), (x + 3 * w // 4, y + h // 2)
+            if self.pointer is not None:
+                self.press("raw layer, its input region empty: its opaque half", left, "native")
+                self.press("raw layer, its input region empty: its clear half", right, "native")
+                layer.take([(0, 0, w // 2, h)])
+                self.press("raw layer taking its left half while shown: there, the pointer not moved since", left,
+                           "raw layer")
+                self.press("raw layer taking its left half while shown: there, the pointer moved onto it", left,
+                           "raw layer", moved=True)
+                self.press("raw layer taking its left half while shown: its right half", right, "native",
+                           moved=True)
+                layer.take(())
+                self.press("raw layer letting go again: its left half, the pointer not moved since", left, "native")
+                self.press("raw layer letting go again: its left half, the pointer moved onto it", left, "native",
+                           moved=True)
+                layer.pending()
+                self.rep.fact("raw layer: its pointer events in all", ", ".join(
+                    f"{k} {v}" for k, v in layer.counts.items() if k in ("pointer enter", "motion", "button")))
+            cursor = layer.set_cursor(60)  # (the X cursor font's hand2: cursor-shape-v1's "pointer")
+            moved = layer.move((x + 40, y + 20))
+            self.look_raw("moved by (40, 20)" if moved else "not moved", (x + 40, y + 20))
+            layer.hide()
+            self.look_raw("hidden", (x + 40, y + 20))
+            again = layer.show(picture, (x, y))
+            drawn = layer.drawn(2.0)
+            self.look_raw("shown again" if again else "not shown again", (x, y))
+            self.rep.fact("raw layer: moved, hidden, shown again",
+                          f"moved: {moved}; shown again: {again} (configure after {layer.configure_ms} ms, frame "
+                          f"callback {drawn} ms); cursor shape set: {cursor}; protocol errors: "
+                          f"{'; '.join(layer.wire.errors) or 'none'}")
+        finally:
+            self.raw = None
+            layer.close()
+
+    def look_raw(self, phase: str, at: tuple[int, int]) -> None:
+        """The screen read at R's two halves with R at *at*, and searched for its orange (`raw_layer`)."""
+        img = step(self.rep, f"raw layer {phase}: screenshot", self.screenshot,
+                   "raw-" + "-".join(re.findall(r"[a-z0-9]+", phase)))
+        if img is None:
+            return
+        x, y = at
+        w, h = RECTS["R"][2:]
+        left, right = pixel(img, (x + w // 4, y + h // 2)), pixel(img, (x + 3 * w // 4, y + h // 2))
+        box = colour_box(img, ORANGE)
+        self.rep.fact(f"raw layer {phase}", f"its opaque half {colour_name(left)}, its clear half "
+                      f"{colour_name(right)}; the orange box {box[:4] if box else None} (asked {(x, y, w // 2, h)})")
+
+    def layer_areas(self) -> None:
+        """What a layer surface anchored to every edge is given (its configure, 0 x 0 asked) with exclusive zone 0
+        (the output less what other surfaces reserve) and -1 (the whole output): without a panel, with a stand-in
+        layer-shell panel reserving 32 pixels at the top and then at the bottom, on KWin also with a window of
+        plasma-shell's panel role at the top (`PlasmaPanel`) - each against the maximised native window as the
+        compositor tells it and, on KWin, its window stream's frame and drawn box. A layer surface is told sizes,
+        never places: whether its area lies under a panel at the top or over one at the bottom it is not told."""
+        if not self.has_layer_shell():
+            self.rep.fact("layer areas", "not asked: no layer shell here")
+            return
+        path = str(self.runtime / self.wayland)
+        panels: list[tuple[str, Any]] = [
+            ("no panel", None), ("a layer-shell panel at the top (exclusive zone 32)", ("layer", EDGE_TOP)),
+            ("a layer-shell panel at the bottom (exclusive zone 32)", ("layer", EDGE_BOTTOM))]
+        if self.compositor == "kwin":
+            panels.append(("a plasma-shell panel at the top (32 px, always visible)", ("plasma", EDGE_TOP)))
+        for name, kind in panels:
+            panel = None
+            try:
+                if kind is not None:
+                    panel = self.stand_in_panel(path, *kind)
+                    time.sleep(1.5)  # (the compositor arranges its layers and its maximised window anew)
+                sizes = {}
+                for zone in (0, -1):
+                    area = WaylandLayer(path, namespace="waylandprobe-area", anchors=EDGES, zone=zone)
+                    try:
+                        sizes[zone] = area.stretch()
+                    finally:
+                        area.close()
+                self.rep.fact(f"layer area, {name}", f"a layer surface on every edge given {sizes[0]} with exclusive "
+                              f"zone 0, {sizes[-1]} with -1; the maximised native window: " + self.native_told())
+            except Exception as e:  # (the next panel all the same)
+                self.rep.fact(f"layer area, {name}", f"probe error: {type(e).__name__}: {e}",
+                              traceback=traceback.format_exc())
+            finally:
+                if panel is not None:
+                    panel.close()
+                    time.sleep(1.0)
+
+    def stand_in_panel(self, path: str, kind: str, edge: int) -> Any:
+        """A stand-in panel 32 pixels tall along the output's *edge* (EDGE_TOP or EDGE_BOTTOM), grey: a layer surface
+        of the top layer reserving its height (exclusive zone 32), or on KWin a window of plasma-shell's panel role."""
+        if kind == "plasma":
+            return PlasmaPanel(path, WIDTH, 32, (0, 0 if edge == EDGE_TOP else HEIGHT - 32))
+        np = _numpy()
+        picture = np.full((32, WIDTH, 4), 96, np.uint8)
+        picture[:, :, 3] = 255
+        panel = WaylandLayer(path, namespace="waylandprobe-panel", layer=LAYER_TOP, zone=32,
+                             anchors=edge | EDGE_LEFT | EDGE_RIGHT)
+        if not panel.show(picture, (0, 0)):
+            panel.close()
+            raise RuntimeError("the stand-in panel was not shown")
+        return panel
+
+    def native_told(self) -> str:
+        """The native window as the compositor tells it (its frame and buffer rects) and, on KWin and GNOME, its
+        window stream's frame size and drawn box."""
+        how, windows, _more = self.windows_seen()
+        native = next((w for w in windows if NATIVE_TITLE in str(w.get("title"))), None)
+        if native is None:
+            return f"not found ({how or 'no way to ask here'})"
+        text = f"frame ({native.get('x')}, {native.get('y')}, {native.get('w')}, {native.get('h')})"
+        if "bx" in native:
+            text += f", buffer ({native['bx']}, {native['by']}, {native['bw']}, {native['bh']})"
+        text += f" by {how}"
+        if self.compositor in ("kwin", "gnome") and native.get("id") and self.bus is not None:
+            try:
+                said = self.cast_record("window", native["id"], keep=True)
+            except Exception as e:  # (the compositor's word above all the same)
+                said = {"error": f"{type(e).__name__}: {e}"}
+            img = said.get("array")
+            text += (f"; its window stream {img.shape[1]}x{img.shape[0]}, drawn {content_box(img)}" if img is not None
+                     else f"; its window stream: no frame ({said.get('error')}; {said.get('parameters')})")
+        return text
+
+    # ------------------------------------------------------------------ the keys
+    def open_keys(self) -> Any:
+        """The compositor's test-only keyboard, on the probe's own compositor: sway, the virtual-keyboard protocol;
+        GNOME and KWin, the keyboard of the press test's input; none elsewhere."""
+        if self.compositor == "sway":
+            keys = VirtualKeyboard(str(self.runtime / self.wayland), XKB_KEYMAP)
+            time.sleep(0.6)  # (the seat's new keyboard reaches its clients)
+            self.rep.fact("keys: input", f"{keys.how} on the probe's own sway, its keymap xkeyboard-config's parts "
+                          "named as text")
+            return keys
+        if self.compositor in ("kwin", "gnome") and self.pointer is not None:
+            if getattr(self.pointer, "version", 4) < 4:
+                self.rep.fact("keys: input", f"none: {self.pointer.how} v{self.pointer.version} has no keys (from "
+                              "version 4)")
+                return None
+            self.rep.fact("keys: input", f"{self.pointer.how}: its keyboard")
+            return self.pointer
+        self.rep.fact("keys: input", "none here (no test-only input of this compositor's is used)")
+        return None
+
+    def send_keys(self, keys: Any, codes: list[int]) -> str:
+        """*codes* (evdev's) pressed in their order and let go in the other - Control first, for a combination -, and
+        who of the probe's said they got a key: the native window (GTK's key presses), the X11 layer's root grab (its
+        key events), the keys layer (`keys_layer`, wl_keyboard)."""
+        for c in self.children.values():
+            c.new_lines()
+        layer = self.keys_layer
+        if layer is not None:
+            layer.key_events()
+        for code in codes:
+            keys.key(code, True)
+            time.sleep(0.05)
+        for code in reversed(codes):
+            keys.key(code, False)
+            time.sleep(0.05)
+        time.sleep(0.6)
+        native: list[str] = []
+        grabbed: list[str] = []
+        for c in self.children.values():
+            for line in c.new_lines():
+                words = line.split()
+                if line.startswith("key native") and len(words) >= 5:
+                    native.append(words[3] + (f" (state {words[4]})" if words[4] != "0" else ""))
+                elif line.startswith("x-key ") and len(words) >= 5 and words[2] == str(KEY_PRESS):
+                    grabbed.append(f"keycode {words[3]} (state {words[4]})")
+        who = []
+        if native:
+            who.append("the native window: " + ", ".join(native))
+        if grabbed:
+            who.append("the X11 layer's root grab: " + ", ".join(grabbed))
+        if layer is not None:
+            got = [k for k in layer.key_events() if k[0] == KEY_PRESS]
+            if got:
+                who.append("the layer surface: keycodes " + ", ".join(str(k[1]) for k in got)
+                           + f" (modifiers {got[-1][2]})")
+        return "; ".join(who) or "nobody of the probe's"
+
+    def keys_test(self) -> None:
+        """The keys while the native window has the keyboard's focus (a press on it first): the X11 layer's root grabs
+        of F9 and Ctrl+F9 (`Overlay.grab_key`, as the X11 port takes its action keys) and who gets each; then, where
+        the compositor has a layer shell, a layer surface asking for the keyboard (`keys_on_layer`)."""
+        keys = self.open_keys()
+        if keys is None:
+            return
+        xwin = self.children.get("x")
+        try:
+            if self.pointer is not None:
+                self.pointer.click(*SAMPLES["native"][0])
+                time.sleep(0.6)
+            if xwin is not None:
+                grabs = []
+                for name, keysym, mods in (("F9", XK_F9, 0), ("Ctrl+F9", XK_F9, CONTROL_MASK)):
+                    said = xwin.ask(f"grab {keysym} {mods}", "x-grab", 5)
+                    grabs.append(f"{name}: " + (said.split(": ", 1)[1] if said and ": " in said else "no answer"))
+                self.rep.fact("keys: the X11 layer's root grabs under XWayland (Overlay.grab_key)", "; ".join(grabs))
+            for name, codes in (("F9", [KEY_F9]), ("Ctrl+F9", [KEY_LEFTCTRL, KEY_F9])):
+                self.rep.fact(f"keys: {name}, the native window focused"
+                              + (", the X11 layer grabbing it on the root" if xwin is not None else ""),
+                              self.send_keys(keys, codes))
+            if self.has_layer_shell():
+                self.keys_on_layer(keys)
+        finally:
+            if keys is not self.pointer:
+                keys.stop()
+
+    def keys_on_layer(self, keys: Any) -> None:
+        """K, a layer surface (`WaylandLayer`) asking for the keyboard: exclusive, then none, then on demand (from
+        layer-shell v4) - before a press on it, after one, after a press on the native window -; at each, whether it
+        has the focus and who gets F9."""
+        np = _numpy()
+        x, y, w, h = RECTS["K"]
+        picture = np.zeros((h, w, 4), np.uint8)
+        picture[:] = (255, 0, 128, 255)  # (premultiplied BGRA: opaque purple)
+        layer = WaylandLayer(str(self.runtime / self.wayland), namespace="waylandprobe-keys",
+                             keyboard=KEYBOARD_EXCLUSIVE)
+        self.keys_layer = layer
+        try:
+            shown = layer.show(picture, (x, y))
+            layer.take([(0, 0, w, h)])  # (a press on it is its own: on demand, it gives the focus)
+            layer.listen()
+            time.sleep(0.6)
+            layer.pending()
+
+            def focus() -> str:
+                layer.pending()
+                return "the keyboard's focus " + ("its" if layer.focused else "not its")
+
+            self.rep.fact("keys: a layer surface asking for the keyboard (exclusive)",
+                          f"{'shown' if shown else 'not shown'}, {focus()}; F9: " + self.send_keys(keys, [KEY_F9]))
+            layer.keyboard(KEYBOARD_NONE)
+            time.sleep(0.6)
+            self.rep.fact("keys: the same surface, then asking for none", f"{focus()}; F9: "
+                          + self.send_keys(keys, [KEY_F9]))
+            if not layer.keyboard(KEYBOARD_ON_DEMAND):
+                self.rep.fact("keys: on demand", f"not in layer-shell v{layer.shell_version} (from version 4)")
+                return
+            time.sleep(0.6)
+            self.rep.fact("keys: on demand, before a press on the surface", f"{focus()}; F9: "
+                          + self.send_keys(keys, [KEY_F9]))
+            if self.pointer is None:
+                return
+            layer.presses()
+            self.pointer.click(x + w // 2, y + h // 2)
+            time.sleep(0.6)
+            reached = any(e[0] == PRESS for e in layer.presses())
+            self.rep.fact("keys: on demand, after a press on the surface",
+                          f"the press {'reached it' if reached else 'did not reach it'}, {focus()}; F9: "
+                          + self.send_keys(keys, [KEY_F9]))
+            self.pointer.click(*SAMPLES["native"][0])
+            time.sleep(0.6)
+            self.rep.fact("keys: on demand, after a press on the native window", f"{focus()}; F9: "
+                          + self.send_keys(keys, [KEY_F9]))
+        finally:
+            self.keys_layer = None
+            layer.close()
+
+    # ------------------------------------------------------------------ the panes over a full-screen window
+    def panes_over_full(self) -> None:
+        """(the native window full screen) XB, an X pane, moved over L, the layer-shell surface: which is drawn where
+        both lie; then a press on the full-screen window where nothing lies over it, and what is still drawn over it.
+        XB is put back and the X windows raised again after."""
+        xwin = self.children.get("x")
+        if xwin is None:
+            self.rep.fact("full: the X panes and the layer surface", "no X windows")
+            return
+        layer = self.children.get("layer")
+        has_l = layer is not None and bool(layer.wait_line("ready", 0.1))
+        xwin.ask(f"move-xb {OVERLAP_AT[0]} {OVERLAP_AT[1]}", "x-moved", 5)
+        xwin.command("raise")
+        time.sleep(1.0)
+        try:
+            img = step(self.rep, "full: panes: screenshot", self.screenshot, "panes-overlap")
+            if img is not None and has_l:
+                got = pixel(img, OVERLAP_POINT)
+                self.rep.fact("full: XB (an X pane) where L (a layer-shell surface) lies too",
+                              f"{colour_name(got)}: " + ("the X pane over the layer surface" if same_colour(got, BLUE)
+                                                         else "the layer surface over the X pane"
+                                                         if same_colour(got, YELLOW) else "neither drawn there"))
+            if self.pointer is None:
+                return
+            self.press("full: the full-screen native window, nothing over it", SAMPLES["native"][0], "native")
+            time.sleep(1.0)
+            img = step(self.rep, "full: after a press: screenshot", self.screenshot, "panes-after-press")
+            if img is None:
+                return
+            seen = [f"XA {colour_name(pixel(img, SAMPLES['XA-left'][0]))}", f"XB {colour_name(pixel(img, XB_ALONE))}"]
+            if has_l:
+                seen += [f"L {colour_name(pixel(img, L_FREE))}",
+                         f"where XB and L both lie {colour_name(pixel(img, OVERLAP_POINT))}"]
+            self.rep.fact("full: after a press on the full-screen window", "; ".join(seen)
+                          + " (each window's own colour where it is still drawn over the full-screen one)")
+        finally:
+            xwin.ask(f"move-xb {RECTS['XB'][0]} {RECTS['XB'][1]}", "x-moved", 5)
+            xwin.command("raise")
+            time.sleep(1.0)
+
+    # ------------------------------------------------------------------ a second session: two outputs
+    def two_outputs(self) -> None:
+        """Last: the session ended and the compositor started again with two outputs - the second of SECOND's size
+        (KWin's switch makes its virtual outputs alike) -, the facts named "two outputs: ...": the outputs; the native
+        window full screen on each (the compositor's word, its window stream's size); which output a layer surface
+        given none is put on while the full-screen window on each has the focus, and one given the second output;
+        the monitor streams' sizes. On sway, where the job made a render node, this session draws on it (wlroots' GL
+        renderer, Mesa's software rasteriser: a try), and what wlr-screencopy then offers and the portal's stream are
+        asked again."""
+        if self.compositor == "weston":
+            self.rep.fact("two outputs", "not asked of weston (no layer shell, no window streams)")
+            return
+        nodes = [path for path, _driver in drm_devices() if "/renderD" in path]
+        self.end_session()
+        self.rep.prefix = "two outputs: "
+        self.logs = self.out / "logs-two-outputs"
+        self.logs.mkdir(parents=True, exist_ok=True)
+        self.outputs, self.want_x = 2, False
+        self.render_node = nodes[0] if self.compositor == "sway" and nodes else ""
+        started = step(self.rep, "start", self.start_compositor)
+        if self.compositor == "sway":
+            if not started and self.render_node:
+                self.rep.fact("renderer", f"sway did not start with wlroots' GL renderer on {self.render_node}: "
+                              f"{self.log_tail('sway', 6)}")
+                self.render_node = ""
+                started = step(self.rep, "start", self.start_compositor)
+            elif started:
+                self.rep.fact("renderer", f"wlroots' GL renderer on {self.render_node} (Mesa's software rasteriser)"
+                              if self.render_node else "pixman: the runner has no render node")
+        if not started:
+            return
+        step(self.rep, "session bus", self.connect_bus)
+        step(self.rep, "globals", self.globals_facts)
+        if self.wire is None:
+            return
+        step(self.rep, "places", self.two_output_places)
+        if self.compositor in ("gnome", "kwin") and self.bus is not None:
+            step(self.rep, "monitor streams", self.two_output_streams)
+        if self.compositor == "sway" and self.render_node:
+            step(self.rep, "screencopy", self._screencopy_offers)
+            if self.portal is not None and SC in self.portal_interfaces:
+                step(self.rep, "screencast", self.portal_screencast)
+
+    def end_session(self) -> None:
+        """The session so far ended for a second one: the probe's windows, input and connection, the compositor with
+        what it started (its XWayland, its session script: its process group), its socket's files."""
+        for found in list(self.children.values()):
+            try:
+                found.stop()
+            except Exception:
+                pass
+        self.children.clear()
+        if self.pointer is not None:
+            self.close_pointer()
+        if self.wire is not None:
+            self.wire.close()
+            self.wire = None
+        if self.compositor_proc is not None:
+            _kill_group(self.compositor_proc)
+            self.compositor_proc = None
+        for name in {SOCKET, self.wayland} - {""}:
+            for path in (self.runtime / name, self.runtime / f"{name}.lock"):
+                path.unlink(missing_ok=True)
+        self.wayland = self.display = self.xauthority = ""
+        self.kwin_cast, self.kwin_outputs, self.without_x, self.gnome_shell = None, {}, False, False
+        self.env.pop("DISPLAY", None)
+        self.env.pop("XAUTHORITY", None)
+        time.sleep(1.0)
+
+    def two_output_places(self) -> None:
+        """(the second session) The native window full screen on each output; a layer surface given no output, made
+        while the full-screen window on each has the focus, and one given the second output: their configures and
+        the outputs they are on."""
+        outputs = seat_and_outputs(self.wire)["outputs"]
+        native = self.child("native", "child-native", self.wayland_env())
+        if not native.wait_line("ready", 20):
+            self.rep.fact("native window", f"not shown: {native.tail()}")
+            return
+        path = str(self.runtime / self.wayland)
+
+        def placed(label: str, output: int | None) -> None:
+            area = WaylandLayer(path, namespace="waylandprobe-where", anchors=EDGES, zone=-1, output=output)
+            try:
+                filled = area.fill()
+                area.drawn(1.0)
+                area.pending()
+                self.rep.fact(label, (f"configure {area.configured}, on " if filled else
+                                      f"not shown (configure {area.configured}), on ")
+                              + (", ".join(area.entered) or "no output told") + f" (the outputs: {area.outputs()})")
+            finally:
+                area.close()
+
+        for index, o in enumerate(outputs[:2]):
+            native.ask(f"fullscreen-on {index}", "did fullscreen-on", 5)
+            time.sleep(2.0)
+            self.rep.fact(f"the native window full screen on output {index + 1} ({o.get('name')}, mode "
+                          f"{o.get('mode')} at {o.get('logical position')})", self.native_told())
+            if self.has_layer_shell():
+                placed(f"a layer surface given no output, the full-screen window on output {index + 1}", None)
+        if len(outputs) > 1 and self.has_layer_shell():
+            placed("a layer surface given output 2", 1)
+
+    def two_output_streams(self) -> None:
+        """(the second session, GNOME and KWin) A stream of each output by the compositor's own interface, its frame's
+        size."""
+        if self.compositor == "kwin":
+            sources: list[tuple[str, Any]] = [(f"output {i + 1}", i) for i in range(2)]
+        else:
+            state = self.bus.call(*DISPLAY_CONFIG, "GetCurrentState", timeout=10)
+            sources = [(str(m[0][0]), str(m[0][0])) for m in state[1]]
+        for name, what in sources:
+            said = self.cast_record("monitor", what, keep=True)
+            size = said.get("size")
+            self.rep.fact(f"{self.caster} monitor stream of {name}", f"{size[0]}x{size[1]}" if size else
+                          f"no frame ({said.get('error')}; {said.get('parameters')})")
+
     # ------------------------------------------------------------------ sway at a fractional scale
     def sway_scale(self) -> None:
         code, _out, err = sh(["swaymsg", "output", "HEADLESS-1", "scale", "1.5"], env=self.env)
@@ -2873,9 +4154,10 @@ class Probe:
         return "KWin" if self.compositor == "kwin" else "Mutter"
 
     def cast_session(self, sources: list[tuple[str, Any]]) -> tuple[Any, list[dict[str, Any]]]:
-        """A stream for each of *sources* - ("window", its id), ("monitor", Mutter's connector or None), ("area", (x,
-        y, width, height)) -, started by the compositor's own interface: (a handle for `cast_stop`, for each stream
-        its kind, its PipeWire node - None where none came within 10 s - and what the compositor says of it)."""
+        """A stream for each of *sources* - ("window", its id), ("monitor", Mutter's connector or KWin's output's
+        index, None for the first), ("area", (x, y, width, height)) -, started by the compositor's own interface: (a
+        handle for `cast_stop`, for each stream its kind, its PipeWire node - None where none came within 10 s - and
+        what the compositor says of it)."""
         if self.compositor == "kwin":
             return self._kwin_session(sources)
         return self._mutter_session(sources)
@@ -2895,8 +4177,9 @@ class Probe:
 
     def _kwin_session(self, sources: list[tuple[str, Any]]) -> tuple[list[int], list[dict[str, Any]]]:
         """KWin's screencast protocol on the probe's own Wayland connection: stream_window (by the window's internal
-        id), stream_output (the first output) or stream_region; each stream's node comes as its "created" event (the
-        protocol bound at version 5 at most: version 6 says the node's serial instead), "failed" says why not."""
+        id), stream_output (the output of the index given) or stream_region; each stream's node comes as its "created"
+        event (the protocol bound at version 5 at most: version 6 says the node's serial instead), "failed" says why
+        not."""
         wire = self.wire
         if wire is None:
             raise RuntimeError("no Wayland connection to KWin")
@@ -2913,12 +4196,13 @@ class Probe:
             if kind == "area" and version < 3:
                 s["parameters"] = f"no stream_region before version 3 (bound {version})"
                 continue
-            if kind == "monitor" and self.kwin_output is None:
+            index = int(what or 0) if kind == "monitor" else 0
+            if kind == "monitor" and index not in self.kwin_outputs:
                 # (bound before the stream's id is taken: a client's new ids reach the compositor in order, no gap)
-                found = wire.find("wl_output")
-                if found is None:
-                    raise RuntimeError("KWin offers no wl_output")
-                self.kwin_output = wire.bind(found[0], "wl_output", 1)
+                names = sorted(n for n, (interface, _v) in wire.globals.items() if interface == "wl_output")
+                if index >= len(names):
+                    raise RuntimeError(f"KWin offers no output {index + 1}")
+                self.kwin_outputs[index] = wire.bind(names[index], "wl_output", 1)
             sid = s["stream"] = wire.new_id()
 
             def handler(opcode: int, args: Args, s: dict[str, Any] = s) -> None:
@@ -2933,7 +4217,7 @@ class Probe:
             if kind == "window":  # stream_window(stream, window_uuid, pointer: hidden)
                 wire.send(cast, 1, u32(sid) + wstring(str(what)) + u32(1))
             elif kind == "monitor":  # stream_output(stream, output, pointer: hidden)
-                wire.send(cast, 0, u32(sid) + u32(self.kwin_output) + u32(1))
+                wire.send(cast, 0, u32(sid) + u32(self.kwin_outputs[index]) + u32(1))
             else:  # stream_region(stream, x, y, width, height, scale, pointer: hidden)
                 x, y, w, h = (int(v) for v in what)
                 wire.send(cast, 4, u32(sid) + i32(x) + i32(y) + u32(w) + u32(h) + fixed(1) + u32(1))
@@ -2953,7 +4237,6 @@ class Probe:
             pass
 
     kwin_cast: tuple[int, int] | None = None  # (the bound zkde_screencast_unstable_v1, its version)
-    kwin_output: int | None = None  # (a bound wl_output, for stream_output)
 
     def _mutter_session(self, sources: list[tuple[str, Any]]) -> tuple[str, list[dict[str, Any]]]:
         """A session of Mutter's own screen-cast interface with a stream for each of *sources* - ("window", its id),
@@ -3114,6 +4397,24 @@ class Probe:
         self.rep.fact(label, f"{w}x{h} against the output's {WIDTH}x{HEIGHT}; drawn {drawn}; the window's green "
                       f"{green[:4] if green else 'not found'}; {crop_text}; {rects}"
                       + ("; " + "; ".join(readings) if readings else ""), parameters=said.get("parameters"))
+        # what lies over the window (the X layer's windows, the layer-shell surface), read in the window's own frame
+        # at their places less the buffer's origin: the window's own green where a window stream leaves them out
+        over = []
+        layer = self.children.get("layer")
+        for name, point, colour, there in (
+                ("L (layer-shell)", SAMPLES["L"][0], YELLOW, layer is not None and layer.wait_line("ready", 0.1)),
+                ("XA", SAMPLES["XA-left"][0], RED, "x" in self.children),
+                ("XB's opaque half", SAMPLES["XB-left"][0], BLUE, "x" in self.children)):
+            if not there:
+                continue
+            if not inside(point, (win["bx"], win["by"], win["bw"], win["bh"])):
+                over.append(f"{name}: not over the window")
+                continue
+            got = pixel(img, (point[0] - win["bx"], point[1] - win["by"]))
+            over.append(f"{name}: {colour_name(got)}" + (" - in the stream" if same_colour(got, colour) else
+                                                         " - not in the stream"))
+        if over:
+            self.rep.fact(f"{label}: what lies over the window, read in its frame", "; ".join(over))
 
     def cast_layer(self, native: Child, monitor: tuple[str, Any]) -> None:
         """Whether the X layer is in each stream, read at known points with the window plain green: XB (its left half
@@ -3613,6 +4914,11 @@ class MutterPointer(Pointer):
         self.bus.call(MUTTER_RD[0], self.session, "org.gnome.Mutter.RemoteDesktop.Session", "NotifyPointerButton",
                       "(ib)", (BTN_LEFT, bool(pressed)))
 
+    def key(self, code: int, pressed: bool) -> None:
+        """The key of evdev's *code* pressed or let go (the session's virtual keyboard)."""
+        self.bus.call(MUTTER_RD[0], self.session, "org.gnome.Mutter.RemoteDesktop.Session", "NotifyKeyboardKeycode",
+                      "(ub)", (int(code), bool(pressed)))
+
     def stop(self) -> None:
         try:
             self.bus.call(MUTTER_RD[0], self.session, "org.gnome.Mutter.RemoteDesktop.Session", "Stop")
@@ -3683,6 +4989,7 @@ def run(args: argparse.Namespace) -> int:
              lambda: rep.fact("compositor still running", "yes" if probe.compositor_proc is not None
                               and probe.compositor_proc.poll() is None else
                               f"no (log: {probe.log_tail(args.compositor, 6)})"))
+        step(rep, "two outputs", probe.two_outputs)  # (last: it ends the session and starts a second one)
         return 0
     finally:
         rep.doing = "the end (the processes stopped)"
