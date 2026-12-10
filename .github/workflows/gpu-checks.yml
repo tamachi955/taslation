@@ -28,7 +28,8 @@
 # made by a run on main, its job "prepare"; a ci branch, new each time, reads main's (GitHub lets a branch read the
 # default branch's caches), saves nothing, and its prepare stops with an error when one of them is missing - unless
 # the message of the commit pushed holds "[caches]": then its prepare makes what is missing with the very steps a run
-# on main takes and keeps it in the branch's own scope, where that run's jobs find it (MAKE_CACHES). The
+# on main takes and keeps it in the branch's own scope, where that run's jobs find it (MAKE_CACHES) - all but pip's
+# downloads, made on main alone (a ci branch's jobs take main's newest by their prefix). The
 # OpenMantra pages (CC BY-NC 4.0) are downloaded from their publisher by tools/fetch_openmantra.py in each job that
 # reads them, and are never kept in a cache or an artifact. The artifacts hold numbers only: the tools' reports (which
 # hold no line of the pages, read or translated), their console output, and the summaries
@@ -252,12 +253,15 @@ jobs:
           Write-Host "found: $(($found.Keys | Where-Object { $found[$_] }) -join ', '); missing: $($missing -join ', ')"
           # What this run makes, each only when its lookup missed: on main a cache its exact key misses (the models
           # too, after setup_models.py changed); on a ci branch what the gate below would call missing (main's newest
-          # models serve there, as the jobs restore them by their prefix).
+          # models serve there, as the jobs restore them by their prefix). pip's downloads on main alone: a ci branch's
+          # jobs take main's newest by their prefix too, and a copy in each marked branch's scope (a new pyproject.toml
+          # on a ci branch) only multiplied them.
           $on = $env:MAKE_CACHES -eq 'true'
+          $main = $env:GITHUB_REF -eq 'refs/heads/main'
           $models = -not $found['models']
-          if ($env:GITHUB_REF -eq 'refs/heads/main') { $models = $env:MODELS_EXACT -ne 'true' }
+          if ($main) { $models = $env:MODELS_EXACT -ne 'true' }
           $make = [ordered]@{ engine = $on -and -not $found['engine']; translator = $on -and -not $found['translator']
-                              models = $on -and $models; pip = $on -and -not $found['pip'] }
+                              models = $on -and $models; pip = $on -and $main -and -not $found['pip'] }
           $any = [bool]($make.Values -contains $true)
           $outputs = [ordered]@{}
           foreach ($key in $make.Keys) { $outputs["make_$key"] = $make[$key] }

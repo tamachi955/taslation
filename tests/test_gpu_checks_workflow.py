@@ -568,6 +568,12 @@ def test_the_caches_marker_makes_on_a_ci_branch_what_is_missing_and_nothing_else
     # everything there: nothing made, nothing installed for it
     code, _, out = _run_step("prepare", "The caches a run on main makes", {**found, **marked}, tmp_path)
     assert code == 0 and out["make_any"] == "false" and out["pip_restore"] == "false"
+    # pip's downloads never in a ci branch's scope (a new pyproject.toml there): its jobs take main's newest by prefix
+    code, _, out = _run_step("prepare", "The caches a run on main makes", {**found, **marked, "PIP": "false"}, tmp_path)
+    assert code == 0 and out["make_pip"] == "false" and out["make_any"] == "false"
+    code, _, out = _run_step("prepare", "The caches a run on main makes",
+                             {**found, **marked, "GITHUB_REF": "refs/heads/main", "PIP": "false"}, tmp_path)
+    assert code == 0 and out["make_pip"] == "true" and out["make_any"] == "true"
     # main makes the models again when its exact key misses
     code, _, out = _run_step("prepare", "The caches a run on main makes",
                              {**found, **marked, "GITHUB_REF": "refs/heads/main", "MODELS_EXACT": "false"}, tmp_path)
