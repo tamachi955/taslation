@@ -59,11 +59,20 @@ La mise à jour de TASlation 1.x vers 2.0.0 ou une version ultérieure ne peut p
 
 Double-cliquez sur `uninstall.cmd`, puis supprimez le dossier quand c'est terminé.
 
+### Linux et macOS (expérimental)
+
+TASlation pour Linux et macOS est expérimental : il a été compilé et testé uniquement sur les machines hébergées de GitHub et n'a encore jamais tourné sur un vrai Mac ni sur un vrai PC sous Linux.
+
+1. Téléchargez le ZIP, extrayez-en tout le contenu, placez-vous dans ce dossier dans un terminal et lancez `bash install.sh` (il ne parle qu'anglais, n'installe rien dans le système et indique comment obtenir ce qui manque).
+2. Sous Linux, lancez « TASlation » depuis le menu des applications ou avec `./TASlation.sh` (il faut une session X11). Sous macOS, double-cliquez sur `TASlation.command` après avoir donné au programme que l'installateur nomme à la fin les deux autorisations qu'il y nomme (enregistrement de l'écran et accessibilité). Sur un Mac, les touches sur la page sont ⌃⌥ avec une lettre (⌃⌥S affiche ou masque la traduction).
+
+Mettez à jour avec Aide → « Rechercher des mises à jour... » ou avec `./update.sh`. Ce qui diffère par ailleurs, et ce qui n'a pas été vérifié, se trouve dans [docs/INSTALL.md](../INSTALL.md).
+
 ## Configuration requise
 
 | Élément | Ce qu'il faut |
 |---|---|
-| Système d'exploitation | Windows 10 (version 1903 ou ultérieure) / 11 (64 bits) |
+| Système d'exploitation | Windows 10 (version 1903 ou ultérieure) / 11 (64 bits). Expérimental : Linux (x86-64, une session X11) et macOS 14 ou ultérieur (Apple silicon) |
 | GPU | Un GPU NVIDIA (6 Go de mémoire) recommandé. Fonctionne aussi avec 4 Go, et sans GPU |
 | Pilote graphique | Avec un GPU NVIDIA, le pilote NVIDIA le plus récent (vérifié avec le 621.47 de décembre 2026). Avec un pilote plus ancien, la traduction tourne sur le processeur jusqu'à la mise à jour du pilote |
 | Écran | 1920×1080 ou plus recommandé. Un écran plus petit ou en 16:10 convient aussi ; là où il y a peu de place à côté de la page, les volets se rétrécissent |

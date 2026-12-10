@@ -2,6 +2,8 @@
 
 English: [INSTALL.md](INSTALL.md)
 
+「動作環境」から「アンインストール」までは Windows のことです。Linux と macOS の TASlation は試験的なもので、それぞれこのページの最後に節があります（「Linux（試験的）」「macOS（試験的）」）。
+
 ## 動作環境
 
 * Windows 10（バージョン 1903 以降）/ 11（64 ビット）。ビューアのウィンドウの取り込みに、Windows 10 では 1903 以降が要ります
@@ -226,3 +228,115 @@ TASlation 1.x は Ollama を通して翻訳していました。2.0.0 は自前�
 TASlation が動かしたままにした翻訳プログラムは止めます（まだ使っている TASlation があるときは止めません）。Python は残します（インストーラーが入れたときは、消し方を最後の数行に表示します）。pip のダウンロードキャッシュも残ります。
 Ollama とそのモデルを `uninstall.cmd` が消すことはありません。TASlation 1.x のころのものが残っているパソコンでは、何が残っているかと消し方を最後の数行に表示します。
 2.0.0 のインストールを一度も通していない 1.x のインストールでは、1.x が設定した環境変数を、その値のままなら消します。また、1.x のインストーラーが Windows と一緒に起動しないようにした Ollama は、また Windows と一緒に起動するようにします。最後にフォルダーを削除してください。
+
+## Linux（試験的）
+
+Linux の TASlation は試験的なものです。GitHub のホスト型マシン（x86-64 の Ubuntu。テスト専用の X サーバー、ウィンドウマネージャーの openbox、コンポジットマネージャーの picom）でだけビルドしてテストしたもので、実際の Linux のパソコンではまだ動かしていません。
+確かめていないのは、ほかのデスクトップ（GNOME、KDE Plasma、Xfce など。メニューの項目とそのアイコン、メッセージのボックス、端末プログラムごとの更新の実行、パネルでウィンドウの代わりになる項目）、実際のビューア、
+Linux での NVIDIA の GPU（自動チェックでは CUDA 版をダウンロードしません）、実際の AMD や Intel の GPU での Vulkan 版です。Linux での速さは測っていません。install.sh と update.sh の表示は英語だけです。
+
+### Linux で要るもの
+
+* 64 ビットの x86 のプロセッサー（x86-64）。install.sh は 64 ビットの Arm のプロセッサー（aarch64）でも先に進み、翻訳プログラムにはその CPU 版と Vulkan 版がありますが、GitHub のマシンも含めて、どこでも試していません。
+* ウィンドウには X11（Xorg）のデスクトップセッション。Wayland では、あるプログラムがほかのプログラムのウィンドウを追えないので、ウィンドウは起動せず、そう表示します（Wayland のセッションの XWayland でも同じです）。X11 のセッションでログインしてください。
+  ウィンドウのないコマンド（`taslation translate IMAGE`、`taslation doctor`）は、どのセッションでも動きます。
+* そのセッションのコンポジットマネージャー。ないと透ける層の透明な部分が黒くなるので、TASlation は層を始めません。たいていのデスクトップにはあります。ウィンドウマネージャーだけの環境では、picom がその1つです。動いているかどうかは install.sh が表示します。
+* ディストリビューションの Python 3.11 以降（venv と tkinter 付き）。install.sh は python3.13、python3.12、python3.11、python3、python のうち、最初に見つかった 3.11 以降のものを使います。ほかのものは `PYTHON=/path/to/python3 bash install.sh` で指定できます。
+* TASlation と翻訳プログラムが読み込むシステムのライブラリ。libgomp、OpenSSL 3、libGL、GLib、fontconfig と X のライブラリ（libX11、libXext、libXcomposite、libXdamage、libXrandr、libXRes）。Vulkan 版では、Vulkan のローダーと、その GPU 用の Mesa の Vulkan ドライバーも要ります。
+* 訳を保存するには、デスクトップのキーリング（Secret Service。GNOME Keyring、KDE Wallet、KeePassXC）が動いていて、ロックが解除されていること。ないときは、本の文字を含むものを何も保存しません。そのセッションの訳はメモリーにだけあり、閉じると消えます。そのことを1回表示し、何が要るかは `taslation doctor` が表示します。
+* GPU は無くてもかまいません。`nvidia-smi` が答える NVIDIA の GPU では、PyTorch の GPU 版（cu126。演算能力 10.0 以上の GPU では cu130。download.pytorch.org から）と、翻訳プログラムの CUDA 版（x86-64 のみ）を入れます。
+  PyTorch の GPU 版には NVIDIA のドライバー 525.60.13 以降（cu130 では 580 以降）が要り、それより古いドライバーでは install.sh は CPU 版を入れます。翻訳プログラムの CUDA 版は CUDA 13 のもので 580 以降が要り、それより古いドライバーでは翻訳は CPU で動きます（最後の確認でそう表示します）。
+  AMD の GPU（amdgpu ドライバー）、Intel の GPU（i915 か xe のドライバー）、独自のドライバーのあるほかのメーカーの GPU では、翻訳プログラムは Vulkan 版で、ページの読み取りは CPU です（Intel と AMD の GPU 向けの試験的な PyTorch は Windows だけです）。それ以外は CPU 版です。
+* ディスクとメモリーの使用量は Linux では測っていません。モデルは Windows と同じです。
+
+### Linux でのインストール
+
+1. ZIP をダウンロードして（GitHub の「Code」→「Download ZIP」）、すべて展開します。インストール後はフォルダーを移動しないでください。
+2. 端末でそのフォルダーに移り、`bash install.sh` を実行します。自分のユーザーで実行してください。root では実行しません。
+3. 最初にシステムを調べて、見つけたものを表示します。ディストリビューション、Python、セッション、GPU、選んだ版とその理由、システムのライブラリです。システムには何もインストールせず、sudo も実行しません。
+   足りないものがあれば、そのディストリビューションのコマンド（apt、dnf、pacman。たとえば `sudo apt-get install libxres1`）を表示して先に進みます。そのコマンドを自分で実行してから、install.sh をもう一度実行してください。Python 3.11 以降がないときは、入れるためのコマンドを表示して止まります。
+4. そのあとは、Windows と同じ手順で、フォルダーの中に入れます。プログラムのファイル（`.venv`。PyTorch、続いて TASlation のパッケージ）。読み取りのモデルとフォント（ライセンスについて同じ質問をします。
+   OCR モデルの CC BY-NC-SA 4.0、2つのページ用モデルの条件（PyTorch が使える NVIDIA の GPU があるときだけ Enter で入れます）、PLaMo Community License で、どれもコンソールで尋ね、同意がなければ何もダウンロードしません）。
+   このパソコンに合う版の翻訳プログラム（Windows と同じく `engine-pin.json` で確かめます）。答えた言語の翻訳モデル（Enter で表示された言語。最初は英語）。TASlation の起動時に新しいバージョンを確認するかどうかの質問（Enter で「いいえ」）。
+   そして、フォルダーの外に、デスクトップのアプリケーションメニューの項目「TASlation」（`~/.local/share/applications/taslation.desktop`。アイコンは自分のアイコンテーマに置きます）。
+5. 最後の確認（`taslation doctor`）で終わり、TASlation の起動、更新、削除のしかたを表示します。最後の行に、インストールできたか、何がまだ足りないかを表示します。
+
+オプションは `--language NAME`（翻訳先の言語）、`--no-models`（モデル、フォント、翻訳モデルをダウンロードしません。翻訳プログラムは入れます）、`--no-shortcut`（メニューの項目を作りません）、`--help` です。
+ライセンスへの同意はコンソールでだけ答えられます。コンソールなしで実行すると、install.sh はモデルのところで止まります。インストール済みのフォルダーでもう一度実行すると、あるものの続きから進め、何も変えなかったときはそう表示します。
+
+### Linux での起動、更新、削除
+
+デスクトップのアプリケーションメニューの「TASlation」から起動します（フォルダーの `TASlation.sh` を端末なしで実行します。プログラムのファイルがないときや X11 のセッションでないときは、デスクトップのボックスでそう表示します。zenity、kdialog、xmessage のうち最初に見つかったものです）。
+または、端末でフォルダーに移って `./TASlation.sh` を実行します。ウィンドウの使い方は Windows と同じです（docs/MANUAL.ja.md）。違うところは docs/MANUAL.ja.md の「Linux と macOS（試験的）」にあります。
+
+更新は「ヘルプ」>「更新を確認...」です。「今すぐ更新」で、端末のウィンドウで `update.sh` が動きます（`$TERMINAL`、なければ最初に見つかった端末プログラム。x-terminal-emulator、gnome-terminal、konsole、xterm など）。
+端末プログラムが見つからないときは、新しい版をダウンロードしてフォルダーの上に展開し、install.sh をもう一度実行するよう、ウィンドウに表示します。または、端末でフォルダーに移って `./update.sh` を実行します。
+GitHub で最新版を探すかどうかを尋ね、探さないときは自分でダウンロードした ZIP かフォルダーを尋ねます（オプションは `./update.sh --help` で表示します）。
+Windows と同じく、置き換えるファイルを `.previous` に残し、`taslation.toml`、`.venv`、`models`、`engine`、データフォルダーはそのままにして、そのあと install.sh を実行します。`./update.sh --back` で、最後の更新の前のバージョンに戻ります。
+
+アンインストーラーはありません。install.sh の最後の数行に、それぞれの場所を表示します。次の順に削除します。
+
+1. デスクトップのメニューの項目とそのアイコン。install.sh の最後の数行にあるコマンド（`taslation.osys.start_entries remove`）で消します。
+2. フォルダー。プログラムのファイル、翻訳プログラム、モデルが入っています（`TASLATION_MODELS_DIR` を設定したときは、そのフォルダーも）。
+3. データフォルダー `~/.taslation`。設定、訳、シリーズ設定、ログが入っています。
+4. 保存したファイルの鍵。デスクトップのキーリングにあり（「TASlation: the key of its saved translations」）、キーリングのプログラムで消します。
+
+## macOS（試験的）
+
+macOS の TASlation は試験的なものです。GitHub のホスト型の Mac（Apple シリコン）でだけビルドしてテストしたもので、実際の Mac ではまだ動かしていません。
+確かめていないのは、2つの許可の一覧と macOS 自身の問い合わせにどのプログラムの名前が出るか、`TASlation.command` と署名のない TASlation.app を Gatekeeper がどう扱うか、Retina の画面、Dock とメニューバー、フルスクリーンのビューア、実際のビューア、
+そして GPU です。翻訳プログラムの Metal 版はホスト型の Mac の仮想 GPU で起動しますが、そこでは PyTorch の MPS が使えないので、Metal と MPS での速さも結果も見ていません。macOS での速さは測っていません。install.sh と update.sh の表示は英語だけです。
+
+### macOS で要るもの
+
+* Apple シリコンの Mac（M1 以降）。Intel のプロセッサーの Mac では止まります。PyTorch はバージョン 2.3 から、その Mac 向けの版を出していません。
+* macOS 14 Sonoma 以降。
+* Apple シリコン向けの Python 3.11 以降（tkinter 付き。TASlation は 3.13 でテストしています）。macOS 自身の `/usr/bin/python3` は使いません。
+  おすすめは python.org の macOS 用インストーラーで、tkinter も入ります。そのあと「/Applications/Python 3.13」の「Install Certificates.command」を一度ダブルクリックします（証明書がないと何もダウンロードできず、install.sh は止まります）。
+  すでに Homebrew を使っているなら `brew install python@3.13 python-tk@3.13` です。あとの `brew upgrade` がその Python を入れ替えることがあり、そのときは install.sh をもう一度実行します。
+* Rosetta 2 で動いていない端末（「Rosetta を使用して開く」の外し方は install.sh が表示します）。
+* TASlation が動くプログラムへの、「プライバシーとセキュリティ」の2つの許可（下記）。
+* 訳を保存するには、ロックが解除されたログインキーチェーン。ないときは、本の文字を含むものを何も保存しません。そのセッションの訳はメモリーにだけあり、閉じると消えます。そのことを1回表示し、何が要るかは `taslation doctor` が表示します。
+* GPU は Mac 自身のものです。Apple シリコン向けの翻訳プログラムは Metal を通してその GPU で翻訳し、PyTorch は起動時の確認が通れば MPS を通して OCR の読み手をその GPU で動かします（どちらも試験的で、上のとおり確かめていません）。ディスクとメモリーの使用量は macOS では測っていません。
+
+### macOS でのインストール
+
+1. ZIP をダウンロードして（GitHub の「Code」→「Download ZIP」）展開します。インストール後はフォルダーを移動しないでください。
+2. ターミナル（または使っている端末プログラム）でそのフォルダーに移り、`bash install.sh` を実行します。
+3. 最初に Mac を調べます。Apple シリコン、macOS のバージョン、Rosetta 2 で動いていない端末、Python、その証明書と tkinter です。足りないものがあれば、何をどこで手に入れるかを表示して止まります（tkinter がないときは、そう表示して先に進みます）。
+   システムには何もインストールせず、sudo も Homebrew のコマンドも実行せず、システムのダイアログも出しません。
+4. そのあとは、上の Linux と同じ手順で、フォルダーの中に入れます。プログラムのファイル（PyPI の PyTorch。Apple シリコン向けの1つの版です。続いて TASlation のパッケージ）、ライセンスについて同じ質問をする読み取りのモデルとフォント（Mac では、2つのページ用モデルを Enter では入れません）、
+   Apple シリコン向けの翻訳プログラム（`engine-pin.json` で確かめ、展開したファイルだけから macOS の検疫の印を外します）、翻訳モデル、新しいバージョンについての質問、
+   そしてフォルダーの中の TASlation.app（試験的）です。
+5. 最後の確認（`taslation doctor`）のあと、2つの許可とそれを与えるプログラムを示し、TASlation の起動、更新、削除のしかたを表示します。
+
+オプションは上の Linux と同じです（`--no-shortcut` では TASlation.app を作りません）。
+
+### macOS の 2 つの許可
+
+TASlation のウィンドウは、ビューアのページを画面から読み、ページをめくるキーを先に受け取ります。macOS では、そのために「システム設定」>「プライバシーとセキュリティ」（Privacy & Security）の2つの許可を、TASlation が動くプログラムに与えます。
+
+* 「画面収録とシステムオーディオ録音」（Screen & System Audio Recording。macOS 14 では「画面収録」）
+* 「アクセシビリティ」（Accessibility）
+
+端末から起動するときは、そのプログラムは端末です（install.sh が名前を表示します）。`TASlation.command` をダブルクリックして起動するときはターミナル、TASlation.app から起動するときは Python です（install.sh がその Python.app の場所を表示します）。
+2つの一覧でそのプログラムをオンにして（一覧にないときは、一覧の下の + ボタンで加えます）、そのプログラムを終了してから開き直します。許可は、プログラムの次の起動から効きます。
+install.sh も TASlation も、設定を開いたり許可を求めたりはしません。まだ足りないものは、`taslation doctor` と、起動するときのウィンドウが表示します。
+
+### macOS での起動、更新、削除
+
+フォルダーの `TASlation.command` をダブルクリックします。Finder がそれをターミナルで開き、TASlation はそのウィンドウの中で動きます。TASlation を使っているあいだは、そのウィンドウを開いたままにしてください（閉じると TASlation も終わります）。
+ブラウザでダウンロードしたものには macOS の検疫の印が付いていて、最初の起動の前に macOS が1回尋ねます。macOS 15 以降では「システム設定」>「プライバシーとセキュリティ」で許可し（「このまま開く」）、macOS 14 ではファイルを control キーを押しながらクリックして「開く」を選びます。
+または、端末でフォルダーに移って `.venv/bin/taslation gui` を実行します。
+フォルダーの TASlation.app（試験的。実際の Mac ではまだ試していません）は、端末なしで起動します。何も出ないときは `TASlation.command` から起動すると、足りないものをそのウィンドウに表示します。
+ウィンドウの使い方は Windows と同じですが（docs/MANUAL.ja.md）、ページ上のキーが違います（⌃⌥ と文字のキー）。docs/MANUAL.ja.md の「Linux と macOS（試験的）」にあります。
+
+更新は「ヘルプ」>「更新を確認...」です。「今すぐ更新」で、ターミナルのウィンドウで更新が動きます。または、Linux と同じく、端末でフォルダーに移って `./update.sh` を実行します。`./update.sh --back` で、最後の更新の前のバージョンに戻ります。
+
+アンインストーラーはありません。install.sh の最後の数行に、それぞれの場所を表示します。次のものを削除します。
+
+1. フォルダー。プログラムのファイル、翻訳プログラム、モデルが入っています（`TASLATION_MODELS_DIR` を設定したときは、そのフォルダーも）。フォルダーの外に移した TASlation.app も。
+2. データフォルダー `~/.taslation`。設定、訳、シリーズ設定、ログが入っています。
+3. 保存したファイルの鍵。ログインキーチェーンにあります。「キーチェーンアクセス」の項目「TASlation saved-files key」を消すか、端末で `security delete-generic-password -s "TASlation saved-files key"` を、その項目が見つからないと表示されるまで繰り返します。
+4. 2つの許可。ほかに必要なものがなければ、それぞれの一覧でそのプログラムを選び、− ボタンを押します。
+5. ディスクを空けたいときは、`~/Library/Caches/pip` にある pip のダウンロード。

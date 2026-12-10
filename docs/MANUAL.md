@@ -5,6 +5,7 @@
 This is a translation. The Japanese text, [MANUAL.ja.md](MANUAL.ja.md), is the original, and it prevails where the two differ.
 
 Everyday use is explained in the app, under "Help > How to use...". This manual gathers the detailed explanations: the settings, the command line and so on.
+It describes TASlation on Windows; on Linux and macOS (experimental), what differs is in "On Linux and macOS (experimental)".
 
 TASlation does real-time translation: you read the book in its viewer as it is, and each page you turn there is lettered in your language over the viewer's window.
 There is no account to make and no limit on the pages it translates. Nothing of your books leaves this computer: the pages are read and translated on it
@@ -620,7 +621,7 @@ Everything TASlation keeps is listed in "Help > How to use..." under "Your data"
 The model never writes notes about the story to keep (note files that an old version wrote in
 `~/.taslation/series` are left as they are, unread; delete them if you do not need them).
 
-The cache, page-information and series-sheet files (with the copies kept beside them, and an old version's note files) are saved protected with Windows' own data protection (DPAPI),
+On Windows, the cache, page-information and series-sheet files (with the copies kept beside them, and an old version's note files) are saved protected with Windows' own data protection (DPAPI),
 and only your Windows user on this computer can open them. There is no passphrase. Copied to another computer, or opened by another Windows user, they cannot be read.
 But a program running as your Windows user can open them, as TASlation does. The file names still end in `.json`, but what is inside is no longer JSON,
 so a text editor shows no translations. To see what they hold, use `taslation cache list`, `taslation review` and `taslation glossary show`.
@@ -998,6 +999,8 @@ TASlation has a few keys of its own, listed and changed in "Tools > Shortcut key
 | "Region editor: save and go to the previous region" ("Previous") | Alt+↑ | in the region editor |
 | "Region editor: save and go to the next region" ("Next") | Alt+↓ | in the region editor |
 
+On a Mac the keys on the page are others (⌃⌥ with a letter): "On Linux and macOS (experimental)".
+
 A key on the page is TASlation's only while the viewer is the window in front and not minimised (and, in a browser, shows the book's tab); while another program or a dialog of TASlation's is in front, it is the viewer's or that window's like every other key.
 It is taken with exactly its modifiers: Shift+Insert and Ctrl+Insert stay the viewer's while Insert is TASlation's, and Shift+F2 is not F2.
 The keys on the page at first are among those the browsers leave alone: the F2 family, and Insert and Delete alone (the browsers use F1, F3, F5, F6, F7, F10, F11 and F12 themselves).
@@ -1186,6 +1189,33 @@ It is plain text between two lines of three backquotes, in sections with English
 Under it, "File" has "Copy a report of the chosen regions" (those first and in full) and "Copy a report with this region's text", greyed until regions are chosen while editing (the second, until one alone is).
 In the region editor, "Copy a report of this region" does it for its region; check "With this region's text" first to add that region's Japanese and translation. No other region's text goes in, and never a title.
 
+## On Linux and macOS (experimental)
+
+TASlation for Linux and macOS is experimental: built and tested on GitHub's hosted machines only, it has not yet been run on a real Mac or a real Linux PC.
+docs/INSTALL.md ("Linux (experimental)", "macOS (experimental)") says how to install it, what it needs and what has not been verified.
+The window, the panes, the menus, editing and the settings are as this manual describes them for Windows. This is what differs:
+
+* **Starting and quitting.** On Linux, "TASlation" in the desktop's applications menu, or `./TASlation.sh` in the folder. The window needs an X11 session with a compositing manager; under Wayland it does not start, and says so.
+  On macOS, `TASlation.command` in the folder (TASlation runs in its Terminal window, and closing that window quits TASlation), or TASlation.app (experimental). "File > Quit" quits TASlation on both.
+* **Reading the viewer.** On Linux the viewer's window is read through the X server; on macOS through ScreenCaptureKit, which needs the permission "Screen & System Audio Recording" ("Screen Recording" on macOS 14), and the keys on the page and the look at the window in front need "Accessibility".
+  macOS gives both to the program TASlation runs in (docs/INSTALL.md, "The two permissions of macOS"); until it has them, the window says which one lacks.
+* **The way to the menu**, which is the taskbar button on Windows ("The side panes"): on macOS, a click on TASlation's icon in the Dock; on Linux, the entry "TASlation" in the desktop's panel or window list, which stands for TASlation's window and is kept minimised (its "Close" quits TASlation).
+  Where the window manager does not keep that entry minimised, the key of "Open the menu" is the only way, and the note of the left pane with no room beside the page says to make the viewer's window wider.
+* **Keys.** On Linux, as on Windows. On a Mac, which has no Insert key, whose F keys are the brightness and the sound unless Fn is held, and where Command is every program's own, the keys on the page are Control and Option with a letter:
+  "Translate" ⌃⌥T, "Show translation" ⌃⌥S, "Open the menu" ⌃⌥M, "Add a place to translate" ⌃⌥A, "Drop the chosen regions" ⌃⌥D, "Undo" ⌃⌥Z and "Redo" ⌃⌥⇧Z, in the places the table of "Keys" gives.
+  "Tools > Shortcut keys..." changes them; a key on the page there is a letter with ⌃⌥, with ⇧ or without. VoiceOver, while it is on, and a program that took the same combination for itself have it first. The dialogs' keys are as in "Keys", with the Control key (⌃), named with a Mac's symbols.
+* **Saved files.** In place of Windows' data protection, the saved files are sealed with AES-256-GCM under a key the system keeps for your user: on Linux in the desktop's keyring (the Secret Service: GNOME Keyring, KDE Wallet, KeePassXC), on macOS in the login keychain.
+  As on Windows, there is no passphrase, a program running as your user can open them, and copied to another computer they cannot be read; the key deleted from the keyring or keychain, they can no longer be opened.
+  Where no keyring or keychain answers (none running, or a locked one), TASlation saves nothing with text of a book: the session's translations stay in memory and are gone when it closes, and the files saved before stay as they are. The window says so once, and `taslation doctor` prints `Saved files: CANNOT BE PROTECTED here` with what is needed.
+  A file saved on one system opens there only: translations move between computers, and between Windows, Linux and macOS, with the encrypted export ("The translation cache and backups").
+* **Files and folders.** The data folder is `~/.taslation` on every system (the log is `log.txt` in it). The program is `.venv/bin/taslation` in the folder, and the translation program `llama-server` in `engine`.
+  "Delete" in "File > Translation bookshelf..." moves the files to the trash (the desktop's trash on Linux, the Trash on macOS).
+* **Colours.** "As the system is set" (in place of "As Windows is set") follows macOS's light or dark appearance, and on Linux the desktop's (the colour scheme of the desktop portal, the GTK theme and settings, or KDE's colours); where none can be read, the choice is "Light" or "Dark".
+* **The GPU.** On Linux, an NVIDIA GPU is used as on Windows ("What runs on the GPU"); with another GPU, translation runs on it through the Vulkan build and the pages are read on the processor.
+  On a Mac the GPU uses the Mac's memory, counted at the start as the smaller of what Metal gives as its working set and two thirds of the memory; translation runs on it through Metal, and the OCR readers through PyTorch's MPS where its check at the start allows it.
+* **Updating.** "Update now" runs `update.sh` in a terminal window; `./update.sh` and `./update.sh --back` in the folder do it by hand (docs/INSTALL.md).
+* **Checking that it works offline.** The commands below are run in a terminal in the folder as `.venv/bin/taslation doctor` and `.venv/bin/taslation audit tests/fixtures/sample_page.png --translator echo`.
+
 ## Checking for yourself that it works offline
 
 What the guard covers is TASlation's own process: the one the Start menu starts (`taslation gui`) and every `taslation` command. Before anything heavy is loaded, it makes every connection and every name lookup fail
@@ -1273,4 +1303,4 @@ with Pillow alone and kept in `taslation/ui/assets/`. Run it again if you change
 * Page fingerprints stand up to differences in window size and viewer background,
   but not to switching between single-page and two-page display (a spread is split into two pages, so pages translated as spreads are recognised in single-page display too,
   but not the other way round).
-* Capture is Windows only. On other operating systems, the `translate` command processes image files.
+* Capture works on Windows, and as an experiment on Linux in an X11 session and on macOS ("On Linux and macOS (experimental)"). Elsewhere, under Wayland included, the `translate` command processes image files.

@@ -59,11 +59,20 @@ Ein Update von TASlation 1.x auf 2.0.0 oder neuer lässt sich nicht rückgängig
 
 Doppelklicken Sie auf `uninstall.cmd` und löschen Sie den Ordner, wenn es fertig ist.
 
+### Linux und macOS (experimentell)
+
+TASlation für Linux und macOS ist experimentell: Es wurde nur auf den gehosteten Maschinen von GitHub gebaut und getestet und lief noch auf keinem echten Mac und keinem echten Linux-PC.
+
+1. Laden Sie das ZIP herunter, entpacken Sie alles, wechseln Sie in einem Terminal in diesen Ordner und führen Sie `bash install.sh` aus (es spricht nur Englisch, installiert nichts ins System und sagt, wie Sie bekommen, was fehlt).
+2. Unter Linux starten Sie „TASlation“ aus dem Anwendungsmenü oder mit `./TASlation.sh` (es braucht eine X11-Sitzung). Unter macOS doppelklicken Sie auf `TASlation.command`, nachdem Sie dem Programm, das das Installationsprogramm am Ende nennt, die beiden dort genannten Berechtigungen gegeben haben (Bildschirmaufnahme und Bedienungshilfen). Auf einem Mac sind die Tasten auf der Seite ⌃⌥ mit einem Buchstaben (⌃⌥S blendet die Übersetzung ein oder aus).
+
+Aktualisieren Sie mit Hilfe → „Nach Updates suchen...“ oder `./update.sh`. Was sich sonst unterscheidet und was nicht geprüft wurde, steht in [docs/INSTALL.md](../INSTALL.md).
+
 ## Systemanforderungen
 
 | Punkt | Was nötig ist |
 |---|---|
-| Betriebssystem | Windows 10 (Version 1903 oder neuer) / 11 (64 Bit) |
+| Betriebssystem | Windows 10 (Version 1903 oder neuer) / 11 (64 Bit). Experimentell: Linux (x86-64, eine X11-Sitzung) und macOS 14 oder neuer (Apple Silicon) |
 | GPU | Eine NVIDIA-GPU (6 GB Speicher) empfohlen. Läuft auch mit 4 GB und ohne GPU |
 | Grafiktreiber | Mit einer NVIDIA-GPU der aktuelle NVIDIA-Treiber (geprüft mit 621.47 vom Dezember 2026). Mit einem älteren Treiber läuft die Übersetzung auf dem Prozessor, bis der Treiber aktualisiert ist |
 | Bildschirm | 1920×1080 oder größer empfohlen. Ein kleinerer Bildschirm oder einer im Format 16:10 geht auch; wo neben der Seite wenig Platz ist, werden die Bereiche schmaler |

@@ -3,6 +3,23 @@
 What changed for someone who uses TASlation, newest first. The version is under Help → "About TASlation", and
 `update.cmd` shows it before it updates.
 
+## 2.6.0 - 2026-12-10
+
+- TASlation for Linux and macOS, experimental: built and tested on GitHub's hosted machines only, it has not yet
+  been run on a real Mac or a real Linux PC. On Linux it needs an x86-64 processor and an X11 session; on macOS, a
+  Mac with Apple silicon and macOS 14 or newer. It is installed with `bash install.sh` in a terminal in the
+  unpacked folder (in English only; it installs nothing into the system and never runs sudo) and updated with
+  Help → "Check for updates..." or `./update.sh`. What it needs, what differs from Windows and what has not been
+  verified are in docs/INSTALL.md ("Linux (experimental)", "macOS (experimental)") and docs/MANUAL.md ("On Linux
+  and macOS (experimental)").
+- When Windows' data protection refuses to protect the saved translations, the status line now says that
+  TASlation saves them protected or not at all and keeps them in memory until a save works. Before, it asked to
+  free disk space or close what holds the file, which does not help there.
+- `taslation translate --book ...` and `taslation read` print a warning with the reason when the book's
+  translations could not be saved. Before, the command line said nothing of it.
+- `taslation windows` says in one line why the windows could not be listed, where it showed Python's error
+  report before.
+
 ## 2.5.6 - 2026-12-10
 
 - When TASlation stops its translation program, it no longer can end an unrelated program that Windows gave
