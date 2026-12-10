@@ -3,7 +3,8 @@
 protected, the start's conversion (counts, a file that fails left as it was), a file this user cannot open here set
 aside and never written over, no plain temporary file, no plain file where there is no DPAPI, the encrypted export and
 an export of TASlation 0.1.0, recognising books by their protected caches, and the commands. Real DPAPI, temporary
-state folders only."""
+state folders only. What the stores do with a protected file whatever its format (`backend`) runs in the key format of
+the other systems too, on every system (`keyed`: the keys in the memory stand-in of the secret store)."""
 from __future__ import annotations
 
 import io
@@ -19,14 +20,15 @@ import pytest
 from conftest import FIXTURES, requires_ocr
 
 from taslation import atomic, cli, names, netguard, protect
+from taslation.osys import keystore
 from taslation.annotations import AnnotationStore, GlossaryStore
 from taslation.cache import BookCache, CachedBubble, CachedPage, CacheStore, stored_book
 from taslation.cli import main
 from taslation.messages import Message
 
-# (the other systems' format, a key the secret store keeps: tests/test_protect_keyed.py)
-pytestmark = pytest.mark.skipif(sys.platform != "win32" or not protect.available(),
-                                reason="Windows only: Windows data protection (DPAPI), the saved files' Windows format")
+# (the other systems' format, a key the secret store keeps, on its own: tests/test_osys.py)
+DPAPI = "Windows only: Windows data protection (DPAPI), the saved files' Windows format"
+dpapi = pytest.mark.skipif(sys.platform != "win32" or not protect.available(), reason=DPAPI)
 
 BOOK = "秘密の港 Pebble Harbor 1"
 SERIES = "秘密の港 Pebble Harbor"
@@ -75,9 +77,14 @@ def _secrets_absent(data: bytes, *secrets: str) -> None:
 
 def _sealed_elsewhere(data: bytes, monkeypatch) -> bytes:
     """*data* protected as by another Windows user or another computer: under another entropy, which this user's
-    DPAPI refuses as it refuses another user's key (ERROR_INVALID_DATA)."""
+    DPAPI refuses as it refuses another user's key (ERROR_INVALID_DATA); in the key format, with a key this user's
+    store does not keep."""
     with monkeypatch.context() as m:
-        m.setattr(protect, "ENTROPY", b"another user's key")
+        if protect.keyed():
+            other = bytes(range(keystore.KEY_BYTES))
+            m.setattr(keystore, "sealing_key", lambda: (keystore.key_id(other), other))
+        else:
+            m.setattr(protect, "ENTROPY", b"another user's key")
         return protect.seal(data)
 
 
@@ -88,7 +95,20 @@ def state(tmp_path) -> Path:
     return folder
 
 
+@pytest.fixture(params=["dpapi", "keyed"])
+def backend(request) -> str:
+    """The format a test of what the stores do runs in, once each: Windows DPAPI (on Windows, where it works) and the
+    key format of the other systems (`keyed`), on every system."""
+    if request.param == "dpapi":
+        if sys.platform != "win32" or not protect.available():
+            pytest.skip(DPAPI)
+    else:
+        request.getfixturevalue("keyed")
+    return request.param
+
+
 # ------------------------------------------------------------------ the format
+@dpapi
 def test_seal_and_open_round_trip_and_the_format():
     payload = json.dumps({"book": BOOK, "pages": [{"text": LINES[0]}]}, ensure_ascii=False).encode("utf-8")
     sealed = protect.seal(payload)
@@ -105,6 +125,7 @@ def test_seal_and_open_round_trip_and_the_format():
         protect.open_(payload)
 
 
+@dpapi
 def test_a_changed_byte_another_key_or_a_newer_version_cannot_be_opened(monkeypatch):
     sealed = protect.seal(b'{"schema": 1}')
     middle = len(sealed) - 30
@@ -124,6 +145,7 @@ def test_a_changed_byte_another_key_or_a_newer_version_cannot_be_opened(monkeypa
         protect.open_(b"TASLATION-PROTECTED-2\n" + sealed.split(b"\n", 1)[1])
 
 
+@dpapi
 def test_where_there_is_no_dpapi_nothing_is_written_in_plain_text(state, monkeypatch, capsys):
     store = CacheStore(state / "cache")
     sealed = protect.seal(b'{"schema": 1}')
@@ -142,7 +164,7 @@ def test_where_there_is_no_dpapi_nothing_is_written_in_plain_text(state, monkeyp
 
 
 # ------------------------------------------------------------------ the stores
-def test_saved_caches_annotations_and_sheets_hold_nothing_readable(state):
+def test_saved_caches_annotations_and_sheets_hold_nothing_readable(state, backend):
     cache = _cache(CacheStore(state / "cache"))
     annotations = AnnotationStore(state / "annotations").open(BOOK)
     annotations.page(FP_A, 0.71).set_note((0.1, 0.1, 0.2, 0.2), speaker="Quillpond", note=NOTE_TEXT)
@@ -165,7 +187,7 @@ def test_saved_caches_annotations_and_sheets_hold_nothing_readable(state):
     assert not [p for p in state.rglob("*") if p.name.endswith(".tmp")]
 
 
-def test_an_earlier_versions_plain_file_is_read_and_saved_protected(state):
+def test_an_earlier_versions_plain_file_is_read_and_saved_protected(state, backend):
     store = CacheStore(state / "cache")
     path = store.path_for(BOOK)
     _plain_cache_file(path)
@@ -181,7 +203,7 @@ def test_an_earlier_versions_plain_file_is_read_and_saved_protected(state):
     assert [(i.book, len(i.pages)) for i in identities] == [(BOOK, 2)] and store.page_count(BOOK) == 2
 
 
-def test_recognising_a_book_reads_its_protected_cache(state):
+def test_recognising_a_book_reads_its_protected_cache(state, backend):
     """What `bookid.recognise` reads (tests/test_bookid.py recognises books by their caches, all protected now)."""
     _cache(CacheStore(state / "cache"))
     store = CacheStore(state / "cache")
@@ -189,7 +211,7 @@ def test_recognising_a_book_reads_its_protected_cache(state):
     assert store.page_count(BOOK) == 2 and stored_book(store.path_for(BOOK)) == (BOOK, "english")
 
 
-def test_no_plain_temporary_file_is_ever_written(state, monkeypatch):
+def test_no_plain_temporary_file_is_ever_written(state, backend, monkeypatch):
     seen: list[bytes] = []
     real_replace = os.replace
 
@@ -213,6 +235,7 @@ def test_no_plain_temporary_file_is_ever_written(state, monkeypatch):
 
 
 # ------------------------------------------------------------------ the start's conversion
+@dpapi
 def test_the_start_protects_plain_files_and_leaves_one_that_fails(state, monkeypatch, caplog):
     monkeypatch.setattr(atomic, "REPLACE_PAUSE", 0.0)
     cache_raw = _plain_cache_file(state / "cache" / "Pebble_Harbor_1.json")
@@ -260,7 +283,7 @@ def test_the_start_protects_plain_files_and_leaves_one_that_fails(state, monkeyp
     assert protect.migrate(state).protected == 0 and protect.survey(state).plain == 1  # the young leftover
 
 
-def test_the_window_start_says_what_it_did(state, monkeypatch):
+def test_the_window_start_says_what_it_did(state, backend, monkeypatch):
     from taslation.ui.app import protect_saved_files
     from taslation.ui.jobs import SAVED_FILES, JobsMixin
 
@@ -315,7 +338,8 @@ def test_the_window_start_says_what_it_did(state, monkeypatch):
 
 # ------------------------------------------------------------------ a file this Windows user cannot open here
 @pytest.mark.parametrize("kind", ["elsewhere", "damaged", "newer"])
-def test_a_file_that_cannot_be_opened_here_is_set_aside_and_never_written_over(state, monkeypatch, capsys, kind):
+def test_a_file_that_cannot_be_opened_here_is_set_aside_and_never_written_over(state, backend, monkeypatch, capsys,
+                                                                                kind):
     store = CacheStore(state / "cache")
     _cache(store)
     path = store.path_for(BOOK)
@@ -353,7 +377,7 @@ def test_a_file_that_cannot_be_opened_here_is_set_aside_and_never_written_over(s
     assert store.delete(BOOK) and not copies[0].exists()  # deleting the book takes the copy with it
 
 
-def test_annotations_and_sheets_of_another_user_are_set_aside_too(state, monkeypatch, capsys):
+def test_annotations_and_sheets_of_another_user_are_set_aside_too(state, backend, monkeypatch, capsys):
     annotations = AnnotationStore(state / "annotations").open(BOOK)
     annotations.page(FP_A, 0.71).set_note((0.1, 0.1, 0.2, 0.2), note=NOTE_TEXT)
     annotations.save()
@@ -371,7 +395,7 @@ def test_annotations_and_sheets_of_another_user_are_set_aside_too(state, monkeyp
 
 
 # ------------------------------------------------------------------ the encrypted export
-def test_export_and_import_move_a_protected_cache_and_an_export_of_0_1_0_imports(tmp_path, monkeypatch):
+def test_export_and_import_move_a_protected_cache_and_an_export_of_0_1_0_imports(tmp_path, backend, monkeypatch):
     backup = pytest.importorskip("taslation.backup")
     pytest.importorskip("cryptography")
     monkeypatch.setitem(backup.KDF, "n", 2 ** 14)
@@ -412,6 +436,7 @@ def cli_state(tmp_path, monkeypatch):
     netguard.uninstall()
 
 
+@dpapi
 def test_every_store_command_reads_and_writes_protected_files(cli_state, monkeypatch, capsys):
     backup = pytest.importorskip("taslation.backup")
     pytest.importorskip("cryptography")
@@ -463,6 +488,7 @@ def test_every_store_command_reads_and_writes_protected_files(cli_state, monkeyp
         assert "Pebble" not in line and "Quillpond" not in line
 
 
+@dpapi
 def test_cache_protect_and_list_say_what_cannot_be_opened_here(cli_state, monkeypatch, capsys):
     store = CacheStore(cli_state / "cache")
     _plain_cache_file(store.path_for(BOOK))
@@ -490,6 +516,7 @@ def test_cache_protect_and_list_say_what_cannot_be_opened_here(cli_state, monkey
     assert "could not be protected yet" in capsys.readouterr().err
 
 
+@dpapi
 def test_the_audit_reports_plain_files_left(cli_state, capsys):
     settings = SimpleNamespace(state_dir=cli_state)
     _plain_cache_file(CacheStore(cli_state / "cache").path_for(BOOK))
@@ -504,6 +531,7 @@ def test_the_audit_reports_plain_files_left(cli_state, capsys):
     assert "plain files with text of a book: none" in out
 
 
+@dpapi
 @requires_ocr
 def test_the_audit_command_ends_with_the_saved_files(cli_state, capsys):
     _plain_cache_file(CacheStore(cli_state / "cache").path_for(BOOK))
@@ -513,6 +541,7 @@ def test_the_audit_command_ends_with_the_saved_files(cli_state, capsys):
     assert "0 protected for this Windows user on this computer, 1 plain" in out  # the audit changes nothing
 
 
+@dpapi
 def test_the_real_state_folder_is_never_converted_by_a_test():
     """The guard in conftest.py: a start with the machine's own state folder converts and counts nothing."""
     real = Path.home() / ".taslation"

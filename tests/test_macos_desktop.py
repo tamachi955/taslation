@@ -17,14 +17,12 @@ import ctypes
 import json
 import logging
 import os
-import subprocess
-import sys
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 from conftest import mac_desktop_facts
-from test_x11_desktop import BLUE, GREEN, RED, _close, _halves, _line, _until
+from standins import BLUE, GREEN, RED, _close, _halves, _line, _until, start_child
 
 from taslation.capture import CaptureError
 from taslation.capture.macos import desktop, quartz, stream
@@ -712,48 +710,22 @@ def _own_window(pid: int, kind: str):
 
 
 def start_standin(tmp_path, name: str, title: str, geometry: str, kind: str = "viewer") -> SimpleNamespace:
-    """A stand-in (`STANDIN`) in a process of its own, its window found by its process (`_own_window`): *kind*
-    "viewer" (red, its right half blue) or "cover" (green, kept over the others by ``-topmost``). `send` gives it a
-    command and takes its facts after it (its canvas's place and size in points); `stop` ends it."""
-    errors = (tmp_path / f"{name}-errors.txt").open("w+", encoding="utf-8")
-    proc = subprocess.Popen([sys.executable, "-c", STANDIN, title, geometry, kind], stdin=subprocess.PIPE,
-                            stdout=subprocess.PIPE, stderr=errors, text=True, encoding="utf-8")
-
-    def told() -> str:
-        errors.flush()
-        errors.seek(0)
-        return f"exit code {proc.poll()}, its error output: {errors.read()[-4000:]!r}"
-
-    def send(command: str) -> dict:
-        proc.stdin.write(command + "\n")
-        proc.stdin.flush()
-        return _line(proc, told)
-
-    def stop() -> None:
-        try:
-            proc.stdin.write("quit\n")
-            proc.stdin.flush()
-            proc.wait(10)
-        except (OSError, subprocess.TimeoutExpired):
-            proc.kill()
-            proc.wait(5)
-        for pipe in (proc.stdin, proc.stdout, errors):
-            try:
-                pipe.close()
-            except OSError:  # (the stand-in gone first: what was left to write goes nowhere)
-                pass
-
+    """A stand-in (`STANDIN`) in a process of its own (`standins.start_child`), its window found by its process
+    (`_own_window`): *kind* "viewer" (red, its right half blue) or "cover" (green, kept over the others by
+    ``-topmost``). `send` gives it a command and takes its facts after it (its canvas's place and size in points);
+    `stop` ends it."""
+    child = start_child(STANDIN, [title, geometry, kind], tmp_path / f"{name}-errors.txt")
     try:
-        facts = _line(proc, told)
+        child.facts = _line(child.proc, child.told)
         found: list = []
-        listed = _until(lambda: found.append(_own_window(proc.pid, kind)) or found[-1] is not None, 15.0)
-        assert listed, f"the stand-in's window is not listed: {told()}"
+        listed = _until(lambda: found.append(_own_window(child.pid, kind)) or found[-1] is not None, 15.0)
+        assert listed, f"the stand-in's window is not listed: {child.told()}"
     except BaseException:
-        stop()
+        child.stop()
         raise
-    window = found[-1]
-    return SimpleNamespace(proc=proc, pid=proc.pid, facts=facts, window=window,
-                           hwnd=window.hwnd if kind == "viewer" else window.number, send=send, told=told, stop=stop)
+    child.window = found[-1]
+    child.hwnd = child.window.hwnd if kind == "viewer" else child.window.number
+    return child
 
 
 @pytest.fixture

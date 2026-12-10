@@ -320,8 +320,8 @@ def test_annotations_that_cannot_be_saved_are_said_too(settings, sample_page, mo
     assert p.save_error and not p.pages_not_saved
 
 
-def test_with_no_secret_store_nothing_is_written_and_the_session_saves_nothing(settings, sample_page, monkeypatch,
-                                                                                tmp_path):
+def test_with_no_secret_store_nothing_is_written_and_the_session_saves_nothing(settings, sample_page, as_system,
+                                                                                monkeypatch, tmp_path):
     """Linux with no Secret Service (a server, the runners, a desktop without a keyring): the real store's code asked
     over a session bus that is not there (on Windows, where the package is not installed, the same refusal for that
     reason). The page is translated and shown all the same, quickly; nothing is written - no file, no temporary one,
@@ -333,8 +333,7 @@ def test_with_no_secret_store_nothing_is_written_and_the_session_saves_nothing(s
     from taslation import osys, protect
     from taslation.osys import keystore
 
-    monkeypatch.setattr(osys, "family", lambda platform=None: osys.LINUX)  # (protect's: the key format)
-    monkeypatch.setattr(keystore, "family", lambda platform=None: osys.LINUX)  # (the store's: the Secret Service)
+    as_system(osys.LINUX)  # (protect's: the key format; the store's: the Secret Service)
     monkeypatch.delenv(keystore.STORE_ENV, raising=False)
     monkeypatch.setenv("DBUS_SESSION_BUS_ADDRESS", f"unix:path={tmp_path / 'no-session-bus'}")
     keystore.forget()

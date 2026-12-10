@@ -17,9 +17,9 @@ from types import SimpleNamespace
 
 import pytest
 from conftest import mac_sends_keys
+from standins import _until
 from test_macos_desktop import mac_standin  # noqa: F401 (the fixture)
 from test_macos_layer import _warp
-from test_x11_desktop import _until
 
 from taslation.capture import turnkeys
 from taslation.capture.macos import desktop, keys, quartz

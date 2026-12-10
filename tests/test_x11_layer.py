@@ -19,15 +19,9 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from test_x11_desktop import (  # noqa: F401 (standin: the fixture)
-    GREEN,
-    RED,
-    _close,
-    _colour,
-    _until,
-    needs_x,
-    standin,
-)
+from conftest import needs_x
+from standins import GREEN, RED, _close, _colour, _until
+from test_x11_desktop import standin  # noqa: F401 (the fixture)
 
 from taslation import seethrough as st
 from taslation.capture import seethrough as windows_layer

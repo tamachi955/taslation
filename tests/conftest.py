@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sys
 import threading
 from pathlib import Path
@@ -82,6 +83,27 @@ def ocr_installed() -> bool:
 
 requires_ocr = pytest.mark.skipif(not ocr_installed(), reason="OCR model not downloaded (run setup_models.py)")
 windows_only = pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+# a test that asks macOS itself (Apple silicon's GPU: Metal, torch's MPS), and one that runs a script of the POSIX
+# systems by bash (the installer's, the launcher's, the updater's)
+darwin_only = pytest.mark.skipif(sys.platform != "darwin", reason="macOS only: Apple silicon's GPU asked for real")
+POSIX_BASH = pytest.mark.skipif(sys.platform == "win32" or not shutil.which("bash"), reason="bash of a POSIX system")
+
+
+def openmantra_fetched() -> bool:
+    """Whether the tests on the OpenMantra dataset's real pages run (`real_data`): with TASLATION_REALDATA=1, and the
+    dataset fetched where tools/openmantra.py keeps it (`openmantra.DEFAULT_ROOT`; tools/fetch_openmantra.py)."""
+    if os.environ.get("TASLATION_REALDATA") != "1":
+        return False
+    tools = str(Path(__file__).resolve().parents[1] / "tools")
+    if tools not in sys.path:
+        sys.path.insert(0, tools)  # (as the tests of the dataset's tools have it)
+    import openmantra
+
+    return (openmantra.DEFAULT_ROOT / "annotation.json").is_file()
+
+
+real_data = pytest.mark.skipif(not openmantra_fetched(),
+                               reason="the OpenMantra dataset is not fetched, or TASLATION_REALDATA is not 1")
 
 
 def windows_part(why: str):
@@ -108,6 +130,9 @@ def x11_reachable() -> bool:
 # a test of the desktop's windows that runs where there are windows to read: on Windows, and on an X server
 windows_or_x11 = pytest.mark.skipif(sys.platform != "win32" and not x11_reachable(),
                                     reason="no windows to read: neither Windows nor an X server")
+# ... and one of X11's part that needs an X server (skipped elsewhere; the Linux workflow's X leg has one)
+needs_x = pytest.mark.skipif(not x11_reachable(),
+                             reason="no X server (X11's part is tried on the Linux workflow's Xvfb)")
 
 # the display a test may send input to (a key, a move of the pointer): the X leg of the Linux workflow names its own
 # Xvfb with it (and nothing else does), so that no input ever goes to a person's desktop
@@ -288,7 +313,6 @@ WINDOWS_ONLY_FILES: dict[str, str] = {
     "test_engine_install.py": "the translation program's Windows builds (engine-pin.json's top level: .exe and .dll)",
     "test_standin_viewer.py": "the stand-in viewer, " + WINDOWS_TOOL,
     "test_redraw_after_focus.py": CAPTURE_CALLS,
-    "test_wgc.py": "the capture's routes (Windows Graphics Capture, PrintWindow) and " + CAPTURE_CALLS,
 }
 
 # ... and those of them whose module cannot even be imported elsewhere (it imports a tool that opens user32 as it is
@@ -697,6 +721,39 @@ def real_saved_files_left_alone(monkeypatch):
     names.take_set_aside()
     yield
     names.take_set_aside()
+
+
+@pytest.fixture
+def as_system(monkeypatch):
+    """``as_system(system)`` stands the system *system* (`osys.WINDOWS`, `LINUX`, `MACOS`, `OTHER`) in for this one
+    for the test: `osys.family`, which most modules ask at each call (the saved files' format, `protect`), and the
+    copies of it the modules that only choose keep (the secret store's, `osys.keystore`; the start entries',
+    `osys.start_entries`). Never the copies of the modules that reach the system itself - `osys.procs` (its processes:
+    Linux's calls on Windows would signal a real process), `osys.icu`, `osys.fontconfig` and `osys.macos` (each loads
+    a library once and keeps what it found for the process): a test of one of those stands in that module's own copy,
+    as does a test that means one module's choice alone."""
+    from taslation import osys
+    from taslation.osys import keystore, start_entries
+
+    def stand_in(system: str) -> None:
+        for module in (osys, keystore, start_entries):
+            monkeypatch.setattr(module, "family", lambda platform=None: system)
+
+    return stand_in
+
+
+@pytest.fixture
+def keyed(as_system, monkeypatch):
+    """The saved files as on Linux: the key format (the system stood in, `as_system`), the keys in the memory stand-in
+    of the secret store, none known before or after the test (tests/test_osys.py, tests/test_protect.py)."""
+    from taslation import osys
+    from taslation.osys import keystore
+
+    as_system(osys.LINUX)
+    monkeypatch.setenv(keystore.STORE_ENV, keystore.MEMORY)
+    keystore.forget()
+    yield
+    keystore.forget()
 
 
 @pytest.fixture(autouse=True)

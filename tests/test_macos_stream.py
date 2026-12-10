@@ -2,13 +2,14 @@
 ScreenCaptureKit on every system - a frame's bytes read where the buffer holds them, the frames that hold a picture,
 ScreenCaptureKit's answers waited for, the stream made (the window found among those it shares, the filter of it
 alone, the configuration, the output, the start), followed (a new size and a new interval taken up by the running
-stream, its end with the window), its frames taken from their sample buffers, a frame asked for anew waited for, the
-counts in memory, a session for another window closing the one before, and the answers where there is no
-ScreenCaptureKit, no bridge or no permission - with ScreenCaptureKit and pyobjc stood in; and - on macOS with its window
-server (the `mac_desktop` fixture of tests/conftest.py) - the stand-in viewer of tests/test_macos_desktop.py read as the
-viewer is: its frames as it draws, a change told, the same picture drawn again, the capture cut from a frame, a frame of
-a resized window, and the session's end with the window. Nothing is sent to the window server but the stand-in's own
-requests: no key, no click."""
+stream, its end with the window), its frames taken from their sample buffers, a frame asked for anew waited for, a
+session for another window closing the one before, and the answers where there is no ScreenCaptureKit, no bridge or no
+permission - with ScreenCaptureKit and pyobjc stood in; and - on macOS with its window server (the `mac_desktop`
+fixture of tests/conftest.py) - the stand-in viewer of tests/test_macos_desktop.py read as the viewer is: its frames as
+it draws, a change told, the same picture drawn again, the capture cut from a frame, a frame of a resized window, and
+the session's end with the window. Nothing is sent to the window server but the stand-in's own requests: no key, no
+click. (What it does as X11's stream does - the classes shared with Windows', the counts in memory, a frame asked anew
+once a size, a new interval taken up - is tested for both in tests/test_capture_seam.py.)"""
 
 from __future__ import annotations
 
@@ -19,22 +20,14 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from test_macos_desktop import BLUE, GREEN, RED, _close, _halves, _until, canvas_in, mac_standin  # noqa: F401
+from standins import BLUE, GREEN, RED, _close, _halves, _until
+from test_macos_desktop import canvas_in, mac_standin  # noqa: F401 (mac_standin: the fixture)
 
 from taslation import capture
-from taslation.capture import wgc
 from taslation.capture.macos import desktop, quartz, stream
 
 
 # ------------------------------------------------------------------ on every system
-def test_the_stream_shares_windows_classes_and_listeners():
-    assert stream.Frame is wgc.Frame and stream.Held is wgc.Held and stream.crop_box is wgc.crop_box
-    assert stream.add_listener is wgc.add_listener and stream.add_change_listener is wgc.add_change_listener
-    assert issubclass(stream._Session, wgc._Session)
-    for seam, own in stream.PROVIDES.items():
-        assert callable(getattr(stream, own)) and callable(getattr(wgc, own)), seam
-
-
 def test_a_frame_s_bytes_are_read_where_the_buffer_holds_them():
     rows = np.zeros((2, 16), np.uint8)  # 3 pixels of 4 bytes a row, and 4 bytes of padding
     rows[1, 8:12] = [10, 20, 30, 255]
@@ -87,38 +80,6 @@ def test_off_macos_the_bridge_is_not_looked_for(monkeypatch):
     monkeypatch.setattr(stream, "_bridge_why", "")
     monkeypatch.setattr(stream, "ON_MACOS", False)
     assert stream.bridge() is None and stream._bridge_why == "not macOS"
-
-
-def test_the_counts_are_the_running_session_s_in_memory(monkeypatch):
-    session = SimpleNamespace(hwnd=5, ended=False, has_frame=True, seq=7, same=2, changed_at=1.5)
-    monkeypatch.setattr(stream, "_session", session)
-    assert stream.count(5) == 7 and stream.same_count(5) == 2 and stream.changed_at(5) == 1.5 and stream.live(5)
-    assert stream.count(6) is None and stream._session is session  # (none started for the asking)
-    session.has_frame = False
-    assert stream.count(5) is None and not stream.live(5) and stream.changed_at(5) == 1.5
-    session.ended = True
-    assert stream.changed_at(5) is None
-
-
-def test_a_frame_is_asked_anew_once_for_every_size(monkeypatch):
-    asked: list[int] = []
-    session = SimpleNamespace(hwnd=3, ended=False, again=lambda: asked.append(1))
-    monkeypatch.setattr(stream, "_session", session)
-    monkeypatch.setattr(stream, "_restarted", None)
-    assert stream.restart(3, (8, 6)) and not stream.restart(3, (8, 6)) and asked == [1]
-    assert not stream.restart(4, (8, 6))  # (another window's: none runs)
-    stream.fitted(3, (8, 6))  # (the size asked for: kept)
-    assert not stream.restart(3, (8, 6))
-    stream.fitted(3, (9, 9))  # (another size meanwhile: back at the first, once more)
-    assert stream.restart(3, (8, 6)) and asked == [1, 1]
-
-
-def test_a_new_update_interval_is_taken_up_by_the_running_session(monkeypatch):
-    woken: list[int] = []
-    monkeypatch.setattr(stream, "_session", SimpleNamespace(wake=lambda: woken.append(1)))
-    monkeypatch.setattr(stream, "_update_ms", stream.MIN_UPDATE_MS)
-    assert not stream.set_update_ms(stream.FAST_UPDATE_MS) and stream.update_ms() == stream.FAST_UPDATE_MS
-    assert woken == [1] and not stream.set_update_ms(stream.FAST_UPDATE_MS) and woken == [1]
 
 
 def _quiet_watch(self):

@@ -25,6 +25,7 @@ import time
 from pathlib import Path
 
 import pytest
+from conftest import POSIX_BASH
 
 from taslation.systemtexts import WINDOWS_FILES
 
@@ -38,7 +39,6 @@ BASH_4 = re.compile(r"declare -A|local -A|\bmapfile\b|\breadarray\b|\$\{\w+(?:,,
                     r"\[\[ -v |\bread -i\b|\bwait -n\b|EPOCHSECONDS|\"\$@\"")
 # what the launcher never runs at a command's place (as install.sh on a Mac: tests/test_osys.py)
 NEVER_RUN = ("sudo", "open", "osascript", "tccutil", "spctl", "xattr", "brew", "defaults", "killall")
-POSIX_BASH = pytest.mark.skipif(sys.platform == "win32" or not shutil.which("bash"), reason="bash of a POSIX system")
 
 
 def _code() -> list[str]:

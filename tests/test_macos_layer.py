@@ -20,8 +20,6 @@ import ctypes
 import itertools
 import json
 import os
-import subprocess
-import sys
 import threading
 import time
 from types import SimpleNamespace
@@ -29,8 +27,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 from conftest import CHECKOUT, may_send_mac_keys
+from standins import GREEN, RED, _close, _colour, _line, _until, start_child
 from test_macos_desktop import FakeServer, _window, mac_standin, server, start_standin  # noqa: F401 (fixtures)
-from test_x11_desktop import GREEN, RED, _close, _colour, _line, _until
 
 from taslation import seethrough as st
 from taslation.capture import CaptureError
@@ -782,44 +780,17 @@ stream.close(wait=True)
 
 
 def start_layer(tmp_path, viewer: int) -> SimpleNamespace:
-    """The layer's child Python (`LAYER_CHILD`) over the viewer's window *viewer*: `first` its first facts (started or
-    why not), `send` a command and its facts after it, `stop` it ended."""
-    errors = (tmp_path / "layer-errors.txt").open("w+", encoding="utf-8")
+    """The layer's child Python (`LAYER_CHILD`, `standins.start_child`) over the viewer's window *viewer*: `first` its
+    first facts (started or why not), `send` a command and its facts after it, `stop` it ended."""
     env = {**os.environ, "PYTHONPATH": str(CHECKOUT) + os.pathsep + os.environ.get("PYTHONPATH", "")}
-    proc = subprocess.Popen([sys.executable, "-c", LAYER_CHILD, str(viewer)], stdin=subprocess.PIPE,
-                            stdout=subprocess.PIPE, stderr=errors, text=True, encoding="utf-8", env=env,
-                            cwd=str(CHECKOUT))
-
-    def told() -> str:
-        errors.flush()
-        errors.seek(0)
-        return f"exit code {proc.poll()}, its error output: {errors.read()[-4000:]!r}"
-
-    def send(command: str) -> dict:
-        proc.stdin.write(command + "\n")
-        proc.stdin.flush()
-        return _line(proc, told)
-
-    def stop() -> None:
-        try:
-            proc.stdin.write("quit\n")
-            proc.stdin.flush()
-            proc.wait(15)
-        except (OSError, subprocess.TimeoutExpired):
-            proc.kill()
-            proc.wait(5)
-        for pipe in (proc.stdin, proc.stdout, errors):
-            try:
-                pipe.close()
-            except OSError:
-                pass
-
+    child = start_child(LAYER_CHILD, [str(viewer)], tmp_path / "layer-errors.txt", quit_s=15.0, env=env,
+                        cwd=str(CHECKOUT))
     try:
-        first = _line(proc, told, 60.0)
+        child.first = _line(child.proc, child.told, 60.0)
     except BaseException:
-        stop()
+        child.stop()
         raise
-    return SimpleNamespace(proc=proc, first=first, send=send, told=told, stop=stop)
+    return child
 
 
 @pytest.fixture

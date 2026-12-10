@@ -14,7 +14,9 @@ import threading
 from types import SimpleNamespace
 
 import pytest
-from test_x11_desktop import _until, needs_x, standin  # noqa: F401 (standin: the fixture)
+from conftest import needs_x
+from standins import _until
+from test_x11_desktop import standin  # noqa: F401 (the fixture)
 from test_x11_layer import see_through  # noqa: F401 (the fixture)
 
 from taslation.capture import turnkeys

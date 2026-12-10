@@ -5,14 +5,13 @@ pages too."""
 from __future__ import annotations
 
 import json
-import os
 import sys
 import time
 from pathlib import Path
 
 import cv2
 import numpy as np
-import pytest
+from conftest import real_data
 from PIL import Image
 
 from helpers import EN_TEXTS, FakeOcr, JA_TEXTS
@@ -454,11 +453,6 @@ def test_the_tool_on_a_tiny_dataset(tmp_path, capsys):
     numbers = json.loads(out.read_text(encoding="utf-8"))["gold boxes"]["all"]
     assert numbers["pages"] == 1 and numbers["right"] == {"rows": 0, "panels": 1, "gold_panels": 1}
     assert "recall 100.0 %, precision 100.0 %" in capsys.readouterr().out
-
-
-REAL = openmantra.DEFAULT_ROOT
-real_data = pytest.mark.skipif(not (REAL / "annotation.json").is_file() or os.environ.get("TASLATION_REALDATA") != "1",
-                               reason="the OpenMantra dataset is not fetched, or TASLATION_REALDATA is not 1")
 
 
 @real_data
