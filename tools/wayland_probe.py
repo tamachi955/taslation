@@ -58,8 +58,8 @@ container of the official ubuntu:26.04 image):
 * whether a window's frames reach a Python process through PipeWire, and in which size and format: Mutter's own
   screen-cast interface for one window (GNOME; also an XWayland window) and for an area, the portal's monitor stream
   on sway (xdg-desktop-portal-wlr set to choose without a chooser: its documented `chooser_type=none`; the probe
-  starts it itself with its own log, printed where the request is refused, and looks for the layer-shell surface in
-  the frame), read by a
+  starts it itself with its own log, printed where the request is refused with what wlr-screencopy offers for a
+  frame, and looks for the layer-shell surface in the frame), read by a
   gst-launch-1.0 helper (pipewiresrc) and by a Python process of the probe's own with GStreamer's appsink through
   PyGObject (`child-frames`: every frame's arrival and the colour at given points).
 
@@ -1158,7 +1158,16 @@ def crop_of(buffer: Any) -> Any:
     import ctypes
 
     try:
-        meta = buffer.get_meta("GstVideoCropMetaAPI")
+        try:  # (the API's own type, registered by asking for it: its name alone is known only once registered)
+            import gi
+
+            gi.require_version("GstVideo", "1.0")
+            from gi.repository import GstVideo
+
+            api: Any = GstVideo.video_crop_meta_api_get_type()
+        except (ImportError, AttributeError, ValueError):
+            api = "GstVideoCropMetaAPI"
+        meta = buffer.get_meta(api)
     except Exception as e:  # (no such type registered yet, or no conversion of the name)
         return f"error: {type(e).__name__}: {e}"
     if meta is None:
@@ -3309,8 +3318,9 @@ class Probe:
         and is closed unanswered, or is answered at once where the backend needs none (xdg-desktop-portal-wlr set to
         choose without a chooser). Where it is answered with an error at once, the request is made again with the
         plainest options (the types alone), and on sway xdg-desktop-portal-wlr's own log is printed (round 3: code 2,
-        "A backend call failed: Operation not permitted", nothing more). A stream that comes is read, and on sway the
-        layer-shell surface looked for in its frame."""
+        "A backend call failed: Operation not permitted", nothing more; round 4: "unable to receive a valid format
+        from wlr_screencopy") with what wlr-screencopy offers for a frame (`_screencopy_offers`). A stream that comes
+        is read, and on sway the layer-shell surface looked for in its frame."""
         if SC not in self.portal_interfaces:
             self.rep.fact("screencast: consent", "no ScreenCast portal")
             return
@@ -3325,6 +3335,8 @@ class Probe:
             said = self._screencast("first, the types alone", want, cursors, version, None, plain=True)
             if said.get("code") not in (None, 0):
                 self._xdpw_log("after the request with the types alone")
+            if said.get("code") not in (None, 0) and self.compositor == "sway":
+                self._screencopy_offers()
         if said.get("token"):
             self._screencast("restored", want, cursors, version, said["token"], plain=False)
 
@@ -3419,6 +3431,61 @@ class Probe:
                                   f"process {'running' if layer.proc.poll() is None else 'ended'})")
         finally:
             os.close(fd)
+
+    def _screencopy_offers(self) -> None:
+        """(sway) What wlr-screencopy offers for a frame of the output, asked on a connection of the probe's own and
+        nothing copied: the buffer kinds xdg-desktop-portal-wlr reads before it starts a stream. Its 0.7.1 starts
+        none unless a shared-memory format and - from version 3 of the protocol - a DMA-BUF one are offered
+        (start_screencast in its src/screencast/screencast.c, which logs "unable to receive a valid format from
+        wlr_screencopy"); a DMA-BUF format comes from a renderer on a GPU's render node (the runner's sway draws with
+        pixman: none). The render nodes the runner has are said beside it."""
+        import glob
+
+        def shm_name(value: int) -> str:  # (wl_shm's own codes for two formats, DRM's four letters for the rest)
+            return {0: "ARGB8888", 1: "XRGB8888"}.get(value) or value.to_bytes(4, "little").decode("ascii", "replace")
+
+        seen: list[str] = []
+        done: list[str] = []
+        wire = Wire(str(self.runtime / self.wayland))
+        try:
+            manager, output = wire.find("zwlr_screencopy_manager_v1"), wire.find("wl_output")
+            if manager is None or output is None:
+                self.rep.fact("screencopy: what a frame of the output offers", "no screencopy manager or no output")
+                return
+            version = min(manager[1], 3)
+            bound = wire.bind(manager[0], "zwlr_screencopy_manager_v1", version)
+            out = wire.bind(output[0], "wl_output", 1)
+
+            def frame_event(opcode: int, args: Args) -> None:
+                if opcode == 0:  # buffer(format, width, height, stride): shared memory
+                    fmt, width, height, stride = args.u32(), args.u32(), args.u32(), args.u32()
+                    seen.append(f"shared memory {shm_name(fmt)} {width}x{height} stride {stride}")
+                    if version < 3:
+                        done.append("buffer")
+                elif opcode == 5:  # linux_dmabuf(format, width, height), since 3
+                    fmt, width, height = args.u32(), args.u32(), args.u32()
+                    seen.append(f"DMA-BUF {shm_name(fmt)} {width}x{height}")
+                elif opcode == 6:  # buffer_done, since 3
+                    done.append("buffer_done")
+                elif opcode == 3:  # failed
+                    done.append("failed")
+
+            frame = wire.new_id()
+            wire.handlers[frame] = frame_event
+            wire.send(bound, 0, u32(frame) + i32(0) + u32(out))  # capture_output(frame, overlay_cursor, output)
+            end = time.monotonic() + 3.0
+            while not done and time.monotonic() < end:
+                wire.pump(0.2)
+            wire.send(frame, 1)  # destroy (nothing copied)
+            wire.roundtrip()
+        finally:
+            wire.close()
+        nodes = sorted(glob.glob("/dev/dri/*"))
+        self.rep.fact("screencopy: what a frame of the output offers",
+                      f"protocol version {version}: {'; '.join(seen) or 'no buffer kind'}"
+                      f" ({done[0] if done else 'no end within 3 s'}); DMA-BUF offered: "
+                      f"{'yes' if any(s.startswith('DMA-BUF') for s in seen) else 'no'}; the runner's render nodes: "
+                      f"{', '.join(nodes) or 'none'}")
 
     def _xdpw_log(self, when: str) -> None:
         """(sway) The end of xdg-desktop-portal-wlr's own log (the probe started it with -l DEBUG), into the job's

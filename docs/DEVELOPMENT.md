@@ -2503,8 +2503,10 @@ third under way:
    `.github/workflows/wayland-probe.yml`, on the branch `port-wayland`; it runs only for a `ci/` push whose head commit
    says `[wayland]`, or by hand): in a headless session of each job's own - sway (wlroots), weston, GNOME Shell and
    KWin as Ubuntu 24.04's archive has them, and KWin 6 as Ubuntu 26.04's has it (a job in a container of the official
-   `ubuntu:26.04` image, the probe run as a user of the job's own: KWin refuses root), each with PipeWire, XWayland
-   and its xdg-desktop-portal backend on a session bus of the job's own - it lists the globals the compositor
+   `ubuntu:26.04` image, the probe run as a user of the job's own: KWin refuses root; the container given
+   `SYS_NICE`, the capability `kwin_wayland`'s file asks for, without which its start is refused), each with
+   PipeWire, XWayland and its xdg-desktop-portal backend on a session bus of the job's own (KDE's with Plasma's
+   workspace, whose QML modules its choosers are made of) - it lists the globals the compositor
    advertises and what the portals say they can do, leaves a screen cast, a non-interactive screenshot and a shortcut
    binding waiting for a person (and looks at the screen meanwhile; no dialog is answered), shows XWayland windows of
    the X11 layer's kind and a layer-shell surface over a native window, and such a window over an XWayland "viewer",
@@ -2517,13 +2519,14 @@ third under way:
    pick at the surface's next commit, not when the shape changes: nothing more, one pixel or the whole window painted
    again, a resize by a pixel and back, an unmap and map; after a repaint also with the pointer moved, as a person
    moves it to what they click), and a second overlay that takes the pointer from its first showing is shown and
-   hidden. It runs the X11 port's own capture
-   under XWayland, and reads a window's frames through PipeWire (Mutter's own screen cast, KWin's own screencast
-   protocol; the portal's on sway, xdg-desktop-portal-wlr set to choose without a chooser and started by the probe
-   with its own log, which the job's log shows where the request is refused). On GNOME and KWin it also measures,
-   through the compositor's own interface (test-only: Mutter's is private by its own description, KWin's
-   `zkde_screencast_unstable_v1` a restricted global its test switch offers to the probe), what design B stands on:
-   a window stream and a monitor stream of the same native window at once - the window's place found by matching its
+   hidden. It runs the X11 port's own capture under XWayland, and reads a window's frames through PipeWire (Mutter's
+   own screen cast, KWin's own screencast protocol; the portal's on sway, xdg-desktop-portal-wlr set to choose
+   without a chooser and started by the probe with its own log, which the job's log shows where the request is
+   refused, beside what wlr-screencopy offers for a frame: xdg-desktop-portal-wlr 0.7.1 starts no stream without a
+   DMA-BUF format, which a renderer without a GPU's render node, as on the runners, cannot offer). On GNOME and KWin
+   it also measures, through the compositor's own interface (test-only: Mutter's is private by its own description,
+   KWin's `zkde_screencast_unstable_v1` a restricted global its test switch offers to the probe), what design B stands
+   on: a window stream and a monitor stream of the same native window at once - the window's place found by matching its
    frame in the monitor's while the X layer covers a part, the frames a second while the content changes and while it
    is still, the delay from a change to its frame, the window stream's frame full screen, maximised and as a normal
    window (its size, where the window lies in it, the crop it gives) against the compositor's frame and buffer

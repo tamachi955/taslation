@@ -51,6 +51,8 @@ def test_the_workflow_runs_only_when_a_push_asks_for_it_or_a_person_starts_it():
     # KWin 6 in a container of Docker Hub's official Ubuntu image, its tag named (never "latest"), its probe as a user
     container = wf["jobs"]["probe-kwin6"]["container"]
     assert re.fullmatch(r"ubuntu:\d\d\.\d\d", container["image"])
+    # (kwin_wayland's file capability cap_sys_nice: without it in the container's bounding set its start is refused)
+    assert "--cap-add=SYS_NICE" in container["options"].split()
     probe = next(s for s in wf["jobs"]["probe-kwin6"]["steps"] if s.get("name") == "The probe")["run"]
     assert "runuser -u probe --" in probe and "--compositor kwin --label kwin6" in probe
     assert set(wf["jobs"]["table"]["needs"]) == {"probe", "probe-kwin6"}

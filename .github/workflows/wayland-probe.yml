@@ -76,8 +76,10 @@ jobs:
             weston) own="weston" ;;
             gnome) own="gnome-shell mutter xdg-desktop-portal-gnome" ;;
             # (qtwayland5: Qt 5's Wayland platform, without which xdg-desktop-portal-kde did not start in round 2;
-            # gdb: the stacks of a KWin that does not answer, printed in the job's log)
-            kwin) own="kwin-wayland xdg-desktop-portal-kde qtwayland5 gdb" ;;
+            # gdb: the stacks of a KWin that does not answer, printed in the job's log; plasma-workspace: the QML
+            # modules xdg-desktop-portal-kde's choosers are made of - round 4: "Failed to load dialog", the request
+            # cancelled at once - as a Plasma desktop has them)
+            kwin) own="kwin-wayland xdg-desktop-portal-kde qtwayland5 gdb plasma-workspace" ;;
           esac
           sudo apt-get update -q
           for p in $common $own; do
@@ -132,7 +134,10 @@ jobs:
     timeout-minutes: 15
     container:
       image: ubuntu:26.04  # (Docker Hub's official image: KWin 6.6 from Ubuntu 26.04's archive)
-      options: --cap-add=SYS_PTRACE  # (gdb's stacks of a KWin that does not answer)
+      # SYS_PTRACE: gdb's stacks of a KWin that does not answer. SYS_NICE: kwin_wayland carries the file capability
+      # cap_sys_nice (its real-time scheduling), and a program's start is refused (EPERM) where the container's
+      # bounding set lacks a capability its file asks for - round 4: "Operation not permitted: 'kwin_wayland'"
+      options: --cap-add=SYS_PTRACE --cap-add=SYS_NICE
     defaults:
       run:
         shell: bash
@@ -146,8 +151,10 @@ jobs:
         timeout-minutes: 5
         run: |
           # As the runner's jobs have them, with KWin 6, Qt 6's Wayland platform (xdg-desktop-portal-kde), Python,
-          # the session bus, ps, gdb and sudo (for gdb alone) - the image has none of them.
+          # the session bus, ps, gdb and sudo (for gdb alone), and Plasma's workspace (the QML modules of the portal's
+          # choosers) - the image has none of them.
           all="python3 dbus dbus-daemon dbus-bin procps sudo gdb kwin-wayland xdg-desktop-portal-kde qt6-wayland
+            plasma-workspace
             xwayland pipewire wireplumber gstreamer1.0-pipewire gstreamer1.0-tools gstreamer1.0-plugins-base
             gir1.2-gstreamer-1.0 gir1.2-gst-plugins-base-1.0 python3-gi python3-gi-cairo gir1.2-gtk-3.0
             gir1.2-gtklayershell-0.1 python3-tk python3-numpy python3-pil xdg-desktop-portal wayland-utils x11-utils
