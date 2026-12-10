@@ -604,7 +604,9 @@ def cli(tmp_path, monkeypatch):
     netguard.uninstall()
 
 
-def test_the_commands_export_a_series_or_everything_and_import_some_of_it(cli, monkeypatch, capsys):
+def test_the_commands_import_some_books_of_an_earlier_bundle(cli, monkeypatch, capsys):
+    """A file of the earlier export with several books (a series, the whole library) still imports, all of it or the
+    books named; the commands no longer write such files (`cache export` writes one book's mangamod file)."""
     home = _stores(cli / "state")
     _cache(home, VOL1, _page(FP_A, _bubble(BOX_1, "Volume one")))
     _cache(home, VOL2, _page(FP_B, _bubble(BOX_1, "Volume two")))
@@ -613,22 +615,13 @@ def test_the_commands_export_a_series_or_everything_and_import_some_of_it(cli, m
     _marks(home, VOL1)
     _sheet(home)
     _defaults(home)
-    series, everything = cli / "series.stcache", cli / "all.stcache"
-    assert main(["cache", "export", "--series", SERIES, "--out", str(series)]) == 0
-    line = capsys.readouterr().out.strip()
-    assert line == (f"exported 2 book(s): 2 page(s) with 1 book(s) of page information, 1 series sheet(s) and the "
-                    f"defaults of 1 series to {series}")
-    assert sorted(h.book for h in backup.open_export(series, PASSPHRASE).held) == [VOL1, VOL2]
-    assert main(["cache", "export", "--all", "--out", str(everything)]) == 0
-    assert "exported 4 book(s): 4 page(s)" in capsys.readouterr().out
-    assert main(["cache", "export", VOL1, "--out", str(cli / "one.stcache")]) == 0
-    assert capsys.readouterr().out.strip() == (f"exported {VOL1!r}: 1 page(s) with its page information, its series "
-                                               f"sheet and its series' defaults to {cli / 'one.stcache'}")
-    for argv, said in ((["cache", "export", VOL1, "--all", "--out", str(cli / "z.stcache")], "--series NAME or --all"),
-                       (["cache", "export", "--series", "Nothing Here", "--out", str(cli / "z.stcache")],
-                        "no cached volume of the series 'Nothing Here'")):
-        with pytest.raises(SystemExit, match=said):
-            main(argv)
+    everything = cli / "all.stcache"
+    backup.export_books(home, [(b["book"], b["language"]) for b in home.cache.list()], everything, PASSPHRASE)
+    with pytest.raises(SystemExit, match="--kind dictionary"):
+        main(["cache", "export", "--series", SERIES, "--out", str(cli / "series.mangamod")])
+    with pytest.raises(SystemExit):  # (no option of that name any more)
+        main(["cache", "export", "--all", "--out", str(cli / "all.mangamod")])
+    capsys.readouterr()
 
     monkeypatch.setenv("TASLATION_STATE_DIR", str(cli / "laptop"))  # the reader's other computer
     assert main(["cache", "import", str(everything), "--list"]) == 0

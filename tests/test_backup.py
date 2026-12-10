@@ -1,5 +1,7 @@
 """The encrypted export of a translation cache: the format, a wrong passphrase or a changed byte refused, nothing
-readable in the file, and `taslation cache export/import` merging or replacing through the cache store."""
+readable in the file, and `taslation cache import` of such a file merging or replacing through the cache store. Such
+files are no longer written by the commands (`taslation cache export` writes a mangamod file, `test_packs.py`): the
+tests make them with the writer the window's dialog still uses."""
 from __future__ import annotations
 
 import base64
@@ -14,7 +16,7 @@ import pytest
 
 pytest.importorskip("cryptography")
 
-from taslation import backup, netguard  # noqa: E402
+from taslation import backup, mangamod, netguard  # noqa: E402
 from taslation.cache import BookCache, CacheStore, CachedBubble, CachedPage, cache_names  # noqa: E402
 from taslation.cli import main  # noqa: E402
 from helpers import store_text  # noqa: E402
@@ -191,14 +193,11 @@ def cli(tmp_path, monkeypatch):
     netguard.uninstall()
 
 
-def test_cache_export_and_import_commands(cli, monkeypatch, capsys):
+def test_cache_import_of_an_earlier_export_and_the_export_command(cli, monkeypatch, capsys):
     home = CacheStore(cli / "state" / "cache")
     _cache(home, _page(FP_A, "Corrected line"), _page(FP_B, "Second page"), language="English")
     out = cli / "vol3.stcache"
-    assert main(["cache", "export", BOOK, "--out", str(out)]) == 0
-    line = capsys.readouterr().out.strip()
-    assert "\n" not in line and BOOK in line and "2 page(s)" in line and str(out) in line
-    assert "Corrected line" not in line
+    backup.export_cache(home, BOOK, out, PASSPHRASE, "English")  # (a file of the earlier export)
 
     monkeypatch.setenv("TASLATION_STATE_DIR", str(cli / "laptop"))  # the reader's other computer
     laptop = CacheStore(cli / "laptop" / "cache")
@@ -215,37 +214,35 @@ def test_cache_export_and_import_commands(cli, monkeypatch, capsys):
     monkeypatch.setenv(backup.PASSPHRASE_ENV, "a wrong passphrase")
     with pytest.raises(SystemExit, match="wrong passphrase"):
         main(["cache", "import", str(out)])
-    monkeypatch.setenv(backup.PASSPHRASE_ENV, "too short")
-    with pytest.raises(SystemExit, match="at least 12 characters"):
-        main(["cache", "export", BOOK, "--out", str(out), "--force"])
     with pytest.raises(SystemExit, match="--out"):
         main(["cache", "export", BOOK])
     with pytest.raises(SystemExit, match="no cache for"):
-        main(["cache", "export", "Never translated", "--out", str(out)])
+        main(["cache", "export", "Never translated", "--out", str(cli / "x.mangamod")])
+    monkeypatch.setenv(backup.PASSPHRASE_ENV, "too short")  # (an export asks for none any more)
+    assert main(["cache", "export", BOOK, "--out", str(cli / "vol3.mangamod")]) == 0
+    assert mangamod.sniff(cli / "vol3.mangamod") == "mangamod"
 
 
-def test_the_passphrase_is_typed_twice_without_the_environment(cli, monkeypatch, capsys):
-    _cache(CacheStore(cli / "state" / "cache"), _page(FP_A, "Line"), language="English")
+def test_the_passphrase_of_an_earlier_export_is_typed_once_to_import_it(cli, monkeypatch):
+    store = CacheStore(cli / "state" / "cache")
+    _cache(store, _page(FP_A, "Line"), language="English")
+    backup.export_cache(store, BOOK, cli / "x.stcache", PASSPHRASE, "English")
     monkeypatch.delenv(backup.PASSPHRASE_ENV)
-    typed = iter([PASSPHRASE, PASSPHRASE + "x"])
+    typed = iter([PASSPHRASE])  # once to import; an export asks for none (a second call would raise)
     monkeypatch.setattr("getpass.getpass", lambda *_a, **_k: next(typed))
-    with pytest.raises(SystemExit, match="differ"):
-        main(["cache", "export", BOOK, "--out", str(cli / "x.stcache")])
-    typed = iter([PASSPHRASE, PASSPHRASE])
-    assert main(["cache", "export", BOOK, "--out", str(cli / "x.stcache")]) == 0
-    typed = iter([PASSPHRASE])  # once to import
     assert main(["cache", "import", str(cli / "x.stcache")]) == 0
+    assert main(["cache", "export", BOOK, "--out", str(cli / "x.mangamod")]) == 0
 
 
 def test_without_the_library_one_line_says_what_to_install(cli, monkeypatch):
     _cache(CacheStore(cli / "state" / "cache"), _page(FP_A, "Line"), language="English")
+    (cli / "x.stcache").write_bytes(backup.MAGIC + b"\n{}")
     monkeypatch.setitem(sys.modules, "cryptography.hazmat.primitives.ciphers.aead", None)  # import fails
-    for argv in (["cache", "export", BOOK, "--out", str(cli / "x.stcache")], ["cache", "import", "x.stcache"]):
-        with pytest.raises(SystemExit) as raised:
-            main(argv)
-        message = str(raised.value.code)
-        assert "pip install cryptography" in message and "\n" not in message
-    assert not (cli / "x.stcache").exists()
+    with pytest.raises(SystemExit) as raised:
+        main(["cache", "import", "x.stcache"])
+    message = str(raised.value.code)
+    assert "pip install cryptography" in message and "earlier encrypted export" in message and "\n" not in message
+    assert main(["cache", "export", BOOK, "--out", str(cli / "x.mangamod")]) == 0  # an export needs no library
 
 
 def test_the_passphrase_dialog(hidden_root):
@@ -523,7 +520,7 @@ def test_an_import_whose_book_has_no_free_file_name_writes_nothing(cli, monkeypa
     with pytest.raises(SystemExit, match="^error: .*holds the cache of 'Pebble:Harbor 1'"):
         main(["cache", "import", str(out), "--replace"])
     with pytest.raises(SystemExit, match="no cache for 'Pebble Harbor 1'"):  # an export of it finds no cache either
-        main(["cache", "export", "Pebble Harbor 1", "--out", str(cli / "y.stcache")])
+        main(["cache", "export", "Pebble Harbor 1", "--out", str(cli / "y.mangamod")])
     # the safety net: a file of another book where path_for pointed (another process wrote it meanwhile)
     monkeypatch.setattr(CacheStore, "path_for", lambda self, book, language="English": self.cache_dir / "Pebble_Harbor_1.json")
     with pytest.raises(backup.NameClash, match="move that file elsewhere first"):
@@ -609,12 +606,14 @@ def test_a_passphrase_outside_the_bmp_gives_the_same_key_however_it_was_typed():
 
 
 def test_the_command_line_reads_such_a_passphrase(cli, monkeypatch):
-    _cache(CacheStore(cli / "state" / "cache"), _page(FP_A, "Line"), language="English")
+    store = CacheStore(cli / "state" / "cache")
+    _cache(store, _page(FP_A, "Line"), language="English")
     whole = "\U00020bb7野家 correct horse"
+    backup.export_cache(store, BOOK, cli / "x.stcache", whole, "English")  # the window gives it whole
     monkeypatch.delenv(backup.PASSPHRASE_ENV)
-    monkeypatch.setattr("getpass.getpass", lambda *_a, **_k: _split(whole))
-    assert main(["cache", "export", BOOK, "--out", str(cli / "x.stcache")]) == 0
-    monkeypatch.setenv(backup.PASSPHRASE_ENV, whole)  # the environment and the window give it whole
+    monkeypatch.setattr("getpass.getpass", lambda *_a, **_k: _split(whole))  # getpass in halves
+    assert main(["cache", "import", str(cli / "x.stcache")]) == 0
+    monkeypatch.setenv(backup.PASSPHRASE_ENV, whole)  # the environment gives it whole
     assert main(["cache", "import", str(cli / "x.stcache")]) == 0
 
 
@@ -691,7 +690,7 @@ def test_each_kind_of_refusal_has_its_class(tmp_path, monkeypatch):
 
 
 def test_cache_export_never_writes_over_a_file_without_force(cli, monkeypatch):
-    """Refused before the passphrase is asked for; the exit status is 1, as for every other error."""
+    """Refused before anything is written; the exit status is 1, as for every other error."""
     _cache(CacheStore(cli / "state" / "cache"), _page(FP_A, "Line"), language="English")
     out = cli / "notes.txt"
     out.write_text("a file of the reader's", encoding="utf-8")
@@ -705,9 +704,8 @@ def test_cache_export_never_writes_over_a_file_without_force(cli, monkeypatch):
                           capture_output=True, text=True, encoding="utf-8", env=env, timeout=120)
     assert proc.returncode == 1 and f"error: {out} exists; pass --force to overwrite" in proc.stderr
     assert out.read_text(encoding="utf-8") == "a file of the reader's"
-    monkeypatch.setenv(backup.PASSPHRASE_ENV, PASSPHRASE)
     assert main(["cache", "export", BOOK, "--out", str(out), "--force"]) == 0
-    assert out.read_bytes().startswith(backup.MAGIC + b"\n")
+    assert out.read_bytes().startswith(b"PK\x03\x04") and mangamod.sniff(out) == "mangamod"
     assert main(["cache", "import", str(out)]) == 0
 
 

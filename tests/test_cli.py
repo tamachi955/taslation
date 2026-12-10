@@ -58,9 +58,10 @@ def cached(tmp_path, monkeypatch):
     return store
 
 
-def test_cache_export_and_import_say_what_the_file_is_for_before_the_passphrase(cached, tmp_path, monkeypatch, capsys):
-    """The note on stderr, a paragraph that starts with "Note:", printed before the passphrase is asked for; nothing
-    is asked but the passphrase (stdin is never read), and stdout keeps its one line of result."""
+def test_cache_export_and_import_say_what_they_do_first(cached, tmp_path, monkeypatch, capsys):
+    """The note on stderr, a paragraph that starts with "Note:", printed before anything is written (an export, an
+    import of a mangamod file) or before the passphrase is asked for (an import of a file of the earlier encrypted
+    export); nothing else is asked (stdin is never read), and stdout keeps its line of result."""
     from taslation import backup
 
     monkeypatch.delenv(backup.PASSPHRASE_ENV)
@@ -71,18 +72,26 @@ def test_cache_export_and_import_say_what_the_file_is_for_before_the_passphrase(
         return PASSPHRASE
 
     monkeypatch.setattr("getpass.getpass", typed)
-    out = tmp_path / "mine.stcache"
-    for argv, note, result in ((["cache", "export", BOOK, "--out", str(out)], cli.EXPORT_NOTE, "exported"),
-                               (["cache", "import", str(out)], cli.IMPORT_NOTE, "imported")):
+    out = tmp_path / "mine.mangamod"
+    assert main(["cache", "export", BOOK, "--out", str(out)]) == 0
+    captured = capsys.readouterr()
+    assert captured.err.startswith("Note: ") and _paragraph(captured.err) == cli.EXPORT_NOTE and said == []
+    assert all(len(line) <= cli.NOTE_WIDTH for line in captured.err.splitlines()) and "\n\n" in captured.err
+    assert captured.out.startswith("exported") and captured.out.count("\n") == 1  # the one line of result
+    old = tmp_path / "mine.stcache"
+    backup.export_cache(cached, BOOK, old, PASSPHRASE, "English")
+    monkeypatch.setenv("TASLATION_STATE_DIR", str(tmp_path / "laptop"))
+    for path, asked in ((old, True), (out, False)):
         said.clear()
-        assert main(argv) == 0
+        assert main(["cache", "import", str(path)]) == 0
         captured = capsys.readouterr()
-        assert said[0].startswith("Note: ") and _paragraph(said[0]) == note  # before the passphrase, all of it
-        assert all(len(line) <= cli.NOTE_WIDTH for line in said[0].splitlines()) and "\n\n" in said[0]
-        assert "Continue?" not in "".join(said) + captured.err
-        assert captured.out.startswith(result) and captured.out.count("\n") == 1  # the one line of result
+        note = said[0] if asked else captured.err
+        assert note.startswith("Note: ") and _paragraph(note).startswith(cli.IMPORT_NOTE)  # before the passphrase
+        assert all(len(line) <= cli.NOTE_WIDTH for line in note.split("\n\n")[0].splitlines())
+        assert "Continue?" not in "".join(said) + captured.err and len(said) == asked
+        assert captured.out.startswith(("imported", "nothing imported")) and captured.out.count("\n") == 1
     assert cli.EXPORT_NOTE.startswith("Note: This file will contain the translated text of the book")
-    assert cli.IMPORT_NOTE.startswith("Note: This imports a file made by TASlation's export")
+    assert cli.IMPORT_NOTE.startswith("Note: This imports a mangamod file, or a file of TASlation's earlier")
 
 
 def test_a_refused_cache_export_or_import_prints_no_note(cached, tmp_path, capsys):
@@ -121,16 +130,17 @@ def test_confirm_asks_and_anything_but_yes_exits_1_with_nothing_touched(cached, 
         assert not out.exists() and _files(cached.cache_dir) == files and made.read_bytes() == made_bytes
 
 
-def test_confirm_and_yes_go_on_to_the_passphrase(cached, tmp_path, monkeypatch, capsys):
-    out = tmp_path / "mine.stcache"
+def test_confirm_and_yes_go_on(cached, tmp_path, monkeypatch, capsys):
+    out = tmp_path / "mine.mangamod"
     for answer in ("y\n", "Yes\n", " YES \n"):
         monkeypatch.setattr("sys.stdin", io.StringIO(answer))
         assert main(["cache", "export", BOOK, "--out", str(out), "--force", "--confirm"]) == 0
         captured = capsys.readouterr()
         assert "Continue? [y/N]" in captured.err and captured.out.startswith("exported") and out.is_file()
+    monkeypatch.setenv("TASLATION_STATE_DIR", str(tmp_path / "laptop"))
     monkeypatch.setattr("sys.stdin", io.StringIO("y\n"))
     assert main(["cache", "import", str(out), "--confirm"]) == 0
-    assert "merged" in capsys.readouterr().out
+    assert "1 line(s) added" in capsys.readouterr().out
     assert cli.build_parser().parse_args(["cache", "export", BOOK]).confirm is False  # off unless asked for
 
 

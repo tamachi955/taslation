@@ -352,7 +352,9 @@ def test_the_warning_comes_before_the_file_dialog_and_cancel_asks_for_nothing_mo
         assert asked == ["warning"] and changed == [] and d.backup_var.get() == "" and statuses == []
         assert {p.name: p.read_bytes() for p in other.cache_dir.iterdir()} == files  # nothing imported
     d.destroy()
-    assert cli.EXPORT_NOTE == "Note: " + BEFORE_EXPORT and cli.IMPORT_NOTE == "Note: " + BEFORE_IMPORT  # the same words
+    # the command line writes mangamod files, which are not encrypted, and imports them and the dialog's files: its
+    # notes say so, the dialog's keep the words of its encrypted export
+    assert "encrypted" in BEFORE_EXPORT and "not encrypted" in cli.EXPORT_NOTE and "mangamod" in cli.IMPORT_NOTE
 
 
 def test_the_warnings_speak_the_windows_language(tmp_path, monkeypatch, hidden_root):
