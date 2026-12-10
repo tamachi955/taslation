@@ -1749,8 +1749,8 @@ hedges exactly as strong. The English takes the window's labels from the app's E
 strings), not from a translation of the Japanese labels. `tests/test_translator_install.py` checks that both READMEs
 carry the PLaMo credit and the download sizes. The README is kept short (what it is, its features, what it does not
 do, installing in three steps, the requirements as a table); the long explanations live in `docs/INSTALL` (every
-question and step of the installer, updating, uninstalling, the measurements) and `docs/LEGAL` (the legal position,
-country by country, what is left out on purpose).
+question and step of the installer, updating, uninstalling, the measurements) and `docs/LEGAL` (what TASlation does in
+legal terms, country by country with the sources, the disclaimer, what it does not do).
 
 The README alone is also there, whole, in the 15 other languages of the window (`taslation.i18n.UI_LANGUAGES`: "pt"
 is Portuguese (Brazil), "zh" Simplified and "zh-tw" Traditional Chinese), as `docs/readme/README.<code>.md`: translated

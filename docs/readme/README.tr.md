@@ -12,8 +12,6 @@ TASlation (Tool Assisting Self-translation of manga), görüntüleyicinizin gös
 * **Hiçbir şey bilgisayarınızdan çıkmaz**: Ne sayfalar ne replikler ne de neyi okuduğunuz bu bilgisayarın dışına çıkar.
 * **Her zamanki gibi okuyun**: Her zamanki görüntüleyicinizde, sayfaları her zamanki tuşlarla çevirerek.
 
-Japonya'da telif hakkı yasası, özel kullanım için çoğaltmaya (madde 30) ve bu amaçla çeviriye (madde 47-6) izin verir. Diğer ülkeler için [docs/LEGAL.md](../LEGAL.md), 30 ülkedeki durumu özetler.
-
 https://github.com/user-attachments/assets/5c046a79-19c0-4df8-aae2-bd92cf994990
 
 Yukarıdaki videoda görünen sayfalar, [OpenMantra veri kümesinde](https://github.com/mantra-inc/open-mantra-dataset) (Mantra Inc. tarafından yayımlanmıştır; Hinami, Ishiwatari, Yasuda, Matsui, "Towards Fully Automated Manga Translation", AAAI 2021) yer alan, Mitsuki Kuchitaka'nın (朽鷹みつき) バルーンドリーム adlı eserinden alınmıştır. Veri kümesi [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) (atıf, ticari olmayan) lisansıyla sunulmaktadır; videodaki sayfalar değiştirilmiştir.
@@ -34,12 +32,11 @@ Yukarıdaki videoda görünen sayfalar, [OpenMantra veri kümesinde](https://git
 
 ## Yapmadıkları
 
-TASlation yasaya ve hak sahiplerine saygı gösterilerek geliştirilir. Bu yüzden şu işlevler yoktur:
+TASlation'da şu işlevler yoktur:
 
 * sayfa görüntülerini kaydetme
 * görüntüleyiciyi otomatik olarak kullanma
 * ekran yakalama korumasını aşma
-* ağ üzerinden paylaşma
 
 ## Kurulum
 
@@ -91,7 +88,7 @@ Intel Core i7-9700F, 48 GB RAM ve GeForce GTX 1660 Ti (6 GB) ile ölçülmüşt�
 
 * [Kılavuz](../MANUAL.md): kullanım, ayarlar, sınırlamalar
 * [Kurulum ve sistem gereksinimleri ayrıntılı olarak](../INSTALL.md)
-* [Hukuki durum](../LEGAL.md): hukuken ne yaptığı, ülke ülke özet, bilerek dahil edilmeyen işlevler
+* [Hukuki durum](../LEGAL.md): ülke ülke özet
 * [Değişiklik geçmişi](../../CHANGELOG.md)
 
 ## Lisans

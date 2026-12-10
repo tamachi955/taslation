@@ -11,18 +11,18 @@ from taslation import i18n, jurisdictions, netguard, notice
 from taslation.cli import main
 from taslation.i18n import CATALOGS, UI_LANGUAGES, load_ui_language, save_ui_language
 
-# Article 47-6 as each language cites it; the others write "47-6"
-ARTICLE_47_6 = {"ja": "第47条の6", "zh": "第 47 条之 6", "zh-tw": "第 47 條之 6", "ko": "제47조의6"}
-
-
 def test_every_window_language_and_nothing_else():
     for table in (notice.TEXTS, notice.TITLES, notice.BUTTONS, notice.CHECKBOX, notice.COUNTRY_LABEL,
                   notice.LANGUAGE_LABEL, jurisdictions.OTHER_TEXTS, jurisdictions.OTHER_NAMES):
         assert set(table) == set(UI_LANGUAGES)
     for code in UI_LANGUAGES:
         text = notice.text(code)
-        for needle in ("30", ARTICLE_47_6.get(code, "47-6"), "README"):
+        # what TASlation does (with the sentence the country's part follows), the book as published, the translations
+        # with PLaMo's licence, the disclaimer, how to read it again: no paragraph of its own on the law
+        assert len(text.split("\n\n")) == 5, code
+        for needle in ("PLaMo", "MIT", "README"):
             assert needle in text, (code, needle)
+        assert "47" not in text and "Article 30" not in text, code  # Japan's articles are in Japan's part alone
         assert "Ollama" not in text and "taslation notice" not in text, code  # a reader's words: no program, no command
         assert notice.title(code) and notice.checkbox(code) and all(notice.buttons(code))
         assert notice.country_label(code) and notice.language_label(code) and notice.other_name(code)

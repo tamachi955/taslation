@@ -981,13 +981,14 @@ def test_the_beats_texts():
     not_done = next(f for f in pv.FEATURES if f.layout == "not_done")
     assert [t.label.text for t in not_done.tiles] == [
         "sending pages outside", "saving page images", "operating the viewer by itself",
-        "getting round capture protection", "sharing over a network", "commercial use"]
+        "getting round capture protection", "commercial use"]
     readme = (ROOT / pv.README).read_text(encoding="utf-8")
     listed = readme.split("## What it does not do", 1)[1].split("\n## ", 1)[0]
-    for item in ("saving page images", "operating the viewer by itself", "getting round capture protection",
-                 "sharing over a network"):  # (the README's own list under "What it does not do")
+    for item in ("saving page images", "operating the viewer by itself",
+                 "getting round capture protection"):  # (the README's own list under "What it does not do")
         assert f"* {item}" in listed
-    words = [t.label.text for t in not_done.tiles] + [not_done.headline.text, not_done.sub.text]
+    assert not_done.sub is None  # (the README's list opens with a plain sentence: no line under the headline)
+    words = [t.label.text for t in not_done.tiles] + [not_done.headline.text]
     words += [pv.SAID[key].text for key in pv.FEATURES_END_ROWS]
     assert not any(w in text.lower().split() for text in words for w in ("ai", "train", "training", "trained"))
     assert [pv.SAID[key].text for key in pv.FEATURES_END_ROWS] == [

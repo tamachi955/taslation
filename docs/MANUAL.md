@@ -634,10 +634,10 @@ It is kept beside as `<name>.unreadable-<date>.json`, a line is printed on the c
 When there are files that cannot be opened on this computer, TASlation says at its start how many and how to move the translations (only when the number changes).
 Deleting the book or the series deletes such copies too.
 
-A book's cache can be made into a file encrypted with a passphrase, as a backup for yourself or to move it to another computer of your own ("Translation bookshelf...",
+A book's cache can be made into a file encrypted with a passphrase, as a backup or to move it to another computer ("Translation bookshelf...",
 or `taslation cache export` and `taslation cache import`). The file contains the translations, with the book's page information
 (the rectangles you added or skipped, speakers and notes, the book's settings and the order of its pages), the series sheet the book reads in that language
-and its series' defaults (one copy for all the volumes of a series in the file), so keep it to yourself. Without the passphrase, no one, TASlation included, can open it, and a forgotten passphrase cannot be recovered.
+and its series' defaults (one copy for all the volumes of a series in the file). Without the passphrase, no one, TASlation included, can open it, and a forgotten passphrase cannot be recovered.
 One file can hold several books: in "Translation bookshelf...", every row chosen; on the command line, a whole series (`--series NAME`: every cached volume of the series in the target language) or every book (`--all`).
 It holds no page images and no line read from the pages, only what the saved files themselves hold.
 Since the saved files cannot be read on another computer even when copied, this is the only way to move translations, page information, series sheets and series' defaults.
@@ -646,8 +646,8 @@ or when Windows is reinstalled, the protected files can no longer be opened. If 
 Files exported by an earlier version (one book's translations) can still be imported. An earlier version cannot import a file exported by this one:
 it says the file comes from a newer version and imports nothing. Imported files are saved protected as well.
 
-* Export and import each start with a warning. An exported file is for you alone (even if the book is yours, giving it to someone else infringes the author's rights),
-  and you import only files you made yourself, on your own computer. "Cancel" there stops before you choose a file.
+* Export and import each start with a short note (for an export, what the file holds and its passphrase; for an import, that each file it changes is first kept beside it as a copy).
+  "Cancel" there stops before you choose a file.
 * While you type the passphrase, what it still lacks is shown, and "Show" unmasks it. A full-width space is treated as an ordinary space.
   Without the extra package `cryptography`, export and import are greyed out.
 * An import into a book that already has translations here merges them by default. The file's pages are added or take the place of yours,
@@ -666,7 +666,7 @@ it says the file comes from a newer version and imports nothing. Imported files 
   An export too large to be read back from one file is refused as well: export fewer books at a time.
 * `cache export` does not overwrite an existing file unless you add `--force`.
 
-`cache export` and `cache import` only print what the file is for to standard error before asking for the passphrase,
+`cache export` and `cache import` only print the same note to standard error before asking for the passphrase,
 and ask nothing more, so they can run unattended from a script. With `--confirm` they ask "Continue? [y/N]",
 and anything but yes ends with exit status 1, reading and writing nothing. An import whose file meets corrections, page information, series' defaults or sheet values of your own
 prints on standard error what it will do with them and, with `--confirm`, asks once more. The passphrase is asked for without being shown. The environment variable
@@ -739,7 +739,7 @@ taslation gui --window "<title>"   start with the viewer chosen (Auto-translate 
 taslation windows              list the windows that can be captured
 taslation doctor               check the models, fonts, the translation program, the network guard, and whether each stage runs on the GPU or the CPU
 taslation notice [--country CODE] [--reset]   show the legal notice of the start for a country (ISO code); --reset shows it again at the next start
-taslation cache export <book> --out FILE [--force] [--confirm]   export the book's translations, page information, series sheet and series' defaults to a file encrypted with your own passphrase (a backup for yourself, or for another computer of yours); --force overwrites an existing FILE
+taslation cache export <book> --out FILE [--force] [--confirm]   export the book's translations, page information, series sheet and series' defaults to a file encrypted with your own passphrase (a backup, or to move them to another computer); --force overwrites an existing FILE
 taslation cache export --series NAME | --all --out FILE   every cached volume of a series in the target language, or every book, in one file
 taslation cache import FILE [--list] [--book NAME] [--take-file] [--replace] [--confirm]   read that file back (merged with what is there, your corrections, page information, series' defaults and sheet values kept unless --take-file; --replace replaces the cache); --list only lists the books it holds
 taslation read --window "<title>" --book "My Book 1"   capture the window once as it is, translate and show the result

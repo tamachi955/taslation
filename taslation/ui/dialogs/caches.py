@@ -552,7 +552,7 @@ class CachesDialog(tk.Toplevel):
         explain_button(btns, _("Each file holds translated text and bubble positions, matched to each page by a short code made from its picture; no picture is kept, and no original text.")).pack(
             side="left", padx=(6, 0))
         ttk.Button(btns, text=_("Close"), command=self.destroy).pack(side="right")
-        self._explain(frm, _("Export makes an encrypted backup of the selected book's translations, for yourself or your other computer. It contains the translated text: never give it to anyone."),
+        self._explain(frm, _("Export makes an encrypted backup of the selected book's translations, to keep as a spare or to move to another computer. Without its passphrase the file cannot be opened."),
                       pady=(10, 0))
         backups = ttk.Frame(frm)  # a row of its own: with the row above it would not fit every language
         backups.pack(fill="x", pady=(4, 0))
@@ -801,7 +801,7 @@ class CachesDialog(tk.Toplevel):
         entries = self._chosen()
         if not entries or not self._backup_ready:
             return
-        if not self._before(_("Before exporting"), _("This file will contain the translated text of the book. Keep it for yourself: never give it to anyone, post it, or share it. Handing a translation to someone else infringes the author's rights even when the book is yours.")):
+        if not self._before(_("Before exporting"), _("This file will contain the translated text of the book and what TASlation keeps with it, encrypted with the passphrase you choose next. A forgotten passphrase cannot be recovered.")):
             return  # Cancel: no file is asked for, nothing changes
         path = filedialog.asksaveasfilename(parent=self, defaultextension=backup.SUFFIX,
                                             initialfile="taslation-cache" + backup.SUFFIX,
@@ -861,7 +861,7 @@ class CachesDialog(tk.Toplevel):
         cache here and join the others, the reader's corrections kept unless they took the file as it is."""
         if not self._backup_ready:
             return
-        if not self._before(_("Before importing"), _("Import only a file you made yourself on this or another of your computers. Importing someone else's translation is receiving a copy made without permission, and TASlation is built not to pass translations between people.")):
+        if not self._before(_("Before importing"), _("This imports a file made by TASlation's export into the books here. Each file the import changes is first kept beside it as a copy.")):
             return  # Cancel: no file is asked for, nothing changes
         path = filedialog.askopenfilename(parent=self, filetypes=[("TASlation", "*" + backup.SUFFIX),
                                                                   (_("All files"), "*.*")])

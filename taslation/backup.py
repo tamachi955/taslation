@@ -1,5 +1,5 @@
 """Encrypted export and import of what TASlation keeps of the reader's books: their own translations, page
-information and series sheets, for their own backup or their other computer. Without the passphrase the file is
+information and series sheets, as a backup or to move them to another computer. Without the passphrase the file is
 unreadable; the format is public and holds no secret, so its strength is the passphrase's alone.
 
 The file is a first line ``TASLATION-CACHE-1`` and one JSON object::

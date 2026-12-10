@@ -12,8 +12,6 @@ TASlation (Tool Assisting Self-translation of manga) đọc trang manga mà trì
 * **Không gì rời khỏi máy**: trang, lời thoại và những gì bạn đã đọc đều không ra khỏi máy tính này.
 * **Đọc như thường lệ**: trong trình xem quen thuộc, lật trang bằng các phím quen thuộc.
 
-Tại Nhật Bản, Luật Bản quyền cho phép sao chép để sử dụng riêng (Điều 30) và dịch cho mục đích đó (Điều 47-6). Về các nước khác, [docs/LEGAL.md](../LEGAL.md) tóm tắt cách 30 nước xử lý việc này.
-
 https://github.com/user-attachments/assets/5c046a79-19c0-4df8-aae2-bd92cf994990
 
 Các trang trong video trên lấy từ バルーンドリーム của Mitsuki Kuchitaka (朽鷹みつき), có trong [bộ dữ liệu OpenMantra](https://github.com/mantra-inc/open-mantra-dataset) (do Mantra Inc. công bố; Hinami, Ishiwatari, Yasuda, Matsui, "Towards Fully Automated Manga Translation", AAAI 2021). Bộ dữ liệu được cung cấp theo giấy phép [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) (ghi công, phi thương mại); các trang trong video đã được chỉnh sửa.
@@ -34,12 +32,11 @@ Các trang trong video trên lấy từ バルーンドリーム của Mitsuki K
 
 ## Những gì không làm
 
-TASlation được phát triển với sự tôn trọng pháp luật và chủ sở hữu quyền. Vì vậy, nó không có các chức năng sau:
+TASlation không có các chức năng sau:
 
 * lưu ảnh trang
 * tự động điều khiển trình xem
 * vượt qua cơ chế chống chụp màn hình
-* chia sẻ qua mạng
 
 ## Cài đặt
 
@@ -91,7 +88,7 @@ Khi dịch sang tiếng Bồ Đào Nha (Brazil) và tiếng Thổ Nhĩ Kỳ, m�
 
 * [Hướng dẫn sử dụng](../MANUAL.md): cách dùng, cài đặt, các giới hạn
 * [Chi tiết về cài đặt và yêu cầu hệ thống](../INSTALL.md)
-* [Vị trí pháp lý](../LEGAL.md): chương trình làm gì xét về mặt pháp luật, theo từng nước, những gì cố ý không đưa vào
+* [Vị trí pháp lý](../LEGAL.md): theo từng nước
 * [Lịch sử thay đổi](../../CHANGELOG.md)
 
 ## Giấy phép

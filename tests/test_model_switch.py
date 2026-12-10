@@ -250,8 +250,8 @@ def test_the_licence_in_the_window_is_the_revised_one_with_its_articles_in_every
     for words in ("non-commercial use is free", "(article 3)", "18 or older", "(article 2)",
                   "what comes out of it", "no rights to other people's works (article 9)",
                   "without a note that it is PLaMo's output", "a book or another long publication",
-                  "models trained on it fall under this licence (article 5)", "not to publish translations at all",
-                  "without any warranty", "(article 7)"):
+                  "models trained on it fall under this licence (article 5)", "without any warranty",
+                  "(article 7)"):
         assert words in text, words
     assert "only with a clear note" not in text  # (the text before the revision)
     for code, translated in translator_models.TEXTS[text].items():

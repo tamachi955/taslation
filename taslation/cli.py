@@ -1068,12 +1068,10 @@ def _protect_at_start(args: argparse.Namespace, settings: Settings) -> None:
 
 
 # What `cache export` and `cache import` say before the passphrase, as the Caches dialog's warnings do.
-EXPORT_NOTE = ("Note: This file will contain the translated text of the book. Keep it for yourself: never give it to "
-               "anyone, post it, or share it. Handing a translation to someone else infringes the author's rights "
-               "even when the book is yours.")
-IMPORT_NOTE = ("Note: Import only a file you made yourself on this or another of your computers. Importing someone "
-               "else's translation is receiving a copy made without permission, and TASlation is built not to pass "
-               "translations between people.")
+EXPORT_NOTE = ("Note: This file will contain the translated text of the book and what TASlation keeps with it, "
+               "encrypted with the passphrase you choose next. A forgotten passphrase cannot be recovered.")
+IMPORT_NOTE = ("Note: This imports a file made by TASlation's export into the books here. Each file the import "
+               "changes is first kept beside it as a copy.")
 NOTE_WIDTH = 78
 
 

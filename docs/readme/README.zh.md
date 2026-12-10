@@ -12,8 +12,6 @@ TASlation（Tool Assisting Self-translation of manga）读取您的查看器正�
 * **不离开您的电脑**：页面、台词以及您读过什么，都不会离开这台电脑。
 * **照常阅读**：在平常的查看器里，用平常的按键翻页即可。
 
-在日本，著作权法允许为私人使用而复制（第 30 条），以及为此目的而翻译（第 47 条之 6）。关于其他国家，[docs/LEGAL.md](../LEGAL.md) 汇总了 30 个国家的情况。
-
 https://github.com/user-attachments/assets/5c046a79-19c0-4df8-aae2-bd92cf994990
 
 上面视频中的页面来自 [OpenMantra 数据集](https://github.com/mantra-inc/open-mantra-dataset)（Mantra Inc. 发布；Hinami, Ishiwatari, Yasuda, Matsui，“Towards Fully Automated Manga Translation”，AAAI 2021）收录的《バルーンドリーム》（朽鷹みつき 著），该数据集以 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)（署名—非商业性使用）提供（视频中有改动）。
@@ -34,12 +32,11 @@ https://github.com/user-attachments/assets/5c046a79-19c0-4df8-aae2-bd92cf994990
 
 ## 不做的事
 
-TASlation 在尊重法律和权利人的前提下开发。因此，没有以下功能：
+TASlation 没有以下功能：
 
 * 保存页面图像
 * 自动操作查看器
 * 解除截屏保护
-* 通过网络共享
 
 ## 安装
 
@@ -91,7 +88,7 @@ TASlation 启动的翻译程序只在这台电脑内响应 TASlation，关闭 TA
 
 * [手册](../MANUAL.md)：使用方法、设置、限制事项
 * [安装和运行环境详情](../INSTALL.md)
-* [法律定位](../LEGAL.md)：在法律上做了什么、各国概况、有意不加入的功能
+* [法律定位](../LEGAL.md)：各国概况
 * [更新日志](../../CHANGELOG.md)
 
 ## 许可证

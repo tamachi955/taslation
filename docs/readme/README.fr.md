@@ -12,8 +12,6 @@ TASlation (Tool Assisting Self-translation of manga) lit la page de manga qu'aff
 * **Rien ne sort de l'ordinateur** : ni les pages, ni les répliques, ni ce que vous avez lu ne sortent de cet ordinateur.
 * **Lire comme d'habitude** : dans votre visionneuse habituelle, en tournant les pages avec ses touches habituelles.
 
-Au Japon, la loi sur le droit d'auteur autorise la copie pour un usage privé (article 30) et la traduction à cette fin (article 47-6). Pour les autres pays, [docs/LEGAL.md](../LEGAL.md) résume ce qu'il en est dans 30 pays.
-
 https://github.com/user-attachments/assets/5c046a79-19c0-4df8-aae2-bd92cf994990
 
 Les pages de la vidéo ci-dessus proviennent de バルーンドリーム, de Mitsuki Kuchitaka (朽鷹みつき), qui fait partie du [jeu de données OpenMantra](https://github.com/mantra-inc/open-mantra-dataset) (publié par Mantra Inc. ; Hinami, Ishiwatari, Yasuda, Matsui, « Towards Fully Automated Manga Translation », AAAI 2021). Le jeu de données est fourni sous [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) (attribution, pas d'utilisation commerciale) ; les pages de la vidéo sont modifiées.
@@ -34,12 +32,11 @@ Les pages de la vidéo ci-dessus proviennent de バルーンドリーム, de Mit
 
 ## Ce qu'il ne fait pas
 
-TASlation est développé dans le respect de la loi et des ayants droit. C'est pourquoi il n'a aucune de ces fonctions :
+TASlation n'a aucune de ces fonctions :
 
 * l'enregistrement des images des pages
 * le pilotage automatique de la visionneuse
 * le contournement de la protection contre la capture
-* le partage sur un réseau
 
 ## Installation
 
@@ -91,7 +88,7 @@ Mesuré sur un Intel Core i7-9700F avec 48 Go de RAM et une GeForce GTX 1660 Ti 
 
 * [Manuel](../MANUAL.md) : utilisation, réglages, limites
 * [Installation et configuration requise en détail](../INSTALL.md)
-* [Situation juridique](../LEGAL.md) : ce qu'il fait au regard du droit, pays par pays, les fonctions laissées de côté à dessein
+* [Situation juridique](../LEGAL.md) : pays par pays
 * [Historique des modifications](../../CHANGELOG.md)
 
 ## Licence

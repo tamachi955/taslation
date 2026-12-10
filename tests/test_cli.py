@@ -81,8 +81,8 @@ def test_cache_export_and_import_say_what_the_file_is_for_before_the_passphrase(
         assert all(len(line) <= cli.NOTE_WIDTH for line in said[0].splitlines()) and "\n\n" in said[0]
         assert "Continue?" not in "".join(said) + captured.err
         assert captured.out.startswith(result) and captured.out.count("\n") == 1  # the one line of result
-    assert cli.EXPORT_NOTE.startswith("Note: This file will contain the translated text of the book.")
-    assert cli.IMPORT_NOTE.startswith("Note: Import only a file you made yourself")
+    assert cli.EXPORT_NOTE.startswith("Note: This file will contain the translated text of the book")
+    assert cli.IMPORT_NOTE.startswith("Note: This imports a file made by TASlation's export")
 
 
 def test_a_refused_cache_export_or_import_prints_no_note(cached, tmp_path, capsys):

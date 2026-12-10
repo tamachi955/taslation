@@ -12,8 +12,6 @@ TASlation (Tool Assisting Self-translation of manga) legge la pagina di manga ch
 * **Niente esce dal computer**: né le pagine, né le battute, né ciò che hai letto escono da questo computer.
 * **Leggi come sempre**: nel tuo solito visualizzatore, girando le pagine con i suoi soliti tasti.
 
-In Giappone la legge sul diritto d'autore consente la copia per uso privato (articolo 30) e la traduzione per questo scopo (articolo 47-6). Per gli altri paesi, [docs/LEGAL.md](../LEGAL.md) riassume come se ne occupano 30 paesi.
-
 https://github.com/user-attachments/assets/5c046a79-19c0-4df8-aae2-bd92cf994990
 
 Le pagine nel video qui sopra vengono da バルーンドリーム di Mitsuki Kuchitaka (朽鷹みつき), contenuto nel [dataset OpenMantra](https://github.com/mantra-inc/open-mantra-dataset) (pubblicato da Mantra Inc.; Hinami, Ishiwatari, Yasuda, Matsui, "Towards Fully Automated Manga Translation", AAAI 2021). Il dataset è fornito con licenza [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) (attribuzione, non commerciale); le pagine nel video sono modificate.
@@ -34,12 +32,11 @@ Le pagine nel video qui sopra vengono da バルーンドリーム di Mitsuki Kuc
 
 ## Cosa non fa
 
-TASlation è sviluppato nel rispetto della legge e dei titolari dei diritti. Per questo non ha nessuna di queste funzioni:
+TASlation non ha nessuna di queste funzioni:
 
 * salvare le immagini delle pagine
 * azionare il visualizzatore da solo
 * aggirare la protezione dalla cattura
-* condividere in rete
 
 ## Installazione
 
@@ -91,7 +88,7 @@ Misurato su un Intel Core i7-9700F con 48 GB di RAM e una GeForce GTX 1660 Ti (6
 
 * [Manuale](../MANUAL.md): come si usa, le impostazioni, i limiti
 * [Installazione e requisiti in dettaglio](../INSTALL.md)
-* [Posizione legale](../LEGAL.md): cosa fa in termini legali, paese per paese, cosa è stato escluso di proposito
+* [Posizione legale](../LEGAL.md): paese per paese
 * [Registro delle modifiche](../../CHANGELOG.md)
 
 ## Licenza

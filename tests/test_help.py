@@ -618,7 +618,7 @@ def test_the_caches_dialog_keeps_the_export_warning_in_view(hidden_root, tmp_pat
     held = _explained(d)
     assert any(text.startswith("Each file holds") for text in held)
     labels = _labels(d)
-    assert any("never give it to anyone" in text for text in labels)  # a warning stays
+    assert any("Without its passphrase the file cannot be opened" in text for text in labels)  # the export's stays
     assert not any(text.startswith("Each file holds") for text in labels)
     d.destroy()
 

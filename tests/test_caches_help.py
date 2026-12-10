@@ -30,17 +30,15 @@ PASSPHRASE = "correct horse battery staple"
 BOOK = "Ein Buch mit Umlauten, Band 2"
 MODEL = "qwen3.5:4b"
 LANGUAGE = "German"
-EXPLAIN = ("Export makes an encrypted backup of the selected book's translations, for yourself or your other computer. "
-           "It contains the translated text: never give it to anyone.")
+EXPLAIN = ("Export makes an encrypted backup of the selected book's translations, to keep as a spare or to move to "
+           "another computer. Without its passphrase the file cannot be opened.")
 MISSING = "Export and import are not installed. Double-click install.cmd in the TASlation folder."
 CHOOSE = ("Choose a passphrase for this backup ({min} characters or more). Without it nobody can open the file, not "
           "even TASlation – keep it safe.")
-BEFORE_EXPORT = ("This file will contain the translated text of the book. Keep it for yourself: never give it to "
-                 "anyone, post it, or share it. Handing a translation to someone else infringes the author's rights "
-                 "even when the book is yours.")
-BEFORE_IMPORT = ("Import only a file you made yourself on this or another of your computers. Importing someone else's "
-                 "translation is receiving a copy made without permission, and TASlation is built not to pass "
-                 "translations between people.")
+BEFORE_EXPORT = ("This file will contain the translated text of the book and what TASlation keeps with it, encrypted "
+                 "with the passphrase you choose next. A forgotten passphrase cannot be recovered.")
+BEFORE_IMPORT = ("This imports a file made by TASlation's export into the books here. Each file the import changes is "
+                 "first kept beside it as a copy.")
 
 
 @pytest.fixture(autouse=True)
@@ -227,8 +225,8 @@ def test_the_caches_dialog_in_japanese_explains_the_export(tmp_path, hidden_root
     set_language("ja")
     d = CachesDialog(hidden_root, _store(tmp_path / "cache", "a" * 80))
     d.withdraw()
-    assert ("書き出しは、選んだ本の訳文をパスフレーズで暗号化したバックアップです。自分用の控えや別のパソコンへの移行に使います。"
-            "訳文が入っているので、他人には決して渡さないでください。") in _texts(d)
+    assert ("書き出しは、選んだ本の訳文をパスフレーズで暗号化したバックアップです。控えとして残したり、別のパソコンへ移したりできます。"
+            "パスフレーズがなければ開けません。") in _texts(d)
     d.destroy()
 
 
@@ -371,11 +369,10 @@ def test_the_warnings_speak_the_windows_language(tmp_path, monkeypatch, hidden_r
     d._export()
     d._import()
     assert seen == [
-        ("書き出しの前に", "このファイルには本の訳文が入ります。自分だけで使ってください。他人に渡す、公開する、共有することは、"
-                    "本が自分のものであっても著作権の侵害になります。", "続ける", "キャンセル"),
-        ("取り込みの前に", "自分がこのパソコンや自分の別のパソコンで作ったファイルだけを取り込んでください。他人の訳文を取り込むことは、"
-                    "無断で作られた複製を受け取ることになります。TASlation は人から人へ訳文を渡さない前提で作られています。",
-         "続ける", "キャンセル")]
+        ("書き出しの前に", "このファイルには、本の訳文と、TASlation がそれとともに保存しているものが入り、"
+                    "次に決めるパスフレーズで暗号化されます。忘れたパスフレーズは取り戻せません。", "続ける", "キャンセル"),
+        ("取り込みの前に", "TASlation の書き出しで作ったファイルを、このパソコンの本に取り込みます。"
+                    "取り込みで変わるファイルは、先にそれぞれの横に控えとして残します。", "続ける", "キャンセル")]
     assert asked == ["warning", "warning"]  # Cancel both times: no file dialog
     d.destroy()
     set_language("en")

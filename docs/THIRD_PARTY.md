@@ -147,7 +147,7 @@ What the PLaMo Community License, as revised on November 9, 2026, means here, in
   Translate is a "conversion model"), but one published as all or a large part of a book or another long standalone
   publication must say, in a reasonable place such as the colophon, that PLaMo was used; and whoever is given a
   translation, or can see it made public, must be told that models trained on it fall under the licence (article 5
-  (4)). The legal notice says so in every language, besides asking never to publish or share translations at all;
+  (4)). The legal notice says so in every language;
 * the model and its output come as is, without any warranty, and the user is responsible for how they use them
   (article 7);
 * the agreement is asked for before anything is downloaded, in install.ps1, in TASlation (a tick and a button of its

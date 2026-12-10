@@ -3959,10 +3959,9 @@ class Feature:
 
 LOCAL = ("**Fully local**: the reading and the translating happen on this computer, and no page and no translation is "
          "sent outside.")
-NOT_DONE = "TASlation is developed with respect for the law and for the rights holders."
+NOT_DONE = "TASlation has none of these:"
 NOT_ICONS = {"outside": "☁", "saving": "\U0001F4BE", "operating": "\U0001F5B1", "protection": "\U0001F513",
-             "sharing": "\U0001F465", "commercial": "\U0001F4B0"}  # a cloud, a floppy disk, a mouse, an open lock,
-# people, a bag of money
+             "commercial": "\U0001F4B0"}  # a cloud, a floppy disk, a mouse, an open lock, a bag of money
 EDITING = "Tools for editing a translation"
 MOVE_RESIZE = "Like shapes in office software, a region is moved by dragging and resized with its corner handles"
 READER = ("In Reader mode, put the pointer on a translation and that bubble alone shows the original, while the pane "
@@ -3972,15 +3971,12 @@ FEATURES: tuple[Feature, ...] = (
     # first of the entries it speaks of)
     Feature("not_done", Said("What it does not do", follows=cites(README, "## What it does not do")), "Fully local",
             "not_done", seconds=3.0,
-            sub=Said("Developed with respect for the law and for the rights holders.", follows=cites(README, NOT_DONE)),
             tiles=(Tile("outside", Said("sending pages outside", follows=cites(README, LOCAL))),
                    Tile("saving", Said("saving page images", follows=cites(README, NOT_DONE, "* saving page images"))),
                    Tile("operating", Said("operating the viewer by itself",
                                           follows=cites(README, NOT_DONE, "* operating the viewer by itself"))),
                    Tile("protection", Said("getting round capture protection",
                                            follows=cites(README, NOT_DONE, "* getting round capture protection"))),
-                   Tile("sharing", Said("sharing over a network",
-                                        follows=cites(README, NOT_DONE, "* sharing over a network"))),
                    Tile("commercial", Said("commercial use", follows=cites(LEGAL, "use of TASlation is limited to "
                                                                                   "non-commercial use"))))),
     Feature("regions", Said("Easy region editing", follows=cites(README, "a drag moves or resizes it", "add regions")),

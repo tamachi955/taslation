@@ -12,8 +12,6 @@ TASlation(Tool Assisting Self-translation of manga)은 사용 중인 뷰어에 �
 * **컴퓨터 밖으로 나가지 않음**: 페이지도, 대사도, 무엇을 읽었는지도 이 컴퓨터 밖으로 나가지 않습니다.
 * **평소처럼 읽기**: 평소 쓰는 뷰어에서 평소 쓰는 키로 페이지를 넘기기만 하면 됩니다.
 
-일본에서는 저작권법이 사적 이용을 위한 복제(제30조)와 그 목적을 위한 번역(제47조의6)을 인정하고 있습니다. 다른 나라에 대해서는 [docs/LEGAL.md](../LEGAL.md)에 30개국의 취급을 정리해 두었습니다.
-
 https://github.com/user-attachments/assets/5c046a79-19c0-4df8-aae2-bd92cf994990
 
 위 동영상에 나오는 페이지는 [OpenMantra 데이터셋](https://github.com/mantra-inc/open-mantra-dataset)(Mantra Inc. 공개. Hinami, Ishiwatari, Yasuda, Matsui, "Towards Fully Automated Manga Translation", AAAI 2021)에 수록된 『バルーンドリーム』(구치타카 미쓰키(朽鷹みつき) 작)의 것이며, 데이터셋은 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)(저작자 표시-비영리)으로 제공됩니다(동영상에서는 일부 변경).
@@ -34,12 +32,11 @@ https://github.com/user-attachments/assets/5c046a79-19c0-4df8-aae2-bd92cf994990
 
 ## 하지 않는 것
 
-TASlation은 법률과 권리자를 존중하여 개발하고 있습니다. 그래서 다음 기능은 없습니다.
+TASlation에는 다음 기능이 없습니다.
 
 * 페이지 이미지 저장
 * 뷰어 자동 조작
 * 캡처 보호 해제
-* 네트워크를 통한 공유
 
 ## 설치
 
@@ -91,7 +88,7 @@ Intel Core i7-9700F, RAM 48 GB, GeForce GTX 1660 Ti(6 GB)에서 측정했습니�
 
 * [설명서](../MANUAL.md): 사용법, 설정, 제한 사항
 * [설치와 동작 환경 자세히](../INSTALL.md)
-* [법적 위치](../LEGAL.md): 법적으로 무엇을 하고 있는지, 나라별 개요, 의도적으로 넣지 않은 기능
+* [법적 위치](../LEGAL.md): 나라별 개요
 * [변경 이력](../../CHANGELOG.md)
 
 ## 라이선스

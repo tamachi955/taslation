@@ -12,8 +12,6 @@ TASlation（Tool Assisting Self-translation of manga）は、お使いのビュ�
 * **外に出ない**：ページも、セリフも、何を読んだかも、このパソコンの外に出ません。
 * **そのまま読める**：いつものビューアで、いつものキーでめくるだけです。
 
-日本では、著作権法が私的使用のための複製（第30条）と、その目的での翻訳（第47条の6）を認めています。ほかの国については、[docs/LEGAL.ja.md](docs/LEGAL.ja.md) に30か国の扱いをまとめています。
-
 https://github.com/user-attachments/assets/5c046a79-19c0-4df8-aae2-bd92cf994990
 
 上の動画に映っているページは [OpenMantra データセット](https://github.com/mantra-inc/open-mantra-dataset)（Mantra Inc. 公開。Hinami, Ishiwatari, Yasuda, Matsui「Towards Fully Automated Manga Translation」AAAI 2021）に収録されている『バルーンドリーム』（朽鷹みつき 作）のもので、データセットは [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)（表示・非営利）で提供されています（動画では改変あり）。
@@ -34,12 +32,11 @@ https://github.com/user-attachments/assets/5c046a79-19c0-4df8-aae2-bd92cf994990
 
 ## しないこと
 
-TASlation は、法律と権利者を尊重して開発しています。そのため、次の機能はありません。
+TASlation には、次の機能はありません。
 
 * ページ画像の保存
 * ビューアの自動操作
 * キャプチャ保護の解除
-* ネットワークでの共有
 
 ## インストール
 
@@ -91,7 +88,7 @@ Intel Core i7-9700F、RAM 48 GB、GeForce GTX 1660 Ti（6 GB）での計測で�
 
 * [手引き](docs/MANUAL.ja.md)：使い方、設定、制限事項
 * [インストールと動作環境の詳細](docs/INSTALL.ja.md)
-* [法的な位置づけ](docs/LEGAL.ja.md)：法律の上で何をしているか、国別の概要、意図して入れていない機能
+* [法的な位置づけ](docs/LEGAL.ja.md)：国別の概要
 * [変更履歴](CHANGELOG.md)
 
 ## ライセンス

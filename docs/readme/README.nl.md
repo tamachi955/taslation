@@ -12,8 +12,6 @@ TASlation (Tool Assisting Self-translation of manga) leest de mangapagina die uw
 * **Niets verlaat de computer**: de pagina's, de tekst en wat u gelezen hebt, verlaten deze computer niet.
 * **Lezen zoals altijd**: in uw gewone viewer, terwijl u de pagina's omslaat met de gewone toetsen.
 
-In Japan staat de auteurswet kopiëren voor eigen gebruik toe (artikel 30), en vertalen voor dat doel (artikel 47-6). Voor andere landen vat [docs/LEGAL.md](../LEGAL.md) samen hoe 30 landen ermee omgaan.
-
 https://github.com/user-attachments/assets/5c046a79-19c0-4df8-aae2-bd92cf994990
 
 De pagina's in de video hierboven komen uit バルーンドリーム van Mitsuki Kuchitaka (朽鷹みつき), opgenomen in de [OpenMantra-dataset](https://github.com/mantra-inc/open-mantra-dataset) (gepubliceerd door Mantra Inc.; Hinami, Ishiwatari, Yasuda, Matsui, "Towards Fully Automated Manga Translation", AAAI 2021). De dataset wordt aangeboden onder [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) (naamsvermelding, niet-commercieel); de pagina's in de video zijn bewerkt.
@@ -34,12 +32,11 @@ De pagina's in de video hierboven komen uit バルーンドリーム van Mitsuki
 
 ## Wat het niet doet
 
-TASlation wordt ontwikkeld met respect voor de wet en voor de rechthebbenden. Daarom heeft het geen van deze functies:
+TASlation heeft geen van deze functies:
 
 * pagina-afbeeldingen opslaan
 * de viewer zelf bedienen
 * opnamebeveiliging omzeilen
-* delen via een netwerk
 
 ## Installatie
 
@@ -91,7 +88,7 @@ Gemeten op een Intel Core i7-9700F met 48 GB RAM en een GeForce GTX 1660 Ti (6 G
 
 * [Handleiding](../MANUAL.md): gebruik, instellingen, beperkingen
 * [Installatie en systeemvereisten in detail](../INSTALL.md)
-* [Juridische positie](../LEGAL.md): wat het juridisch doet, per land, wat bewust is weggelaten
+* [Juridische positie](../LEGAL.md): per land
 * [Wijzigingslogboek](../../CHANGELOG.md)
 
 ## Licentie

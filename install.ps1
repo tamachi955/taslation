@@ -2573,7 +2573,6 @@ if ($modelPresent) {
     Write-Info (T '    published as all or a large part of a book or another long publication must say that PLaMo')
     Write-Info (T '    was used; when you give a translation to someone or make it public, you must tell them that')
     Write-Info (T '    models trained on it fall under this licence (article 5);')
-    Write-Info (T '    TASlation asks you not to publish translations at all;')
     Write-Info (T '  - the model comes as is, without any warranty; how you use it is your responsibility (article 7).')
     Write-Info (T 'The full licence, in English and in Japanese:')
     foreach ($u in $PlamoLicenceUrls) { Write-Info "  $u" }

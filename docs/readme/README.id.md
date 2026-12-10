@@ -12,8 +12,6 @@ TASlation (Tool Assisting Self-translation of manga) membaca halaman manga yang 
 * **Tidak ada yang keluar dari komputer**: halaman, dialog, dan apa yang Anda baca tidak keluar dari komputer ini.
 * **Baca seperti biasa**: di penampil yang biasa Anda pakai, membalik halaman dengan tombol yang biasa.
 
-Di Jepang, Undang-Undang Hak Cipta mengizinkan penggandaan untuk penggunaan pribadi (Pasal 30) dan penerjemahan untuk tujuan itu (Pasal 47-6). Untuk negara lain, [docs/LEGAL.md](../LEGAL.md) merangkum ketentuan di 30 negara.
-
 https://github.com/user-attachments/assets/5c046a79-19c0-4df8-aae2-bd92cf994990
 
 Halaman-halaman dalam video di atas berasal dari バルーンドリーム karya Mitsuki Kuchitaka (朽鷹みつき), yang termuat dalam [dataset OpenMantra](https://github.com/mantra-inc/open-mantra-dataset) (diterbitkan oleh Mantra Inc.; Hinami, Ishiwatari, Yasuda, Matsui, "Towards Fully Automated Manga Translation", AAAI 2021). Dataset ini disediakan dengan lisensi [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) (atribusi, nonkomersial); halaman dalam video telah diubah.
@@ -34,12 +32,11 @@ Halaman-halaman dalam video di atas berasal dari バルーンドリーム karya 
 
 ## Yang tidak dilakukan
 
-TASlation dikembangkan dengan menghormati hukum dan pemegang hak. Karena itu, fitur-fitur berikut tidak ada:
+Fitur-fitur berikut tidak ada di TASlation:
 
 * menyimpan gambar halaman
 * mengoperasikan penampil secara otomatis
 * melewati perlindungan terhadap tangkapan layar
-* berbagi melalui jaringan
 
 ## Instalasi
 
@@ -91,7 +88,7 @@ Diukur pada Intel Core i7-9700F dengan RAM 48 GB dan GeForce GTX 1660 Ti (6 GB).
 
 * [Panduan](../MANUAL.md): cara pemakaian, pengaturan, batasan
 * [Instalasi dan persyaratan sistem secara rinci](../INSTALL.md)
-* [Kedudukan hukum](../LEGAL.md): apa yang dilakukannya dari sisi hukum, ringkasan per negara, fitur yang sengaja tidak dimasukkan
+* [Kedudukan hukum](../LEGAL.md): ringkasan per negara
 * [Riwayat perubahan](../../CHANGELOG.md)
 
 ## Lisensi
