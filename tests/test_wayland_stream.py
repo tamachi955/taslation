@@ -262,44 +262,33 @@ def test_a_compositor_that_sends_no_alpha_is_read_in_its_own_format_for_the_rest
     assert stream.source_format() == "BGRA" and len(FakeSource.made) == 2
 
 
-def test_a_pipeline_that_takes_no_frame_for_a_while_is_made_anew_and_the_session_goes_on(share, monkeypatch):
-    """A window stream whose window changed size was seen to give a running pipeline no frame (Wayland core, KWin):
-    the pipeline is made anew on the same share - no dialog -, the session's count goes on, and a first frame of
-    the very bytes of the newest is the same frame (no change: no turn told by the frames)."""
-    monkeypatch.setattr(stream, "STALE_S", 0.3)
-    monkeypatch.setattr(stream, "FIRST_FRAME_S", 0.4)
-    changes: list[int] = []
-
-    def changed(hwnd: int, seq: int) -> None:
-        changes.append(seq)
-
-    stream.add_change_listener(changed)
-    try:
-        FakePipeline.frames = [picture(10)]
-        assert stream.latest(WINDOW, timeout=2.0) is not None
-        before = stream.renewals()
-        assert wait(lambda: len(FakePipeline.made) == 2)  # (no frame for STALE_S: made anew)
-        assert FakePipeline.made[0].closed and stream.renewals() == before + 1
-        FakePipeline.frames = [picture(10)]  # (the window still: its first frame is the same picture)
-        assert wait(lambda: stream.count(WINDOW) == 2)
-        assert stream.same_count(WINDOW) == 1 and changes == [1]
-        FakePipeline.frames = [picture(20)]  # (then it draws: a change)
-        assert wait(lambda: changes == [1, 3])
-        assert wait(lambda: len(FakePipeline.made) >= 4, timeout=5.0)  # (and anew again, with or without a frame)
-    finally:
-        stream.remove_change_listener(changed)
+def test_a_pipeline_without_a_first_frame_is_made_anew_and_one_with_frames_never_is(share, monkeypatch):
+    """A compositor sends a new consumer a frame at once: a pipeline with none FIRST_FRAME_S after it was made is made
+    anew on the same share - no dialog, the session going on. A pipeline that has taken frames is kept however long
+    the window stands still (Wayland core, ci/linux-51: after a change of the window's size its frames came on the
+    running pipeline)."""
+    monkeypatch.setattr(stream, "FIRST_FRAME_S", 0.3)
+    before = stream.renewals()
+    assert stream.latest(WINDOW, timeout=0.1) is None  # (the stream gives nothing yet)
+    session = stream._session
+    assert wait(lambda: len(FakePipeline.made) == 2)  # (none FIRST_FRAME_S after it was made: made anew)
+    assert FakePipeline.made[0].closed and stream.renewals() == before + 1 and stream._session is session
+    FakePipeline.frames = [picture(10)]
+    assert wait(lambda: stream.count(WINDOW) == 1)
+    threading.Event().wait(1.0)  # (the window still for over three times FIRST_FRAME_S: the pipeline kept)
+    assert len(FakePipeline.made) == 2 and stream.renewals() == before + 1 and not FakePipeline.made[1].closed
     assert len(FakeSource.made) == 1 and FakeSource.made[0].starts == 1 and stream.sharing()[0] == stream.SHARING
-    assert stream._session.error is None or stream._session.error == ""
 
 
-def test_each_pipeline_after_the_shares_first_gets_a_connection_of_its_own(share, monkeypatch):
-    monkeypatch.setattr(stream, "STALE_S", 0.2)
+def test_each_pipeline_after_the_shares_first_gets_a_connection_of_its_own(share):
     own_read, own_write = os.pipe()
     FakeSource.fd = own_read
     try:
         FakePipeline.frames = [picture(10)]
         assert stream.latest(WINDOW, timeout=2.0) is not None
-        assert wait(lambda: len(FakePipeline.made) >= 2)
+        stream.close(WINDOW, wait=True)  # (a change of viewer: the session started again on the same share)
+        FakePipeline.frames = [picture(11)]
+        assert stream.latest(WINDOW, timeout=2.0) is not None
         assert FakePipeline.made[0].fd == own_read and FakePipeline.made[1].fd == FakeSource.remotes[0]
         stream.close(WINDOW, wait=True)
         assert all(p.closed for p in FakePipeline.made)

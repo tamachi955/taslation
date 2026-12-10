@@ -12,9 +12,9 @@ viewer, full screen:
   stand-in for the portal, whose dialog needs a person - `CompositorWindowSource`, which the program never has): its
   pixels in the format with an alpha the program asks for first, frames while it draws and none while it is still,
   the see-through surface not in them, the full-screen rule (`desktop.full_screen_output`) on the window full screen,
-  maximised, normal and full screen again - each change of size followed by the program's own stream, made anew where
-  it took no frame (`stream.STALE_S`), with the facts it is drawn from -, and the share's end ending the session
-  (STOPPED);
+  maximised, normal and full screen again - each change of size followed by the program's own stream on its running
+  pipeline (none made anew: one that has taken frames is kept), with the facts it is drawn from -, the keeper handing
+  over the page left whole, and the share's end ending the session (STOPPED);
 * on every leg, `taslation doctor`'s Wayland lines and what the window's part lacks (`capture.wayland_report`,
   `capture.wayland_lacks`) as the program reads them in that session.
 
@@ -39,6 +39,7 @@ ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW_NAME = "Wayland core"  # .github/workflows/wayland-core.yml's `name`: GITHUB_WORKFLOW in its jobs
 COMPOSITOR = os.environ.get("TASLATION_TEST_WAYLAND", "")
 MAGENTA_BGRA = (255, 0, 255, 255)  # (the surface's picture: opaque magenta, premultiplied BGRA)
+COUNT_GB = (64, 160)  # (the green and blue of the probe's "count" picture: tools/wayland_probe.py's COUNT_GB)
 BOX = (100, 100, 300, 200)  # (x, y, width, height) of the surface's picture on the output
 
 
@@ -346,8 +347,8 @@ def new_frame(window: int, seen: int, wait: float = 5.0) -> Any:
 
 def settled(window: int, seen: int, wait: float = 16.0) -> tuple[Any, str]:
     """After a change of the window's size: the newest frame once one has come after the count *seen* (None: none
-    within *wait* s - the program's stream makes its pipeline anew after STALE_S without a frame, FIRST_FRAME_S
-    without a first), and what came: after how long, and whether only once a pipeline was made anew."""
+    within *wait* s), and what came: after how long, and whether only once a pipeline was made anew (the program's
+    stream makes one anew FIRST_FRAME_S after it was made without a first frame, never one that has taken frames)."""
     from taslation.capture.wayland import stream
 
     made, renewed, start = stream.renewals(), None, time.monotonic()
@@ -439,7 +440,13 @@ def test_the_shared_windows_frames_the_surface_not_in_them_full_screen_or_not_an
             picture = np.zeros((bh, bw, 4), np.uint8)
             picture[:] = MAGENTA_BGRA
             assert overlay.show(picture, (x, y))
-            # (the keeper: the picture has stood still since the overlay was made - the next change is a turn)
+            # (the keeper: the picture stands still - the window's last "count" picture of the drawing above - and
+            # the next change is a turn, handed over with the page it left: the newest frame before it, whole)
+            still_since, counted = time.monotonic(), stream.count(window)
+            while time.monotonic() - still_since < 1.0 and time.monotonic() < still_since + 15:
+                if stream.count(window) != counted:
+                    still_since, counted = time.monotonic(), stream.count(window)
+                time.sleep(0.05)
             queued: list[Any] = []
             turn_keys = turns.TurnKeys()
             turn_keys._queue = lambda turn: queued.append(turn) or turn
@@ -447,6 +454,7 @@ def test_the_shared_windows_frames_the_surface_not_in_them_full_screen_or_not_an
             hooks.start()
             time.sleep(0.3)
             seen = stream.count(window)
+            page_left = stream.peek(window)
             session.native.ask("pattern", "did pattern", 5)
             held = new_frame(window, seen)
             hooks.stop()
@@ -455,11 +463,12 @@ def test_the_shared_windows_frames_the_surface_not_in_them_full_screen_or_not_an
             mid = left[left.shape[0] // 2:left.shape[0] // 2 + 1, left.shape[1] // 2:left.shape[1] // 2 + 1] \
                 if left is not None else None
             middle = tuple(int(v) for v in mid[0, 0][:3]) if mid is not None else None
+            whole = left is not None and page_left is not None and np.array_equal(left, page_left.bgra)
             fact("the keeper at the pattern drawn", f"{len(queued)} turn(s) by the frames, {hooks.joined} change(s) "
                  f"joined; the first: still {getattr(first_turn, 'still_ms', None)} ms, the frame before it B G R "
-                 f"{middle}")
-            checks["turn by the frames"] = (bool(queued) and first_turn.by == "frame",
-                                            mid is not None and near(mid, (0, 200, 0), within=40) == 1)
+                 f"{middle} ({'the page left, whole' if whole else 'not the newest frame before the pattern'}; the "
+                 f"probe's count picture is B G R ({COUNT_GB[1]}, {COUNT_GB[0]}, its count))")
+            checks["turn by the frames"] = (bool(queued) and first_turn.by == "frame", whole)
             part = held.bgra[y: y + bh, x: x + bw] if held is not None else None
             magenta = near(part, MAGENTA_BGRA[:3]) if part is not None else -1
             fact("the surface in the window's frame", f"{magenta} magenta pixels of {bw * bh} under it" if
@@ -470,9 +479,10 @@ def test_the_shared_windows_frames_the_surface_not_in_them_full_screen_or_not_an
             session.native.ask("plain", "did plain", 5)
 
         # the window's size changed, as a person does it: maximised, a normal window, full screen again - each
-        # followed by the program's own stream (its pipeline made anew where the running one takes no frame), the
-        # full-screen rule judging each with the alpha of the format the frames come in
+        # followed by the program's own stream on its running pipeline (none made anew: a pipeline that has taken
+        # frames is kept), the full-screen rule judging each with the alpha of the format the frames come in
         verdicts, sizes = {}, {}
+        renewed_before = stream.renewals()
         for name, commands in (("maximised", ("unfullscreen",)), ("a normal window", ("unmaximize",)),
                                ("full screen again", ("maximize", "fullscreen"))):
             seen = stream.count(window) or 0
@@ -487,6 +497,7 @@ def test_the_shared_windows_frames_the_surface_not_in_them_full_screen_or_not_an
             fact(f"the frame of the window {name}", f"format {stream.source_format()}, {frame_facts(held.bgra)}")
             fact(f"the full-screen rule, {name}", verdicts[name])
         fact("pipelines made anew in this test", stream.renewals())
+        checks["kept"] = stream.renewals() - renewed_before
 
         # the share ended as the person ends it: the session ends, and none is started again by itself
         source.stop()
@@ -519,6 +530,7 @@ def test_the_shared_windows_frames_the_surface_not_in_them_full_screen_or_not_an
             verdicts["maximised"] = "not full screen"
         assert verdicts == {"maximised": "not full screen", "a normal window": "not full screen",
                             "full screen again": name}
+        assert checks["kept"] == 0, "a pipeline with frames was made anew"
         assert checks["share ended"] == (False, stream.STOPPED) and checks["no share asked again"]
         assert checks["stopped state"] == ("minimised", "viewer.wayland_stopped")
     finally:

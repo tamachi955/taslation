@@ -2607,15 +2607,16 @@ third under way:
      without it - ci/linux-50's GNOME leg judged the first frames before the format was read), said once in the log
      when it changes ("the shared window's frames: BGRA - with an alpha: ...") and kept in the state folder, its name
      alone (`stream.FORMAT_FILE`), for `taslation doctor`.
-   * **A stream that stops** (`stream._Session._follow`): a pipeline that has taken frames and then none for
-     `stream.STALE_S` (3 s), or none `FIRST_FRAME_S` (10 s) after it was made, is made anew on the same share - no
-     dialog, the session's count going on, a first frame of the very bytes of the newest the same frame (no change, no
-     turn). Wayland core's KWin leg (ci/linux-50, KWin 5.27, PipeWire 1.0.5): after the window changed size the
-     running pipeline took no frame for 5 s and more, while a pipeline made then took one at once; whether the
-     renegotiation of the stream's size or the runner's software GL holds it is what the leg's facts now say ("a
-     frame after N s, once the pipeline was made anew" or "on the running pipeline"). A still window costs a pipeline
-     made anew every STALE_S, whose first frame (the compositors send one to a new consumer, measured on both) is the
-     same. Every pipeline after the share's first gets a PipeWire connection of its own (`portal.ScreenCast.remote`:
+   * **A stream without a first frame** (`stream._Session._follow`): a pipeline that has taken no frame
+     `stream.FIRST_FRAME_S` (10 s) after it was made is made anew on the same share - no dialog, the session going
+     on: the compositors send a new consumer a frame at once (measured on GNOME and KWin), so none at all is a stream
+     that does not run. A
+     pipeline that has taken frames is never made anew for taking no more - a still page sends none, by design, and a
+     change of the window's size has its frames on the running pipeline: Wayland core's KWin leg (KWin 5.27, PipeWire
+     1.0.5) saw none for 5 s and more after a change of size on ci/linux-50, and ci/linux-51 had them on the running
+     pipeline 1.1 to 2.3 s after each change (the runner's software GL draws slowly; GNOME's came at once) - a renewal
+     after 3 s without a frame, tried in ci/linux-51, fired three times there for nothing and was taken out. Every
+     pipeline after the share's first gets a PipeWire connection of its own (`portal.ScreenCast.remote`:
      OpenPipeWireRemote asked again on the same session).
    * **Scaled outputs**: a frame of an output at a scale other than 1 is read at the logical size (`desktop.logical`,
      once per frame), the size TASlation's windows have under XWayland; the surfaces are placed at the factor 1.
@@ -2635,9 +2636,9 @@ third under way:
      window's own pixels while another window covers it, so the lettering stays over a window put over the viewer;
      the pointer over the viewer and its buttons are not seen (no hover modes); frames stopping says nothing (a still
      page sends none, measured), so only the not-full-screen frame, the share's end and the session's end hide the
-     lettering - a window made smaller while its stream holds no frame keeps the lettering up to STALE_S and the new
-     pipeline's first frame; two outputs of one size with no position from the portal: the first; sway's portal
-     shares whole screens only (refused: `viewer.wayland_no_window_source`).
+     lettering - a window made smaller keeps the lettering until its next frame comes (on the runner's KWin up to
+     2.3 s); two outputs of one size with no position from the portal: the first; sway's portal shares whole screens
+     only (refused: `viewer.wayland_no_window_source`).
    * **Before the window starts** (`cli.window_part_preflight`): XWayland (DISPLAY), the portal's ScreenCast with a
      window source on the session bus and GStreamer's elements (`capture.wayland_lacks`, only looked at) - what lacks
      said in one line, the GStreamer packages named by the package manager (`cli.gstreamer_packages`); TASlation.sh
@@ -2661,8 +2662,8 @@ third under way:
    frames while the window draws (KWin on the runner's software GL: one at least) and none while it is still, the
    surface not in them, a change after standing still told as a turn with the frame before it, the full-screen rule's
    verdicts on the window full screen, maximised, normal and full screen again - each change of size followed by the
-   program's stream, with whether a pipeline had to be made anew -, and the share's end giving the stopped state and
-   its line. What needs the compositor's pixels (its screenshots, a window stream) is skipped with the reason where it
+   program's stream on its running pipeline, none made anew -, and the share's end giving the stopped state and its
+   line. What needs the compositor's pixels (its screenshots, a window stream) is skipped with the reason where it
    gives none at all - KWin 6 in the container ("Unsupported compositing type") -, the rest runs there too. It runs on
    the system's Python with the archive's packages, without the suite's conftest. Not yet on a runner: the whole
    window (`ui.app`) from end to end in a Wayland session - OCR, translation and lettering over a shared stand-in

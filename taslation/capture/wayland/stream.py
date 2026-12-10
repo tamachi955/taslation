@@ -16,12 +16,12 @@ the very bytes of the one before is `Frame.same`, the counts, the arrivals, the 
   source has negotiated no format NEGOTIATE_S after it was made -, the share's next pipelines take the format it
   sends; `source_format` says which came, told before the first frame of each pipeline is delivered, once in the log
   when it changes, and kept for `taslation doctor` (`kept_format`: the format's name alone, FORMAT_FILE).
-* A pipeline that has taken frames and then none for STALE_S, or none at all FIRST_FRAME_S after it was made, is made
-  anew on the same share, the session going on (its count, its newest frame: a first frame of the very bytes of the
-  newest is `Frame.same`, no change). A window stream whose window changes size is negotiated anew, and a running
-  pipeline was seen to take no frame after it while a pipeline made then takes one at once (docs/DEVELOPMENT.md);
-  a still window costs a pipeline made anew every STALE_S, whose first frame is the same. Each pipeline after the
-  share's first is given a PipeWire connection of its own where the source makes one (`portal.ScreenCast.remote`).
+* A pipeline that has taken no frame FIRST_FRAME_S after it was made is made anew on the same share, the session going
+  on - a compositor sends a new consumer a frame at once (measured), so none at all is a stream that does not run. A
+  pipeline that has taken frames is never made anew for taking no more: a still window sends none, by design, and a
+  window that changes size has its next frames on the running pipeline (measured, docs/DEVELOPMENT.md). Each
+  pipeline after the share's first is given a PipeWire connection of its own where the source makes one
+  (`portal.ScreenCast.remote`).
 * What ends sharing - the person stopping it in the desktop's own way, the window gone (the portal's Session.Closed) -
   ends the session and leaves the state STOPPED; the person declining the dialog leaves DECLINED; a portal without a
   window source, or none, REFUSED (`sharing`). In those states no session is started and no dialog shown again until
@@ -80,10 +80,10 @@ WAITING = (STOPPED, DECLINED, REFUSED)  # (no session started, no dialog shown, 
 # how long a stream that ended is given for its share's end to be told too: the person stopping the share ends the
 # stream as well, and the portal's Closed may come a moment after the pipeline's end
 CLOSED_WAIT_S = 0.5
-# a pipeline that has taken frames and then none for STALE_S, or none FIRST_FRAME_S after it was made, is made anew on
-# the same share (see the module); a pipeline asking for an alpha that has negotiated no format NEGOTIATE_S after it
-# was made gives way to one that takes what the compositor sends
-STALE_S, FIRST_FRAME_S, NEGOTIATE_S = 3.0, 10.0, 3.0
+# a pipeline that has taken no frame FIRST_FRAME_S after it was made is made anew on the same share (see the module); a
+# pipeline asking for an alpha that has negotiated no format NEGOTIATE_S after it was made gives way to one that takes
+# what the compositor sends
+FIRST_FRAME_S, NEGOTIATE_S = 10.0, 3.0
 FORMAT_FILE = "wayland-frames.txt"  # the format of the last share's frames, its name alone (`kept_format`)
 RENEW = "renew"  # (`_Session._follow`: the pipeline is to be made anew)
 
@@ -308,8 +308,8 @@ class _Session(onesession.Session):
 
     def _follow(self, pipeline: gst.Pipeline, source: Any, alpha: bool) -> str:
         """The stream's frames taken (see the module) until the session is stopped (""), the share ends or the
-        pipeline does (why), or the pipeline is to be made anew (RENEW: it takes no frame, or the alpha it asked for
-        is not sent)."""
+        pipeline does (why), or the pipeline is to be made anew (RENEW: no first frame, or the alpha it asked for not
+        sent)."""
         made_at = time.monotonic()
         taken_at, checked_at, last_at = float("-inf"), made_at, None  # (last_at: the newest frame's; None: none yet)
         told = False
@@ -345,7 +345,7 @@ class _Session(onesession.Session):
                 return RENEW
             if why:
                 return why
-            if now - (made_at if last_at is None else last_at) >= (FIRST_FRAME_S if last_at is None else STALE_S):
+            if last_at is None and now - made_at >= FIRST_FRAME_S:
                 return RENEW
         return ""
 
