@@ -3,6 +3,18 @@
 What changed for someone who uses TASlation, newest first. The version is under Help → "About TASlation", and
 `update.cmd` shows it before it updates.
 
+## 2.5.7 - 2026-12-11
+
+- A file read in with "Import" (the Translation bookshelf, `taslation cache import`) can no longer name a font
+  by a file or a path. Before, a font name in the file that was a network path made Windows contact that
+  computer when the page was lettered. Only a font's family name is taken now; any other is left out, the
+  automatic font is used there, and the import says how many were left out.
+- Invisible control characters in a file read in (those that change the order a text is shown in, zero-width
+  ones and others) are removed from every text. The joiners that Hindi, Bengali and emoji need stay.
+- A file with a text, an outline or a list of marks far larger than TASlation writes is refused before
+  anything is written.
+- A file holding a broken character in a later book no longer leaves the import half done.
+
 ## 2.5.6 - 2026-12-10
 
 - When TASlation stops its translation program, it no longer can end an unrelated program that Windows gave
