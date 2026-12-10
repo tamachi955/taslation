@@ -594,6 +594,66 @@ def _same_areas(a: list[BookArea], b: list[BookArea]) -> bool:
     return len(a) == len(b) and set(a) == set(b)
 
 
+MAX_IMPORTS = 1000  # imports a book's file keeps the record of (`BookAnnotations.imports`)
+MAX_IMPORTED = 100_000  # items of one kind one import's record keeps
+
+
+def _fp(value: Any) -> str | None:
+    fp = value.lower() if isinstance(value, str) else ""
+    return fp if len(fp) == FINGERPRINT_HEX_LEN and all(c in "0123456789abcdef" for c in fp) else None
+
+
+def import_record(raw: Any) -> dict[str, Any]:
+    """What one import wrote into a book's annotations (`BookAnnotations.imports`), as kept: per page fingerprint the
+    region notes (``"notes": [[fp, <note>]]``, each as `RegionNote.to_json` writes it), the regions added and the
+    places ignored (``"add"``, ``"ignore"``: ``[[fp, box]]``), the pages marked to skip (``"skip": [fp]``), the reading
+    orders (``"order": [[fp, [box, ...]]]``), and the book's reading direction (``"direction"``). An item of another
+    shape is left out; nothing else is kept."""
+    out: dict[str, Any] = {}
+    if not isinstance(raw, dict):
+        return out
+    notes: list[list[Any]] = []
+    for item in (raw.get("notes") if isinstance(raw.get("notes"), list) else [])[:MAX_IMPORTED]:
+        try:
+            fp = _fp(item[0])
+            note = RegionNote.from_json(item[1])
+        except (TypeError, ValueError, KeyError, IndexError, AttributeError):
+            continue
+        if fp is not None and not note.is_empty:
+            notes.append([fp, note.to_json()])
+    for name in ("add", "ignore"):
+        boxes: list[list[Any]] = []
+        for item in (raw.get(name) if isinstance(raw.get(name), list) else [])[:MAX_IMPORTED]:
+            try:
+                fp, box = _fp(item[0]), _nbox(item[1])
+            except (TypeError, ValueError, IndexError):
+                continue
+            if fp is not None:
+                boxes.append([fp, [round(v, 4) for v in box]])
+        if boxes:
+            out[name] = boxes
+    if notes:
+        out["notes"] = notes
+    skips = [fp for fp in (_fp(v) for v in (raw.get("skip") if isinstance(raw.get("skip"), list) else [])[:MAX_PAGES])
+             if fp is not None]
+    if skips:
+        out["skip"] = skips
+    orders: list[list[Any]] = []
+    for item in (raw.get("order") if isinstance(raw.get("order"), list) else [])[:MAX_PAGES]:
+        try:
+            fp, boxes_in = _fp(item[0]), item[1]
+        except (TypeError, IndexError):
+            continue
+        order = _nboxes(boxes_in)
+        if fp is not None and order and isinstance(boxes_in, list) and len(order) == len(boxes_in):
+            orders.append([fp, [[round(v, 4) for v in b] for b in order]])
+    if orders:
+        out["order"] = orders
+    if raw.get("direction") in ("rtl", "ltr"):
+        out["direction"] = raw["direction"]
+    return out
+
+
 class BookAnnotations:
     """Everything readers recorded about one book (one JSON file). Its detection settings, reading direction and
     areas are the book's own (`own_settings`, `own_direction`, `own_areas`: what its file keeps) and, for a book that
@@ -614,6 +674,9 @@ class BookAnnotations:
         self.inherited: SeriesDefaults | None = None  # the series' defaults it follows (`link_series`)
         self.series_store: SeriesDefaultsStore | None = None  # where its series' defaults are kept (`link_series`)
         self.series_name = ""  # its series (`series_of`), "" for none
+        # what each import of a mangamod file wrote here (`packs`): import id -> the items it added, each as written
+        # (`import_record`), so that taking the import back removes exactly those that are still as it wrote them
+        self.imports: dict[str, dict[str, Any]] = {}
         self.updated = _now()
 
     # --- what is in force: the book's own values over its series' defaults --------------------------------------
@@ -758,6 +821,10 @@ class BookAnnotations:
         self.own_direction = direction if direction in READING_DIRECTIONS else ""
         # a book that follows its series and keeps no list of areas uses the series' areas
         self.own_areas = _areas(data.get("areas")) if "areas" in data or not self.follows_series else None
+        raw_imports = data.get("imports")
+        if isinstance(raw_imports, dict):
+            records = ((str(k), import_record(v)) for k, v in list(raw_imports.items())[:MAX_IMPORTS])
+            self.imports = {k: r for k, r in records if len(k) == 12 and all(c in "0123456789abcdef" for c in k)}
 
     def to_json(self) -> dict[str, Any]:
         """The book's file: its own values only, never what it takes from its series' defaults."""
@@ -777,6 +844,8 @@ class BookAnnotations:
             d["follows_series"] = True
         if self.own_areas or (self.follows_series and self.own_areas is not None):
             d["areas"] = [a.to_json() for a in self.own_areas or []]  # (none of its own: no list; [] while it follows)
+        if self.imports:  # (a book no import wrote to keeps its file as before)
+            d["imports"] = {k: import_record(v) for k, v in self.imports.items()}
         return d
 
     def save(self) -> None:
@@ -1674,6 +1743,6 @@ __all__ = [
     "REGION_KINDS",
     "RegionNote", "RegionStyle", "Review", "SERIES_DEFAULT_FILES", "SERIES_DIRNAME", "STORE_KINDS", "STYLE_FIELDS",
     "STYLE_SIZES", "SeriesDefaults", "SeriesDefaultsStore", "StyleGuide", "VALIGNS",
-    "apply_review", "clean_book_settings", "compare_sheets", "format_glossary", "format_sheet", "ink_code", "ink_of",
-    "join_premises", "page_side", "series_id", "series_of",
+    "apply_review", "clean_book_settings", "compare_sheets", "format_glossary", "format_sheet", "import_record",
+    "ink_code", "ink_of", "join_premises", "page_side", "series_id", "series_of",
 ]

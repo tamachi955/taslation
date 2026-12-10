@@ -38,12 +38,19 @@ goes (saved, merged, exported, imported, renamed, deleted with it); a bubble giv
 A bubble whose original lettering set part of it larger may keep the part of its translation set larger too
 (`CachedBubble.large`: offsets into the translation and a ratio, never the Japanese nor an offset into it), so that a
 page from the cache is lettered as it was without asking the model where that part is.
+
+A line that came from an imported file says so (`CachedBubble.origin`: "import:<id>", the first twelve hex digits
+of the file's SHA-256; "backup" for an earlier version's encrypted export), with a seal of itself as the import
+wrote it (`CachedBubble.seal`, which tells a line changed since from one that was not) and the line it took the
+place of (`CachedBubble.was`); a page the import added says so too (`CachedPage.origin`), and the header lists the
+imports made (`BookCache.imports`). Taking an import back (`packs.take_back`) needs no more than that.
 """
 
 from __future__ import annotations
 
 import bisect
 import errno
+import hashlib
 import json
 import math
 import os
@@ -74,6 +81,49 @@ KEPT_REASONS = ("display", "colour")  # why a bubble's original lettering is kep
 # optional header fields: the book as its colophon names it (written only when known), with their length bounds
 DETAIL_FIELDS = ("title", "volume", "author", "publisher", "isbn")
 DETAIL_LIMITS = {"title": 120, "volume": 16, "author": 120, "publisher": 120, "isbn": 20}
+# where a line came from (`CachedBubble.origin`): "" made here, an import's "import:<12 hex digits>", or "backup"
+ORIGIN_RE = re.compile(r"import:[0-9a-f]{12}|backup")
+SEAL_LEN = 12  # hex digits of a line's seal (`seal_of`)
+MAX_WAS = 16  # lines kept under one another (`CachedBubble.was`): an import over an import over ... at most so many
+MAX_IMPORTS = 1000  # imports the header lists (`BookCache.imports`); the oldest go first
+IMPORT_TEXT = 200  # characters of a text of an import's entry in the header (a translator's name, the book's title)
+
+
+def origin_of(value: Any) -> str:
+    """*value* as a line's origin (`CachedBubble.origin`): one `ORIGIN_RE` matches whole, else "" (made here)."""
+    return value if isinstance(value, str) and ORIGIN_RE.fullmatch(value) else ""
+
+
+def seal_of(bubble: "CachedBubble") -> str:
+    """Twelve hex digits of SHA-256 over the line *bubble* as a file keeps it, without where it came from and what it
+    replaced (`CachedBubble.to_json` but *origin*, *seal* and *was*): the same while nothing of it changes, through
+    saves, merges and reloads; another once its text, its marks, its place or anything else of it changed."""
+    body = {k: v for k, v in bubble.to_json().items() if k not in ("origin", "seal", "was")}
+    raw = json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8", "surrogatepass")
+    return hashlib.sha256(raw).hexdigest()[:SEAL_LEN]
+
+
+def _import_entry(raw: Any) -> dict[str, Any] | None:
+    """An entry of the header's list of imports (`BookCache.imports`) as kept: its id (twelve hex digits), its kind,
+    date, translators, engine, language, series, volume and title (strings, bounded), its counts (whole numbers); None
+    for one without an id. Anything else in it is left out."""
+    if not isinstance(raw, dict) or not isinstance(raw.get("id"), str) or not re.fullmatch(r"[0-9a-f]{12}", raw["id"]):
+        return None
+    entry: dict[str, Any] = {"id": raw["id"]}
+    for name in ("kind", "date", "engine", "language", "series", "volume", "title"):
+        value = clean_text(raw.get(name), IMPORT_TEXT) if isinstance(raw.get(name), str) else ""
+        if value:
+            entry[name] = value
+    names = raw.get("translators")
+    if isinstance(names, list):
+        kept = [clean_text(n, IMPORT_TEXT) for n in names[:20] if isinstance(n, str) and clean_text(n, IMPORT_TEXT)]
+        if kept:
+            entry["translators"] = kept
+    counts = raw.get("counts")
+    if isinstance(counts, dict):
+        entry["counts"] = {str(k)[:40]: v for k, v in list(counts.items())[:20]
+                           if type(v) is int and 0 <= v < 10 ** 9 and k != "pages"}
+    return entry
 
 
 def clean_detail(name: str, value: Any) -> str:
@@ -133,6 +183,15 @@ class CachedBubble:
     # large lettering in a bubble's closed paper that the reading took for a bubble's (`TextRegion.hand`): set in the
     # sheet's hand lettering, else as a shout; written only when so, as ``"hand": true``. Versions before it ignore it
     hand: bool = False
+    # where the line came from (`ORIGIN_RE`): "" made here (by the reading or a person), "import:<id>" taken from a
+    # mangamod file (`packs`), "backup" from an earlier version's encrypted export (`backup.py`); written only when
+    # set, as ``"origin": "import:0123456789ab"``. Versions before it ignore the key, and the two below
+    origin: str = ""
+    # for a line of an import: its seal as the import wrote it (`seal_of`); another seal now means it changed since
+    seal: str = ""
+    # for a line of an import that took the place of another: that line as it was (with its own *was*, at most MAX_WAS
+    # deep), which taking the import back puts back (`packs.take_back`)
+    was: "CachedBubble | None" = None
 
     def to_json(self) -> dict[str, Any]:
         d: dict[str, Any] = {"box": [round(v, 4) for v in self.box], "text": self.text}
@@ -159,14 +218,21 @@ class CachedBubble:
             d["kept"] = self.kept
         if self.hand:
             d["hand"] = True
+        if self.origin:
+            d["origin"] = self.origin
+        if self.seal:
+            d["seal"] = self.seal
+        if self.was is not None:
+            d["was"] = self.was.to_json()
         return d
 
     @classmethod
-    def from_json(cls, d: dict[str, Any]) -> "CachedBubble":
+    def from_json(cls, d: dict[str, Any], _depth: int = 0) -> "CachedBubble":
         """The bubble *d* describes; ValueError (or TypeError, KeyError) for one no pipeline wrote, such as a
         position that is not a finite number on the page (drawing it would fail). The "draft" mark an earlier version
         wrote on a first draft is left out: the bubble is a translation like any other. A part set larger that does
-        not fit the text is dropped, the bubble kept (`locate_large.checked`)."""
+        not fit the text is dropped, the bubble kept (`locate_large.checked`); so are an origin or a seal of another
+        shape, and the line it replaced when that cannot be read or lies more than MAX_WAS deep."""
         box = tuple(_coord(v) for v in d["box"])
         if len(box) != 4:
             raise ValueError("bad box")
@@ -176,11 +242,20 @@ class CachedBubble:
         text = str(d.get("text", ""))
         spans = d.get("large")
         large = checked(text, spans[0]) if isinstance(spans, list) and len(spans) == 1 else None
+        seal = d.get("seal")
+        was = None
+        if isinstance(d.get("was"), dict) and _depth < MAX_WAS:
+            try:
+                was = cls.from_json(d["was"], _depth + 1)
+            except (ValueError, TypeError, KeyError, AttributeError, OverflowError, RecursionError):
+                was = None
         return cls(box=box, text=text, poly=poly, flags=flags,  # type: ignore[arg-type]
                    note=str(d.get("note", "") or ""), angle=angle if abs(angle) < 90 else 0.0,
                    reused=d.get("reused") is True, edited=d.get("edited") is True, large=large,
                    joined=d.get("joined") is True, sfx=d.get("sfx") is True,
-                   kept=d["kept"] if d.get("kept") in KEPT_REASONS else "", hand=d.get("hand") is True)
+                   kept=d["kept"] if d.get("kept") in KEPT_REASONS else "", hand=d.get("hand") is True,
+                   origin=origin_of(d.get("origin")),
+                   seal=seal if isinstance(seal, str) and re.fullmatch(r"[0-9a-f]{12}", seal) else "", was=was)
 
 
 @dataclass
@@ -192,6 +267,10 @@ class CachedPage:
     # the page has text the model gave nothing usable for: what it did give is kept here, and reading the page
     # translates what is missing (`Pipeline.process`), as the backlog's read does (`Pipeline.scan`)
     incomplete: bool = False
+    # the import that added the page ("import:<id>", `CachedBubble.origin`; "" none): taking it back drops the page
+    # when none of its lines is left; written only when set, after the bubbles (`_PAGE_FP` reads "fp" and "aspect"
+    # first)
+    origin: str = ""
 
     def to_json(self) -> dict[str, Any]:
         d: dict[str, Any] = {
@@ -202,6 +281,8 @@ class CachedPage:
         }
         if self.incomplete:
             d["incomplete"] = True
+        if self.origin:
+            d["origin"] = self.origin
         return d
 
     @classmethod
@@ -215,6 +296,7 @@ class CachedPage:
             seq=int(d.get("seq", 0)),  # OverflowError for an infinite one
             bubbles=[CachedBubble.from_json(b) for b in d.get("bubbles", [])],
             incomplete=d.get("incomplete") is True,
+            origin=origin_of(d.get("origin")),
         )
 
 
@@ -455,6 +537,11 @@ class BookCache:
         self._index: _PageIndex | None = None  # where the pages are by fingerprint, made when a page is placed
         self.details: dict[str, str] = {}  # the header's `DETAIL_FIELDS` that are known (the colophon's)
         self._details_set = False  # this process set them since its last save: they win over the file's
+        # the imports made into this cache, oldest first (`_import_entry`: an id, what the file was, its counts); what
+        # this process added or took back since its last save goes over what another process saved meanwhile
+        self.imports: list[dict[str, Any]] = []
+        self._imports_added: dict[str, dict[str, Any]] = {}
+        self._imports_dropped: set[str] = set()
         self.lines = LineMemo(self._lines_changed)  # the book's short lines kept for reuse (`linememo`)
         self._save_lock = threading.RLock()  # one save at a time (the worker's, the window's close)
 
@@ -489,6 +576,27 @@ class BookCache:
         self.details = {name: new[name] for name in DETAIL_FIELDS if name in new}
         self._details_set = self.dirty = True
         return True
+
+    def note_import(self, entry: dict[str, Any]) -> None:
+        """Keep *entry* (`_import_entry`) in the header's list of imports, in place of one with its id; the oldest go
+        beyond MAX_IMPORTS. ValueError for an entry without an id."""
+        kept = _import_entry(entry)
+        if kept is None:
+            raise ValueError("an import's entry needs its id")
+        self._imports_dropped.discard(kept["id"])
+        self._imports_added[kept["id"]] = kept
+        self.imports = [e for e in self.imports if e["id"] != kept["id"]] + [kept]
+        del self.imports[:-MAX_IMPORTS]
+        self.dirty = True
+
+    def drop_import(self, import_id: str) -> bool:
+        """Take the import *import_id* off the header's list; False when it is not there."""
+        before = len(self.imports)
+        self.imports = [e for e in self.imports if e["id"] != import_id]
+        self._imports_added.pop(import_id, None)
+        self._imports_dropped.add(import_id)
+        self.dirty = True
+        return len(self.imports) < before
 
     # --- persistence --------------------------------------------------------
     @classmethod
@@ -527,6 +635,10 @@ class BookCache:
         cache.created = str(data.get("created", cache.created))
         cache.updated = str(data.get("updated", cache.updated))
         cache.details = {name: value for name in DETAIL_FIELDS if (value := clean_detail(name, data.get(name)))}
+        raw_imports = data.get("imports")
+        if isinstance(raw_imports, list):
+            entries = [e for e in (_import_entry(r) for r in raw_imports[-MAX_IMPORTS:]) if e is not None]
+            cache.imports = list({e["id"]: e for e in entries}.values())
         cache.lines = LineMemo.from_json(data.get("lines"), cache._lines_changed)
         for raw in pages:
             try:
@@ -559,6 +671,10 @@ class BookCache:
         self.pages, self.created, self.updated, self.stamp = fresh.pages, fresh.created, fresh.updated, fresh.stamp
         if not self._details_set:  # the header's details as the file has them, unless this process set its own
             self.details = dict(fresh.details)
+        mine = self._imports_added
+        self.imports = [e for e in fresh.imports if e["id"] not in mine and e["id"] not in self._imports_dropped]
+        self.imports += list(mine.values())
+        del self.imports[:-MAX_IMPORTS]
         self.lines.take(fresh.lines)  # (in place, with this process's changes on top)
         self._index = None
         for fp in self.removed:
@@ -579,6 +695,7 @@ class BookCache:
             "created": self.created,
             "updated": self.updated,
             **{name: self.details[name] for name in DETAIL_FIELDS if self.details.get(name)},
+            **({"imports": [dict(e) for e in self.imports]} if self.imports else {}),  # (no key "pages" in them)
             **({"lines": lines} if lines else {}),  # (keyed hashes and translations: in the header, `line_memos`)
             "pages": [p.to_json() for p in sorted(self.pages, key=lambda p: p.seq)],  # last: `CacheStore.identities`
         }
@@ -610,6 +727,7 @@ class BookCache:
             self.removed.clear()
             self.lines.saved()
             self.dirty = self._details_set = False
+            self._imports_added, self._imports_dropped = {}, set()
 
     def _take_in(self) -> None:
         """Before a merging save: take in what another process saved in the file since this copy was loaded, move
@@ -1133,6 +1251,7 @@ class CacheStore:
 
 __all__ = [
     "DETAIL_FIELDS", "DETAIL_LIMITS", "FINGERPRINT_BITS", "BookCache", "CacheIdentity", "CacheStore", "CachedBubble",
-    "CachedPage", "Correction", "TextEdit", "WINDOWS_DEVICES", "book_key_from_title", "cache_names", "clean_detail", "language_key", "slugify",
-    "stored_book", "viewer_key_from_title", "write_atomic",
+    "CachedPage", "Correction", "MAX_IMPORTS", "MAX_WAS", "ORIGIN_RE", "TextEdit", "WINDOWS_DEVICES",
+    "book_key_from_title", "cache_names", "clean_detail", "language_key", "origin_of", "seal_of", "slugify", "stored_book",
+    "viewer_key_from_title", "write_atomic",
 ]

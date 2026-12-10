@@ -367,6 +367,15 @@ def _body(data: dict) -> dict:
     return {k: v for k, v in data.items() if k not in ("updated", "created")}
 
 
+def _without_origin(data: dict) -> dict:
+    """A cache file's JSON without where its lines came from (`CachedBubble.origin`: "backup" for every line an
+    import of an earlier export brought), the rest as it is."""
+    for page in data.get("pages", []):
+        for bubble in page.get("bubbles", []):
+            bubble.pop("origin", None)
+    return data
+
+
 def test_a_file_of_clean_content_imports_exactly_as_it_was_exported(tmp_path):
     """Everything the program itself writes - Japanese, Hindi and Bengali with their joiners, an emoji sequence, a
     speaker's private-use key, line breaks and tabs, a part set larger, the short lines kept for reuse, the fonts by
@@ -407,6 +416,7 @@ def test_a_file_of_clean_content_imports_exactly_as_it_was_exported(tmp_path):
                         (home.sheets.path_for(SERIES), laptop.sheets.path_for(SERIES)),
                         (home.annotations.series.path_for(SERIES), laptop.annotations.series.path_for(SERIES))):
         assert here.name == there.name
-        assert _body(store_json(here)) == _body(store_json(there)), here.name
+        assert _body(_without_origin(store_json(here))) == _body(store_json(there)), here.name
     brought = laptop.cache.open(VOL1, MODEL).pages[0].bubbles
+    assert {b.origin for b in brought} == {"backup"}  # (where the lines came from: an import of such a file)
     assert brought[0].large == (0, 5, 1.6) and brought[1].text == f"{BENGALI} {HINDI} {FAMILY}\u3000\u2764\ufe0f"

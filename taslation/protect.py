@@ -4,11 +4,11 @@ Which files (`STORE_FOLDERS` of the state folder): the translation caches (``cac
 translations, the bubbles' positions and outlines, the page fingerprints, the book's name and the colophon's details),
 the reader's annotations (``annotations``: notes, texts typed by the reader, rectangles, areas, the book's name), the
 series sheets (``glossary``: terms with their renderings, characters, the style guide), with the copies the stores
-keep beside them (``.before-import``, ``.before-apply``, ``.unreadable-<date>``, ``.corrupt``) and the temporary files
-a save that stopped halfway left; and the translator's notes an old version left in ``series``, which nothing reads
-any more. The window's own settings (``ui.json``, ``viewers.json``, ``profiles.json`` and the like) are not among
-them: they hold no text of a book, though ``ui.json`` and ``viewers.json`` hold the names of books as their windows
-were titled (`bookid.remember_name`, `viewerparts`), and the installer reads ``ui.json``.
+keep beside them (``.before-import``, ``.before-undo``, ``.before-apply``, ``.unreadable-<date>``, ``.corrupt``) and the
+temporary files a save that stopped halfway left; and the translator's notes an old version left in ``series``, which
+nothing reads any more. The window's own settings (``ui.json``, ``viewers.json``, ``profiles.json`` and the like) are
+not among them: they hold no text of a book, though ``ui.json`` and ``viewers.json`` hold the names of books as their
+windows were titled (`bookid.remember_name`, `viewerparts`), and the installer reads ``ui.json``.
 
 How: Windows' data protection (DPAPI: ``CryptProtectData`` and ``CryptUnprotectData`` of crypt32, through ctypes; no
 package, no passphrase), in the scope of the Windows user, not of the computer, with a fixed entropy of TASlation's
@@ -19,8 +19,9 @@ copied out of the folder - by hand, by a sync or backup tool, by someone who get
 no readable translation. It is not a protection against the owner of the computer: any program that runs as the same
 Windows user can open the files as TASlation does. The key goes with the Windows profile: an administrator who resets
 the user's password (without the user's own password change), a new Windows profile or a reinstalled system loses it,
-and with it every protected file; the passphrase-encrypted export (`backup.py`) is the copy that survives that, and the
-one way to move a book's translations to another computer, since it does not depend on this computer.
+and with it every protected file; an export (a mangamod file, `packs.py`, or the window's passphrase-encrypted export,
+`backup.py`) is the copy that survives that, and the way to move a book's translations to another computer, since it
+does not depend on this computer.
 
 The format, version 1: two lines of ASCII, then the DPAPI blob::
 

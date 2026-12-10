@@ -160,7 +160,8 @@ PAYLOAD_SCHEMA = 2  # the payload's version this one writes (1: a cache's JSON a
 PAYLOAD_NOTE = ("The reader's own translations, page information, series sheets and series defaults of the books "
                 "listed, for their own computers. No page images, no page text.")
 MATCH_IOU = 0.4  # a bubble of the file is the one here whose box it overlaps so much (`config.Settings.match_min_iou`)
-INSTALL_HINT = "the encrypted export needs the cryptography package: pip install cryptography"
+# (the file an earlier version's export wrote is read with it; no export is written so any more: `packs.py`)
+INSTALL_HINT = "reading a file of the earlier encrypted export needs the cryptography package: pip install cryptography"
 FONT_KEY = "font"  # the key a font family name is kept under, wherever page information and a sheet keep one
 
 
@@ -702,7 +703,9 @@ def _incoming_cache(data: Any) -> "BookCache":
         raise BackupError("damaged file")
     details = {name: clean_detail(name, clean_incoming(incoming.details.get(name, ""))) for name in DETAIL_FIELDS}
     incoming.details = {name: value for name, value in details.items() if value}
+    incoming.imports = []  # (an earlier version's file has none; another's say nothing of the imports made here)
     for page in incoming.pages:
+        page.origin = ""
         for b in page.bubbles:
             if _bubble_over(b):  # (before the text is compared with its cleaned self: `follow` takes its time)
                 raise _over_caps(f"a bubble larger ({BUBBLE_CAPS})")
@@ -711,6 +714,9 @@ def _incoming_cache(data: Any) -> "BookCache":
             b.text = text
             b.note = clean_incoming(b.note, lines=True)
             b.flags = [f for f in (clean_incoming(f) for f in b.flags) if f]
+            # where it came from: this file, an export of the person's own (`CachedBubble.origin`), and nothing of
+            # an import's (no seal, no line under it)
+            b.origin, b.seal, b.was = "backup", "", None
     return incoming
 
 
@@ -1146,6 +1152,9 @@ def _merged(mine: "CachedPage | None", theirs: "CachedPage", keep: bool) -> tupl
     from .regions import box_iou
 
     page = CachedPage(theirs.fingerprint, theirs.aspect, copy.deepcopy(theirs.bubbles), theirs.seq, theirs.incomplete)
+    if mine is not None:  # a line of the file alike in everything to one here stays the one here, where it came from
+        here = {_plain(b): b for b in mine.bubbles}
+        page.bubbles = [copy.deepcopy(here.get(_plain(b), b)) for b in page.bubbles]
     if mine is None or not keep:
         return page, 0
     kept, taken = 0, set()
@@ -1168,8 +1177,15 @@ def _merged(mine: "CachedPage | None", theirs: "CachedPage", keep: bool) -> tupl
     return page, kept
 
 
+def _plain(bubble: "CachedBubble") -> str:
+    """*bubble* as a file keeps it without where it came from (`CachedBubble.origin`, *seal*, *was*): two lines alike
+    in this are the same line."""
+    return json.dumps({k: v for k, v in bubble.to_json().items() if k not in ("origin", "seal", "was")},
+                      ensure_ascii=False, sort_keys=True)
+
+
 def _same(a: "CachedPage", b: "CachedPage") -> bool:
-    return a.incomplete == b.incomplete and [x.to_json() for x in a.bubbles] == [y.to_json() for y in b.bubbles]
+    return a.incomplete == b.incomplete and [_plain(x) for x in a.bubbles] == [_plain(y) for y in b.bubbles]
 
 
 def _marks_body(marks: "BookAnnotations") -> dict[str, Any]:
