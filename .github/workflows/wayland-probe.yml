@@ -6,9 +6,12 @@
 # asks: the globals the compositor advertises, the portals and what they say they can do, what a screen cast, a
 # screenshot and a shortcut binding do when no person is there (the request is left waiting and closed: no consent
 # dialog is ever answered), where XWayland windows of the X11 layer's kind and a layer-shell surface are drawn over a
-# native window (and such a window over an XWayland one) and whether presses go through them, what the X11 port's own
-# code sees under XWayland, and whether a window's frames reach a Python process through PipeWire. Each fact is
-# printed as "wayland: <compositor> <topic>: <result>"; the jobs' tables are set side by side at the end.
+# native window (and such a window over an XWayland one) and whether presses go through them (a control press on
+# every window first; presses by the compositor's own test-only input), what the X11 port's own code sees under
+# XWayland, whether a window's frames reach a Python process through PipeWire, and on GNOME what a window stream and a
+# monitor stream give (Mutter's private interface, test-only: a window's place by matching, frames a second, delays).
+# Each fact is printed as "wayland: <compositor> <topic>: <result>", each step as it starts as "wayland-step: ...";
+# the jobs' tables are set side by side at the end. Every job ends within 15 minutes (`timeout-minutes`).
 #
 # It runs for a push to a ci/ branch whose head commit's message says "[wayland]" (every job is gated on it, as
 # audit.yml is on "[audit]"), and when started by hand. Nothing in it fails a run but a setup error or an error of the
@@ -38,7 +41,9 @@ jobs:
     name: Wayland probe (${{ matrix.compositor }})
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[wayland]')
     runs-on: ubuntu-24.04
-    timeout-minutes: 40  # (the probe's own deadline is 25 minutes; the packages take a few)
+    # (the packages: at most 4 minutes, one to two as a rule; the probe's own deadline 7 minutes, `timeout` ending
+    # its session at 9 whatever it does)
+    timeout-minutes: 15
     strategy:
       fail-fast: false  # (each compositor's facts are wanted whatever the others')
       matrix:
@@ -53,6 +58,7 @@ jobs:
           persist-credentials: false
 
       - name: The packages (Ubuntu's archive)
+        timeout-minutes: 4
         env:
           COMPOSITOR: ${{ matrix.compositor }}
         run: |
@@ -85,12 +91,18 @@ jobs:
           out="$RUNNER_TEMP/wayland-probe-$COMPOSITOR"
           mkdir -p "$out"
           # the system's Python (its PyGObject, Tk, NumPy and Pillow are the archive's), on a session bus of the
-          # job's own; the probe ends with 0 whatever it found, 2 for an error of its own
+          # job's own; the probe ends with 0 whatever it found, 2 for an error of its own. Its deadline (420 s) cuts
+          # a step that hangs and keeps the facts; `timeout` ends the whole session at 9 minutes should even that
+          # not end it (124 / 137: said, and the facts written so far kept all the same)
           set +e
-          dbus-run-session -- /usr/bin/python3 tools/wayland_probe.py run --compositor "$COMPOSITOR" --out "$out" \
-            --deadline 1500
+          timeout --kill-after=20 540 dbus-run-session -- /usr/bin/python3 tools/wayland_probe.py run \
+            --compositor "$COMPOSITOR" --out "$out" --deadline 420
           code=$?
           set -e
+          if [ "$code" -eq 124 ] || [ "$code" -eq 137 ]; then
+            echo "::warning::the probe's session was ended by timeout (exit $code); the facts so far are kept"
+            code=0
+          fi
           if [ -f "$out/table.md" ]; then
             { echo "### Wayland probe: $COMPOSITOR"; echo; cat "$out/table.md"; } >> "$GITHUB_STEP_SUMMARY"
           fi
@@ -115,7 +127,7 @@ jobs:
       always() &&
       (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[wayland]'))
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 5
     defaults:
       run:
         shell: bash

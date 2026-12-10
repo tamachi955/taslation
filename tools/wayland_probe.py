@@ -2,7 +2,7 @@
 found on GitHub's Ubuntu runners in a headless session of the job's own (.github/workflows/wayland-probe.yml; never
 shipped, and `run` refuses anywhere but on GitHub's Linux runners).
 
-    python3 tools/wayland_probe.py run --compositor sway --out DIR [--deadline 1200]   # inside dbus-run-session
+    python3 tools/wayland_probe.py run --compositor sway --out DIR [--deadline 420]    # inside dbus-run-session
     python3 tools/wayland_probe.py table --in DIR                                       # the jobs' reports side by side
 
 The questions are those of a Wayland port (docs/DEVELOPMENT.md, "Other operating systems: where the port stands",
@@ -22,36 +22,58 @@ weston, GNOME Shell (Mutter) and KWin as Ubuntu's archive has them:
   layer-shell surface (GTK 3 with gtk-layer-shell, overlay layer, empty input region) where the compositor has the
   protocol: under a maximised native window, under a full-screen one, and after the X windows are raised again; at
   which coordinates (each colour's box in the screenshot), and on sway at an output scale of 1.5 too; and, once the
-  native window is closed, an override-redirect window with an empty input region over a managed XWayland window
-  (XD over the XViewer: the X11 port as it is, with a viewer that is an XWayland window too);
+  native window is closed, override-redirect windows with an empty input region over a managed XWayland window (XD,
+  a Tk window, and XE, the X11 port's own overlay, over the XViewer: the X11 port as it is, with a viewer that is an
+  XWayland window too);
 * whether a press on the clear or unshaped parts goes through to the window under them (sway: a virtual pointer of
-  wlroots' protocol; GNOME: Mutter's own remote-desktop interface) - before any portal request, on the probe's own
-  windows alone;
+  wlroots' protocol, and sway's own seat command; GNOME: Mutter's own remote-desktop interface; KWin: its fake-input
+  protocol, whose description names testing as its purpose) - before any portal request, on the probe's own windows
+  alone. A control press on every window first (each must take a press where nothing lies over it); then each press
+  is moved to, held, looked at and let go: who said they got it, whether XWayland's own pointer was there and held its
+  button (XQueryPointer: the press reached XWayland - and, taken by no X window of the probe's, went to the root -, or
+  it did not: a Wayland client's or the compositor's), and on GNOME the actor Mutter itself picks at the point (the
+  compositor's answer, through Shell.Eval). The overlay's input region is also changed while it is shown (`take`, as
+  the window's editing does) and the presses repeated;
+* on GNOME, through Mutter's own screen-cast interface (private: test-only here, never the application's way), a
+  stream of the monitor and one of the native window at once: whether the window's place can be found by matching its
+  frame inside the monitor's while the X layer covers a part of it (the offset found against Mutter's word, the time
+  it took), how many frames come a second while the window's content changes and while it is still, how long after a
+  change of the content its frame comes, and the window stream's size full screen, maximised and as a normal window
+  against the output's; whether the X layer is in the monitor's frames and kept out of the window's; and, with XD and
+  XE over the XViewer, whether they are in the XViewer's own window stream;
 * what the X11 port's own code sees under XWayland (`taslation.capture.x11.desktop`: the windows listed, an XWayland
   "viewer"'s own pixels while a full-screen native window covers it, the window in front, a copy of the root, the
   compositing manager's selection);
 * whether a window's frames reach a Python process through PipeWire, and in which size and format: Mutter's own
-  screen-cast interface for one window (GNOME; also a covered XWayland window) and for an area, the portal's monitor
-  stream on sway (xdg-desktop-portal-wlr set to choose without a chooser: its documented `chooser_type=none`), read by
-  a gst-launch-1.0 helper (pipewiresrc, no Python binding) and in-process by GStreamer's appsink through PyGObject.
+  screen-cast interface for one window (GNOME; also an XWayland window) and for an area, the portal's monitor stream
+  on sway (xdg-desktop-portal-wlr set to choose without a chooser: its documented `chooser_type=none`), read by a
+  gst-launch-1.0 helper (pipewiresrc) and by a Python process of the probe's own with GStreamer's appsink through
+  PyGObject (`child-frames`: every frame's arrival and the colour at given points).
+
+A restore token of the ScreenCast portal (a person's consent kept for the next session) cannot be had without a
+person, so none is tried for: the request is made, left waiting and closed, as every consent dialog is.
 
 Each fact is printed as it is found, as ``wayland: <compositor> <topic>: <result>``, and kept with its details in
 DIR/wayland_probe_<compositor>.json, written again after each fact; DIR/table.md has the job's table, `table` sets
 the jobs' side by side. A step that cannot run says why and the run goes on: `run` ends with 0 whatever it found (2
-only for an error of the probe's own outside its steps), and a deadline (`--deadline`) writes the report and ends the
-run when something hangs.
+only for an error of the probe's own outside its steps), and a deadline (`--deadline`) writes the report, names the
+step it cut and ends the run when something hangs - every process of the probe's killed, nothing waited for. Each
+step is said as it starts (``wayland-step: ...``). What could hang the probe's own process is kept out of it: the X
+side (Xlib calls have no time limit) is asked of the X child, the frames are read by children, each waited for a
+bounded time.
 
 What it never does: run anywhere but in its own workflow on GitHub's Linux runners (`on_its_runner`: GITHUB_ACTIONS
 and GITHUB_WORKFLOW say so), touch a display or a bus it did not start, answer or get around a consent dialog. Input
 (presses of the first button, nothing else) is sent only into the compositor the probe itself started, headless,
-onto the probe's own windows and before any portal request: on sway
-through wlroots' virtual-pointer protocol on the probe's own socket, on GNOME through Mutter's remote-desktop D-Bus
-interface once the bus name is seen to belong to the probe's own gnome-shell. Test-only switches, each named in the
-fact it serves: GNOME Shell's --unsafe-mode (Shell.Eval for the windows' places, Shell.Screenshot, Introspect: what a
-normal program is refused, which the last step checks with the mode turned off), KWin's
-KWIN_SCREENSHOT_NO_PERMISSION_CHECKS (its ScreenShot2 interface for the probe's screenshots). The pictures kept
-(DIR/shots) are of the probe's own headless session: its windows, the compositor's own panel and the portals'
-dialogs.
+onto the probe's own windows and before any portal request: on sway through wlroots' virtual-pointer protocol on the
+probe's own socket and sway's seat command on its own IPC socket, on GNOME through Mutter's remote-desktop D-Bus
+interface once the bus name is seen to belong to the probe's own gnome-shell, on KWin through its fake-input
+protocol. Test-only switches, each named in the fact it serves: GNOME Shell's --unsafe-mode (Shell.Eval for the
+windows' places and Mutter's pick, Shell.Screenshot, Introspect: what a normal program is refused, which the last
+step checks with the mode turned off), KWin's KWIN_SCREENSHOT_NO_PERMISSION_CHECKS (its ScreenShot2 interface for the
+probe's screenshots) and KWIN_WAYLAND_NO_PERMISSION_CHECKS (the restricted globals - fake input - offered to the
+probe without a desktop file). The pictures kept (DIR/shots) are of the probe's own headless session: its windows,
+the compositor's own panel and the portals' dialogs.
 
 Standard library, and what Ubuntu's archive gives: PyGObject (Gio for D-Bus, GTK 3, gtk-layer-shell, GStreamer), Tk,
 NumPy and Pillow (for the X side, which imports the X11 port's modules from this checkout, and for the pictures). A
@@ -83,6 +105,9 @@ SCHEMA = 1
 
 WORKFLOW_NAME = "Wayland probe"  # .github/workflows/wayland-probe.yml's `name`: GITHUB_WORKFLOW in its jobs
 COMPOSITORS = ("sway", "weston", "gnome", "kwin")
+# The run's own deadline (seconds): a run that went as it should took 20 s (weston) to 62 s (GNOME) on the runners;
+# the workflow's job ends at 15 minutes whatever happens, its packages taking one to three
+DEADLINE_S = 420.0
 DESKTOP_NAMES = {"sway": "sway", "weston": "weston", "gnome": "GNOME", "kwin": "KDE"}  # XDG_CURRENT_DESKTOP
 SOCKET = "wayland-probe"  # the Wayland socket's name where the compositor takes one
 WIDTH, HEIGHT = 1280, 1024  # the headless output
@@ -130,9 +155,37 @@ SAMPLES: dict[str, tuple[tuple[int, int], tuple[int, int, int]]] = {
     "XC": (_centre(RECTS["XC"]), XC_OVER_GREEN),
     "L": (_centre(RECTS["L"]), YELLOW),
 }
-# who should get a press at each sample where the input regions are honoured
-CLICKS = {"native": "native", "XA-left": "XA", "XA-right": "native", "XB-left": "native", "XB-right": "native",
-          "XC": "XC", "L": "native"}
+# The press test over the native window, in its order: (name, point, who should get it where the input regions are
+# honoured). A control press on every window first - where nothing lies over it, it must take the press, or nothing
+# after says anything -, then the presses on the parts that take no pointer. (The XViewer's first: a press on the
+# native window raises it over the XViewer, a managed window too.)
+CONTROL_VIEWER = (RECTS["XViewer"][0] + RECTS["XViewer"][2] * 5 // 6, RECTS["XViewer"][1] + RECTS["XViewer"][3] // 2)
+PRESSES: tuple[tuple[str, tuple[int, int], str], ...] = (
+    ("control: XViewer", CONTROL_VIEWER, "XViewer"),
+    ("control: XA's input half", SAMPLES["XA-left"][0], "XA"),
+    ("control: XC", SAMPLES["XC"][0], "XC"),
+    ("control: native", SAMPLES["native"][0], "native"),
+    ("XA's other half (no input region there)", SAMPLES["XA-right"][0], "native"),
+    ("XB's opaque half (input region empty)", SAMPLES["XB-left"][0], "native"),
+    ("XB's clear half (input region empty)", SAMPLES["XB-right"][0], "native"),
+    ("L (layer-shell, input region empty)", SAMPLES["L"][0], "native"),
+)
+# ... then the X11 port's overlay taking the pointer on its left half while shown (`Overlay.take`, as the window's
+# editing does), and letting it go again
+TAKES: tuple[tuple[str, str, tuple[int, int], str], ...] = (
+    ("left", "XB taking its left half: its left half", SAMPLES["XB-left"][0], "XB"),
+    ("left", "XB taking its left half: its right half", SAMPLES["XB-right"][0], "native"),
+    ("none", "XB letting go again: its left half", SAMPLES["XB-left"][0], "native"),
+)
+# Over the XViewer once the native window is closed (`x_over_x`): XD, a Tk override-redirect window whose input region
+# is made empty once it is shown, over its left third; XE, the X11 port's own overlay (its input region empty from
+# before it is shown, as the overlay makes it), over its middle third; its right third is the control.
+XD_PART, XE_PART = (0, 3), (1, 3)  # (which third of the XViewer, of how many)
+# The content a native window shows for the stream measures (`child_native`): "pattern", blocks of seeded colours that
+# a match can find; "count", one colour that names the count of the change (red = the count, green and blue fixed).
+PATTERN_SEED, PATTERN_BLOCK = 1913, 16
+COUNT_GB = (64, 160)
+ANIMATE_S, ANIMATE_FPS, STILL_S = 3.0, 30, 2.5
 
 # the globals of interest, by the name a compositor advertises them under
 INTERESTING = {
@@ -183,15 +236,33 @@ MUTTER_RD = ("org.gnome.Mutter.RemoteDesktop", "/org/gnome/Mutter/RemoteDesktop"
 SHELL = ("org.gnome.Shell", "/org/gnome/Shell", "org.gnome.Shell")
 SHELL_SHOT = ("org.gnome.Shell.Screenshot", "/org/gnome/Shell/Screenshot", "org.gnome.Shell.Screenshot")
 SHELL_INTROSPECT = ("org.gnome.Shell.Introspect", "/org/gnome/Shell/Introspect", "org.gnome.Shell.Introspect")
+DISPLAY_CONFIG = ("org.gnome.Mutter.DisplayConfig", "/org/gnome/Mutter/DisplayConfig",
+                  "org.gnome.Mutter.DisplayConfig")
 KWIN_SHOT = ("org.kde.KWin", "/org/kde/KWin/ScreenShot2", "org.kde.KWin.ScreenShot2")
 KWIN_SCRIPTING = ("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting")
 
 # GNOME Shell's Eval (unsafe mode): every window Mutter has, with its frame's place, its layer and its kind
 GNOME_WINDOWS_JS = """global.get_window_actors().map(a => { const w = a.meta_window; const r = w.get_frame_rect();
+const b = w.get_buffer_rect();
 return {id: String(w.get_id()), title: w.get_title() || '', cls: w.get_wm_class() || '',
 x11: w.get_client_type() === 1, or: (typeof w.is_override_redirect === 'function') ? w.is_override_redirect() : null,
 layer: (typeof w.get_layer === 'function') ? w.get_layer() : null, full: w.is_fullscreen(), focus: w.has_focus(),
-above: w.is_above(), x: r.x, y: r.y, w: r.width, h: r.height}; })"""
+above: w.is_above(), x: r.x, y: r.y, w: r.width, h: r.height, bx: b.x, by: b.y, bw: b.width, bh: b.height}; })"""
+# GNOME Shell's Eval: the actor Mutter picks for the pointer at a point (Clutter's pick, reactive actors only: 1 is
+# CLUTTER_PICK_REACTIVE) - the window it belongs to and the actors' kinds up to it -, and where the pointer is
+GNOME_PICK_JS = """(function (x, y) {
+const a = global.stage.get_actor_at_pos(1, x, y); const chain = []; let win = null;
+for (let b = a; b; b = b.get_parent()) {
+  if (!win && b.meta_window) win = b.meta_window;
+  if (chain.length < 4)
+    chain.push(String(b.constructor.name || b) + (b.name ? ':' + b.name : ''));
+}
+const p = global.get_pointer();
+return {window: win ? (win.get_title() || win.get_wm_class() || 'untitled') : null, chain: chain,
+        pointer: [p[0], p[1]]};
+})(%d, %d)"""
+GNOME_OVERVIEW_JS = ("Main.overview.hide(); "
+                     "({visible: Main.overview.visible, moving: Main.overview.animationInProgress})")
 # a KWin script (5.27 and 6): every window with its frame's place, and the stacking order, said by print()
 KWIN_WINDOWS_JS = """(function () {
   var list = (typeof workspace.windowList === "function") ? workspace.windowList() : workspace.clientList();
@@ -234,6 +305,7 @@ class Report:
         self.facts: dict[str, dict[str, Any]] = {}
         self.lock = threading.Lock()
         self.started = time.time()
+        self.doing = ""  # the step under way (`step`): what a deadline names
         out.mkdir(parents=True, exist_ok=True)
 
     def fact(self, topic: str, result: Any, **details: Any) -> None:
@@ -252,6 +324,20 @@ class Report:
         tmp.write_text(json.dumps(data, indent=1, default=str), "utf-8")
         tmp.replace(path)
         (self.out / "table.md").write_text(table({self.compositor: self.facts}), "utf-8")
+
+    def cut(self, seconds: float) -> None:
+        """(the deadline's thread) The fact that the run was cut, in the step under way, written whatever the other
+        thread holds: the lock waited for a little, then the facts written as they are."""
+        text = f"the run was cut after {seconds:g} s, in the step {self.doing or 'none'!r}; the facts so far are kept"
+        print(f"wayland: {self.compositor} deadline: {text}", flush=True)
+        got = self.lock.acquire(timeout=5)
+        try:
+            self.facts.pop("deadline", None)
+            self.facts["deadline"] = {"result": text}
+            self.write()
+        finally:
+            if got:
+                self.lock.release()
 
 
 def _cell(text: str, width: int = 160) -> str:
@@ -274,12 +360,18 @@ def table(jobs: dict[str, dict[str, dict[str, Any]]]) -> str:
 
 
 def step(rep: Report, topic: str, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
-    """*fn* run; an exception of it is the fact *topic* (with its traceback), and the run goes on."""
+    """*fn* run; an exception of it is the fact *topic* (with its traceback), and the run goes on. The step is said
+    as it starts (``wayland-step:``, with the seconds since the run began) and named while it runs (`Report.doing`)."""
+    before = rep.doing
+    rep.doing = topic
+    print(f"wayland-step: {rep.compositor} {topic} (at {time.time() - rep.started:.1f} s)", flush=True)
     try:
         return fn(*args, **kwargs)
     except Exception as e:  # (anything: the probe goes on to the next question)
         rep.fact(topic, f"probe error: {type(e).__name__}: {e}", traceback=traceback.format_exc())
         return None
+    finally:
+        rep.doing = before
 
 
 # ---------------------------------------------------------------------------------------------- small helpers
@@ -584,9 +676,39 @@ def seat_and_outputs(wire: Wire) -> dict[str, Any]:
     return {"seats": list(seats.values()), "outputs": list(outputs.values())}
 
 
-class VirtualPointer:
+def fixed(value: float) -> bytes:
+    """A wl_fixed argument: a signed 24.8 fixed-point number."""
+    return i32(int(round(value * 256)))
+
+
+class Pointer:
+    """A test-only pointer of the probe's own compositor: `move` to a place of the output layout, `button` (the
+    first, pressed or let go), `stop`; a press there and its release (`click`)."""
+
+    how = ""
+
+    def move(self, x: int, y: int) -> None:
+        raise NotImplementedError
+
+    def button(self, pressed: bool) -> None:
+        raise NotImplementedError
+
+    def stop(self) -> None:
+        pass
+
+    def click(self, x: int, y: int) -> None:
+        self.move(x, y)
+        time.sleep(0.2)
+        self.button(True)
+        time.sleep(0.08)
+        self.button(False)
+
+
+class VirtualPointer(Pointer):
     """A pointer of wlroots' virtual-pointer protocol on the probe's own compositor (sway), which gives its seat the
-    pointer capability; a press of the first button at a place of the output layout (`click`)."""
+    pointer capability."""
+
+    how = "wlroots' virtual pointer"
 
     def __init__(self, wire: Wire, extent: tuple[int, int]) -> None:
         found = wire.find("zwlr_virtual_pointer_manager_v1")
@@ -598,22 +720,75 @@ class VirtualPointer:
         wire.send(manager, 0, u32(0) + u32(self.id))  # create_virtual_pointer(seat: the default, id)
         wire.roundtrip()
 
-    def click(self, x: int, y: int) -> None:
-        t = int(time.monotonic() * 1000)
+    @staticmethod
+    def _ms() -> int:
+        return int(time.monotonic() * 1000) & 0xFFFFFFFF
+
+    def move(self, x: int, y: int) -> None:
         w, h = self.extent
-        self.wire.send(self.id, 1, u32(t) + u32(x) + u32(y) + u32(w) + u32(h))  # motion_absolute
+        self.wire.send(self.id, 1, u32(self._ms()) + u32(x) + u32(y) + u32(w) + u32(h))  # motion_absolute
         self.wire.send(self.id, 4)  # frame
         self.wire.roundtrip()
-        time.sleep(0.2)
-        for state in (1, 0):  # pressed, released
-            self.wire.send(self.id, 2, u32(t + 300 + state) + u32(BTN_LEFT) + u32(state))  # button
-            self.wire.send(self.id, 4)
-            self.wire.roundtrip()
-            time.sleep(0.08)
+
+    def button(self, pressed: bool) -> None:
+        self.wire.send(self.id, 2, u32(self._ms()) + u32(BTN_LEFT) + u32(1 if pressed else 0))  # button
+        self.wire.send(self.id, 4)
+        self.wire.roundtrip()
 
     def stop(self) -> None:
         """The virtual pointer destroyed: the seat has no pointer of the probe's from here on."""
         self.wire.send(self.id, 8)  # destroy
+        self.wire.roundtrip()
+
+
+class SwaySeatPointer(Pointer):
+    """sway's own seat command (sway-input(5): ``seat - cursor set X Y``, ``seat - cursor press|release button1``),
+    through its IPC socket on the probe's own sway: sway's cursor itself moved and pressed, beside the virtual
+    pointer."""
+
+    how = "sway's seat command"
+
+    def __init__(self, env: dict[str, str]) -> None:
+        self.env = env
+
+    def _say(self, *words: str) -> None:
+        code, _out, err = sh(["swaymsg", "seat", "-", "cursor", *words], env=self.env, timeout=10)
+        if code != 0:
+            raise RuntimeError(f"swaymsg seat - cursor {' '.join(words)}: {first_line(err)}")
+
+    def move(self, x: int, y: int) -> None:
+        self._say("set", str(int(x)), str(int(y)))
+
+    def button(self, pressed: bool) -> None:
+        self._say("press" if pressed else "release", "button1")
+
+
+class KWinFakeInput(Pointer):
+    """KWin's fake-input protocol (org_kde_kwin_fake_input, plasma-wayland-protocols: "to provide testing facilities
+    like XTest on X11"), a restricted global offered to the probe by KWin's test switch
+    KWIN_WAYLAND_NO_PERMISSION_CHECKS on the probe's own KWin: absolute moves (version 3 on), the first button."""
+
+    how = "KWin's fake input (KWIN_WAYLAND_NO_PERMISSION_CHECKS, a test switch)"
+
+    def __init__(self, wire: Wire) -> None:
+        found = wire.find("org_kde_kwin_fake_input")
+        if found is None:
+            raise WireError("KWin offers no org_kde_kwin_fake_input to the probe")
+        self.wire, self.version = wire, min(found[1], 4)
+        self.id = wire.bind(found[0], "org_kde_kwin_fake_input", self.version)
+        wire.send(self.id, 0, wstring("Wayland probe") + wstring("the probe's press test"))  # authenticate
+        wire.roundtrip()
+
+    def move(self, x: int, y: int) -> None:
+        if self.version >= 3:
+            self.wire.send(self.id, 9, fixed(x) + fixed(y))  # pointer_motion_absolute
+        else:  # (to the top-left corner, then by the place)
+            self.wire.send(self.id, 1, fixed(-10 * WIDTH) + fixed(-10 * HEIGHT))
+            self.wire.send(self.id, 1, fixed(x) + fixed(y))  # pointer_motion
+        self.wire.roundtrip()
+
+    def button(self, pressed: bool) -> None:
+        self.wire.send(self.id, 2, u32(BTN_LEFT) + u32(1 if pressed else 0))  # button
         self.wire.roundtrip()
 
 
@@ -797,39 +972,131 @@ def gst_frame(node: int, fd: int | None = None, timeout: float = 25.0, env: dict
     return out
 
 
-def gi_frame(node: int, fd: int | None = None, timeout: float = 15.0) -> dict[str, Any]:
-    """One frame of the stream *node* read in this process by GStreamer's appsink through PyGObject."""
+class FramesRun:
+    """A frames child (`child_frames`) reading the PipeWire stream *node* for *seconds* in a process of its own -
+    GStreamer's appsink through PyGObject, never in the probe's process, where a stream that stalls could hold it -,
+    started at once; `result` waits for it a bounded time and gives what it wrote (its "error" where it wrote nothing:
+    a child that does not end in time is killed)."""
+
+    def __init__(self, node: int, seconds: float, point: str, workdir: Path, env: dict[str, str], name: str,
+                 fd: int | None = None, save: bool = False) -> None:
+        self.seconds = seconds
+        self.out = workdir / f"frames-{name}-{time.monotonic_ns()}.json"
+        self.picture = self.out.with_suffix(".npy") if save else None
+        argv = [sys.executable, str(HERE), "child-frames", "--node", str(node), "--seconds", str(seconds),
+                "--point", point, "--out", str(self.out)]
+        if fd:
+            argv += ["--fd", str(fd)]
+        if self.picture is not None:
+            argv += ["--save", str(self.picture)]
+        self.log_path = workdir / f"frames-{name}-{self.out.stem.rsplit('-', 1)[1]}.log"
+        self.log = open(self.log_path, "w", encoding="utf-8")
+        self.proc = subprocess.Popen(argv, env=env, stdin=subprocess.DEVNULL, stdout=self.log, stderr=subprocess.STDOUT,
+                                     start_new_session=True, pass_fds=(fd,) if fd else ())
+
+    def first(self, timeout: float) -> bool:
+        """Whether the child had its first frame within *timeout* seconds (it says "frames-first")."""
+        def said() -> bool:
+            try:
+                return "frames-first" in self.log_path.read_text("utf-8", "replace")
+            except OSError:
+                return False
+
+        return bool(wait_for(lambda: said() or self.proc.poll() is not None, timeout, every=0.05)) and said()
+
+    def result(self) -> dict[str, Any]:
+        try:
+            self.proc.wait(self.seconds + 15)
+        except subprocess.TimeoutExpired:
+            _kill_group(self.proc)
+        self.log.close()
+        try:
+            said = json.loads(self.out.read_text("utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return {"error": f"the frames child wrote nothing (exit {self.proc.returncode})"}
+        if self.picture is not None and self.picture.exists():
+            said["picture"] = _numpy().load(self.picture)
+            self.picture.unlink()  # (kept as a PNG by the caller where it is worth keeping)
+        return said
+
+
+def child_frames(args: argparse.Namespace) -> int:
+    """(a process of its own) The frames of the PipeWire stream *--node* (on the portal's remote *--fd*, else the
+    session's daemon) for *--seconds*: GStreamer's pipewiresrc, videoconvert to BGRx, an appsink whose new-sample
+    signal - in GStreamer's streaming thread, as the frame comes - notes the moment (`time.monotonic`: CLOCK_MONOTONIC)
+    and the colour at *--point* ("centre", or "X,Y" in the stream's pixels). Written to *--out* as JSON: the caps,
+    pipewiresrc's keepalive and resend settings, every frame's [moment, width, height, [R, G, B]]; the last frame kept
+    as an RGB array in *--save*. The process ends without taking the pipeline down (`os._exit`): a stream that stalls
+    cannot hold it."""
     import gi
 
     gi.require_version("Gst", "1.0")
     from gi.repository import Gst
 
+    np = _numpy()
     Gst.init(None)
-    own_fd = os.dup(fd) if fd else None  # (pipewiresrc closes the one it is given)
-    source = f"pipewiresrc path={node} always-copy=true" + (f" fd={own_fd}" if own_fd else "")
+    source = f"pipewiresrc name=src path={args.node} always-copy=true" + (f" fd={args.fd}" if args.fd else "")
     pipeline = Gst.parse_launch(f"{source} ! videoconvert ! video/x-raw,format=BGRx ! "
-                                "appsink name=sink max-buffers=1 drop=true sync=false")
-    sink = pipeline.get_by_name("sink")
+                                "appsink name=sink emit-signals=true sync=false max-buffers=4 drop=true")
+    src, sink = pipeline.get_by_name("src"), pipeline.get_by_name("sink")
+    settings = {}
+    for prop, value in (("keepalive-time", 0), ("resend-last", False)):  # (no frame of its own making: damage alone)
+        if src.find_property(prop) is not None:
+            src.set_property(prop, value)
+            settings[prop] = src.get_property(prop)
+    frames: list[list[Any]] = []
+    state: dict[str, Any] = {"caps": None, "last": None, "point": None}
+    lock = threading.Lock()
+
+    def on_sample(appsink: Any) -> Any:
+        at = time.monotonic()
+        sample = appsink.emit("pull-sample")
+        if sample is None:
+            return Gst.FlowReturn.OK
+        structure = sample.get_caps().get_structure(0)
+        w, h = structure.get_value("width"), structure.get_value("height")
+        if state["caps"] is None:
+            state["caps"] = structure.to_string()[:300]
+        if args.point == "centre":
+            x, y = w // 2, h // 2
+        else:
+            x, y = (int(v) for v in args.point.split(","))
+        rgb = None
+        if 0 <= x < w and 0 <= y < h:
+            raw = sample.get_buffer().extract_dup((y * w + x) * 4, 4)
+            rgb = [raw[2], raw[1], raw[0]]
+        with lock:
+            frames.append([at, w, h, rgb])
+            state["last"] = sample
+            if len(frames) == 1:
+                print("frames-first", flush=True)  # (what the probe waits for before it changes anything)
+        return Gst.FlowReturn.OK
+
+    sink.connect("new-sample", on_sample)
     started = time.monotonic()
     pipeline.set_state(Gst.State.PLAYING)
-    try:
-        sample = sink.emit("try-pull-sample", int(timeout * Gst.SECOND))
-        if sample is None:
-            return {"error": f"no sample within {timeout:.0f} s"}
-        structure = sample.get_caps().get_structure(0)
-        width, height = structure.get_value("width"), structure.get_value("height")
-        buffer = sample.get_buffer()
+    while time.monotonic() - started < args.seconds:
+        time.sleep(0.05)
+    with lock:
+        out: dict[str, Any] = {"started": started, "ended": time.monotonic(), "caps": state["caps"],
+                               "settings": settings, "frames": list(frames)}
+        last = state["last"]
+    if args.save and last is not None:
+        structure = last.get_caps().get_structure(0)
+        w, h = structure.get_value("width"), structure.get_value("height")
+        buffer = last.get_buffer()
         ok, info = buffer.map(Gst.MapFlags.READ)
-        try:
-            data = bytes(info.data) if ok else b""
-        finally:
-            if ok:
+        if ok:
+            try:
+                pixels = np.frombuffer(bytes(info.data)[: w * h * 4], np.uint8).reshape(h, w, 4)
+                np.save(args.save, pixels[:, :, 2::-1].copy())  # (B, G, R, x -> R, G, B)
+            finally:
                 buffer.unmap(info)
-        return {"seconds": round(time.monotonic() - started, 2), "size": (width, height),
-                "caps": structure.to_string()[:200],
-                "middle": _middle_colour(data, width, height) if len(data) >= width * height * 4 else None}
-    finally:
-        pipeline.set_state(Gst.State.NULL)
+    if not frames:
+        out["error"] = f"no frame within {args.seconds:g} s"
+    Path(args.out).write_text(json.dumps(out), "utf-8")
+    print("frames-done", flush=True)
+    os._exit(0)
 
 
 def _middle_colour(bgrx: bytes, width: int, height: int) -> tuple[int, int, int]:
@@ -868,14 +1135,94 @@ def pixel(img: Any, point: tuple[int, int], scale: float = 1.0) -> tuple[int, in
     return tuple(int(v) for v in np.median(patch, axis=0))
 
 
+def pattern_colours(columns: int, rows: int, seed: int = PATTERN_SEED) -> list[list[tuple[int, int, int]]]:
+    """The native window's "pattern": a colour for each block (rows of columns), drawn from a seeded generator - the
+    same every run, no two neighbours alike by chance - and never one of `PALETTE`'s (a match is not fooled by the
+    probe's other windows)."""
+    import random
+
+    rng = random.Random(seed)
+    out = []
+    for _row in range(rows):
+        line = []
+        for _col in range(columns):
+            while True:
+                rgb = (rng.randrange(256), rng.randrange(256), rng.randrange(256))
+                if colour_name(rgb).startswith("other"):
+                    break
+            line.append(rgb)
+        out.append(line)
+    return out
+
+
+def find_offset(big: Any, small: Any) -> tuple[int, int, float]:
+    """Where the picture *small* (h x w x 3) lies in *big* (H x W x 3, at least as large): (x, y, the share of
+    *small*'s pixels equal there within 8 a channel), by phase correlation of the grey pictures - one peak at the
+    offset, which a part of *big* covered by something else (the X layer over the window) or margins that differ (a
+    window's shadow) leave where it is. (0, 0, 0.0) where *small* is larger than *big*."""
+    np = _numpy()
+    H, W = big.shape[:2]
+    h, w = small.shape[:2]
+    if h > H or w > W or not h or not w:
+        return 0, 0, 0.0
+    a = big.astype(np.float32).mean(axis=2)
+    b = small.astype(np.float32).mean(axis=2)
+    pad = np.zeros_like(a)
+    pad[:h, :w] = b - b.mean()
+    spectrum = np.fft.rfft2(a - a.mean()) * np.conj(np.fft.rfft2(pad))
+    spectrum /= np.abs(spectrum) + 1e-9
+    r = np.fft.irfft2(spectrum, s=a.shape)
+    y, x = (int(v) for v in np.unravel_index(int(np.argmax(r)), r.shape))
+    if y > H - h or x > W - w:  # (no place for it there: the peak's wrap-around)
+        return x, y, 0.0
+    region = big[y: y + h, x: x + w].astype(np.int16)
+    equal = np.abs(region - small.astype(np.int16)).max(axis=2) <= 8
+    return x, y, round(float(equal.mean()), 3)
+
+
+def count_of(rgb: Any) -> int | None:
+    """The count a "count" picture of the native window names at a pixel (red; green and blue are COUNT_GB), None
+    for another colour."""
+    if rgb is None or len(rgb) < 3:
+        return None
+    r, g, b = (int(v) for v in rgb[:3])
+    return r if abs(g - COUNT_GB[0]) <= 2 and abs(b - COUNT_GB[1]) <= 2 else None
+
+
+def stream_stats(drawn: dict[int, float], frames: list[list[Any]], changing: tuple[float, float],
+                 still: tuple[float, float]) -> dict[str, Any]:
+    """What a stream did while the native window's count changed and while it stood still: *drawn* (count -> when the
+    window drew it, `time.monotonic` of its process: CLOCK_MONOTONIC, the same in every process), *frames* (the frames
+    child's [arrival, width, height, [the colour at its point]]), *changing* and *still* (from, to). The frames a
+    second in each span, the counts drawn and those a frame showed, and the delays from a count's drawing to the first
+    frame that showed it (median, the slowest, how many)."""
+    def rate(span: tuple[float, float]) -> float:
+        n = sum(1 for f in frames if span[0] <= f[0] < span[1])
+        return round(n / max(1e-6, span[1] - span[0]), 1)
+
+    first: dict[int, float] = {}
+    for f in frames:
+        n = count_of(f[3])
+        if n is not None and n in drawn and n not in first:
+            first[n] = f[0]
+    delays = sorted(round(1000.0 * (first[n] - drawn[n]), 1) for n in first if first[n] >= drawn[n])
+    return {"frames": len(frames), "fps changing": rate(changing), "fps still": rate(still),
+            "counts drawn": len(drawn), "counts seen": len(first),
+            "delay ms median": delays[len(delays) // 2] if delays else None,
+            "delay ms max": delays[-1] if delays else None, "delays": len(delays)}
+
+
 # ---------------------------------------------------------------------------------------------- the children
 def say(text: str) -> None:
     print(text, flush=True)
 
 
 def child_native(_args: argparse.Namespace) -> int:
-    """A native Wayland window (GTK 3, GDK_BACKEND=wayland) filled with GREEN, maximised; "fullscreen",
-    "unfullscreen" and "quit" on stdin; each press said ("press native")."""
+    """A native Wayland window (GTK 3, GDK_BACKEND=wayland) filled with GREEN, maximised; on stdin "fullscreen",
+    "unfullscreen", "maximize", "unmaximize", "plain" (GREEN), "pattern" (`pattern_colours`' blocks, from the
+    window's top-left corner), "animate SECONDS FPS" (the "count" picture, its count one higher FPS times a second
+    for SECONDS, then still - each count said with the moment it was drawn: "drew N T") and "quit"; each press said
+    ("press native")."""
     import gi
 
     gi.require_version("Gtk", "3.0")
@@ -888,7 +1235,41 @@ def child_native(_args: argparse.Namespace) -> int:
     Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_USER)
     win = Gtk.Window(title=NATIVE_TITLE)
     win.set_default_size(900, 700)
-    win.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
+    area = Gtk.DrawingArea()
+    win.add(area)
+    look: dict[str, Any] = {"mode": "plain", "count": 0, "said": -1, "blocks": None}
+
+    def draw(_widget: Any, cr: Any) -> bool:
+        width, height = area.get_allocated_width(), area.get_allocated_height()
+        if look["mode"] == "pattern":
+            if look["blocks"] is None:
+                look["blocks"] = pattern_colours(2560 // PATTERN_BLOCK, 1600 // PATTERN_BLOCK)
+            for row, line in enumerate(look["blocks"]):
+                if row * PATTERN_BLOCK >= height:
+                    break
+                for col, (r, g, b) in enumerate(line):
+                    if col * PATTERN_BLOCK >= width:
+                        break
+                    cr.set_source_rgb(r / 255, g / 255, b / 255)
+                    cr.rectangle(col * PATTERN_BLOCK, row * PATTERN_BLOCK, PATTERN_BLOCK, PATTERN_BLOCK)
+                    cr.fill()
+            return True
+        if look["mode"] == "count":
+            n = look["count"]
+            cr.set_source_rgb((n % 256) / 255, COUNT_GB[0] / 255, COUNT_GB[1] / 255)
+            cr.paint()
+            if look["said"] != n:
+                look["said"] = n
+                say(f"drew {n} {time.monotonic():.6f}")
+            return True
+        cr.set_source_rgb(GREEN[0] / 255, GREEN[1] / 255, GREEN[2] / 255)
+        cr.paint()
+        return True
+
+    area.connect("draw", draw)
+    for widget in (win, area):
+        widget.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
+    area.connect("button-press-event", lambda _w, e: say(f"press native {e.x:.0f} {e.y:.0f} {e.button}") or True)
     win.connect("button-press-event", lambda _w, e: say(f"press native {e.x:.0f} {e.y:.0f} {e.button}"))
     win.connect("window-state-event", lambda _w, e: say(f"state {int(e.new_window_state)}"))
     win.connect("focus-in-event", lambda *_: say("focus native in"))
@@ -897,17 +1278,41 @@ def child_native(_args: argparse.Namespace) -> int:
     win.maximize()
     win.show_all()
 
+    def animate(seconds: float, fps: int) -> None:
+        look["mode"], look["count"], look["said"] = "count", 0, -1
+        area.queue_draw()
+        end = time.monotonic() + seconds
+
+        def tick() -> bool:
+            if time.monotonic() >= end:
+                say("animated")
+                return False
+            look["count"] += 1
+            area.queue_draw()
+            return True
+
+        GLib.timeout_add(max(1, round(1000 / fps)), tick)
+
     def on_stdin(_channel: Any, _condition: Any) -> bool:
         line = sys.stdin.readline()
         if not line or line.strip() == "quit":
             Gtk.main_quit()
             return False
-        command = line.strip()
+        command, *rest = line.split() or [""]
         if command == "fullscreen":
             win.fullscreen()
             win.present()  # (a compositor may keep a full-screen window that is not focused in the normal layer)
         elif command == "unfullscreen":
             win.unfullscreen()
+        elif command == "maximize":
+            win.maximize()
+        elif command == "unmaximize":
+            win.unmaximize()
+        elif command in ("plain", "pattern"):
+            look["mode"] = command
+            area.queue_draw()
+        elif command == "animate":
+            animate(float(rest[0]), int(rest[1]))
         say(f"did {command}")
         return True
 
@@ -971,11 +1376,38 @@ def child_layer(_args: argparse.Namespace) -> int:
     return 0
 
 
+def toplevel_of(conn: Any, window: int) -> int:
+    """The root's child *window* lies in (itself where its parent is the root; a window manager's frame round a
+    managed window; Tk's wrapper round a Tk toplevel); 0 for none. (Round 1 set Tk's input regions on
+    ``wm frame``'s window, which for a Tk toplevel that no window manager reparents is Tk's inner window, not the
+    top-level wrapper: the wrapper then took the presses the inner window's region left out.)"""
+    for _ in range(16):
+        found = conn.tree(window)
+        if found is None:
+            return 0
+        if found[0] in (0, conn.root):
+            return window
+        window = found[0]
+    return 0
+
+
 def child_x(_args: argparse.Namespace) -> int:
     """The XWayland windows (Tk, on $DISPLAY): the managed XViewer (CYAN), XA (RED, override-redirect, its input
     region its left half), XC (MAGENTA, override-redirect, -alpha XC_ALPHA) and XB, the X11 port's own overlay
-    (`taslation.capture.x11.overlay`: ARGB, BLUE left half, clear right half, no input region); "raise" and "quit"
-    on stdin; each press said ("x-press NAME")."""
+    (`taslation.capture.x11.overlay`: ARGB, BLUE left half, clear right half, no input region). Tk's input regions are
+    set on each toplevel's top-level window (`toplevel_of`). On stdin, each answered by a line:
+
+    * "facts PHASE": what the X11 port's own code sees ("x-facts PHASE {json}": the compositing manager's selection,
+      the ARGB visual and Shape, X's own hit test at XA's unshaped half, the windows listed, the XViewer's own pixels,
+      the window in front, the root's copy where the native window is);
+    * "where": XWayland's pointer (XQueryPointer: "x-where {json}" - its place, the root's child under it by the
+      probe's names, whether the first button is held);
+    * "hit X Y": X's own hit test there ("x-hit X Y NAME");
+    * "raise"; "xd": XD (Tk, WHITE, its input region made empty once shown) and XE (a second overlay of the X11
+      port's, MAGENTA, its input region empty as made) over the XViewer's thirds ("xd at ..."); "xb-take left|none",
+      "xe-take all|none": the overlay's input region changed while shown (`Overlay.take`); "move-xb X Y"; "quit".
+
+    Each press said ("x-press NAME x y button")."""
     import tkinter as tk
 
     sys.path.insert(0, str(ROOT))
@@ -991,12 +1423,14 @@ def child_x(_args: argparse.Namespace) -> int:
     viewer.geometry(f"{w}x{h}+{x}+{y}")
     viewer.configure(background="#00ffff")
     viewer.bind("<ButtonPress>", press("XViewer"))
-    tops = {}
-    for name, colour, alpha in (("XA", "#ff0000", None), ("XC", "#ff00ff", XC_ALPHA)):
+    tops: dict[str, Any] = {}
+
+    def or_window(name: str, colour: str, rect: tuple[int, int, int, int], alpha: float | None = None) -> Any:
         top = tk.Toplevel(root)
         top.withdraw()
         top.overrideredirect(True)
-        x, y, w, h = RECTS[name]
+        top.title(f"WaylandProbe {name}")
+        x, y, w, h = rect
         top.geometry(f"{w}x{h}+{x}+{y}")
         top.configure(background=colour)
         if alpha is not None:
@@ -1004,77 +1438,172 @@ def child_x(_args: argparse.Namespace) -> int:
         top.bind("<ButtonPress>", press(name))
         top.deiconify()
         tops[name] = top
+        return top
+
+    or_window("XA", "#ff0000", RECTS["XA"])
+    or_window("XC", "#ff00ff", RECTS["XC"], XC_ALPHA)
     root.update_idletasks()
     root.update()
     time.sleep(0.3)
     root.update()
-    overlay_window: Any = None
-    xlib: Any = None
+    overlays: dict[str, Any] = {}
+    modules: dict[str, Any] = {}
     conn: Any = None
     try:
         import numpy as np
 
-        from taslation.capture.x11 import overlay, xlib
+        from taslation.capture.x11 import desktop, overlay, xlib
 
+        modules.update(np=np, desktop=desktop, overlay=overlay, xlib=xlib)
         conn = xlib.Connection()
         with conn.lock:
-            shaped = conn.set_input(int(tops["XA"].wm_frame(), 16), [(0, 0, RECTS["XA"][2] // 2, RECTS["XA"][3])])
-        say(f"xa input region left half: {shaped}")
-        overlay_window = overlay.Overlay("WaylandProbe XB")
+            inner = int(tops["XA"].winfo_id())
+            frame = int(tops["XA"].wm_frame(), 16)
+            top = toplevel_of(conn, inner)
+            say(f"tk-frame XA: wm frame 0x{frame:x}, Tk's window 0x{inner:x}, its top-level window 0x{top:x}")
+            shaped = conn.set_input(top, [(0, 0, RECTS["XA"][2] // 2, RECTS["XA"][3])])
+        say(f"xa input region left half (on its top-level window): {shaped}")
+        overlays["XB"] = overlay.Overlay("WaylandProbe XB")
         x, y, w, h = RECTS["XB"]
         picture = np.zeros((h, w, 4), np.uint8)
         picture[:, : w // 2] = (255, 0, 0, 255)  # (premultiplied BGRA: opaque blue; the right half clear)
-        shown = overlay_window.show(picture, (x, y))
-        overlay_window.listen()
-        say(f"xb shown {shown} composited {overlay_window.composited()}")
+        shown = overlays["XB"].show(picture, (x, y))
+        overlays["XB"].listen()
+        say(f"xb shown {shown} composited {overlays['XB'].composited()}")
     except Exception as e:  # (the X11 port's code under XWayland: what fails is the finding)
         say(f"x-repo-error {type(e).__name__}: {e}")
 
+    def names() -> dict[int, str]:
+        """The root's children by the probe's names (the XViewer's: its window manager's frame, if it has one)."""
+        out: dict[int, str] = {}
+        if conn is None:
+            return out
+        with conn.lock:
+            for name, window in [("XViewer", int(viewer.winfo_id()))] + [
+                    (n, int(t.winfo_id())) for n, t in tops.items()]:
+                top = toplevel_of(conn, window)
+                if top:
+                    out[top] = name
+        for name, found in overlays.items():
+            out[found.window] = name
+        return out
+
+    def name_of(window: int) -> str:
+        return names().get(window, f"0x{window:x}" if window else "the root")
+
+    def facts() -> dict[str, Any]:
+        np, desktop = modules["np"], modules["desktop"]
+        out: dict[str, Any] = {}
+        with conn.lock:
+            out["compositing"] = conn.compositing()
+            out["argb"] = conn.argb_visual() is not None
+            out["shape"] = list(conn.versions.get("Xext", ())) if conn.extension("Xext") is not None else None
+            hit = conn.child_at(*SAMPLES["XA-right"][0])
+        out["hit at XA's unshaped half"] = name_of(hit)
+        windows = desktop.list_windows()
+        out["windows"] = [f"{w.title} {w.rect}" for w in windows]
+        found = next((w for w in windows if w.title == VIEWER_TITLE), None)
+        if found is not None:
+            out["viewer rect"] = list(found.rect)
+            try:
+                picture = np.asarray(desktop.capture_window(found.hwnd).convert("RGB"))
+                ph, pw = picture.shape[:2]
+                out["viewer pixels"] = f"{colour_name(tuple(int(v) for v in picture[ph // 2, pw // 2]))} ({pw}x{ph})"
+            except Exception as e:
+                out["viewer pixels"] = f"probe error: {type(e).__name__}: {e}"
+        try:
+            front = desktop.foreground_window()
+            out["front"] = repr(desktop.window_title(front)) if front else "none"
+        except Exception as e:
+            out["front"] = f"probe error: {type(e).__name__}: {e}"
+        try:
+            (px, py), _want = SAMPLES["native"]
+            copy = np.asarray(desktop.capture_screen_rect(px - 20, py - 20, 40, 40).convert("RGB"))
+            out["root copy"] = colour_name(tuple(int(v) for v in copy[20, 20]))
+        except Exception as e:
+            out["root copy"] = f"probe error: {type(e).__name__}: {e}"
+        return out
+
     def poll() -> None:
-        if overlay_window is not None:
-            for kind, px, py, button, _state in overlay_window.presses():
-                if kind == xlib.BUTTON_PRESS:
-                    say(f"x-press XB {px} {py} {button}")
+        for name, found in overlays.items():
+            for kind, px, py, button, _state in found.presses():
+                if kind == modules["xlib"].BUTTON_PRESS:
+                    say(f"x-press {name} {px} {py} {button}")
         root.after(50, poll)
+
+    def make_xd() -> str:
+        """XD and XE over the XViewer's thirds (XD_PART, XE_PART), the last third left as the control."""
+        np = modules["np"]
+        vx, vy, vw, vh = viewer.winfo_rootx(), viewer.winfo_rooty(), viewer.winfo_width(), viewer.winfo_height()
+        third = vw // 3
+        xd = (vx + XD_PART[0] * third, vy, third, vh)
+        top = or_window("XD", "#ffffff", xd)
+        root.update()
+        time.sleep(0.2)
+        with conn.lock:
+            shaped = conn.set_input(toplevel_of(conn, int(top.winfo_id())), [])
+        overlays["XE"] = modules["overlay"].Overlay("WaylandProbe XE")  # (input region empty before it is shown)
+        picture = np.zeros((vh, third, 4), np.uint8)
+        picture[:] = (255, 0, 255, 255)  # (opaque magenta)
+        xe = (vx + XE_PART[0] * third, vy)
+        shown = overlays["XE"].show(picture, xe)
+        overlays["XE"].listen()
+        return (f"xd at {xd[0]} {xd[1]} {xd[2]} {xd[3]} input region empty: {shaped}; xe at {xe[0]} {xe[1]} "
+                f"{third} {vh} shown: {shown}; control at {vx + 2 * third + third // 2} {vy + vh // 2}")
+
+    def take(name: str, how: str) -> bool:
+        found = overlays.get(name)
+        if found is None or found.placed is None:
+            return False
+        _x, _y, w, h = found.placed
+        boxes = {"left": [(0, 0, w // 2, h)], "all": [(0, 0, w, h)]}.get(how, [])
+        return found.take(boxes)
 
     def on_stdin(_file: Any, _mask: Any) -> None:
         line = sys.stdin.readline()
-        command = line.strip()
+        words = line.split() or [""]
+        command = words[0]
         if not line or command == "quit":
             root.destroy()
             return
-        if command == "raise":
-            for top in tops.values():
-                top.lift()
-            if overlay_window is not None:
-                overlay_window.raise_()
-        elif command == "xd" and "XD" not in tops:
-            # XD: an override-redirect window (WHITE) over the XViewer's left half, taking the pointer nowhere - the
-            # X11 layer over a viewer that is an XWayland window too
-            vx, vy, vw, vh = viewer.winfo_rootx(), viewer.winfo_rooty(), viewer.winfo_width(), viewer.winfo_height()
-            top = tk.Toplevel(root)
-            top.withdraw()
-            top.overrideredirect(True)
-            top.geometry(f"{vw // 2}x{vh}+{vx}+{vy}")
-            top.configure(background="#ffffff")
-            top.bind("<ButtonPress>", press("XD"))
-            top.deiconify()
-            root.update()
-            tops["XD"] = top
-            shaped = None
-            if conn is not None:
+        try:
+            if command == "raise":
+                for top in tops.values():
+                    top.lift()
+                for found in overlays.values():
+                    found.raise_()
+            elif command == "facts":
+                say(f"x-facts {words[1]} {json.dumps(facts(), default=str)}")
+            elif command == "where":
                 with conn.lock:
-                    shaped = conn.set_input(int(top.wm_frame(), 16), [])
-            say(f"xd at {vx} {vy} {vw // 2} {vh} input region empty: {shaped}")
+                    found = conn.query_pointer()
+                if found is None:
+                    say("x-where {}")
+                else:
+                    px, py, child, mask = found
+                    say("x-where " + json.dumps({"x": px, "y": py, "under": name_of(child),
+                                                 "held": bool(mask & modules["xlib"].BUTTON1_MASK)}))
+            elif command == "hit":
+                with conn.lock:
+                    hit = conn.child_at(int(words[1]), int(words[2]))
+                say(f"x-hit {words[1]} {words[2]} {name_of(hit)}")
+            elif command == "xd" and "XD" not in tops:
+                say(make_xd())
+            elif command in ("xb-take", "xe-take"):
+                name = command[:2].upper()
+                say(f"x-take {name} {words[1]}: {take(name, words[1])}")
+            elif command == "move-xb" and "XB" in overlays:
+                say(f"x-moved XB: {overlays['XB'].move((int(words[1]), int(words[2])))}")
+        except Exception as e:  # (an answer all the same: the probe waits for one)
+            say(f"x-error {command}: {type(e).__name__}: {e}")
         say(f"did {command}")
 
     root.tk.createfilehandler(sys.stdin, tk.READABLE, on_stdin)
     root.after(50, poll)
-    ids = {name: top.wm_frame() for name, top in tops.items()}
-    root.after(800, lambda: say(f"ready viewer={viewer.wm_frame()} " + " ".join(f"{k}={v}" for k, v in ids.items())))
+    root.after(800, lambda: say("ready " + " ".join(f"{k}=0x{v:x}" for v, k in names().items())))
     root.mainloop()
-    if overlay_window is not None:
-        overlay_window.close()
+    for found in overlays.values():
+        found.close()
     return 0
 
 
@@ -1118,6 +1647,20 @@ class Child:
         except (OSError, ValueError):
             pass
 
+    def ask(self, text: str, prefix: str, timeout: float = 10.0) -> str | None:
+        """*text* sent, and the first line starting with *prefix* the process says after it, waited for up to
+        *timeout* seconds (None when none came: a child that hangs leaves the probe going on)."""
+        after = len(self.lines())
+        self.command(text)
+        end = time.monotonic() + timeout
+        while True:
+            found = next((ln for ln in self.lines()[after:] if ln.startswith(prefix)), None)
+            if found is not None:
+                return found
+            if self.proc.poll() is not None or time.monotonic() >= end:
+                return None
+            time.sleep(0.05)
+
     def tail(self, n: int = 6) -> str:
         return " / ".join(self.lines()[-n:])
 
@@ -1130,8 +1673,13 @@ class Child:
         self.handle.close()
 
 
-def _kill_group(proc: subprocess.Popen) -> None:
+def _kill_group(proc: subprocess.Popen, wait: bool = True) -> None:
+    """The process's group ended: SIGTERM and three seconds, then SIGKILL; with *wait* False, SIGKILL at once and
+    nothing waited for (the deadline's way)."""
     try:
+        if not wait:
+            os.killpg(proc.pid, signal.SIGKILL)
+            return
         os.killpg(proc.pid, signal.SIGTERM)
         proc.wait(3)
     except (ProcessLookupError, PermissionError, OSError):
@@ -1178,6 +1726,7 @@ class Probe:
         self.pointer: Any = None
         self.scale = 1.0
         self.gnome_shell = False
+        self.runs: list[FramesRun] = []  # the frames children started (the deadline kills them too)
 
     # ------------------------------------------------------------------ processes
     def spawn(self, name: str, argv: list[str], env: dict[str, str] | None = None) -> subprocess.Popen:
@@ -1209,6 +1758,19 @@ class Probe:
             self.wire.close()
         for proc in reversed(self.procs):
             _kill_group(proc)
+
+    def kill(self) -> None:
+        """(the deadline's thread) Every process of the probe's killed at once, nothing waited for or asked."""
+        procs = [c.proc for c in list(self.children.values())] + [r.proc for r in list(self.runs)] + self.procs
+        for proc in procs:
+            _kill_group(proc, wait=False)
+
+    def frames(self, node: int, seconds: float, point: str, name: str, fd: int | None = None,
+               save: bool = False) -> FramesRun:
+        """A frames child of the stream *node* started (`FramesRun`)."""
+        found = FramesRun(node, seconds, point, self.logs, self.env, name, fd=fd, save=save)
+        self.runs.append(found)
+        return found
 
     def wayland_env(self) -> dict[str, str]:
         env = dict(self.env, WAYLAND_DISPLAY=self.wayland, GDK_BACKEND="wayland")
@@ -1313,9 +1875,12 @@ class Probe:
         self._started_script(script, env_file, then_sleep=False)
         x, y, w, h = RECTS["XViewer"]
         config = self.runtime / "sway.conf"
+        # XWayland started at the first X client ("enable", sway's lazy start), not with sway ("force", round 1): the
+        # virtual pointer is made before the X windows, so XWayland starts with a seat that has a pointer - in round 1
+        # it started on a seat with none, and no press reached an X window
         config.write_text("\n".join([
             f"output HEADLESS-1 resolution {WIDTH}x{HEIGHT} position 0 0 scale 1",
-            "default_border none", "default_floating_border none", "focus_follows_mouse no", "xwayland force",
+            "default_border none", "default_floating_border none", "focus_follows_mouse no", "xwayland enable",
             f'for_window [title="^{VIEWER_TITLE}$"] floating enable, move absolute position {x} {y}',
             f"exec {script}", ""]), "utf-8")
         # xdg-desktop-portal-wlr's own setting for no chooser (xdg-desktop-portal-wlr(5): chooser_type=none, the
@@ -1368,9 +1933,11 @@ class Probe:
     def _start_kwin(self) -> bool:
         env_file, script = self.runtime / "kwin-env", self.runtime / "kwin-started.sh"
         self._started_script(script, env_file, then_sleep=True)
-        # KWIN_SCREENSHOT_NO_PERMISSION_CHECKS: KWin's test switch for its ScreenShot2 interface (the probe's
-        # screenshots); the Wayland globals' restrictions are left as they are
-        env = dict(self.env, KWIN_SCREENSHOT_NO_PERMISSION_CHECKS="1", QT_LOGGING_RULES="kwin_scripting=true")
+        # KWin's test switches: KWIN_SCREENSHOT_NO_PERMISSION_CHECKS for its ScreenShot2 interface (the probe's
+        # screenshots); KWIN_WAYLAND_NO_PERMISSION_CHECKS offers the restricted globals without a desktop file that
+        # names them (KWin's wayland_server.cpp) - the probe binds one of them alone, fake input, for its presses
+        env = dict(self.env, KWIN_SCREENSHOT_NO_PERMISSION_CHECKS="1", KWIN_WAYLAND_NO_PERMISSION_CHECKS="1",
+                   QT_LOGGING_RULES="kwin_scripting=true")
         argv = ["kwin_wayland", "--virtual", "--xwayland", "--width", str(WIDTH), "--height", str(HEIGHT),
                 "--socket", SOCKET, str(script)]
         self.compositor_proc = self.spawn("kwin", argv, env)
@@ -1390,16 +1957,35 @@ class Probe:
         self.portal = Portal(self.bus)
         if self.compositor == "gnome" and self.gnome_shell:
             up = wait_for(lambda: "org.gnome.Shell" in self.bus.names(), 60, every=0.5)
-            if up:
-                self.shell_eval("Main.overview.hide(); 'overview hidden'")
             self.rep.fact("gnome-shell on the bus", "yes (unsafe mode, a test switch)" if up else "no")
+            if up:
+                self.gnome_overview()
+
+    def gnome_overview(self) -> None:
+        """GNOME Shell's overview, which it shows as it starts, hidden - and seen hidden - before any window of the
+        probe's is shown (round 1 asked once, before the shell's object was there, and its first phase ran with the
+        overview over the windows). Eval answers once the shell has made its object: asked again until it does."""
+        started = time.monotonic()
+
+        def hidden() -> Any:
+            try:
+                state = self.shell_eval(GNOME_OVERVIEW_JS)
+            except DBusError:
+                return None
+            return isinstance(state, dict) and not state.get("visible") and not state.get("moving")
+
+        done = wait_for(hidden, 30, every=0.5)
+        self.rep.fact("overview", f"hidden, seen so after {time.monotonic() - started:.1f} s" if done else
+                      "not seen hidden within 30 s (the windows' phases may have it over them)")
 
     # ------------------------------------------------------------------ the globals
     def globals_facts(self) -> None:
         self.wire = Wire(str(self.runtime / self.wayland))
         listed = sorted((interface, version) for interface, version in self.wire.globals.values())
-        self.rep.fact("globals", f"{len(listed)} advertised to an ordinary client",
-                      all=[f"{i} v{v}" for i, v in listed])
+        whom = ("to the probe, KWin's restricted ones among them (KWIN_WAYLAND_NO_PERMISSION_CHECKS, a test switch: "
+                "an ordinary program has them only where a desktop file names them)" if self.compositor == "kwin"
+                else "to an ordinary client")
+        self.rep.fact("globals", f"{len(listed)} advertised {whom}", all=[f"{i} v{v}" for i, v in listed])
         have = {i: v for i, v in listed}
         for interface, label in INTERESTING.items():
             self.rep.fact(f"global {label}", f"yes v{have[interface]}" if interface in have else "no")
@@ -1611,6 +2197,12 @@ class Probe:
             notes = [ln for ln in xwin.lines() if ln.startswith(("xa input", "xb shown", "x-repo-error"))]
             self.rep.fact("XWayland windows (Tk, the X11 port's overlay)",
                           ("shown; " if ready else "not all shown; ") + "; ".join(notes), log=xwin.tail(12))
+            frame = xwin.wait_line("tk-frame XA", 1)
+            if frame:
+                self.rep.fact("round 1's Tk input regions", "set on Tk's inner window, not its top-level one (a probe "
+                              "artefact: XA's other half and XD were taken by Tk's wrapper)" if
+                              frame.split("wm frame ")[1].split(",")[0] == frame.split("Tk's window ")[1].split(",")[0]
+                              else "set on the top-level window as made", said=frame)
         else:
             self.rep.fact("XWayland windows (Tk, the X11 port's overlay)", "no XWayland display")
         layer = self.child("layer", "child-layer", self.wayland_env())
@@ -1622,7 +2214,9 @@ class Probe:
         step(self.rep, "X max", self.x_facts, "max")  # (first: the XViewer's place, which `look` names)
         self.look("max")
         if self.pointer is not None:
-            step(self.rep, "press test", self.clicks, SAMPLES, CLICKS)
+            step(self.rep, "press test", self.press_test)
+        if self.compositor == "sway" and "x" in self.children:
+            step(self.rep, "press test by sway's seat command", self.sway_seat_presses)
         native.command("fullscreen")
         time.sleep(2.5)
         step(self.rep, "X full", self.x_facts, "full")
@@ -1695,23 +2289,31 @@ class Probe:
 
     # ------------------------------------------------------------------ the presses
     def open_pointer(self) -> Any:
+        own = self.compositor_proc is not None and self.compositor_proc.poll() is None
         if self.compositor == "sway":
             # (the probe's own sway: its socket lies in the probe's own runtime folder)
-            if not str(self.runtime / self.wayland).startswith(str(self.runtime)) or self.compositor_proc is None:
+            if not own or not str(self.runtime / self.wayland).startswith(str(self.runtime)):
                 raise RuntimeError("not the probe's own compositor")
             pointer = VirtualPointer(self.wire, (WIDTH, HEIGHT))
             time.sleep(0.5)
             caps = seat_and_outputs(self.wire)["seats"]
-            self.rep.fact("input for the press test", "wlroots' virtual pointer on the probe's own sway; seat now "
-                          + "; ".join(", ".join(s.get("capabilities", [])) for s in caps))
+            self.rep.fact("input for the press test", "wlroots' virtual pointer on the probe's own sway, made before "
+                          "XWayland started; seat now " + "; ".join(", ".join(s.get("capabilities", [])) for s in caps))
             return pointer
         if self.compositor == "gnome":
             owner = self.bus.owner_pid(MUTTER_RD[0])
-            if self.compositor_proc is None or owner != self.compositor_proc.pid:
+            if not own or owner != self.compositor_proc.pid:
                 raise RuntimeError(f"{MUTTER_RD[0]} belongs to process {owner}, not the probe's own compositor")
             pointer = MutterPointer(self)
             self.rep.fact("input for the press test", "Mutter's own RemoteDesktop D-Bus interface on the probe's own "
                           f"gnome-shell (stream {pointer.stream_path}, node {pointer.node})")
+            return pointer
+        if self.compositor == "kwin":
+            if not own or not str(self.runtime / self.wayland).startswith(str(self.runtime)):
+                raise RuntimeError("not the probe's own compositor")
+            pointer = KWinFakeInput(self.wire)
+            self.rep.fact("input for the press test", f"KWin's fake-input protocol v{pointer.version} on the probe's "
+                          "own KWin (KWIN_WAYLAND_NO_PERMISSION_CHECKS, a test switch)")
             return pointer
         self.rep.fact("input for the press test", "none used here (no test-only input facility of this compositor's "
                       "is used)")
@@ -1723,10 +2325,93 @@ class Probe:
             pointer.stop()
             self.rep.fact("press test end", "the probe's input closed (before any portal request)")
 
+    def press(self, label: str, point: tuple[int, int], want: str, pointer: Any = None) -> str:
+        """A press at *point* (the fact "press at LABEL POINT"), looked at while it is held: who of the probe's
+        windows said they got it; XWayland's own pointer before and while it is held (XQueryPointer: there or not, the
+        X window under it, the first button held or not) - the press reached XWayland or it did not -; on GNOME the
+        actor Mutter itself picks at the point (Shell.Eval, the compositor's own answer). *want*: who would get it
+        where the input regions are honoured. What the fact says first: who got it."""
+        pointer = pointer or self.pointer
+        xwin = self.children.get("x")
+        for c in self.children.values():
+            c.new_lines()
+        pointer.move(*point)
+        time.sleep(0.25)
+        details: dict[str, Any] = {}
+        if xwin is not None:
+            details["X before"] = json_after(xwin.ask("where", "x-where", 5) or "", "x-where")
+        if self.compositor == "gnome" and self.gnome_shell:
+            try:
+                details["Mutter picks"] = self.shell_eval(GNOME_PICK_JS % point)
+            except Exception as e:
+                details["Mutter picks"] = f"probe error: {type(e).__name__}: {e}"
+        pointer.button(True)
+        time.sleep(0.25)
+        if xwin is not None:
+            details["X held"] = json_after(xwin.ask("where", "x-where", 5) or "", "x-where")
+        pointer.button(False)
+        time.sleep(0.6)
+        who = []
+        for c in self.children.values():
+            for line in c.new_lines():
+                if line.startswith("press native"):
+                    who.append("native")
+                elif line.startswith("press layer"):
+                    who.append("layer")
+                elif line.startswith("x-press "):
+                    who.append(line.split()[1])
+        got = ", ".join(sorted(set(who))) or "nobody of the probe's"
+        notes = []
+        held = details.get("X held")
+        if isinstance(held, dict) and held:
+            there = abs(held.get("x", -9) - point[0]) <= 2 and abs(held.get("y", -9) - point[1]) <= 2
+            notes.append("XWayland: " + ("pointer there" if there else f"pointer at ({held.get('x')}, {held.get('y')})")
+                         + (", button held (the press reached XWayland)" if held.get("held") else
+                            ", no button held (the press did not reach XWayland)")
+                         + f", under it {held.get('under')}")
+        picked = details.get("Mutter picks")
+        if isinstance(picked, dict):
+            notes.append(f"Mutter picks {picked.get('window') or picked.get('chain')}")
+        text = got + ("" if got == want else f" (were the input regions honoured: {want})")
+        self.rep.fact(f"press at {label} {point}", text + ("; " + "; ".join(notes) if notes else ""),
+                      how=getattr(pointer, "how", ""), **details)
+        return got
+
+    def press_test(self) -> None:
+        """The presses over the native window (PRESSES: the controls first), then the X11 port's overlay taking the
+        pointer on its left half while shown and letting it go (TAKES)."""
+        for label, point, want in PRESSES:
+            if label.startswith("L ") and not self.children["layer"].wait_line("ready", 0.1):
+                continue
+            if label.startswith(("control: XA", "control: XC", "control: XViewer", "XA", "XB")) \
+                    and "x" not in self.children:
+                continue
+            self.press(label, point, want)
+        xwin = self.children.get("x")
+        if xwin is None:
+            return
+        for how, label, point, want in TAKES:
+            said = xwin.ask(f"xb-take {how}", "x-take", 5)
+            if not said or not said.endswith("True"):
+                self.rep.fact(f"press at {label}", f"not tried: the overlay's input region not changed ({said})")
+                continue
+            time.sleep(0.5)
+            self.press(label, point, want)
+
+    def sway_seat_presses(self) -> None:
+        """On sway, the controls on the X windows and one press through XB again, by sway's own seat command (its
+        cursor moved and pressed: no virtual pointer between) - a second way, should the first reach no X window."""
+        pointer = SwaySeatPointer(self.env)
+        for label, point, want in PRESSES:
+            if label.startswith(("control: XA", "control: XC", "control: XViewer", "XB's clear")):
+                self.press(f"{label} (sway's seat command)", point, want, pointer=pointer)
+
     def x_over_x(self) -> None:
         """The X11 layer over a viewer that is an XWayland window too (the X11 port as it is, under XWayland): the
-        native window closed, XD - override-redirect, its input region empty - laid over the XViewer's left half;
-        what is drawn, X's own hit test there, and who gets a press on XD and on the XViewer beside it."""
+        native window closed, XD (Tk, override-redirect, its input region made empty once shown) and XE (the X11
+        port's own overlay, its input region empty as made) laid over the XViewer's first two thirds; what is drawn,
+        X's own hit test, and who gets a press - the control on the XViewer's last third first -; then XE taking the
+        pointer while shown (its editing) and letting it go."""
         if "x" not in self.children or not self.display:
             self.rep.fact("x over x", "no XWayland windows")
             return
@@ -1735,113 +2420,71 @@ class Probe:
             native.stop()
             del self.children["native"]
         xwin = self.children["x"]
-        xwin.command("xd")
-        said = xwin.wait_line("xd at", 10)
+        said = xwin.ask("xd", "xd at", 10)
         if not said:
-            self.rep.fact("x over x", f"XD not shown: {xwin.tail()}")
+            self.rep.fact("x over x", f"XD and XE not shown: {xwin.tail()}")
             return
-        x, y, w, h = (int(v) for v in said.split()[2:6])
+        self.rep.fact("x over x: XD and XE", said.split(" ", 1)[1])
+        words = said.replace(";", "").split()
+        xd = tuple(int(v) for v in words[2:6])
+        at = words.index("xe")
+        xe = tuple(int(v) for v in words[at + 2: at + 6])
+        at = words.index("control")
+        control = (int(words[at + 2]), int(words[at + 3]))
         time.sleep(1.5)
-        samples = {"XD (input region empty) over XViewer": ((x + w // 2, y + h // 2), WHITE),
-                   "XViewer beside XD": ((x + w + w // 2, y + h // 2), CYAN)}
-        self.rep.fact("x over x: XD", said.split(" ", 1)[1])
+        points = {"XD (Tk, input region empty)": ((xd[0] + xd[2] // 2, xd[1] + xd[3] // 2), WHITE),
+                  "XE (the X11 port's overlay, input region empty)": ((xe[0] + xe[2] // 2, xe[1] + xe[3] // 2),
+                                                                      MAGENTA),
+                  "control: the XViewer's last third": (control, CYAN)}
         img = step(self.rep, "x over x: screenshot", self.screenshot, "x-over-x")
         if img is not None:
-            for name, (point, want) in samples.items():
+            for name, (point, want) in points.items():
                 got = pixel(img, point)
                 self.rep.fact(f"x over x: {name} drawn", "as asked" if same_colour(got, want) else colour_name(got))
-        os.environ["DISPLAY"] = self.display
-        from taslation.capture.x11 import xlib
-
-        c = xlib.Connection()
-        try:
-            with c.lock:
-                hit = c.child_at(*samples["XD (input region empty) over XViewer"][0])
-        finally:
-            c.close()
-        self.rep.fact("x over x: X's own hit test at XD", f"window 0x{hit:x}" if hit else "no window (root)")
-        if self.pointer is not None:
-            self.clicks(samples, {name: "XViewer" for name in samples})
-
-    def clicks(self, samples: dict[str, tuple[tuple[int, int], Any]], expected: dict[str, str]) -> None:
-        """A press of the first button at each of *samples*; who got it, by the windows' own words, beside who would
-        where the input regions are honoured (*expected*)."""
-        children = list(self.children.values())
-        for c in children:
-            c.new_lines()
-        for name, (point, _want) in samples.items():
-            if name == "L" and "layer" in self.children and not self.children["layer"].wait_line("ready", 0.1):
+        for name, (point, _want) in points.items():
+            hit = xwin.ask(f"hit {point[0]} {point[1]}", "x-hit", 5)
+            self.rep.fact(f"x over x: X's own hit test at {name.split(' (')[0]}",
+                          hit.split(" ", 3)[3] if hit else "no answer")
+        if self.pointer is None:
+            return
+        names = list(points)
+        self.press(f"x over x: {names[2]}", points[names[2]][0], "XViewer")
+        self.press(f"x over x: {names[0]}", points[names[0]][0], "XViewer")
+        self.press(f"x over x: {names[1]}", points[names[1]][0], "XViewer")
+        for how, want in (("all", "XE"), ("none", "XViewer")):
+            said = xwin.ask(f"xe-take {how}", "x-take", 5)
+            if not said or not said.endswith("True"):
+                self.rep.fact(f"x over x: XE taking {how}", f"not tried ({said})")
                 continue
-            self.pointer.click(*point)
-            time.sleep(0.8)
-            who = []
-            for c in children:
-                for line in c.new_lines():
-                    if line.startswith("press native"):
-                        who.append("native")
-                    elif line.startswith("press layer"):
-                        who.append("layer")
-                    elif line.startswith("x-press "):
-                        who.append(line.split()[1])
-            got = ", ".join(sorted(set(who))) or "nobody (taken by no window of the probe's)"
-            want = expected[name]
-            self.rep.fact(f"press at {name} {point}",
-                          got + ("" if got == want else f" (were the input regions honoured: {want})"))
+            time.sleep(0.5)
+            label = "XE taking the pointer while shown" if how == "all" else "XE letting it go again"
+            self.press(f"x over x: {label}", points[names[1]][0], want)
 
     # ------------------------------------------------------------------ the X side (the X11 port's code under XWayland)
     def x_facts(self, phase: str) -> None:
-        if not self.display:
-            self.rep.fact(f"X {phase}", "no XWayland display")
+        """What the X11 port's own code sees under XWayland, asked of the X child (its Xlib calls have no time limit:
+        never in the probe's own process)."""
+        xwin = self.children.get("x")
+        if not self.display or xwin is None:
+            self.rep.fact(f"X {phase}", "no XWayland windows")
             return
-        os.environ["DISPLAY"] = self.display
-        if str(ROOT) not in sys.path:
-            sys.path.insert(0, str(ROOT))
-        np = _numpy()
-        from taslation.capture.x11 import desktop, xlib
-
-        c = xlib.Connection()
-        try:
-            with c.lock:
-                if phase == "max":
-                    shape = c.extension("Xext") is not None
-                    self.rep.fact("X: compositing manager's selection (_NET_WM_CM_S0)",
-                                  "owned" if c.compositing() else "not owned (the X11 layer would refuse to start)")
-                    self.rep.fact("X: ARGB visual, Shape", f"{'yes' if c.argb_visual() is not None else 'no'}, "
-                                  f"{c.versions.get('Xext') if shape else 'no Shape'}")
-                hit = c.child_at(*SAMPLES["XA-right"][0])
-        finally:
-            c.close()
+        said = xwin.ask(f"facts {phase}", f"x-facts {phase}", 20)
+        found = json_after(said or "", f"x-facts {phase}")
+        if not isinstance(found, dict):
+            self.rep.fact(f"X {phase}", f"no answer from the X child within 20 s: {xwin.tail(3)}")
+            return
         if phase == "max":
-            self.rep.fact("X: X's own hit test at XA's unshaped half",
-                          f"window 0x{hit:x}" if hit else "no window (root)")
-        windows = desktop.list_windows()
-        viewer = next((w for w in windows if w.title == VIEWER_TITLE), None)
-        self.rep.fact(f"X {phase}: windows listed (_NET_CLIENT_LIST)",
-                      ", ".join(f"{w.title} {w.rect}" for w in windows) or "none")
-
-        def own_pixels() -> None:
-            picture = np.asarray(desktop.capture_window(viewer.hwnd).convert("RGB"))
-            h, w = picture.shape[:2]
-            self.rep.fact(f"X {phase}: XViewer's own pixels (the X11 port's capture)",
-                          f"{colour_name(tuple(int(v) for v in picture[h // 2, w // 2]))} ({w}x{h})")
-
-        def front() -> None:
-            found = desktop.foreground_window()
-            self.rep.fact(f"X {phase}: window in front (_NET_ACTIVE_WINDOW)",
-                          f"{desktop.window_title(found)!r}" if found else "none")
-
-        def root_copy() -> None:
-            (x, y), _want = SAMPLES["native"]
-            root = np.asarray(desktop.capture_screen_rect(x - 20, y - 20, 40, 40).convert("RGB"))
-            self.rep.fact(f"X {phase}: the root's copy where the native window is",
-                          colour_name(tuple(int(v) for v in root[20, 20])))
-
-        if viewer is not None:
-            r = viewer.rect
-            self.viewer_rect = (r[0], r[1], r[2] - r[0], r[3] - r[1])
-            step(self.rep, f"X {phase}: XViewer's own pixels (the X11 port's capture)", own_pixels)
-        step(self.rep, f"X {phase}: window in front (_NET_ACTIVE_WINDOW)", front)
-        step(self.rep, f"X {phase}: the root's copy where the native window is", root_copy)
+            self.rep.fact("X: compositing manager's selection (_NET_WM_CM_S0)",
+                          "owned" if found.get("compositing") else "not owned (the X11 layer would refuse to start)")
+            self.rep.fact("X: ARGB visual, Shape", f"{'yes' if found.get('argb') else 'no'}, {found.get('shape')}")
+            self.rep.fact("X: X's own hit test at XA's unshaped half", str(found.get("hit at XA's unshaped half")))
+        self.rep.fact(f"X {phase}: windows listed (_NET_CLIENT_LIST)", ", ".join(found.get("windows") or []) or "none")
+        rect = found.get("viewer rect")
+        if rect:
+            self.viewer_rect = (rect[0], rect[1], rect[2] - rect[0], rect[3] - rect[1])
+            self.rep.fact(f"X {phase}: XViewer's own pixels (the X11 port's capture)", str(found.get("viewer pixels")))
+        self.rep.fact(f"X {phase}: window in front (_NET_ACTIVE_WINDOW)", str(found.get("front")))
+        self.rep.fact(f"X {phase}: the root's copy where the native window is", str(found.get("root copy")))
 
     # ------------------------------------------------------------------ sway at a fractional scale
     def sway_scale(self) -> None:
@@ -1877,105 +2520,243 @@ class Probe:
         time.sleep(1.5)
 
     # ------------------------------------------------------------------ Mutter's screen casts (GNOME)
-    def mutter_record(self, kind: str, what: Any, keep: bool = False) -> dict[str, Any]:
-        """A Mutter screen cast of a window (*what*: its id) or an area (x, y, width, height), one frame read: its
-        stream's Parameters and the frame's facts (`gst_frame`; *keep*: the frame as an array too, by the in-process
-        reader)."""
+    # (org.gnome.Mutter.ScreenCast: "This API is private and not intended to be used outside of the integrated system
+    # that uses libmutter" - its own words. Test-only here: what a window stream and a monitor stream give, which the
+    # ScreenCast portal hands over once a person has chosen; never the application's way.)
+    def mutter_session(self, sources: list[tuple[str, Any]]) -> tuple[str, list[dict[str, Any]]]:
+        """A session of Mutter's own screen-cast interface with a stream for each of *sources* - ("window", its id),
+        ("monitor", its connector), ("area", (x, y, width, height)) -, started: (the session, for each stream its
+        path, its PipeWire node - None where none came within 10 s - and its Parameters)."""
         bus = self.bus
-        version = bus.prop(MUTTER_SC[0], MUTTER_SC[1], MUTTER_SC[2], "Version")
         session = bus.call(*MUTTER_SC, "CreateSession", "(a{sv})", ({},), "(o)")[0]
         iface = "org.gnome.Mutter.ScreenCast.Session"
         try:
-            if kind == "window":
-                props = {"window-id": bus.v("t", int(what)), "cursor-mode": bus.v("u", 0)}
-                stream = bus.call(MUTTER_SC[0], session, iface, "RecordWindow", "(a{sv})", (props,), "(o)")[0]
-            else:
-                stream = bus.call(MUTTER_SC[0], session, iface, "RecordArea", "(iiiia{sv})",
-                                  tuple(what) + ({"cursor-mode": bus.v("u", 0)},), "(o)")[0]
-            sid, added = bus.watch("org.gnome.Mutter.ScreenCast.Stream", "PipeWireStreamAdded", stream)
+            streams: list[dict[str, Any]] = []
+            for kind, what in sources:
+                props = {"cursor-mode": bus.v("u", 0)}
+                if kind == "window":
+                    props["window-id"] = bus.v("t", int(what))
+                    path = bus.call(MUTTER_SC[0], session, iface, "RecordWindow", "(a{sv})", (props,), "(o)")[0]
+                elif kind == "monitor":
+                    path = bus.call(MUTTER_SC[0], session, iface, "RecordMonitor", "(sa{sv})", (str(what), props),
+                                    "(o)")[0]
+                else:
+                    path = bus.call(MUTTER_SC[0], session, iface, "RecordArea", "(iiiia{sv})",
+                                    tuple(int(v) for v in what) + (props,), "(o)")[0]
+                streams.append({"kind": kind, "stream": path})
+            sid, added = bus.watch("org.gnome.Mutter.ScreenCast.Stream", "PipeWireStreamAdded")
             try:
                 bus.call(MUTTER_SC[0], session, iface, "Start")
-                bus.spin(lambda: added, 10)
+                paths = {s["stream"] for s in streams}
+                bus.spin(lambda: paths <= {obj for obj, _params in added}, 10)
             finally:
                 bus.unwatch(sid)
-            if not added:
-                return {"error": "no PipeWireStreamAdded within 10 s", "version": version}
-            node = int(added[0][1][0])
-            try:
-                params = bus.prop(MUTTER_SC[0], stream, "org.gnome.Mutter.ScreenCast.Stream", "Parameters")
-            except DBusError as e:
-                params = f"error: {e}"
-            out: dict[str, Any] = {"version": version, "node": node, "parameters": params}
-            out["helper"] = gst_frame(node, env=self.env, workdir=self.runtime)
-            if keep:
-                out["array"] = self._frame_array(node)
-            else:
+            for s in streams:
+                s["node"] = next((int(params[0]) for obj, params in added if obj == s["stream"]), None)
                 try:
-                    out["in process"] = gi_frame(node)
-                except Exception as e:
-                    out["in process"] = {"error": f"{type(e).__name__}: {e}"}
+                    s["parameters"] = bus.prop(MUTTER_SC[0], s["stream"], "org.gnome.Mutter.ScreenCast.Stream",
+                                               "Parameters")
+                except DBusError as e:
+                    s["parameters"] = f"error: {e}"
+            return session, streams
+        except Exception:
+            self.mutter_stop(session)
+            raise
+
+    def mutter_stop(self, session: str) -> None:
+        try:
+            self.bus.call(MUTTER_SC[0], session, "org.gnome.Mutter.ScreenCast.Session", "Stop")
+        except DBusError:
+            pass
+
+    def mutter_record(self, kind: str, what: Any, keep: bool = False) -> dict[str, Any]:
+        """One stream of Mutter's (`mutter_session`), one frame read by the gst-launch-1.0 helper (`gst_frame`) - or,
+        *keep*, by a frames child, the frame kept as an RGB array ("array") -, its Parameters beside it."""
+        session, streams = self.mutter_session([(kind, what)])
+        try:
+            s = streams[0]
+            if s.get("node") is None:
+                return {"error": "no PipeWireStreamAdded within 10 s", "parameters": s.get("parameters")}
+            out: dict[str, Any] = {"node": s["node"], "parameters": s.get("parameters")}
+            if keep:
+                said = self.frames(s["node"], 1.0, "centre", f"record-{kind}", save=True).result()
+                out["array"] = said.get("picture")
+                out["size"] = tuple(said["picture"].shape[1::-1]) if said.get("picture") is not None else None
+                out["error"] = said.get("error")
+            else:
+                out["helper"] = gst_frame(s["node"], env=self.env, workdir=self.runtime)
             return out
         finally:
-            try:
-                bus.call(MUTTER_SC[0], session, iface, "Stop")
-            except DBusError:
-                pass
+            self.mutter_stop(session)
 
-    def _frame_array(self, node: int) -> Any:
-        import gi
+    def gnome_native(self) -> dict[str, Any] | None:
+        windows = self.shell_eval(GNOME_WINDOWS_JS) or []
+        return next((w for w in windows if NATIVE_TITLE in str(w.get("title"))), None)
 
-        gi.require_version("Gst", "1.0")
-        from gi.repository import Gst
-
-        np = _numpy()
-        Gst.init(None)
-        pipeline = Gst.parse_launch(f"pipewiresrc path={node} always-copy=true ! videoconvert ! "
-                                    "video/x-raw,format=BGRx ! appsink name=sink max-buffers=1 drop=true sync=false")
-        sink = pipeline.get_by_name("sink")
-        pipeline.set_state(Gst.State.PLAYING)
+    def mutter_measure(self) -> None:
+        """What a stream gives design B on GNOME, through Mutter's own interface (test-only; the portal gives the same
+        streams once a person has chosen): the native window's stream size full screen, maximised and as a normal
+        window against the output's; the window's place found by matching its frame in the monitor's while the X
+        layer (XB, moved over it) covers a part, against Mutter's word, and the time it took; the frames a second and
+        the delays while the window's content changes and while it is still, on both streams at once; whether the X
+        layer is in either stream."""
+        native = self.children.get("native")
+        if not self.gnome_shell or native is None:
+            self.rep.fact("Mutter streams", "not tried: no shell to name the windows, or no native window")
+            return
         try:
-            sample = sink.emit("try-pull-sample", 10 * Gst.SECOND)
-            if sample is None:
-                return None
-            structure = sample.get_caps().get_structure(0)
-            width, height = structure.get_value("width"), structure.get_value("height")
-            buffer = sample.get_buffer()
-            ok, info = buffer.map(Gst.MapFlags.READ)
-            try:
-                data = bytes(info.data)
-            finally:
-                buffer.unmap(info)
-            pixels = np.frombuffer(data[: width * height * 4], np.uint8).reshape(height, width, 4)
-            return pixels[:, :, 2::-1].copy()  # (B, G, R, x -> R, G, B)
-        finally:
-            pipeline.set_state(Gst.State.NULL)
+            state = self.bus.call(*DISPLAY_CONFIG, "GetCurrentState", timeout=10)
+            connector = str(state[1][0][0][0])
+        except Exception as e:
+            connector = ""
+            self.rep.fact("Mutter monitor", f"no connector told ({type(e).__name__}: {e}): the output's area instead")
+        monitor = ("monitor", connector) if connector else ("area", (0, 0, WIDTH, HEIGHT))
+        if connector:
+            self.rep.fact("Mutter monitor", f"connector {connector} (DisplayConfig.GetCurrentState)")
+        # the window stream's size in each state, against the output's and Mutter's word
+        for state_name, command in (("full screen", ""), ("maximised", "unfullscreen"), ("a normal window",
+                                                                                         "unmaximize")):
+            if command:
+                native.ask(command, f"did {command}", 5)
+                time.sleep(1.5)
+            win = self.gnome_native()
+            if win is None:
+                self.rep.fact(f"Mutter window stream size, {state_name}", "the native window not found")
+                continue
+            said = self.mutter_record("window", win["id"])
+            size = said.get("helper", {}).get("size")
+            same = tuple(size or ()) == (WIDTH, HEIGHT)
+            self.rep.fact(f"Mutter window stream size, {state_name}",
+                          f"{size} against the output's ({WIDTH}, {HEIGHT})"
+                          + (": the same, its place the output's origin" if same else "")
+                          + f"; Mutter's frame rect ({win['x']}, {win['y']}, {win['w']}, {win['h']}), buffer rect "
+                            f"({win['bx']}, {win['by']}, {win['bw']}, {win['bh']}); Parameters {said.get('parameters')}"
+                          + (f" ({said['error']})" if said.get("error") else ""), details=said)
+        self.mutter_match(native, monitor)
+        self.mutter_rates(native, monitor)
+        native.ask("plain", "did plain", 5)
+        native.ask("maximize", "did maximize", 5)
+        if "x" in self.children:
+            self.children["x"].ask(f"move-xb {RECTS['XB'][0]} {RECTS['XB'][1]}", "x-moved", 5)
+        time.sleep(1.0)
 
-    def mutter_streams(self) -> None:
-        if not self.gnome_shell:
-            self.rep.fact("Mutter window streams", "not tried: no shell to name the windows")
+    def mutter_match(self, native: Child, monitor: tuple[str, Any]) -> None:
+        """The normal window's place found by matching its stream's frame inside the monitor's (`find_offset`), with
+        the X layer (XB) moved over a part of it."""
+        np = _numpy()
+        from PIL import Image
+
+        native.ask("pattern", "did pattern", 5)
+        win = self.gnome_native()
+        if win is None:
+            self.rep.fact("Mutter window place by matching", "the native window not found")
+            return
+        if "x" in self.children:
+            self.children["x"].ask(f"move-xb {win['x'] + 60} {win['y'] + 60}", "x-moved", 5)
+        time.sleep(1.0)
+        session, streams = self.mutter_session([monitor, ("window", win["id"])])
+        try:
+            runs = [self.frames(s["node"], 1.5, "centre", f"match-{s['kind']}", save=True)
+                    for s in streams if s.get("node") is not None]
+            said = [r.result() for r in runs]
+        finally:
+            self.mutter_stop(session)
+        pictures = [s.get("picture") for s in said]
+        if len(pictures) != 2 or any(p is None for p in pictures):
+            self.rep.fact("Mutter window place by matching", "no frame of both streams: "
+                          + "; ".join(str(s.get("error")) for s in said))
+            return
+        big, small = pictures
+        for name, picture in (("match-monitor", big), ("match-window", small)):
+            Image.fromarray(np.ascontiguousarray(picture)).save(self.shots / f"{name}.png", optimize=True)
+        started = time.monotonic()
+        x, y, share = find_offset(big, small)
+        ms = round(1000.0 * (time.monotonic() - started), 1)
+        self.rep.fact("Mutter window place by matching",
+                      f"found at ({x}, {y}) in {ms} ms, {share:.0%} of the window frame's pixels equal there; Mutter "
+                      f"says buffer ({win['bx']}, {win['by']}), frame ({win['x']}, {win['y']}); window frame "
+                      f"{small.shape[1]}x{small.shape[0]}, monitor frame {big.shape[1]}x{big.shape[0]}",
+                      parameters=[s.get("parameters") for s in streams])
+        blue_monitor, blue_window = colour_box(big, BLUE), colour_box(small, BLUE)
+
+        def where(box: Any) -> str:
+            return f"yes {box[:4]}" if box else "no"
+
+        self.rep.fact("X layer in the streams", f"monitor stream: {where(blue_monitor)}; window stream: "
+                      f"{where(blue_window)}")
+        self.rep.fact("X layer kept out of a monitor stream",
+                      "no way: Mutter's RecordMonitor and RecordArea take cursor-mode and is-recording alone, the "
+                      "portal's SelectSources nothing of the kind; a window stream is the capture without the layer"
+                      + (" (seen here)" if blue_monitor and not blue_window else ""))
+
+    def mutter_rates(self, native: Child, monitor: tuple[str, Any]) -> None:
+        """Both streams read at once while the native window shows its count changing ANIMATE_FPS times a second for
+        ANIMATE_S, then still for STILL_S (`stream_stats`): the monitor stream at the window's middle, the window
+        stream at its own."""
+        win = self.gnome_native()
+        if win is None:
+            self.rep.fact("Mutter streams while the window changes", "the native window not found")
+            return
+        middle = f"{win['x'] + win['w'] // 2},{win['y'] + win['h'] // 2}"
+        session, streams = self.mutter_session([monitor, ("window", win["id"])])
+        try:
+            # (each child reads from its own start: the time to its first frame, up to 5 s, and the spans after)
+            seconds = 5.0 + ANIMATE_S + STILL_S
+            runs = {s["kind"]: self.frames(s["node"], seconds, middle if s["kind"] != "window" else "centre",
+                                           f"rates-{s['kind']}") for s in streams if s.get("node") is not None}
+            firsts = {kind: run.first(5.0) for kind, run in runs.items()}
+            time.sleep(0.5)
+            before = len(native.lines())
+            native.command(f"animate {ANIMATE_S:g} {ANIMATE_FPS}")
+            said = {kind: run.result() for kind, run in runs.items()}
+        finally:
+            self.mutter_stop(session)
+        drawn = {}
+        for line in native.lines()[before:]:
+            if line.startswith("drew "):
+                _word, n, at = line.split()
+                drawn[int(n)] = float(at)
+        if not drawn:
+            self.rep.fact("Mutter streams while the window changes", f"the window drew no count: {native.tail(3)}")
+            return
+        changing = (min(drawn.values()), max(drawn.values()) + 1.0 / ANIMATE_FPS)
+        for kind, got in said.items():
+            label = "monitor" if kind != "window" else "window"
+            if got.get("error"):
+                self.rep.fact(f"Mutter {label} stream while the window changes", f"no frames: {got['error']}"
+                              + ("" if firsts.get(kind) else " (no first frame within 5 s)"))
+                continue
+            still = (changing[1] + 0.3, max(changing[1] + 0.4, float(got.get("ended") or 0.0)))
+            stats = stream_stats(drawn, got.get("frames") or [], changing, still)
+            self.rep.fact(f"Mutter {label} stream while the window changes",
+                          f"{stats['fps changing']} frames a second while the window drew {ANIMATE_FPS} a second "
+                          f"({stats['counts seen']} of its {stats['counts drawn']} pictures came), "
+                          f"{stats['fps still']} a second while it was still; from a picture drawn to its frame: "
+                          f"median {stats['delay ms median']} ms, the slowest {stats['delay ms max']} ms",
+                          stats=stats, caps=got.get("caps"), settings=got.get("settings"))
+
+    def mutter_viewer(self) -> None:
+        """(after `x_over_x`: XD and XE lie over the XViewer) The XViewer's own window stream: its size, and whether
+        the X layer's windows over it are in it - an XWayland viewer's stream with the layer kept out, or not."""
+        if not self.gnome_shell or "x" not in self.children:
             return
         windows = self.shell_eval(GNOME_WINDOWS_JS) or []
-        for label, title in (("native window", NATIVE_TITLE), ("XViewer, covered by the full-screen native window",
-                                                                VIEWER_TITLE)):
-            target = next((w for w in windows if title in str(w.get("title"))), None)
-            if target is None:
-                self.rep.fact(f"Mutter window stream: {label}", "window not found")
-                continue
-            said = self.mutter_record("window", target["id"])
-            helper, inside = said.get("helper", {}), said.get("in process", {})
-            self.rep.fact(f"Mutter window stream: {label}",
-                          f"helper: {helper.get('size')} {helper.get('caps', {}).get('format', '')} "
-                          f"{colour_name(helper.get('middle'))} in {helper.get('seconds')} s"
-                          f"{' (' + helper['error'] + ')' if helper.get('error') else ''}; in process: "
-                          f"{inside.get('size')} {colour_name(inside.get('middle'))}"
-                          f"{' (' + inside['error'] + ')' if inside.get('error') else ''}; "
-                          f"Parameters {said.get('parameters')}", details={k: v for k, v in said.items()})
-        said = self.mutter_record("area", (0, 0, WIDTH, HEIGHT), keep=True)
-        frame = said.pop("array", None)
-        red = colour_box(frame, RED) if frame is not None else None
-        self.rep.fact("Mutter area stream (whole output)",
-                      f"{said.get('helper', {}).get('size')}; the X layer XA {'is' if red else 'is not'} in it",
-                      details=said)
+        viewer = next((w for w in windows if VIEWER_TITLE in str(w.get("title"))), None)
+        if viewer is None:
+            self.rep.fact("Mutter window stream of the XViewer under XD and XE", "the XViewer not found")
+            return
+        said = self.mutter_record("window", viewer["id"], keep=True)
+        picture = said.get("array")
+        if picture is None:
+            self.rep.fact("Mutter window stream of the XViewer under XD and XE", f"no frame ({said.get('error')})")
+            return
+        found = {name: colour_box(picture, colour) for name, colour in (("cyan", CYAN), ("XD's white", WHITE),
+                                                                         ("XE's magenta", MAGENTA))}
+        self.rep.fact("Mutter window stream of the XViewer under XD and XE",
+                      f"{picture.shape[1]}x{picture.shape[0]} (Mutter's frame rect {viewer['w']}x{viewer['h']}); "
+                      + "; ".join(f"{name} {'in it ' + str(box[:4]) if box else 'not in it'}"
+                                  for name, box in found.items()),
+                      parameters=said.get("parameters"))
 
     # ------------------------------------------------------------------ the portals' requests
     def dialog_look(self, what: str, before: list[str]) -> None:
@@ -2047,17 +2828,16 @@ class Probe:
                 try:
                     node = int(streams[0][0])
                     helper = gst_frame(node, fd=fd, env=self.env, workdir=self.runtime)
-                    try:
-                        inside = gi_frame(node, fd=fd)
-                    except Exception as e:
-                        inside = {"error": f"{type(e).__name__}: {e}"}
+                    said = self.frames(node, 1.5, "centre", f"portal-{attempt}", fd=fd).result()
+                    first = (said.get("frames") or [[None, None, None, None]])[0]
                     self.rep.fact(f"screencast: frame through the portal ({attempt})",
                                   f"helper: {helper.get('size')} {helper.get('caps', {}).get('format', '')} "
                                   f"{colour_name(helper.get('middle'))} in {helper.get('seconds')} s"
-                                  f"{' (' + helper['error'] + ')' if helper.get('error') else ''}; in process: "
-                                  f"{inside.get('size')} {colour_name(inside.get('middle'))}"
-                                  f"{' (' + inside['error'] + ')' if inside.get('error') else ''}",
-                                  helper=helper, inside=inside)
+                                  f"{' (' + helper['error'] + ')' if helper.get('error') else ''}; a Python process "
+                                  f"(appsink): {len(said.get('frames') or [])} frame(s) in 1.5 s, the first "
+                                  f"{first[1]}x{first[2]} {colour_name(first[3])}"
+                                  f"{' (' + said['error'] + ')' if said.get('error') else ''}",
+                                  helper=helper, frames_caps=said.get("caps"))
                 finally:
                     os.close(fd)
             finally:
@@ -2146,9 +2926,11 @@ class Probe:
         self.rep.fact("a normal program: Mutter's ScreenCast", text)
 
 
-class MutterPointer:
+class MutterPointer(Pointer):
     """Mutter's own remote-desktop session (its private D-Bus interface) with a screen cast of the whole output, whose
-    stream the absolute moves are given in; a press of the first button (`click`)."""
+    stream the absolute moves are given in."""
+
+    how = "Mutter's own RemoteDesktop D-Bus interface"
 
     def __init__(self, probe: Probe) -> None:
         bus = probe.bus
@@ -2169,14 +2951,13 @@ class MutterPointer:
         self.node = int(added[0][1][0]) if added else None
         time.sleep(0.5)
 
-    def click(self, x: int, y: int) -> None:
-        rd = "org.gnome.Mutter.RemoteDesktop.Session"
-        self.bus.call(MUTTER_RD[0], self.session, rd, "NotifyPointerMotionAbsolute", "(sdd)",
-                      (self.stream_path, float(x), float(y)))
-        time.sleep(0.2)
-        for state in (True, False):
-            self.bus.call(MUTTER_RD[0], self.session, rd, "NotifyPointerButton", "(ib)", (BTN_LEFT, state))
-            time.sleep(0.08)
+    def move(self, x: int, y: int) -> None:
+        self.bus.call(MUTTER_RD[0], self.session, "org.gnome.Mutter.RemoteDesktop.Session",
+                      "NotifyPointerMotionAbsolute", "(sdd)", (self.stream_path, float(x), float(y)))
+
+    def button(self, pressed: bool) -> None:
+        self.bus.call(MUTTER_RD[0], self.session, "org.gnome.Mutter.RemoteDesktop.Session", "NotifyPointerButton",
+                      "(ib)", (BTN_LEFT, bool(pressed)))
 
     def stop(self) -> None:
         try:
@@ -2209,9 +2990,11 @@ def run(args: argparse.Namespace) -> int:
     probe = Probe(args.compositor, out, rep)
 
     def deadline() -> None:
-        rep.fact("deadline", f"the run was ended after {args.deadline} s; the facts so far are kept")
+        # (nothing here waits for anything the hung step may hold: the fact written, every process of the probe's
+        # killed, the process ended)
         try:
-            probe.stop()
+            rep.cut(args.deadline)
+            probe.kill()
         finally:
             os._exit(0)
 
@@ -2231,8 +3014,10 @@ def run(args: argparse.Namespace) -> int:
         if args.compositor == "sway" and probe.display:
             step(rep, "scale 1.5", probe.sway_scale)
         if args.compositor == "gnome" and probe.bus is not None:
-            step(rep, "Mutter streams", probe.mutter_streams)
+            step(rep, "Mutter streams", probe.mutter_measure)
         step(rep, "x over x", probe.x_over_x)  # (closes the native window: after everything that shows it)
+        if args.compositor == "gnome" and probe.bus is not None:
+            step(rep, "Mutter window stream of the XViewer", probe.mutter_viewer)
         step(rep, "press test end", probe.close_pointer)  # (no press is sent from here on: before any portal request)
         if probe.portal is not None and probe.portal_interfaces:
             step(rep, "screencast", probe.portal_screencast)
@@ -2246,8 +3031,9 @@ def run(args: argparse.Namespace) -> int:
                               f"no (log: {probe.log_tail(args.compositor, 6)})"))
         return 0
     finally:
+        rep.doing = "the end (the processes stopped)"
+        probe.stop()  # (under the deadline still: a stop that hangs is cut too)
         timer.cancel()
-        probe.stop()
         rep.write()
 
 
@@ -2275,15 +3061,22 @@ def main(argv: list[str] | None = None) -> int:
     r = sub.add_parser("run", help="probe one compositor (inside dbus-run-session, on GitHub's runner)")
     r.add_argument("--compositor", required=True, choices=COMPOSITORS)
     r.add_argument("--out", required=True)
-    r.add_argument("--deadline", type=float, default=1200.0)
+    r.add_argument("--deadline", type=float, default=DEADLINE_S)
     t = sub.add_parser("table", help="the jobs' reports side by side")
     t.add_argument("--in", dest="inputs", required=True)
     for kind in ("child-native", "child-layer", "child-x"):
         sub.add_parser(kind, help=argparse.SUPPRESS)
+    f = sub.add_parser("child-frames", help=argparse.SUPPRESS)
+    f.add_argument("--node", type=int, required=True)
+    f.add_argument("--fd", type=int, default=0)
+    f.add_argument("--seconds", type=float, default=1.0)
+    f.add_argument("--point", default="centre")
+    f.add_argument("--out", required=True)
+    f.add_argument("--save", default="")
     args = parser.parse_args(argv)
     commands: dict[str, Callable[[argparse.Namespace], int]] = {
         "run": run, "table": table_command, "child-native": child_native, "child-layer": child_layer,
-        "child-x": child_x}
+        "child-x": child_x, "child-frames": child_frames}
     try:
         return commands[args.command](args)
     except Exception:

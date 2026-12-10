@@ -1,14 +1,19 @@
 """tools/wayland_probe.py, what a Linux Wayland session gives TASlation, and its workflow
 (.github/workflows/wayland-probe.yml): the workflow runs only when a push's head commit asks for it ("[wayland]") or a
-person starts it, on Ubuntu 24.04, with no cache, no secret and no stored credentials; the probe refuses to run
-anywhere but in that workflow on GitHub's Linux runner; and its pure parts - the Wayland wire format, the colours, a
-PPM, GStreamer's caps, a log's JSON, the table. Nothing here starts a compositor, opens a window or reaches a bus."""
+person starts it, on Ubuntu 24.04, with no cache, no secret and no stored credentials, every job bounded well within
+15 minutes; the probe refuses to run anywhere but in that workflow on GitHub's Linux runner; a deadline names the step
+it cut; and its pure parts - the Wayland wire format, the colours, a PPM, GStreamer's caps, a log's JSON, the table,
+the press test's order, the pattern, the match of a window frame in a monitor frame, the stream figures. Nothing here
+starts a compositor, opens a window or reaches a bus."""
 
 from __future__ import annotations
 
 import json
+import re
 import struct
 import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -65,6 +70,23 @@ def test_the_workflow_keeps_no_cache_no_secret_and_no_credentials():
     probe = next(s for s in wf["jobs"]["probe"]["steps"] if s.get("name") == "The probe")["run"]
     assert "dbus-run-session -- /usr/bin/python3 tools/wayland_probe.py run" in probe
     assert 'exit "$code"' in probe and "set +e" in probe
+
+
+def test_every_job_ends_well_within_15_minutes():
+    wf = _workflow()
+    for name, job in wf["jobs"].items():
+        assert isinstance(job.get("timeout-minutes"), int) and job["timeout-minutes"] <= 15, name  # (explicit)
+    probe_job = wf["jobs"]["probe"]
+    packages = next(s for s in probe_job["steps"] if s.get("name", "").startswith("The packages"))
+    probe = next(s for s in probe_job["steps"] if s.get("name") == "The probe")["run"]
+    deadline = int(re.search(r"--deadline (\d+)", probe).group(1))
+    outer = re.search(r"timeout --kill-after=(\d+) (\d+) dbus-run-session", probe)
+    assert outer, "the session is ended from outside should the probe's own deadline not end it"
+    kill_after, limit = int(outer.group(1)), int(outer.group(2))
+    # the probe's own deadline first, then `timeout`, then the job's: the packages' bound and the session's together
+    # inside the job's, with a minute for checking out and keeping the report
+    assert deadline + 60 <= limit and wayland_probe.DEADLINE_S == deadline
+    assert packages["timeout-minutes"] * 60 + limit + kill_after <= (probe_job["timeout-minutes"] - 1) * 60
 
 
 # ------------------------------------------------------------------ the probe's refusal
@@ -156,3 +178,88 @@ def test_the_jobs_tables_side_by_side_in_the_compositors_order(tmp_path, capsys)
     assert saved["facts"]["start"] == {"result": "no: the compositor did not start", "log": "a / b"}
     assert wayland_probe.main(["table", "--in", str(tmp_path)]) == 0
     assert "| start | no: the compositor did not start |" in capsys.readouterr().out
+
+
+# ------------------------------------------------------------------ steps and the deadline
+def test_each_step_is_said_as_it_starts_and_a_deadline_names_the_one_it_cut(tmp_path, capsys):
+    report = wayland_probe.Report("kwin", tmp_path)
+    seen = []
+    assert wayland_probe.step(report, "windows", lambda: seen.append(report.doing) or 5) == 5
+    assert seen == ["windows"] and report.doing == ""  # (named while it runs, and no longer after)
+    assert wayland_probe.step(report, "globals", lambda: 1 / 0) is None  # (an error is the step's fact; on it goes)
+    out = capsys.readouterr().out
+    assert "wayland-step: kwin windows (at " in out and "wayland: kwin globals: probe error: ZeroDivisionError" in out
+    # a step that hangs holding the report's lock: the deadline's thread still writes its fact, naming the step
+    report.doing = "x over x"
+    report.lock.acquire()
+    try:
+        started = time.monotonic()
+        cut = threading.Thread(target=report.cut, args=(420,))
+        cut.start()
+        cut.join(15)
+        assert not cut.is_alive() and time.monotonic() - started < 10
+    finally:
+        report.lock.release()
+    saved = json.loads((tmp_path / "wayland_probe_kwin.json").read_text("utf-8"))
+    assert "in the step 'x over x'" in saved["facts"]["deadline"]["result"]
+    assert "wayland: kwin deadline: the run was cut after 420 s" in capsys.readouterr().out
+
+
+# ------------------------------------------------------------------ the press test's order
+def test_the_presses_begin_with_a_control_on_every_window_that_takes_one():
+    names = [name for name, _point, _want in wayland_probe.PRESSES]
+    controls = [n for n in names if n.startswith("control:")]
+    assert names[: len(controls)] == controls  # (the controls first)
+    wanted = {want for name, _point, want in wayland_probe.PRESSES if name.startswith("control:")}
+    assert wanted == {"native", "XA", "XC", "XViewer"}
+    assert controls[0] == "control: XViewer"  # (before a press raises the native window over it)
+    for name, point, want in wayland_probe.PRESSES:  # (a control lies where nothing else of the probe's does)
+        if name.startswith("control:") and want != "native":
+            assert wayland_probe.inside(point, wayland_probe.RECTS[want]), name
+        assert 0 <= point[0] < wayland_probe.WIDTH and 0 <= point[1] < wayland_probe.HEIGHT, name
+    others = [r for n, r in wayland_probe.RECTS.items() if n != "XViewer"]
+    assert not any(wayland_probe.inside(wayland_probe.CONTROL_VIEWER, r) for r in others)
+    assert [how for how, *_rest in wayland_probe.TAKES] == ["left", "left", "none"]  # (taken, then let go again)
+
+
+def test_a_wl_fixed_argument():
+    assert wayland_probe.fixed(1) == struct.pack("<i", 256)
+    assert wayland_probe.fixed(-2.5) == struct.pack("<i", -640)
+
+
+# ------------------------------------------------------------------ the stream measures' pure parts
+def test_the_native_windows_pattern_is_the_same_every_run_and_none_of_the_probes_colours():
+    a = wayland_probe.pattern_colours(20, 10)
+    assert a == wayland_probe.pattern_colours(20, 10) and len(a) == 10 and len(a[0]) == 20
+    assert a != wayland_probe.pattern_colours(20, 10, seed=7)
+    assert all(wayland_probe.colour_name(rgb).startswith("other") for row in a for rgb in row)
+
+
+def test_a_window_frame_is_found_in_a_monitor_frame_while_a_layer_covers_a_part():
+    np = pytest.importorskip("numpy")
+    blocks = wayland_probe.pattern_colours(30, 20)
+    window = np.repeat(np.repeat(np.array(blocks, np.uint8), 8, axis=0), 8, axis=1)  # (160 x 240)
+    monitor = np.zeros((400, 640, 3), np.uint8)
+    monitor[:] = (0, 200, 0)
+    monitor[57: 57 + 160, 213: 213 + 240] = window
+    monitor[80: 140, 250: 330] = wayland_probe.BLUE  # (the X layer over a part of the window)
+    x, y, share = wayland_probe.find_offset(monitor, window)
+    assert (x, y) == (213, 57) and 0.8 < share < 0.95  # (the covered part differs, the rest is equal)
+    assert wayland_probe.find_offset(window, monitor) == (0, 0, 0.0)  # (larger than the picture it is looked for in)
+    same = wayland_probe.find_offset(window, window)
+    assert same == (0, 0, 1.0)  # (a full-screen window: its frame is the monitor's)
+
+
+def test_the_stream_figures_from_the_counts_drawn_and_the_frames_that_came():
+    assert wayland_probe.count_of((7, 64, 160)) == 7 and wayland_probe.count_of((7, 65, 161)) == 7
+    assert wayland_probe.count_of((0, 200, 0)) is None and wayland_probe.count_of(None) is None
+    drawn = {1: 10.0, 2: 10.1, 3: 10.2, 4: 10.3}
+    count = list(wayland_probe.COUNT_GB)
+    frames = [[10.02, 1280, 1024, [1] + count], [10.13, 1280, 1024, [2] + count],
+              [10.15, 1280, 1024, [2] + count],  # (the same picture again: not a second arrival of it)
+              [10.34, 1280, 1024, [4] + count],  # (3 never came)
+              [11.5, 1280, 1024, [4] + count]]  # (one frame while still)
+    stats = wayland_probe.stream_stats(drawn, frames, (10.0, 10.4), (10.7, 12.7))
+    assert stats["counts drawn"] == 4 and stats["counts seen"] == 3 and stats["frames"] == 5
+    assert stats["fps changing"] == 10.0 and stats["fps still"] == 0.5
+    assert stats["delay ms median"] == 30.0 and stats["delay ms max"] == 40.0 and stats["delays"] == 3
