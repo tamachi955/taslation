@@ -225,7 +225,7 @@ def test_the_bookshelf_exports_and_imports_and_says_what_it_did(tmp_path, monkey
     assert d.backup_var.get() == (f"Imported picked.mangamod into {SHELF_BOOK} in English. Pages: 0 found in the book, "
                                   "2 added, 0 left out. Lines: 2 added, 0 replaced, 0 kept as yours, 0 already there.")
     assert statuses[-1] == f"Imported picked.mangamod into {SHELF_BOOK} in English."
-    assert sorted(d._entries[i]["book"] for i in d.tree.get_children()) == ["Pebble Harbor 1", SHELF_BOOK]
+    assert sorted(d._entries[i]["book"] for i in d.tree.get_children()) == sorted(["Pebble Harbor 1", SHELF_BOOK])
     assert d._selected()["book"] == SHELF_BOOK  # the list refreshed, the book imported into selected
 
     shown: list[tuple[str, str]] = []
