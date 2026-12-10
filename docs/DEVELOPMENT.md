@@ -3403,11 +3403,11 @@ decides from the frame, where the panes go and when they hide, hovering and the 
 both systems. Its thread makes three overlays: the lettering's, click-through all over but while the page is edited;
 the left pane's, taking the pointer on its opaque pixels (what a layered window takes on Windows: `alpha_boxes`); the
 right pane's, on the plates the Tk thread names, set as its input region when it is drawn, where Windows switches the
-whole window to take the click while the pointer is on one. The thread waits on the three connections and a pipe of
-its own (`_wait`, `_poke`: Windows' wait for the thread's messages), so a pane's click and a key's press are taken as
-they come. A click on a pane is a press of the first button on it and its release within the part that takes the
-pointer, read from the pane's own connection; the server sends the pane every event of a press until its release, so
-a press let go elsewhere is no click and one begun on the viewer never comes. A
+whole window to take the click while the pointer is on one. The thread waits on the three connections and an
+`xlib.Waker` of its own (`_wait`, `_poke`: Windows' wait for the thread's messages), so a pane's click and a key's press
+are taken as they come. A click on a pane is a press of the first button on it and its release within the part that
+takes the pointer, read from the pane's own connection; the server sends the pane every event of a press until its
+release, so a press let go elsewhere is no click and one begun on the viewer never comes. A
 window manager raises the window the person clicks over every other one, override-redirect ones too, so a look that
 finds one of the see-through windows under the viewer raises them again; a window over the viewer leaves out the
 patches and the panes it meets, as on Windows. The keys of the actions on the page (Windows' hot keys: Insert,
