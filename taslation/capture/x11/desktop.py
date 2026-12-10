@@ -1133,8 +1133,8 @@ class WindowEvents:
         self._notes_lock = threading.Lock()
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
-        self._pipe_lock = threading.Lock()
-        self._wake_r = self._wake_w = -1  # (what makes the thread look at once: `watch`, `close`)
+        # what makes the thread look at once (`watch`, `close`): made by `start`, closed by the thread as it ends
+        self._waker: xlib.Waker | None = None
 
     @classmethod
     def start(cls) -> "WindowEvents | None":
@@ -1155,8 +1155,7 @@ class WindowEvents:
             for name in ("_NET_ACTIVE_WINDOW", "WM_STATE", *TITLE_PROPERTIES):
                 c.atom(name)  # (interned once, here: the thread compares the events' atoms with them)
             events.front = _active(c)
-        events._wake_r, events._wake_w = os.pipe()
-        os.set_blocking(events._wake_w, False)
+        events._waker = xlib.Waker()
         events._thread = threading.Thread(target=events._run, name="taslation-window-events", daemon=True)
         events._thread.start()
         return events
@@ -1200,8 +1199,8 @@ class WindowEvents:
         thread, self._thread = self._thread, None
         if thread is not None and thread is not threading.current_thread():
             thread.join(EVENTS_JOIN_S)
-        if thread is None:
-            self._close_pipe()  # (never started: the thread closes it otherwise)
+        if thread is None and self._waker is not None:
+            self._waker.close()  # (never started: the thread closes it otherwise)
         c, self._c = self._c, None
         if c is not None:
             c.close()  # (under its lock: the thread reads nothing more of it, `_read`)
@@ -1307,11 +1306,11 @@ class WindowEvents:
         except Exception:  # noqa: BLE001 - no more notes (the window's heartbeat goes on)
             LOG.warning("window events: the thread ended", exc_info=True)
         finally:
-            self._close_pipe()
+            self._waker.close()
 
     def _loop(self, c: xlib.Connection) -> None:
         """The events taken as they come (`_read`, `_handle`) until `close`: nothing is done between them (the thread
-        waits for its connection and its pipe, no timer)."""
+        waits for its connection and its `xlib.Waker`, no timer)."""
         with c.lock:
             if not c.dpy:
                 return
@@ -1327,12 +1326,9 @@ class WindowEvents:
                     for event in events:
                         self._handle(c, event)
                 continue  # (a round trip of the handling may have read more: none waits unseen in Xlib's queue)
-            readable = select.select([fd, self._wake_r], [], [])[0]
-            if self._wake_r in readable:
-                try:
-                    os.read(self._wake_r, 4096)
-                except OSError:
-                    pass
+            readable = select.select([fd, self._waker], [], [])[0]
+            if self._waker in readable:
+                self._waker.drain()
 
     def _read(self, c: xlib.Connection) -> list[XNote] | None:
         """The events come so far (`x_note`), the oldest first; None once the connection is closed."""
@@ -1349,19 +1345,8 @@ class WindowEvents:
         return out
 
     def _poke(self) -> None:
-        with self._pipe_lock:
-            if self._wake_w >= 0:
-                try:
-                    os.write(self._wake_w, b"!")
-                except OSError:  # (woken many times over already: the pipe is full)
-                    pass
-
-    def _close_pipe(self) -> None:
-        with self._pipe_lock:
-            for fd in (self._wake_r, self._wake_w):
-                if fd >= 0:
-                    os.close(fd)
-            self._wake_r = self._wake_w = -1
+        if self._waker is not None:  # (none before `start`: no thread to wake)
+            self._waker.poke()
 
 
 class ForegroundNotes(shareddesktop.ForegroundNotes):

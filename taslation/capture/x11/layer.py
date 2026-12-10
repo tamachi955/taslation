@@ -38,10 +38,10 @@ itself.
   same code), the second gives a press up (and a region to add), the middle one, the wheel and the side buttons reach
   nothing. A press is the window's until it is let go wherever the pointer goes (the server's automatic grab: what
   SetCapture does there); a press held while the button is up after all is given up (`_edit_held`). The thread waits
-  on the windows' connections and a pipe of its own (`_wait`, `_poke`: Windows' MsgWaitForMultipleObjectsEx), so a
-  drag follows the pointer at once, and a pane's click and a key's press are taken as they come. The cursor over the
-  page says what a press there does (`_set_cursor`: the X server's cursor font, `CURSOR_SHAPES`). The window, being
-  override-redirect, is never focused: the viewer keeps the keys.
+  on the windows' connections and an `xlib.Waker` of its own (`_wait`, `_poke`: Windows' MsgWaitForMultipleObjectsEx),
+  so a drag follows the pointer at once, and a pane's click and a key's press are taken as they come. The cursor over
+  the page says what a press there does (`_set_cursor`: the X server's cursor font, `CURSOR_SHAPES`). The window,
+  being override-redirect, is never focused: the viewer keeps the keys.
 * A press on a side pane or on the page while editing - a button, the wheel - while another program has the keys, or
   none does, first makes the viewer the window in front (`_wake_viewer`: Windows' rule, `wakes_viewer`; not while a
   dialog, the region editor or a menu of TASlation's is): the window manager is asked as a pager asks, and the press
@@ -58,7 +58,6 @@ itself.
 
 from __future__ import annotations
 
-import os
 import select
 import threading
 import time
@@ -221,9 +220,9 @@ class SeeThrough(_windows.SeeThrough):
         self._key_grabs: dict[int, tuple[int, int, tuple[int, ...]]] = {}
         self._repeats = Repeats()
         self._edit_input: tuple[st.Box, ...] = ()  # where the lettering's window takes the pointer (editing: `_draw`)
-        # the pipe that ends the thread's wait at once (`_poke`, `_wait`), open while the thread runs
-        self._wake_r = self._wake_w = -1
-        self._pipe_lock = threading.Lock()
+        # what ends the thread's wait at once (`_poke`, `_wait`): made by the thread once its windows are, closed by it
+        # as it ends
+        self._waker: xlib.Waker | None = None
 
     @classmethod
     def start(cls) -> "SeeThrough | None":
@@ -265,9 +264,7 @@ class SeeThrough(_windows.SeeThrough):
             return
         self.hwnd = self._overlays["lettering"].window
         self.panes = {side: self._overlays[side].window for side in PANES}
-        with self._pipe_lock:
-            self._wake_r, self._wake_w = os.pipe()
-            os.set_blocking(self._wake_w, False)
+        self._waker = xlib.Waker()
         self._ready.set()
         stream.add_listener(self._on_frame)
         try:
@@ -290,21 +287,14 @@ class SeeThrough(_windows.SeeThrough):
             self._overlays = {}
             self.panes = {}
             self.hwnd = 0
-            with self._pipe_lock:
-                os.close(self._wake_r)
-                os.close(self._wake_w)
-                self._wake_r = self._wake_w = -1
+            self._waker.close()
 
     def _poke(self) -> None:
-        """(any thread) The window thread looks again at once: its event set, and a byte written to its pipe, which
-        ends its wait on the windows' connections (`_wait`)."""
+        """(any thread) The window thread looks again at once: its event set, and a byte written to its pipe (its
+        `xlib.Waker`), which ends its wait on the windows' connections (`_wait`)."""
         super()._poke()
-        with self._pipe_lock:
-            if self._wake_w >= 0:
-                try:
-                    os.write(self._wake_w, b"!")
-                except OSError:  # (woken many times over already: the pipe is full)
-                    pass
+        if self._waker is not None:  # (none before the thread has made it)
+            self._waker.poke()
 
     def _wait(self) -> None:
         """Until something is to be looked at, LOOK_S at the most (Windows' wait for the thread's messages, on X11's
@@ -323,17 +313,14 @@ class SeeThrough(_windows.SeeThrough):
                 self._pump()
                 continue
             fds = [fd for fd in (overlay.fileno() for overlay in self._overlays.values()) if fd >= 0]
-            if self._wake_r >= 0:
-                fds.append(self._wake_r)
+            if self._waker is not None:
+                fds.append(self._waker)
             if not fds:
                 self._wake.wait(left)
                 continue
             readable = select.select(fds, [], [], left)[0]
-            if self._wake_r >= 0 and self._wake_r in readable:
-                try:
-                    os.read(self._wake_r, 4096)
-                except OSError:
-                    pass
+            if self._waker is not None and self._waker in readable:
+                self._waker.drain()
         self._wake.clear()
 
     def _pump(self) -> None:

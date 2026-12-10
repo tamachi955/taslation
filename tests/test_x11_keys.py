@@ -2,10 +2,10 @@
 there, and the layer's keys: `capture.x11.layer`, stage 2 of the port): what needs no X server on every system (the
 turn keys by their symbols as Windows names them, the grabs' modifiers with Caps Lock and Num Lock either way, a press a
 grab froze on stamped as Windows' hooks stamp it and always let go on to the viewer, the grabs made on the viewer named
-and let go, the keys of the actions held and pressed as Windows' hot keys are), and - on the Linux workflow's Xvfb -
-the grabs themselves on the stand-in viewer's window and on the root, seen by a second connection's grab of the same
-input being refused while they are held and made once they are let go. Nothing is sent to the X server but grabs: no
-key and no click is pressed."""
+and let go, no thread's waker before its thread, the keys of the actions held and pressed as Windows' hot keys are),
+and - on the Linux workflow's Xvfb - the grabs themselves on the stand-in viewer's window and on the root, seen by a
+second connection's grab of the same input being refused while they are held and made once they are let go. Nothing
+is sent to the X server but grabs: no key and no click is pressed."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from test_x11_layer import see_through  # noqa: F401 (the fixture)
 
 from taslation.capture import turnkeys
 from taslation.capture.turnkeys import TURN_VKS, TurnKeys
-from taslation.capture.x11 import keys, layer, xlib
+from taslation.capture.x11 import desktop, keys, layer, xlib
 from taslation.ui import shortcuts
 
 REAL_START = keys.Hooks.start  # (the tests' fixture keeps the thread from starting: the tests on X start it here)
@@ -172,6 +172,22 @@ def test_the_hooks_start_only_on_x11_and_the_windows_in_front_are_named_by_x11(m
     monkeypatch.setattr(keys.desktop, "program_window", lambda hwnd: {77: 40, 78: 0}.get(hwnd, 0))
     assert keys.foreground_root() == 41 and keys.root_of(77) == 40  # (a widget's window: its program's window)
     assert keys.root_of(78) == 78 and keys.root_of(0) == 0  # (X names none: the window itself)
+
+
+def test_a_thread_s_waker_is_made_with_its_thread_alone(monkeypatch):
+    """The turn keys', the window events' and the see-through window's `xlib.Waker` is made as their thread starts:
+    one never started has no pipe to leave open, and a wake or a close of it writes and closes nothing."""
+    made: list[int] = []
+    monkeypatch.setattr(xlib, "Waker", lambda: made.append(1))
+    hooks = keys.Hooks(lambda: True)
+    hooks.refresh()
+    hooks.stop()
+    events = desktop.WindowEvents(None)
+    events._poke()
+    events.close()
+    over = layer.SeeThrough()  # (hwnd 0: Windows' own poke posts to no window)
+    over._poke()
+    assert made == [] and hooks._waker is None and events._waker is None and over._waker is None
 
 
 # ------------------------------------------------------------------ the layer's keys (on every system)

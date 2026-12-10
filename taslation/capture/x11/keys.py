@@ -45,7 +45,6 @@ from __future__ import annotations
 
 import ctypes
 import logging
-import os
 import select
 import threading
 import time
@@ -166,15 +165,14 @@ class Hooks:
         self._thread: threading.Thread | None = None
         self._started = threading.Event()
         self._stop = threading.Event()
-        self._pipe_lock = threading.Lock()
-        self._wake_r = self._wake_w = -1  # (what makes the thread look at once: `refresh`, `stop`)
+        # what makes the thread look at once (`refresh`, `stop`): made by `start`, closed by the thread as it ends
+        self._waker: xlib.Waker | None = None
 
     def start(self) -> bool:
         """The thread started (X11 only); whether it was."""
         if not ON_X11 or self._thread is not None:
             return False
-        self._wake_r, self._wake_w = os.pipe()
-        os.set_blocking(self._wake_w, False)
+        self._waker = xlib.Waker()
         self._thread = threading.Thread(target=self._run, name="taslation-turn-keys", daemon=True)
         self._thread.start()
         self._started.wait(2.0)
@@ -194,19 +192,8 @@ class Hooks:
         self._thread = None
 
     def _poke(self) -> None:
-        with self._pipe_lock:
-            if self._wake_w >= 0:
-                try:
-                    os.write(self._wake_w, b"!")
-                except OSError:  # (woken many times over already: the pipe is full)
-                    pass
-
-    def _close_pipe(self) -> None:
-        with self._pipe_lock:
-            for fd in (self._wake_r, self._wake_w):
-                if fd >= 0:
-                    os.close(fd)
-            self._wake_r = self._wake_w = -1
+        if self._waker is not None:  # (none before `start`: no thread to wake)
+            self._waker.poke()
 
     # ------------------------------------------------------------------ the thread
     def _run(self) -> None:
@@ -215,7 +202,7 @@ class Hooks:
         except xlib.XUnavailable as e:
             LOG.info("turn keys: no connection to the X server (%s): the turns are not seen", e)
             self._started.set()
-            self._close_pipe()
+            self._waker.close()
             return
         try:
             self._started.set()
@@ -225,11 +212,11 @@ class Hooks:
             with c.lock:
                 self._ungrab(c)
                 c.close()  # (and whatever was left the server lets go of with the connection)
-            self._close_pipe()
+            self._waker.close()
 
     def _loop(self, c: xlib.Connection) -> None:
         """The events taken as they come and the viewer looked at again when asked (see the module), until `stop`:
-        nothing is done between them (the thread waits for its connection and its pipe, no timer)."""
+        nothing is done between them (the thread waits for its connection and its `xlib.Waker`, no timer)."""
         fd = int(c.x11.XConnectionNumber(c.dpy))
         while not self._stop.is_set():
             events = self._read(c)
@@ -241,12 +228,9 @@ class Hooks:
                 self._again = False
                 self._look(c)
                 continue
-            readable = select.select([fd, self._wake_r], [], [])[0]
-            if self._wake_r in readable:
-                try:
-                    os.read(self._wake_r, 4096)
-                except OSError:
-                    pass
+            readable = select.select([fd, self._waker], [], [])[0]
+            if self._waker in readable:
+                self._waker.drain()
 
     def _read(self, c: xlib.Connection) -> list[tuple[int, int, int, int]]:
         """The grabs' events come so far: (KEY_PRESS or BUTTON_PRESS, the keycode or the button, the state, the
