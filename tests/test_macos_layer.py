@@ -587,6 +587,23 @@ def test_editing_on_macos_a_press_held_with_the_button_up_is_given_up_but_not_be
     assert over._press is not None
 
 
+def test_editing_on_macos_a_new_press_waits_for_its_own_release(monkeypatch):
+    """A press of the first button begins anew the time its release is waited for - the line macOS's `_edit_event`
+    adds to the code it shares with X11's layer (`capture.layerpointer`): the wait a press before it began gives up
+    no press at the look that finds the button up."""
+    monkeypatch.setattr(layer, "button_down", lambda: False)
+    monkeypatch.setattr(layer, "EDIT_HELD_S", 0.0)
+    over = _editing()
+    over._edit_event(PRESS, 150, 130, 1, 0)
+    over._edit_held()  # (the button up, no release read: the wait begins)
+    assert over._press is not None
+    over._edit_event(PRESS, 150, 130, 1, 0)  # (pressed again, the first press's release never read)
+    over._edit_held()  # (its own wait begins: not given up at once)
+    assert over._press is not None
+    over._edit_held()
+    assert over._press is None
+
+
 def test_a_press_on_the_page_or_a_pane_makes_the_viewer_the_window_in_front_by_windows_rule(monkeypatch):
     # the windows that may be in front: another program's (50), a dialog of TASlation's over its hidden window 3 (60),
     # the viewer's (7)

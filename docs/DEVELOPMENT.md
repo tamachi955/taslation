@@ -2807,8 +2807,10 @@ of the boxes the window's picture takes (the left pane's opaque pixels, the righ
 page but its holes: `alpha_boxes`, `edit_input`, shared with X11's layer in `capture.seethrough` now), let through
 otherwise - at each move of the pointer (AppKit's monitors of the mouse's moves: no permission, no event taken) and at
 each look, never while a button is held. The windows' views queue AppKit's mouse events for the window thread, which
-gives them to Windows' and X11's code (`_pane_event`, `_edit_event`); Control with the first button is the second, as
-macOS's secondary click. A press on the layer while another program is in front first makes the viewer the window in
+gives them to the code it shares with X11's layer (`capture.layerpointer`: a pane's click, editing - Windows' own
+underneath -, the viewer made the window in front at a press; each layer's `_pane_event` and `_edit_event` put its
+system's events in that module's form, macOS's views queue them in it); Control with the first button is the second,
+as macOS's secondary click. A press on the layer while another program is in front first makes the viewer the window in
 front (`desktop.give_foreground`: the Accessibility API raises the window and makes its application frontmost, else
 AppKit activates the program). The layer's space is the viewer's display's pixels (docs/ARCHITECTURE.md "Points and
 pixels on macOS"); Tk's windows placed by its places take them in points (`tk_scale`, `ui.seethrough.tk_box`). The
@@ -3404,8 +3406,11 @@ takes the pointer wherever its alpha is not 0, the lettering's input region is t
 set with each picture), emptied at once when editing ends. Its presses, releases and the pointer's moves over it are
 read on its connection and handed to Windows' `_edit_press`, `_edit_move` and `_edit_release` (`_edit_event`, X11's
 `_edit_message`): the second button gives a press up (and a region to add), the middle one, the wheel and the side
-buttons reach nothing. The server's automatic grab keeps a press's events the window's until it is let go wherever the
-pointer goes (Windows' SetCapture); the button's state is asked on the lettering's own connection, so a release on the
+buttons reach nothing. What a pane's or the lettering's press, release or move does - a click, editing, the viewer
+made the window in front first - is one code with macOS's layer (`capture.layerpointer`), X11's events put in its form
+by `_pane_event` and `_edit_event` (`KINDS`; the buttons by their own numbers; Shift from the event's state). The
+server's automatic grab keeps a press's events the window's until it is let go wherever the pointer goes (Windows'
+SetCapture); the button's state is asked on the lettering's own connection, so a release on the
 way is read before a press is taken for one let go elsewhere. While editing, any event of the lettering's ends the
 thread's wait, so a drag follows the pointer at once; the cursor is the X server's cursor font's (`CURSOR_SHAPES`,
 which a cursor theme draws in its own pictures), said anew at every look and event. The override-redirect window is

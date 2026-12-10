@@ -47,8 +47,9 @@ going on taking every click and key itself.
   view on the main thread (``mouseDown:``, ``mouseDragged:``, ``mouseUp:``, the right and other buttons'; the first
   press on a window of a program not in front counts: ``acceptsFirstMouse:``), are queued with their place in the
   picture's pixels and read by the window thread at once (`_pump`): a pane's click is a press and its release on its
-  plates (`_pane_event`), editing's are X11's `_edit_event`, Windows' own code underneath; Control with the first button
-  is the second (macOS's secondary click). The wheel on a pane or on the page while editing reaches nothing. A press
+  plates (`_pane_event`), editing's are Windows' own code (`_edit_event`) - both the code X11's layer shares
+  (`capture.layerpointer`), whose form of an event the views queue -; Control with the first button is the second
+  (macOS's secondary click). The wheel on a pane or on the page while editing reaches nothing. A press
   stays the window's until its release wherever the pointer goes (AppKit sends the drag and the release to the window
   that took the press); a press left held while the button has been up for EDIT_HELD_S is given up (`_edit_held`).
 * A press on a side pane or on the page while editing while another program is in front first makes the viewer the
@@ -106,13 +107,14 @@ from ..seethrough import (  # noqa: F401 (the names of the `layer` service that 
     own_menu,
     wakes_viewer,
 )
+from .. import layerpointer
+from ..layerpointer import FIRST_BUTTON, MOVE, PRESS, RELEASE, SECOND_BUTTON  # (an event of the pointer's: `_took`)
 from ..windows import CaptureError
 from . import ON_MACOS, desktop, keys, quartz, stream
 
 TITLE, PANE_TITLE = desktop.LAYER_TITLES  # (the desktop counts no window so titled as one over the viewer)
 WINDOWS = ("lettering", *PANES)
-FIRST_BUTTON, MIDDLE_BUTTON, SECOND_BUTTON, WHEEL = 1, 2, 3, 4  # (X11's numbers, as `_edit_event` takes them)
-PRESS, RELEASE, MOVE = 1, 2, 3  # an event of the pointer's on a window (`_took`)
+MIDDLE_BUTTON, WHEEL = 2, 4  # (X11's numbers, as FIRST_BUTTON's and SECOND_BUTTON's: the form `layerpointer` takes)
 # AppKit's numbers: NSEventModifierFlagShift, ...Control; the window's style (borderless, a non-activating panel), its
 # backing (buffered), its levels (NSFloatingWindowLevel, and one above it for the panes), how it joins the Spaces
 # (canJoinAllSpaces | ignoresCycle | fullScreenAuxiliary), no animation as it shows or hides
@@ -197,10 +199,6 @@ def on_frame_edge(point: tuple[int, int] | None, bounds: st.Box, reach: int) -> 
     inside = bounds[0] - reach <= x < bounds[2] + reach and bounds[1] - reach <= y < bounds[3] + reach
     deep = bounds[0] + reach <= x < bounds[2] - reach and bounds[1] + reach <= y < bounds[3] - reach
     return inside and not deep
-
-
-def _meets(a: st.Box, b: st.Box) -> bool:
-    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
 
 
 # ------------------------------------------------------------------ the module's answers
@@ -314,20 +312,13 @@ def cover_rects(viewer: int, client: st.Box, own: int | frozenset[int] | set[int
     """The rectangles (the layer's space at *scale*, `space_scale` where None) of the windows over the viewer's window
     *viewer* that meet its client area *client* (the same space): the windows above it that the desktop counts over a
     window (`desktop.counts_over`: the see-through windows never; *own* - one or a set - left out besides). Their
-    windows are appended to *hwnds* as well, one for each rectangle, when it is given."""
+    windows are appended to *hwnds* as well, one for each rectangle, when it is given (`layerpointer.covers`)."""
     s = space_scale() if scale is None else float(scale)
     mine = {int(own)} if isinstance(own, int) else {int(h) for h in own}
-    out: list[st.Box] = []
     above = quartz.window_list(quartz.ABOVE | quartz.NO_DESKTOP, int(viewer)) if viewer else None
-    for w in reversed(above or []):  # (the nearest above the viewer first)
-        if w.number == int(viewer) or w.number in mine or not desktop.counts_over(w, False):
-            continue
-        rect = pixel_box(w.bounds, s)
-        if _meets(rect, client):
-            out.append(rect)
-            if hwnds is not None:
-                hwnds.append(w.number)
-    return out
+    found = ((w.number, pixel_box(w.bounds, s)) for w in reversed(above or [])  # (the nearest above the viewer first)
+             if w.number != int(viewer) and w.number not in mine and desktop.counts_over(w, False))
+    return layerpointer.covers(found, client, hwnds)
 
 
 # ------------------------------------------------------------------ pyobjc's AppKit bridge, and our classes
@@ -756,70 +747,27 @@ class SeeThrough(_windows.SeeThrough):
         for ident in self._action_keys.presses():
             self._hot_key(ident)
 
-    def _pane_event(self, side: str, kind: int, x: int, y: int, button: int) -> None:
-        """A press or a release of *button* at (*x*, *y*) on the side pane *side*: a press of any button (the wheel
-        too) first makes the viewer the window in front where Windows' rule says so (`_wake_viewer`); a release of
-        the first button pressed on the pane, within the part of it that takes the pointer, is a click
-        (`take_clicks`)."""
-        if kind == PRESS:
-            self._wake_viewer("pane")
-        if button != FIRST_BUTTON or kind == MOVE:
-            return
-        if kind == PRESS:
-            self._pane_pressed[side] = time.monotonic()
-            return
-        pressed = self._pane_pressed.pop(side, None)
-        if pressed is not None and any(b[0] <= x < b[2] and b[1] <= y < b[3] for b in self._pane_input.get(side, ())):
-            self._clicked(side, x, y)
+    # A press or a release of a button (the queued form, `_took`: already `layerpointer`'s) on the side pane *side*: a
+    # click there, and the viewer first made the window in front at a press
+    _pane_event = layerpointer.pane_event
 
     def _wake_viewer(self, why: str) -> bool:
         """(the window's thread: a press of the person's on the lettering's window while editing, or on a side pane)
-        The viewer's window made the window in front when Windows' own rule says so (`wakes_viewer`; the windows in
-        front read with `desktop.front_facts`), before the press does what it does: asked of the Accessibility API
-        (`desktop.give_foreground` without its wait), the press not held for it. Counted ("woke"; "woke_failed" where
-        it could not be asked - no Accessibility permission, the viewer minimised) and noted. Whether it was asked
-        for."""
-        viewer = self._viewer
-        if not viewer:
-            return False
-        try:
-            front = desktop.foreground_window()
-            pid, tops = desktop.front_facts(front) if front else (0, ())
-            own = self.own_windows() | ({self._root} if self._root else set())
-            if not wakes_viewer(front, pid, tops, viewer, os.getpid(), own):
-                return False
-            ok = desktop.give_foreground(viewer, wait=False)
-        except (OSError, CaptureError):
-            ok = False
-        self.counts["woke" if ok else "woke_failed"] += 1
-        self._note("woke", why=why, ok=int(bool(ok)))
-        return True
+        The viewer's window made the window in front when Windows' own rule says so (`layerpointer.wake_viewer`):
+        asked of the Accessibility API (`desktop.give_foreground` without its wait), the press not held for it;
+        "woke_failed" where it could not be asked (no Accessibility permission, the viewer minimised). Whether it was
+        asked for."""
+        return layerpointer.wake_viewer(self, why, desktop)
 
     def _edit_event(self, kind: int, x: int, y: int, button: int, state: int) -> None:
-        """(the window's thread, `_pump`) A press, a release or a drag (*kind*) at (*x*, *y*) in the lettering's window,
-        which takes the pointer while editing (X11's `_edit_event`, Windows' `_edit_message`; nothing while it does
-        not): the first button's press takes hold of a box or of the empty ground (`_edit_press`; Shift held,
-        *state*, adds to the choice), the drags follow it (`_edit_move`), its release ends it (`_edit_release`); the
-        second button's press gives a press up, and a region to add too; the middle button and the wheel do nothing.
-        Then the cursor says what a press there does (`_set_cursor`)."""
-        if not self._edit_takes:
-            return
-        point = (int(x), int(y))
-        if kind == MOVE:
-            self._edit_move(point)
-        elif kind == PRESS:
-            woke = self._wake_viewer("press")
-            if button == FIRST_BUTTON:
-                self._up_since = None
-                self._edit_press(point, bool(state & SHIFT), woke)
-            elif button == SECOND_BUTTON:
-                marks = self._marks_live
-                self._edit_cancel("right")
-                if marks is not None and marks.adding:
-                    self._add_given_up(marks)
-        elif kind == RELEASE and button == FIRST_BUTTON:
-            self._edit_release(point)
-        self._set_cursor()
+        """(the window's thread, `_pump`) A press, a release or a drag (*kind*, the queued form: `layerpointer`'s) at
+        (*x*, *y*) in the lettering's window, which takes the pointer while editing: Windows' editing
+        (`layerpointer.edit_event`), Shift held where *state*, AppKit's modifier flags, has SHIFT. A press of the
+        first button while editing ends the wait for a release that may still be on its way (`_up_since`,
+        `_edit_held`)."""
+        if kind == PRESS and button == FIRST_BUTTON and self._edit_takes:
+            self._up_since = None
+        layerpointer.edit_event(self, kind, x, y, button, bool(state & SHIFT))
 
     # ---------------------------------------- what macOS answers and does for the window (Windows': the base class's)
     def _window_of(self, viewer: int) -> quartz.Window | None:
@@ -949,11 +897,7 @@ class SeeThrough(_windows.SeeThrough):
         if not new and self._wants[side]["shown"]:
             self._want(side, origin=tuple(at), scale=self._scale)
             return
-        if side == "left":
-            takes = tuple(alpha_boxes(bgra))
-        else:  # (the plates of the picture the Tk thread handed with it)
-            want = self._pane_want.get(side)
-            takes = tuple(want[3]) if want is not None and want[1] is bgra else ()
+        takes = layerpointer.pane_takes(self, side, bgra)
         image = self._image_of(bgra)
         self._pane_input[side] = takes
         self._image_serial += 1

@@ -16,7 +16,9 @@ itself.
 * A click on a pane is a press of the first button on it and its release within it, read as they come (`_wait`,
   `_pump`): the server gives the pane every event of a press until its release (an automatic grab), so a
   press let go elsewhere is seen and is no click, and a press that began on the viewer never comes to the pane. The
-  wheel and the other buttons on a pane do nothing.
+  wheel and the other buttons on a pane do nothing. What a press, a release or a move on a pane or on the page does
+  is the code macOS's layer shares (`capture.layerpointer`), X11's events put in its form (`_pane_event`,
+  `_edit_event`: `KINDS`, the buttons by their own numbers, Shift from the event's state).
 * Over the viewer: the windows are raised over the viewer's window when a look finds one of them under it (a window
   manager raises the window the person clicks over every other window, override-redirect ones too) - not over every
   window: a window over the viewer leaves out the patches and the panes it meets (`cover_rects`), as on Windows.
@@ -84,14 +86,18 @@ from ..seethrough import (  # noqa: F401 (the names of the `layer` service that 
     tk_scale,
     wakes_viewer,
 )
+from .. import layerpointer
+from ..layerpointer import MOVE, PRESS, RELEASE
 from ..windows import CaptureError
 from . import desktop, stream, xlib
 from .keys import Repeats, keysym_of, x_modifiers
 from .overlay import NO_KEY, Overlay
 
 TITLE, PANE_TITLE = "TASlation see-through", "TASlation pane"  # (as Windows' windows are titled)
-FIRST_BUTTON = 1  # the pointer's primary button (the pointer's mapping makes it the left one, or the right one)
-SECOND_BUTTON = 3  # its secondary one: while editing, a press of it gives a drag up (Windows' WM_RBUTTONDOWN)
+# X11's events of the pointer in the layer's form (`capture.layerpointer`); their buttons are its numbers already - 1
+# the primary one, as the pointer's mapping makes it the left one or the right one, 3 the secondary one (while editing
+# a press of it gives a drag up: Windows' WM_RBUTTONDOWN)
+KINDS = {xlib.BUTTON_PRESS: PRESS, xlib.BUTTON_RELEASE: RELEASE, xlib.MOTION_NOTIFY: MOVE}
 # The cursor over the page while editing, by what a press there does (`_cursor_name`, Windows' CURSOR_IDS): shapes of
 # the X server's cursor font (X11/cursorfont.h), which a cursor theme shows in its own pictures - XC_hand2 on a box,
 # XC_fleur while one is dragged, the corners' own on a corner, XC_crosshair for a rectangle to draw, XC_xterm on a
@@ -189,23 +195,14 @@ def viewer_dpi(viewer: int) -> int:
     return desktop.screen_dpi() or st.BASE_DPI
 
 
-def _meets(a: st.Box, b: st.Box) -> bool:
-    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
-
-
 def cover_rects(viewer: int, client: st.Box, own: int | frozenset[int] | set[int] = 0,
                 hwnds: list[int] | None = None) -> list[st.Box]:
     """The screen rectangles of the windows over the viewer's window *viewer* that meet its client area *client*
     (`desktop.windows_above`: shown, taking the pointer somewhere; the see-through windows, *own* - one or a set -,
-    never count). Their windows are appended to *hwnds* as well, one for each rectangle, when it is given."""
+    never count). Their windows are appended to *hwnds* as well, one for each rectangle, when it is given
+    (`layerpointer.covers`)."""
     mine = {int(own)} if isinstance(own, int) else {int(h) for h in own}
-    out: list[st.Box] = []
-    for window, rect in desktop.windows_above(viewer, frozenset(mine)):
-        if _meets(rect, client):
-            out.append(rect)
-            if hwnds is not None:
-                hwnds.append(window)
-    return out
+    return layerpointer.covers(desktop.windows_above(viewer, frozenset(mine)), client, hwnds)
 
 
 class SeeThrough(_windows.SeeThrough):
@@ -382,70 +379,23 @@ class SeeThrough(_windows.SeeThrough):
                 self._hot_key(ident)
 
     def _pane_event(self, side: str, kind: int, x: int, y: int, button: int) -> None:
-        """A press or a release of *button* at (*x*, *y*) on the side pane *side*: a press of any button (the wheel
-        too) first makes the viewer the window in front where Windows' rule says so (`_wake_viewer`); a release of
-        the first button pressed on the pane, within the part of it that takes the pointer, is a click
-        (`take_clicks`)."""
-        if kind == xlib.BUTTON_PRESS:
-            self._wake_viewer("pane")
-        if button != FIRST_BUTTON:
-            return
-        if kind == xlib.BUTTON_PRESS:
-            self._pane_pressed[side] = time.monotonic()
-            return
-        pressed = self._pane_pressed.pop(side, None)
-        if pressed is not None and any(b[0] <= x < b[2] and b[1] <= y < b[3] for b in self._pane_input.get(side, ())):
-            self._clicked(side, x, y)
+        """A press or a release (X11's *kind*: `KINDS`) of *button* at (*x*, *y*) on the side pane *side*: a click
+        there, and the viewer first made the window in front at a press (`layerpointer.pane_event`)."""
+        layerpointer.pane_event(self, side, KINDS.get(kind), x, y, button)
 
     def _wake_viewer(self, why: str) -> bool:
         """(the window's thread: a press of the person's on the lettering's window while editing, `_edit_event`, or on
         a side pane, `_pane_event`) The viewer's window made the window in front when Windows' own rule says so
-        (`wakes_viewer`: neither it nor a window of its is in front, nor a window of TASlation's the person types in -
-        a dialog, the region editor, a menu -; the windows in front read with `desktop.front_facts`), before the press
-        does what it does. The window manager is asked as a pager asks, the press not held for its answer
-        (`desktop.give_foreground` without its wait): it decides meanwhile. Counted ("woke"; "woke_failed" where it
-        could not be asked - the viewer minimised or hidden) and noted (Windows' "woke"). Whether it was asked for."""
-        viewer = self._viewer
-        if not viewer:
-            return False
-        try:
-            front = desktop.foreground_window()
-            pid, tops = desktop.front_facts(front) if front else (0, ())
-            own = self.own_windows() | ({self._root} if self._root else set())
-            if not wakes_viewer(front, pid, tops, viewer, os.getpid(), own):
-                return False
-            ok = desktop.give_foreground(viewer, wait=False)
-        except (OSError, CaptureError):
-            ok = False
-        self.counts["woke" if ok else "woke_failed"] += 1
-        self._note("woke", why=why, ok=int(bool(ok)))
-        return True
+        (`layerpointer.wake_viewer`): the window manager is asked as a pager asks, the press not held for its answer
+        (`desktop.give_foreground` without its wait) - it decides meanwhile; "woke_failed" where it could not be asked
+        (the viewer minimised or hidden). Whether it was asked for."""
+        return layerpointer.wake_viewer(self, why, desktop)
 
     def _edit_event(self, kind: int, x: int, y: int, button: int, state: int) -> None:
-        """(the window's thread, `_pump`) A press, a release or a move of the pointer's (*kind*) at (*x*, *y*) in the
-        lettering's window, which takes the pointer while editing (Windows' `_edit_message`; nothing while it does
-        not): the first button's press takes hold of a box or of the empty ground (`_edit_press`; Shift held, *state*,
-        adds to the choice), the moves while it is held follow it (`_edit_move`), its release ends it
-        (`_edit_release`) - each Windows' own -; the second button's press gives a press up, and a region to add
-        too; the middle button, the wheel and the side buttons do nothing (the window takes them: no window gets
-        them). Then the cursor says what a press there does (`_set_cursor`)."""
-        if not self._edit_takes:
-            return
-        point = (int(x), int(y))
-        if kind == xlib.MOTION_NOTIFY:
-            self._edit_move(point)
-        elif kind == xlib.BUTTON_PRESS:
-            woke = self._wake_viewer("press")  # (another program in front: the viewer first)
-            if button == FIRST_BUTTON:
-                self._edit_press(point, bool(state & xlib.SHIFT_MASK), woke)
-            elif button == SECOND_BUTTON:
-                marks = self._marks_live
-                self._edit_cancel("right")
-                if marks is not None and marks.adding:
-                    self._add_given_up(marks)
-        elif kind == xlib.BUTTON_RELEASE and button == FIRST_BUTTON:
-            self._edit_release(point)
-        self._set_cursor()
+        """(the window's thread, `_pump`, `_edit_held`) A press, a release or a move of the pointer's (X11's *kind*:
+        `KINDS`) at (*x*, *y*) in the lettering's window, which takes the pointer while editing: Windows' editing
+        (`layerpointer.edit_event`), Shift held where *state*, the event's, has SHIFT_MASK."""
+        layerpointer.edit_event(self, KINDS.get(kind), x, y, button, bool(state & xlib.SHIFT_MASK))
 
     # ---------------------------------------- what X11 answers and does for the window (Windows': the base class's)
     def _viewer_state(self, viewer: int) -> str:
@@ -559,11 +509,7 @@ class SeeThrough(_windows.SeeThrough):
             pane.move(at)
             return
         pane.show(bgra, at)
-        if side == "left":
-            takes = tuple(alpha_boxes(bgra))
-        else:  # (the plates of the picture the Tk thread handed with it)
-            want = self._pane_want.get(side)
-            takes = tuple(want[3]) if want is not None and want[1] is bgra else ()
+        takes = layerpointer.pane_takes(self, side, bgra)
         pane.take(takes)
         self._pane_input[side] = takes
 
