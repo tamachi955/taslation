@@ -1,0 +1,107 @@
+# The port to Wayland, stage 1 (docs/DEVELOPMENT.md, "Other operating systems: where the port stands"): the
+# program's own Wayland parts (taslation/capture/wayland) in a real compositor's headless session of each job's own on
+# GitHub's Ubuntu machine - GNOME Shell (the see-through layer as an X11 window under XWayland, the window's frames),
+# sway and KWin (the see-through layer as a layer surface) -, started with PipeWire on a session bus of the job's own
+# (dbus-run-session) by tools/wayland_probe.py's helpers. tests/test_wayland_live.py says what is checked: the overlay
+# kind the compositor's globals choose, the outputs, the program's own D-Bus client against a real bus daemon and the
+# portal's ScreenCast as it describes itself (no request is made of it: a request waits for a person), the see-through
+# surface drawn over a full-screen native window, a press let through where it takes none, taken in its box and let
+# through beside it, gone when hidden and drawn again when shown; on GNOME the window's frames read by the program's
+# GStreamer reader from a window stream of Mutter's own private interface - a test-only stand-in for the portal, whose
+# dialog needs a person -, frames while the window draws and none while it is still, the see-through surface not in
+# them, and the share's end ending the reading. The presses are the compositor's own test-only input, into the job's
+# own session alone. Each fact is printed as "wayland-core: <compositor> <topic>: <result>".
+#
+# It runs for a push to a ci/ branch whose head commit's message says "[wayland]" (every job is gated on it, as the
+# Wayland probe's are), and when started by hand. A failed check fails the job. It writes no cache and reads none,
+# uses no secret, and keeps the logs and the pictures of its own headless sessions for seven days. Packages come from
+# Ubuntu's archive alone (apt), each installed on its own so that one missing leaves the others. The tests run on the
+# system's Python with the archive's packages (PyGObject for the stand-in windows and the helpers' bus, NumPy,
+# Pillow, pytest) without the suite's conftest, which needs the program's whole set of packages.
+name: Wayland core
+
+on:
+  push:
+    branches: ['ci/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wayland-core-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONIOENCODING: utf-8
+  PYTHONUTF8: '1'
+
+jobs:
+  core:
+    name: Wayland core (${{ matrix.compositor }})
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[wayland]')
+    runs-on: ubuntu-24.04
+    # (the packages: at most 4 minutes; the tests' session at most 9, `timeout` ending it whatever it does)
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false  # (each compositor's result is wanted whatever the others')
+      matrix:
+        compositor: [gnome, sway, kwin]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: The packages (Ubuntu's archive)
+        timeout-minutes: 4
+        env:
+          COMPOSITOR: ${{ matrix.compositor }}
+        run: |
+          # Common to every job: XWayland, PipeWire and WirePlumber, GStreamer with its PipeWire source and its base
+          # plugins (the program's frame reader loads their libraries itself), the X libraries the X11 port's modules
+          # load, PyGObject with GTK 3 (the stand-in window, the helpers' bus), NumPy, Pillow, PyYAML and pytest, the
+          # portal, the Wayland and X tools.
+          common="xwayland pipewire wireplumber libgstreamer1.0-0 libgstreamer-plugins-base1.0-0
+            gstreamer1.0-plugins-base gstreamer1.0-pipewire libx11-6 libxext6 libxcomposite1 libxrandr2 libxres1
+            libxdamage1 python3-gi python3-gi-cairo gir1.2-gtk-3.0 python3-numpy python3-pil python3-yaml
+            python3-pytest xdg-desktop-portal wayland-utils x11-utils fonts-dejavu-core libgl1-mesa-dri libegl-mesa0
+            libgbm1 dbus"
+          case "$COMPOSITOR" in
+            gnome) own="gnome-shell mutter xdg-desktop-portal-gnome" ;;
+            sway) own="sway grim xdg-desktop-portal-wlr" ;;
+            # (qtwayland5: Qt 5's Wayland platform, without which xdg-desktop-portal-kde does not start)
+            kwin) own="kwin-wayland xdg-desktop-portal-kde qtwayland5" ;;
+          esac
+          sudo apt-get update -q
+          for p in $common $own; do
+            if ! sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends "$p" > /dev/null
+            then
+              echo "::warning::the package $p did not install"
+            fi
+          done
+          dpkg-query -W -f '${Package} ${Version}\n' $common $own 2> /dev/null || true
+
+      - name: The program's Wayland parts in the compositor's session
+        timeout-minutes: 10
+        env:
+          TASLATION_TEST_WAYLAND: ${{ matrix.compositor }}
+        run: |
+          state="$(mktemp -d)"
+          # the system's Python, this file alone, on a session bus of the job's own; `timeout` ends the session at
+          # 540 s whatever it does
+          TASLATION_STATE_DIR="$state" PYTHONPATH="$PWD" timeout --kill-after=20 540 \
+            dbus-run-session -- /usr/bin/python3 -m pytest -q -p no:cacheprovider --noconftest -rA -s --tb=long \
+            tests/test_wayland_live.py
+
+      - name: Keep the logs and the pictures of the job's own session
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: wayland-core-${{ matrix.compositor }}
+          path: ${{ runner.temp }}/wayland-core-${{ matrix.compositor }}
+          retention-days: 7
+          if-no-files-found: warn

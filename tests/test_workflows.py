@@ -86,9 +86,10 @@ def test_only_gpu_checks_prepare_and_port_speeds_bridge_write_caches_each_only_w
     assert "'[speed]'" in speed and "'[caches]'" in speed and "github.event_name == 'push'" in speed
     assert "refs/heads/main" not in speed and "workflow_dispatch" not in speed
     # the workflows a ci/ push starts besides gpu-checks.yml read caches at most, and none needs a marker for that (the
-    # Wayland probe writes none and reads none: tests/test_wayland_probe.py)
+    # Wayland probe and the Wayland core checks write none and read none: tests/test_wayland_probe.py,
+    # tests/test_wayland_live.py)
     for name in ("tests.yml", "linux-core.yml", "macos-core.yml", "install-check.yml", "audit.yml",
-                 "wayland-probe.yml"):
+                 "wayland-probe.yml", "wayland-core.yml"):
         text = (WORKFLOWS / name).read_text("utf-8")
         assert "MAKE_CACHES" not in text and "[caches]" not in text, name
     # the suite on Linux and macOS downloads its models: main's caches are saved on Windows without

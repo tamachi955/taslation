@@ -2564,6 +2564,31 @@ third under way:
    `KWIN_WAYLAND_NO_PERMISSION_CHECKS` for its fake input, its screencast protocol and plasma-shell's panel role. A
    restore token of the ScreenCast portal (the consent kept for the next session) cannot be had without a person and is
    not tried for.
+5. **Wayland, stage 1 in the program (in work).** A viewer that is a native Wayland window, made full screen: the
+   window the person shares through the ScreenCast portal is the viewer, its content box the whole output, and the
+   see-through layer lies over it. The program has exactly two choices of the session and none of a desktop: the
+   session's kind (X11 or Wayland, `osys`) and inside Wayland the see-through layer's kind - a layer surface where the
+   compositor offers `zwlr_layer_shell_v1`, else the X11 port's overlay under XWayland, made to take a new input region
+   by a one-pixel resize (`capture.wayland.shell`). The lettering layer and both panes are always of the same kind.
+   tests/test_no_desktop_names.py holds the rule: no file of the program (every `.py` under `taslation/`,
+   `TASlation.sh`, `install.sh`) names a desktop or a compositor - code, strings, comments and docstrings alike, from
+   a list of their names as written - or names a variable that says the desktop (`XDG_CURRENT_DESKTOP`,
+   `XDG_SESSION_DESKTOP`, `DESKTOP_SESSION` and their like); the documents, the tests, the tools and the workflows may.
+   Its three exceptions are phrases pinned to their files (a secret store's name, a terminal program's command, a
+   sound word). The parts in `taslation/capture/wayland` (docs/ARCHITECTURE.md) speak the Wayland wire format and the
+   session bus's protocol in pure Python, and read the shared window's PipeWire stream through GStreamer's libraries by
+   ctypes, so that the virtual environment needs no new package and no system binding (the system's packages
+   GStreamer, its base plugins and its PipeWire source are what a Wayland session needs besides PipeWire and the
+   portal). They are not yet the seam's services: a Wayland session still gets X11's until the full-screen rule, the
+   layer service over the chosen kind and the following of the turns by frames alone are there.
+   `.github/workflows/wayland-core.yml` ("Wayland core", for a `ci/` push whose head commit says `[wayland]`, or by
+   hand) runs tests/test_wayland_live.py in a headless session of each job's own on GitHub's runner, started by the
+   probe's helpers: GNOME Shell (the overlay under XWayland, and the window's frames - a window stream of Mutter's own
+   private interface stands in for the portal there, test-only, as the portal's dialog needs a person), sway and KWin
+   (the layer surface), with a native GTK window full screen as the viewer: the overlay's kind, the outputs, the bus
+   client against a real bus daemon, the surface drawn, a press let through where it takes none and taken in its box,
+   hidden and shown again; the frames while the window draws and none while it is still, the surface not in them,
+   the share's end. It runs on the system's Python with the archive's packages, without the suite's conftest.
 
 What the probe on GitHub's runners found (`tools/port_probe.py` on the branch `port-probe`, not merged): on Linux
 with X11 (an Xvfb of the job's own) another process's window is found and captured, a borderless always-on-top
