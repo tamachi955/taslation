@@ -69,6 +69,11 @@ around it, a Tk widget's own (``winfo_id``) - answers for the top-level window i
   viewer, a full-screen one too (`dialog_over`: WM_TRANSIENT_FOR the viewer's window): properties of TASlation's own
   window, set before it is shown.
 
+What X11's desktop does as macOS's does - the windows a query names, whose window is in front, the slack between two
+readings of the last input's time, a window's own area cut from its newest frame, whether windows lie over it, the
+log of the foreground - is `capture.shareddesktop`'s, over this module's answers (`front_facts`, `windows_over`,
+`_frame_boxes`, `_askable`, `_own_rect`, `_shown_rect`, `fronted`), each asked of the module at every call.
+
 Nothing here sends a key or a click, or reads anything of a window but its properties, its place, its events and -
 for `capture_window`, the viewer's - its pixels; a window is raised, shown again or moved only by the calls above,
 at TASlation's asking as Windows' do. Where there is no X server to reach the functions answer as Windows' do off
@@ -81,6 +86,7 @@ import logging
 import os
 import select
 import socket
+import sys
 import threading
 import time
 from typing import Any, Callable, NamedTuple, Sequence
@@ -89,9 +95,9 @@ import numpy as np
 from PIL import Image
 
 from ...messages import Message
+from .. import shareddesktop
 from .. import windows as _windows
-from ..windows import (FULL_SCREEN_SLACK, MAX_NOTES, CaptureError, Fronted, Raised, Rect, WindowInfo, covers,
-                       front_owner, rects_overlap)
+from ..windows import FULL_SCREEN_SLACK, MAX_NOTES, CaptureError, Fronted, Raised, Rect, WindowInfo
 from . import ON_X11, stream, xlib
 
 LOG = logging.getLogger(__name__)
@@ -123,12 +129,12 @@ DPI_BOUNDS = (48, 480)  # an Xft.dpi outside these (half and five times 96) is t
 DPI_KEPT_S = 1.0  # `screen_dpi` reads the root's resources again once its last answer is this old
 EVENTS_JOIN_S = 2.0  # how long `WindowEvents.close` waits for its thread to end
 TITLE_PROPERTIES = ("_NET_WM_NAME", "WM_NAME")  # a window's title (`WindowEvents`: a change of either, "renamed")
-# two readings of the server's idle time that place the last input this close (ms) are of the same input: they differ
-# by the round trip alone (`last_input`)
-INPUT_SLACK_MS = 25
 STACK_ABOVE, STACK_BELOW = 0, 1  # _NET_RESTACK_WINDOW's detail (a ConfigureWindow's stack mode: Above, Below)
 NORTH_WEST_GRAVITY = 1  # _NET_MOVERESIZE_WINDOW: x and y are the frame's outer top left corner (ICCCM 4.1.2.3)
 MOVE_RESIZE_ALL = 0xF << 8  # ... x, y, width and height given
+
+# what X11's desktop does as macOS's does, over this module's answers (`capture.shareddesktop`: the names it asks)
+_shared = shareddesktop.Desktop(sys.modules[__name__])
 
 
 def __getattr__(name: str) -> Any:
@@ -440,17 +446,7 @@ def list_windows(include_own: bool = False) -> list[WindowInfo]:
     return found
 
 
-def match_windows(query: str, windows: Sequence[WindowInfo] | None = None) -> list[WindowInfo]:
-    """`capture.windows.match_windows` over *windows*, these windows (`list_windows`) where none are given."""
-    if windows is None and query.strip():
-        windows = list_windows()
-    return _windows.match_windows(query, windows if windows is not None else [])
-
-
-def find_window(query: str, windows: Sequence[WindowInfo] | None = None) -> WindowInfo | None:
-    """The one window *query* names (`match_windows`); None when none does, and when several do."""
-    found = match_windows(query, windows)
-    return found[0] if len(found) == 1 else None
+match_windows, find_window = _shared.match_windows, _shared.find_window  # (over `list_windows`)
 
 
 def window_exists(hwnd: int) -> bool:
@@ -556,87 +552,33 @@ def client_rect_on_screen(hwnd: int) -> tuple[int, int, int, int]:
 
 
 # ------------------------------------------------------------------ the pixels
-def _bounds(c: xlib.Connection, hwnd: int) -> tuple[Rect, tuple[int, int, int, int]] | None:
+def _frame_boxes(hwnd: int) -> tuple[Rect, tuple[int, int, int, int]] | None:
     """What a frame of the window *hwnd* shows (`stream`: all of its pixmap, its border included) as a rectangle on
-    the screen, and its own area there without a drawn shadow (`_own_box`: x, y, width, height); None for no
-    window."""
-    at = c.on_root(hwnd)
-    geometry = c.geometry(hwnd) if at is not None else None
-    if at is None or geometry is None:
-        return None
-    _x, _y, width, height, border, _depth = geometry
-    bounds = (at[0] - border, at[1] - border, at[0] + width + border, at[1] + height + border)
-    return bounds, without_extents((at[0], at[1], width, height), _extents(c, hwnd))
-
-
-def _size(bounds: Rect) -> tuple[int, int]:
-    return bounds[2] - bounds[0], bounds[3] - bounds[1]
-
-
-def _streamed(c: xlib.Connection, hwnd: int) -> Image.Image | None:
-    """The window's own area from its newest frame (`stream`), as Windows' `_compositor_frame` has it: a frame of
-    another size than the window's has one taken anew (`stream.restart`, once for every size, and once more for a
-    size it had before once a frame fitted another: `stream.fitted`). None: no frame to be had. Called without the
-    lock: the stream's thread takes it to make the frame waited for."""
-    frame = stream.latest(hwnd)
-    if frame is None:
+    the screen, and its own area there without a drawn shadow (`_own_box`: x, y, width, height) - where its frames are
+    cut (`shareddesktop.Desktop.streamed`), asked on the shared connection and its lock let go again (the stream's
+    thread takes it to make a frame waited for); None for no window, or no X."""
+    c = _reachable()
+    if c is None or not hwnd:
         return None
     with c.use():
-        placed = _bounds(c, hwnd)
-    if placed is None:
-        return None
-    box = stream.crop_box(frame.size, *placed)
-    if box is None and stream.restart(hwnd, _size(placed[0])):
-        frame = stream.latest(hwnd)
-        with c.use():
-            placed = _bounds(c, hwnd)
-        if frame is None or placed is None:
+        at = c.on_root(hwnd)
+        geometry = c.geometry(hwnd) if at is not None else None
+        if at is None or geometry is None:
             return None
-        box = stream.crop_box(frame.size, *placed)
-    if box is None:
-        return None
-    stream.fitted(hwnd, _size(placed[0]))
-    global _last_frame
-    _last_frame = (int(hwnd), frame)
-    return frame.image(box)
+        _x, _y, width, height, border, _depth = geometry
+        bounds = (at[0] - border, at[1] - border, at[0] + width + border, at[1] + height + border)
+        return bounds, without_extents((at[0], at[1], width, height), _extents(c, hwnd))
+
+
+def _askable(hwnd: int) -> bool:
+    """Whether the window *hwnd* can be asked about at all (`fresh_frame`): an X server reached, and a window's
+    number."""
+    return _reachable() is not None and bool(hwnd)
 
 
 _last_frame: tuple[int, Any] | None = None  # (the window and the frame the last capture of it was cut from)
-
-
-def captured_frame(hwnd: int) -> Any:
-    """The frame (`stream.Frame`) the last capture of the window *hwnd* (`capture_window`) was cut from; None when that
-    capture was not the stream's or was of another window."""
-    last = _last_frame
-    return last[1] if last is not None and last[0] == int(hwnd) else None
-
-
-def frame_image(hwnd: int, frame: Any) -> Image.Image | None:
-    """The own area of the window *hwnd* in *frame*, a frame held by reference (`stream.secure`), as an RGB image -
-    what `capture_window` would have given while it was the newest -; None when it is not of the window's size now
-    (resized since), or the window is gone. Nothing is captured, started or waited for."""
-    c = _reachable()
-    if c is None or frame is None or not hwnd:
-        return None
-    with c.use():
-        placed = _bounds(c, hwnd)
-    box = stream.crop_box(frame.size, *placed) if placed is not None else None
-    return frame.image(box) if box is not None else None
-
-
-def fresh_frame(hwnd: int, seq: int) -> bool:
-    """Whether the stream holds a frame of the window *hwnd* newer than frame *seq* and of the window's present size:
-    the window drew it since. Nothing is waited for; a session is started when there is none (it has no frame yet, so
-    False)."""
-    c = _reachable()
-    if c is None or not hwnd:
-        return False
-    frame = stream.latest(hwnd, 0.0)
-    if frame is None or frame.seq <= seq:
-        return False
-    with c.use():
-        placed = _bounds(c, hwnd)
-    return placed is not None and stream.crop_box(frame.size, placed[0]) is not None
+# (the newest frame cut to the window's own area, as Windows' have them)
+captured_frame, frame_image, fresh_frame = _shared.captured_frame, _shared.frame_image, _shared.fresh_frame
 
 
 def capture_window(hwnd: int, client_only: bool = True, allow_screen_fallback: bool = True) -> Image.Image:
@@ -656,7 +598,7 @@ def capture_window(hwnd: int, client_only: bool = True, allow_screen_fallback: b
         if attrs.map_state != xlib.IS_VIEWABLE:
             raise CaptureError(Message("viewer.no_area"))
     if client_only:
-        drawn = _streamed(c, hwnd)
+        drawn = _shared.streamed(hwnd)
         if drawn is not None:
             return drawn
     with c.use():
@@ -675,7 +617,7 @@ def capture_window(hwnd: int, client_only: bool = True, allow_screen_fallback: b
         target_attrs = attrs if target == hwnd else c.attributes(target)
         masks = c.masks(target_attrs) if target_attrs is not None else xlib.TRUE_COLOUR_MASKS
         pixels = _own_pixels(c, target, box, masks)
-        if pixels is None and not _covered(c, hwnd, opaque=False):
+        if pixels is None and not behind_others(hwnd):  # (on the same connection: its lock taken again, held on)
             pixels = c.image(target, (box[0] - border, box[1] - border, box[2], box[3]), masks)
     if pixels is None:
         raise CaptureError(Message("viewer.window_api_failed", call="XGetImage", hwnd=int(hwnd)))
@@ -838,15 +780,7 @@ def front_facts(hwnd: int) -> tuple[int, tuple[int, ...]]:
         return pid, (int(hwnd), client, _owner_root(c, client) if client else 0)
 
 
-def foreground_owner(hwnd: int, viewer: int, own_pid: int | None = None) -> str:
-    """`front_owner` of the window *hwnd* (the one in front) for the viewer's window *viewer*: its
-    process, and itself, its program's window and the window that one is a dialog of (`front_facts`)."""
-    if not hwnd:
-        return "other"
-    pid, tops = front_facts(hwnd)
-    if not tops:
-        return "other"
-    return front_owner(pid, tops, os.getpid() if own_pid is None else own_pid, int(viewer or 0))
+foreground_owner = _shared.foreground_owner  # (by `front_facts`)
 
 
 def fronted(hwnd: int, own_pid: int | None = None) -> Fronted:
@@ -905,20 +839,15 @@ _last_input = [0]  # `last_input`'s last answer
 def last_input() -> int:
     """When the last input came (a key, a button, the wheel, the pointer moved: any device's), in ms of this process's
     monotonic clock - from the X server's idle time (`xlib.Connection.idle_ms`, SYNC's IDLETIME) -, only to tell that
-    some came, as Windows' ticks; 0 where it cannot be read. A reading within INPUT_SLACK_MS of the last answer gives
-    that answer again: two readings of the same input differ by their round trips."""
+    some came, as Windows' ticks; 0 where it cannot be read. A reading within `shareddesktop.INPUT_SLACK_MS` of the
+    last answer gives that answer again: two readings of the same input differ by their round trips
+    (`shareddesktop.last_input_at`)."""
     c = _reachable()
     if c is None:
         return 0
     with c.use():
         idle = c.idle_ms()
-    if idle is None:
-        return 0
-    at = max(1, int(time.monotonic() * 1000) - idle)
-    if abs(at - _last_input[0]) <= INPUT_SLACK_MS:
-        return _last_input[0]
-    _last_input[0] = at
-    return at
+    return shareddesktop.last_input_at(idle, time.monotonic(), _last_input)
 
 
 # ------------------------------------------------------------------ the viewer's window raised, shown again, moved
@@ -1435,66 +1364,20 @@ class WindowEvents:
             self._wake_r = self._wake_w = -1
 
 
-class ForegroundNotes:
-    """Windows' `capture.windows.ForegroundNotes` on X11, for the see-through mode's log of the foreground
-    (`ui.seethrough.foreground_tick`): every change of the window in front, as the X server tells it - a
-    `WindowEvents` of the notes' own (its connection and its thread; no window watched), each window that came to the
-    front noted as it comes (`fronted`: its process, its program's window, the one it is a dialog of, and - for a
-    window of this process only - its class), at most MAX_NOTES kept until `take`n. No title, no text of a window is
-    read. Where the X server's events cannot be had the notes are there all the same, with none coming (`hooked`
-    False): `now` is all they give, as on Windows without its hook."""
-
-    def __init__(self, events: WindowEvents | None = None) -> None:
-        self.notes: list[Fronted] = []
-        self._me = os.getpid()
-        self._lock = threading.Lock()
-        self._events = events
+class ForegroundNotes(shareddesktop.ForegroundNotes):
+    """Windows' `capture.windows.ForegroundNotes` on X11 (`shareddesktop.ForegroundNotes`, as macOS's): every change
+    of the window in front as the X server tells it - a `WindowEvents` of the notes' own, its connection and its thread
+    -, each window noted as `fronted` gives it: its process, its program's window, the one it is a dialog of, and - for
+    a window of this process only - its class."""
 
     @classmethod
     def start(cls) -> "ForegroundNotes | None":
         """The notes, their events started; None off X11."""
-        if not ON_X11:
-            return None
-        notes = cls()
-        events = WindowEvents.start()
-        if events is not None:
-            events.on_front = notes._note
-            notes._events = events
-        return notes
+        return cls._started(WindowEvents.start) if ON_X11 else None
 
-    @property
-    def hooked(self) -> bool:
-        return self._events is not None and self._events.active
-
-    def take(self) -> list[Fronted]:
-        """The windows that came to the front since the last call, oldest first."""
-        if self._events is not None:
-            self._events.take()  # (its own notes of the same changes: not wanted here)
-        with self._lock:
-            notes, self.notes = self.notes, []
-        return notes
-
-    def now(self) -> Fronted:
-        """The window in front now, as a note (the log looks at it on each of its ticks as well)."""
-        return fronted(foreground_window(), self._me)
-
-    def close(self) -> None:
-        """No note comes in after this: the events' thread ended, their connection closed."""
-        events, self._events = self._events, None
-        if events is not None:
-            events.close()
-
-    def _note(self, hwnd: int) -> None:
-        """(the events' thread) The window that came to the front, noted - none for no window in front (the window
-        manager says so for a moment as the focus goes from one window to the next; Windows' hook tells of a window
-        only)."""
-        if not hwnd:
-            return
-        note = fronted(hwnd, self._me)
-        with self._lock:
-            self.notes.append(note)
-            if len(self.notes) > MAX_NOTES:  # (not taken for long: the oldest go)
-                del self.notes[: len(self.notes) - MAX_NOTES]
+    @staticmethod
+    def _desktop() -> Any:
+        return sys.modules[__name__]
 
 
 # ------------------------------------------------------------------ where a press sizes a window
@@ -1587,18 +1470,6 @@ def _above(c: xlib.Connection, hwnd: int, opaque: bool, own: frozenset[int] = fr
     return found
 
 
-def _over(c: xlib.Connection, hwnd: int, opaque: bool) -> list[Rect]:
-    return [rect for _window, rect in _above(c, hwnd, opaque)]
-
-
-def _covered(c: xlib.Connection, hwnd: int, opaque: bool) -> bool:
-    box = _own_box(c, hwnd)
-    if box is None:
-        return False
-    viewer = (box[0], box[1], box[0] + box[2], box[1] + box[3])
-    return any(rects_overlap(viewer, r) for r in _over(c, hwnd, opaque))
-
-
 def windows_over(hwnd: int, opaque: bool = False) -> list[Rect]:
     """The rectangles of the windows above the top-level window of *hwnd* that a copy of the screen would show (see
     the module: the order), the nearest first; with *opaque* only those that hide what lies under them. [] for a
@@ -1607,47 +1478,40 @@ def windows_over(hwnd: int, opaque: bool = False) -> list[Rect]:
     if c is None or not hwnd:
         return []
     with c.use():
-        return _over(c, hwnd, opaque)
+        return [rect for _window, rect in _above(c, hwnd, opaque)]
 
 
-def behind_others(hwnd: int) -> bool:
-    """Whether another window on the screen lies over the area of the window *hwnd* (`windows_over`): a copy of the
-    screen there would show that window. False for a window that is gone, or no X."""
+def _own_rect(hwnd: int) -> Rect | None:
+    """The window's own area on the screen (`_own_box`) as a rectangle, for `behind_others`; None for no window, or
+    no X."""
     c = _reachable()
     if c is None or not hwnd:
-        return False
+        return None
     with c.use():
-        return _covered(c, hwnd, opaque=False)
+        box = _own_box(c, hwnd)
+    return None if box is None else (box[0], box[1], box[0] + box[2], box[1] + box[3])
 
 
-def covered_by_opaque(hwnd: int) -> bool:
-    """Whether a window that hides what lies under it lies over any of the area of *hwnd* (`windows_over` with
-    *opaque*). False for a window that is gone, or no X."""
+def _shown_rect(hwnd: int) -> Rect | None:
+    """The part of the window's own area that lies on the screen, for `fully_covered`; None for a window that is
+    gone, minimised or hidden, has no area, or lies off the screen, or no X."""
     c = _reachable()
     if c is None or not hwnd:
-        return False
-    with c.use():
-        return _covered(c, hwnd, opaque=True)
-
-
-def fully_covered(hwnd: int, opaque: bool = False) -> bool:
-    """Whether the windows above *hwnd* (`windows_over`) hide every pixel of its area that lies on the screen. False
-    for a window that is gone, minimised or hidden, or no X."""
-    c = _reachable()
-    if c is None or not hwnd:
-        return False
+        return None
     with c.use():
         client = _client(c, hwnd)
         if not _viewable(c, hwnd) or not client or _minimised(c, client):
-            return False
+            return None
         box = _own_box(c, hwnd)
         if box is None or box[2] <= 0 or box[3] <= 0:
-            return False
+            return None
         screen_w, screen_h = c.screen_size()
-        seen = intersection((box[0], box[1], box[0] + box[2], box[1] + box[3]), (0, 0, screen_w, screen_h))
-        if seen is None:
-            return False
-        return covers(_over(c, hwnd, opaque), seen)
+        return intersection((box[0], box[1], box[0] + box[2], box[1] + box[3]), (0, 0, screen_w, screen_h))
+
+
+# (the windows over the window's own area, from `windows_over`, `_own_rect` and `_shown_rect`)
+behind_others, covered_by_opaque, fully_covered = (_shared.behind_others, _shared.covered_by_opaque,
+                                                   _shared.fully_covered)
 
 
 # ------------------------------------------------------------------ for the see-through layer (`capture.x11.layer`)
@@ -1670,11 +1534,7 @@ def viewer_state(hwnd: int) -> str:
 def viewer_boxes(hwnd: int) -> tuple[tuple[int, int, int, int], Rect] | None:
     """(the window's own area as its frames show it: x, y, width, height on the screen; the rectangle on the screen
     its frames hold, `stream.crop_box`'s bounds) of the window *hwnd*; None for no window, or no X."""
-    c = _reachable()
-    if c is None or not hwnd:
-        return None
-    with c.use():
-        placed = _bounds(c, hwnd)
+    placed = _frame_boxes(hwnd)
     return (placed[1], placed[0]) if placed is not None else None
 
 

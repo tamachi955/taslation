@@ -53,6 +53,12 @@ its own widgets (``winfo_id``) are none of them: a function given one answers as
   opacity is full.
 * The time of the last input (`last_input`): CoreGraphics' seconds since any input of the session.
 
+What macOS's desktop does as X11's does - the windows a query names, whose window is in front, the slack between two
+readings of the last input's time, a window's area cut from its newest frame, whether windows lie over it, the log of
+the foreground (`capture.macos.events`) - is `capture.shareddesktop`'s, over this module's answers (`front_facts`,
+`windows_over`, `_frame_boxes`, `_askable`, `_own_rect`, `_shown_rect`, `fronted`), each asked of the module at every
+call; the points and pixels stay this module's own.
+
 Nothing here sends a key or a click, shows or raises a window but the viewer's (`give_foreground`,
 `unminimise_window`), moves one, or reads anything
 of a window but its place, its state, its title and - for `capture_window`, the viewer's - its pixels; no permission is
@@ -65,6 +71,7 @@ from __future__ import annotations
 import ctypes
 import logging
 import os
+import sys
 import time
 from typing import Any, Sequence
 
@@ -73,8 +80,9 @@ from PIL import Image
 
 from ...messages import Message
 from ...osys import macos as mac
+from .. import shareddesktop
 from .. import windows as _windows
-from ..windows import FULL_SCREEN_SLACK, CaptureError, Fronted, Rect, WindowInfo, covers, front_owner, rects_overlap
+from ..windows import FULL_SCREEN_SLACK, CaptureError, Fronted, Rect, WindowInfo
 from . import quartz, stream
 from .events import ForegroundNotes, WindowEvents  # noqa: F401 - (the window events, polled: `capture.macos.events`)
 from .quartz import best_index, intersection, rect_of  # noqa: F401 - (the places' arithmetic, the same for the stream)
@@ -102,11 +110,10 @@ ACTIVATE_OPTIONS = (1 << 0) | (1 << 1)
 # utility panels' (kCGNormalWindowLevel 0 ... kCGUtilityWindowLevel 19); the Dock's is 20, the menu bar's 24
 OVER_LAYERS = range(0, 20)
 SCREEN_RECORDING = "Screen Recording"  # the permission as System Settings names it (Privacy & Security)
-# two readings of the time since the last input that place it this close (ms) are of the same input: they differ by the
-# time between the readings' clocks (`last_input`)
-INPUT_SLACK_MS = 25
 
 _said_withheld = [False]  # (the log said once that the titles are withheld)
+# what macOS's desktop does as X11's does, over this module's answers (`capture.shareddesktop`: the names it asks)
+_shared = shareddesktop.Desktop(sys.modules[__name__])
 
 
 def __getattr__(name: str) -> Any:
@@ -210,17 +217,7 @@ def list_windows(include_own: bool = False) -> list[WindowInfo]:
     return out
 
 
-def match_windows(query: str, windows: Sequence[WindowInfo] | None = None) -> list[WindowInfo]:
-    """`capture.windows.match_windows` over *windows*, these windows (`list_windows`) where none are given."""
-    if windows is None and query.strip():
-        windows = list_windows()
-    return _windows.match_windows(query, windows if windows is not None else [])
-
-
-def find_window(query: str, windows: Sequence[WindowInfo] | None = None) -> WindowInfo | None:
-    """The one window *query* names (`match_windows`); None when none does, and when several do."""
-    found = match_windows(query, windows)
-    return found[0] if len(found) == 1 else None
+match_windows, find_window = _shared.match_windows, _shared.find_window  # (over `list_windows`)
 
 
 def window_exists(hwnd: int) -> bool:
@@ -324,65 +321,22 @@ def _picture_size(w: quartz.Window) -> tuple[int, int]:
     return quartz.pixels_of(w.bounds[2:], display.scale if display is not None else 1.0)
 
 
-def _streamed(hwnd: int) -> Image.Image | None:
-    """The window's whole area from its newest frame (`stream`), as Windows' `_compositor_frame` has it: a frame of
-    another size than the window's pictures have now has one asked anew (`stream.restart`, once for every size, and once
-    more for a size it had before once a frame fitted another: `stream.fitted`). None: no frame to be had."""
-    frame = stream.latest(hwnd)
-    if frame is None:
-        return None
+def _frame_boxes(hwnd: int) -> tuple[Rect, None] | None:
+    """Where a frame of the window *hwnd* is cut (`shareddesktop.Desktop.streamed`): all of a picture of the window
+    as it is now, (0, 0) to its size in pixels (`_picture_size`) - the window's own area is all of it (None); None for
+    a window that is gone."""
     w = _window(hwnd)
-    if w is None:
-        return None
-    size = _picture_size(w)
-    box = stream.crop_box(frame.size, (0, 0, *size))
-    if box is None and stream.restart(hwnd, size):
-        frame = stream.latest(hwnd)
-        w = _window(hwnd)
-        if frame is None or w is None:
-            return None
-        size = _picture_size(w)
-        box = stream.crop_box(frame.size, (0, 0, *size))
-    if box is None:
-        return None
-    stream.fitted(hwnd, size)
-    global _last_frame
-    _last_frame = (int(hwnd), frame)
-    return frame.image(box)
+    return None if w is None else ((0, 0, *_picture_size(w)), None)
+
+
+def _askable(hwnd: int) -> bool:
+    """Whether the window *hwnd* can be asked about at all (`fresh_frame`): one the window server knows."""
+    return _window(hwnd) is not None
 
 
 _last_frame: tuple[int, Any] | None = None  # (the window and the frame the last capture of it was cut from)
-
-
-def captured_frame(hwnd: int) -> Any:
-    """The frame (`stream.Frame`) the last capture of the window *hwnd* (`capture_window`) was cut from; None when that
-    capture was not the stream's or was of another window."""
-    last = _last_frame
-    return last[1] if last is not None and last[0] == int(hwnd) else None
-
-
-def frame_image(hwnd: int, frame: Any) -> Image.Image | None:
-    """The window *hwnd* in *frame*, a frame held by reference (`stream.secure`), as an RGB image - what
-    `capture_window` would have given while it was the newest -; None when it is not of the size the window's pictures
-    have now (resized since), or the window is gone. Nothing is captured, started or waited for."""
-    w = _window(hwnd) if frame is not None else None
-    if w is None:
-        return None
-    box = stream.crop_box(frame.size, (0, 0, *_picture_size(w)))
-    return frame.image(box) if box is not None else None
-
-
-def fresh_frame(hwnd: int, seq: int) -> bool:
-    """Whether the stream holds a frame of the window *hwnd* newer than frame *seq* and of the window's present size:
-    the window drew it since. Nothing is waited for; a session is started when there is none (it has no frame yet, so
-    False)."""
-    if _window(hwnd) is None:
-        return False
-    frame = stream.latest(hwnd, 0.0)
-    if frame is None or frame.seq <= seq:
-        return False
-    w = _window(hwnd)
-    return w is not None and stream.crop_box(frame.size, (0, 0, *_picture_size(w))) is not None
+# (the newest frame cut to the size the window's pictures have now, as Windows' have them)
+captured_frame, frame_image, fresh_frame = _shared.captured_frame, _shared.frame_image, _shared.fresh_frame
 
 
 def _may_read(w: quartz.Window) -> bool:
@@ -411,7 +365,7 @@ def capture_window(hwnd: int, client_only: bool = True, allow_screen_fallback: b
         _withheld_said()
         raise CaptureError(Message("viewer.api_failed",
                                    call=f"CGPreflightScreenCaptureAccess (no {SCREEN_RECORDING} permission)"))
-    drawn = _streamed(hwnd)
+    drawn = _shared.streamed(hwnd)
     if drawn is not None:
         return drawn
     pixels = quartz.window_image(int(hwnd))
@@ -489,14 +443,7 @@ def front_facts(hwnd: int) -> tuple[int, tuple[int, ...]]:
     return (w.pid, (w.number,)) if w is not None else (0, ())
 
 
-def foreground_owner(hwnd: int, viewer: int, own_pid: int | None = None) -> str:
-    """`front_owner` of the window *hwnd* (the one in front) for the viewer's window *viewer* (`front_facts`)."""
-    if not hwnd:
-        return "other"
-    pid, tops = front_facts(hwnd)
-    if not tops:
-        return "other"
-    return front_owner(pid, tops, os.getpid() if own_pid is None else own_pid, int(viewer or 0))
+foreground_owner = _shared.foreground_owner  # (by `front_facts`)
 
 
 def _activate(pid: int) -> bool:
@@ -580,20 +527,17 @@ _last_input = [0]  # `last_input`'s last answer
 def last_input() -> int:
     """When the last input came (a key, a button, the wheel, a move of the pointer: any), in ms of this process's
     monotonic clock - from CoreGraphics' seconds since it came -, only to tell that some came, as Windows' ticks; 0
-    where it cannot be read. A reading within INPUT_SLACK_MS of the last answer gives that answer again."""
+    where it cannot be read. A reading within `shareddesktop.INPUT_SLACK_MS` of the last answer gives that answer again
+    (`shareddesktop.last_input_at`)."""
     idle = quartz.idle_seconds()
-    if idle is None:
-        return 0
-    at = max(1, int(time.monotonic() * 1000) - int(idle * 1000))
-    if abs(at - _last_input[0]) <= INPUT_SLACK_MS:
-        return _last_input[0]
-    _last_input[0] = at
-    return at
+    return shareddesktop.last_input_at(None if idle is None else int(idle * 1000), time.monotonic(), _last_input)
 
 
 # ------------------------------------------------------------------ the order of the windows
-def _over(hwnd: int, opaque: bool) -> list[Rect]:
-    """The rectangles of the windows over the window *hwnd* (see the module: the order), the nearest first."""
+def windows_over(hwnd: int, opaque: bool = False) -> list[Rect]:
+    """The rectangles of the windows above the window *hwnd* that a copy of the screen would show (see the module: the
+    order), the nearest first; with *opaque* only those that hide what lies under them. [] for a window that is gone or
+    not on the screen, or no window server."""
     w = _window(hwnd)
     if w is None or not w.onscreen:
         return []
@@ -601,40 +545,24 @@ def _over(hwnd: int, opaque: bool) -> list[Rect]:
     return [rect_of(o.bounds) for o in reversed(above) if o.number != w.number and counts_over(o, opaque)]
 
 
-def windows_over(hwnd: int, opaque: bool = False) -> list[Rect]:
-    """The rectangles of the windows above the window *hwnd* that a copy of the screen would show (see the module: the
-    order), the nearest first; with *opaque* only those that hide what lies under them. [] for a window that is gone or
-    not on the screen, or no window server."""
-    return _over(hwnd, opaque)
-
-
-def _covered(hwnd: int, opaque: bool) -> bool:
+def _own_rect(hwnd: int) -> Rect | None:
+    """The window's own area (all of it, see the module) as a rectangle in points, for `behind_others`; None for a
+    window that is gone."""
     w = _window(hwnd)
-    if w is None:
-        return False
-    rect = rect_of(w.bounds)
-    return any(rects_overlap(rect, r) for r in _over(hwnd, opaque))
+    return rect_of(w.bounds) if w is not None else None
 
 
-def behind_others(hwnd: int) -> bool:
-    """Whether another window lies over the area of the window *hwnd* (`windows_over`)."""
-    return _covered(hwnd, opaque=False)
-
-
-def covered_by_opaque(hwnd: int) -> bool:
-    """Whether a window that hides what lies under it lies over any of the area of *hwnd*."""
-    return _covered(hwnd, opaque=True)
-
-
-def fully_covered(hwnd: int, opaque: bool = False) -> bool:
-    """Whether the windows above *hwnd* (`windows_over`) hide every point of its area that lies on its display. False
-    for a window that is gone or not on the screen, or no window server."""
+def _shown_rect(hwnd: int) -> Rect | None:
+    """The part of the window's area that lies on its display (all of it where no display is told), for
+    `fully_covered`; None for a window that is gone or not on the screen, or lies off its display."""
     w = _window(hwnd)
     if w is None or not w.onscreen:
-        return False
+        return None
     display = _display_of(w)
     rect = rect_of(w.bounds)
-    seen = intersection(rect, rect_of(display.rect)) if display is not None else rect
-    if seen is None:
-        return False
-    return covers(_over(hwnd, opaque), seen)
+    return intersection(rect, rect_of(display.rect)) if display is not None else rect
+
+
+# (the windows over the window's area, from `windows_over`, `_own_rect` and `_shown_rect`)
+behind_others, covered_by_opaque, fully_covered = (_shared.behind_others, _shared.covered_by_opaque,
+                                                   _shared.fully_covered)

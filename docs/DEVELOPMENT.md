@@ -2931,7 +2931,8 @@ is said in one line in the window's language (`cli.WINDOW_PART_NEEDS_AQUA`, `WIN
 after the other; the words in every language of the window, taslation/locales/features/macos_session.py); doctor's
 "Capture:" line names the same. `capture.WINDOW_PART` is true on macOS, so the window asks there what it asks where the
 system does what Windows does (the windows listed, the viewer named with --window chosen and watched for: `ui.viewers`).
-The window events (`capture.macos.events`, the `desktop` service's `WindowEvents` and `ForegroundNotes` there): a thread
+The window events (`capture.macos.events`, the `desktop` service's `WindowEvents` and `ForegroundNotes` there - the
+foreground's notes `capture.shareddesktop.ForegroundNotes` over a `WindowEvents` of their own, as X11's): a thread
 looks at the window server - the window in front, and the watched window's title, bounds and whether it is on the
 screen - and notes what changed as Windows' and X11's do ("front", "renamed", "moved" with `on_moved`, "closed"; a
 window server that does not answer is no change, never a closing). It is WOKEN BY THE PROGRAMS' NOTES: an AXObserver of
@@ -3339,8 +3340,11 @@ the stand-in of user32 in two dialogs' tests (taken only where there is one), we
 (`PROVIDES`) in place of Windows' on Linux and the BSDs - the window events among them ("The window events on X11"
 below); what X11 has no counterpart for - the viewer kept directly under TASlation's window, the covered viewer's
 probe, the put-back of a window a Windows version up to 1.0.1 enlarged (`restore_window`) - is still Windows'
-module's there, which does nothing off Windows (the module's docstring says why each). A window's number is an X
-window id, and the windows of the
+module's there, which does nothing off Windows (the module's docstring says why each). What it does as macOS's
+desktop does - the windows a query names, whose window is in front, the slack of the last input's time, the newest
+frame cut to the window, the windows over it, the foreground's notes - is `capture.shareddesktop`'s, over the
+module's own answers asked by name at every call (`Desktop`: what a test stands in on the module is what it asks);
+the units stay the system's. A window's number is an X window id, and the windows of the
 list are the window manager's clients (`_NET_CLIENT_LIST_STACKING`): a program's top-level window, the one with
 WM_STATE - for a Tk window its wrapper, which `wm frame` names only where no window manager put a frame around it. A
 function given the frame or a widget's window answers for the program's window where Windows answers for the
@@ -3508,12 +3512,14 @@ the connection's own selection on it: the window and its program are left as the
 followed by events as on Windows (follow = "events": no poll while it is in front), and the following of the turns by
 the keys begins there (`ui.turnfollow`, with `capture.x11.keys`); where no X server answers, `start` gives None and
 the viewer is polled. The foreground's notes for the see-through mode's log (`desktop.ForegroundNotes`, the seam's
-`ForegroundNotes` there) are a `WindowEvents` of their own, no window watched, whose `on_front` notes each window that
+`ForegroundNotes` there: `capture.shareddesktop.ForegroundNotes`, as macOS's) are a `WindowEvents` of their own,
+no window watched, whose `on_front` notes each window that
 came to the front as `fronted` gives it (its process and windows; the class of TASlation's own alone) on the events'
 thread, at most MAX_NOTES until taken; no window in front is no note. The time of the last input (`last_input`, by
 which a wheel over the viewer while TASlation's own window is in front asks for a look) is the X server's idle time,
 SYNC's IDLETIME system counter (libXext, which the X server has had since 1.6, Xvfb too): the time of this process's
-clock it gives, the same while no input comes (`INPUT_SLACK_MS` absorbs the readings' round trips); 0 without SYNC.
+clock it gives, the same while no input comes (`shareddesktop.INPUT_SLACK_MS` absorbs the readings' round trips); 0
+without SYNC.
 
 **The viewer's window raised, shown again and moved on X11** (`desktop.raise_window`, `lower_window`,
 `unminimise_window`, `move_window`). Each is asked of the window manager as a pager asks (source 2, a request the
