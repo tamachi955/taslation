@@ -3520,10 +3520,10 @@ for tokens a second above 1.00 is faster). What each job measures:
 (gpu-checks.yml's job "Prepare") are saved on Windows without `enableCrossOsArchive`: GitHub keeps them as Windows'
 alone, and Linux and macOS cannot restore them. The job "Bridge" restores them on Windows and saves the very same
 files again as cross-system caches (`xos-` before the keys, `enableCrossOsArchive`, the same paths), which the Linux
-and macOS jobs restore - made only where the commit message also holds `[caches]` (or on main), some 2.9 GB in the
-branch's scope. Without them the Linux and macOS jobs do not run and the side-by-side table says why. The pinned CPU
-build of each system's translation program is downloaded (Windows' comes from main's cache where it is there); the
-CUDA builds never.
+and macOS jobs restore - made only by a push whose commit message holds `[caches]` as well as `[speed]` (never by a
+run started by hand), some 2.9 GB in the branch's scope each time. Without them the Linux and macOS jobs do not run
+and the side-by-side table says why. The pinned CPU build of each system's translation program is downloaded
+(Windows' comes from main's cache where it is there); the CUDA builds never.
 
 What the figures can say: the runners are not alike (the facts' rows name them: Windows' and Linux's x64 virtual
 machines, macOS's an Apple M1 with 3 virtual processors and a paravirtual GPU on 2026-12-08), so a ratio is the
