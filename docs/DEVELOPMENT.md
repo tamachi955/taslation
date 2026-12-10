@@ -134,6 +134,22 @@ the file lists what differs. A title's context never reaches another title; what
 run of the whole is that a line asked for before in another title is drawn anew there, and that each part's server
 starts without the caches of the titles before it.
 
+`python tools/layer_bench.py --work DIR all` measures what the erase layer and the added-lettering layer of the open
+translation file (the mangamod draft in `docs/research`, sections 5 and 8c) keep of a page when the reader shows
+another master of it: the regions on the page's ground the pipeline reads on the sample pages, erased as the program
+erases them (LaMa on the processor), each sorted by the ground round its erase mask (flat white, flat black, line art
+crossing, screentone, gradient, busy drawing), laid on masters made from the same page (scaled by 0.5 to 2, JPEG 60
+and 90, gamma 0.95 and 1.05, half a pixel and 0.3 % of the page box off) as a raster patch (with a feathered edge,
+with and without a gain the reader fits, and erased again on a hole grown by 3 px into the ground, short of the
+drawing), a screentone by its parameters (the dot lattice fitted round the mask, its phase as stored or fitted again
+by the reader) and vector outlines (the lines in the erase and the original lettering as fitted Bezier curves; the
+layer clipped to the tight mask and to the grown hole), with real lettering masks also planted on squares of
+screentone, gradient and flat black the pages hold (the sample's bubbles seldom lie there), against the reader's own
+erase of its master and the page's own texture round the mask; and the bytes of each. It runs on the processor alone
+(it hides the GPU itself), in steps cached in `--work` (about an hour and a half in all), which must lie outside the
+repository like `--report` and `--sheets`: the caches, the contact sheets and the report hold crops and numbers of the
+sample pages. The tool's docstring lists the steps and every measure.
+
 ## Whether a frame shows a page of a book
 
 A browser window picked in the viewer chooser is read only once a frame under its tab is judged a page of a book
