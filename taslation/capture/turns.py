@@ -27,8 +27,9 @@ TURNS_KEPT = 64  # turns waiting for the Tk thread at most (a key held down repe
 
 @dataclass(frozen=True)
 class Turn:
-    """A turn input (`TurnKeys.on_input`, `on_release`): *by* "key", "wheel" or "click", *key* the key's name
-    (`TURN_VKS`), the wheel's way ("up", "down") or the button ("left"), *at* the callback's moment (`time.monotonic`;
+    """A turn input (`TurnKeys.on_input`, `on_release`, `on_frame`): *by* "key", "wheel", "click" or "frame" (a Wayland
+    session's: the picture changed after standing still), *key* the key's name (`TURN_VKS`), the wheel's way ("up",
+    "down"), the button ("left") or "change" (a frame's), *at* the callback's moment (`time.monotonic`;
     a click's: its release), *held* the capture's newest frame of the viewer then (a click's: as it was pressed)
     by reference (`wgc.Held`; None: no frame to be had), *still_ms* how long its picture had stood still by then - the
     ms from the newest frame of bytes of its own to the input (None: not known)."""
@@ -153,6 +154,17 @@ class TurnKeys:
             held, still = self._held(at)
             return self._queue(Turn(kind, name, at, held, still))
         except Exception:  # noqa: BLE001 - never in the way of a key
+            return None
+
+    def on_frame(self, held: Any, still_ms: float | None, now: float | None = None) -> Turn | None:
+        """A turn told by the viewer's frames alone (a Wayland session: no key, wheel or click of the viewer's is ever
+        seen, `capture.wayland.keys`): the picture changed after standing still - *held* the frame it showed until
+        then (by reference), *still_ms* how long it had stood - as a key would have told it just before; queued and
+        woken for as a key's turn (`Turn` by "frame"). Never raises."""
+        try:
+            at = self.clock() if now is None else float(now)
+            return self._queue(Turn("frame", "change", at, held, still_ms))
+        except Exception:  # noqa: BLE001 - never in the way of the capture
             return None
 
     def due(self) -> bool:

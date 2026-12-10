@@ -154,11 +154,16 @@ def remove_listener(listener: Callable[[int, int], None]) -> None:
         _listeners.remove(listener)
 
 
-def add_change_listener(listener: Callable[[int, int], None]) -> None:
+def add_change_listener(listener: Callable[[int, int], None], first: bool = False) -> None:
     """*listener* told as `add_listener`'s, of the frames of bytes of their own alone: none of the frames a window
-    standing still presents anew with the very bytes of the one before (some 43 a second on an owner's viewer)."""
+    standing still presents anew with the very bytes of the one before (some 43 a second on an owner's viewer). With
+    *first*, before every listener there already (a turn told by the frames is queued before the window is woken for
+    the frame: `capture.wayland.keys`)."""
     if listener not in _change_listeners:
-        _change_listeners.append(listener)
+        if first:
+            _change_listeners.insert(0, listener)
+        else:
+            _change_listeners.append(listener)
 
 
 def remove_change_listener(listener: Callable[[int, int], None]) -> None:

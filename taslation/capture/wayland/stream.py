@@ -54,7 +54,9 @@ FALLBACK = "no frames"  # (a Wayland program has no other way to another program
 # the names of the seam (`taslation.capture`) this service's functions are given by, and their names here
 PROVIDES = {"stop_capture": "close", "frame_arrived": "arrived", "frame_count": "count", "frames_come": "live",
             "capture_route": "route"}
-SHARED_WINDOW = 1  # the one window a Wayland session reads: the one the person shared (`desktop`)
+# the one window a Wayland session reads: the one the person shared (`desktop`) - a number no X window has (X's
+# are of 29 bits), so that TASlation's own windows under XWayland are never taken for it
+SHARED_WINDOW = 1 << 30
 # the share's states (`sharing`)
 IDLE, ASKING, SHARING, STOPPED, DECLINED, REFUSED = "", "asking", "sharing", "stopped", "declined", "refused"
 WAITING = (STOPPED, DECLINED, REFUSED)  # (no session started, no dialog shown, until `share_again`)
@@ -83,6 +85,7 @@ _source: Any = None  # the share's source in use (`SOURCE`'s): a session's threa
 _fresh = False  # the next session drops the source before (`share_again`)
 _state, _state_why = IDLE, ""  # (`sharing`)
 _shared: portal.Shared | None = None  # what the portal told of the share in use (`shared`)
+_format = ""  # the pixel format the compositor sends (`source_format`)
 
 
 def _set_state(state: str, why: str = "") -> None:
@@ -96,6 +99,13 @@ def sharing() -> tuple[str, str]:
     (`portal.Refused.why`)."""
     with _share_lock:
         return _state, _state_why
+
+
+def source_format() -> str:
+    """The pixel format the compositor sends the shared window's frames in ("BGRx", "BGRA", ...: `gst.Pipeline.
+    source_format`), as the newest session negotiated it; "" before its first frame. A format with an alpha carries
+    what a window stream leaves out of the window as clear (`desktop.full_screen_output`)."""
+    return _format
 
 
 def shared() -> portal.Shared | None:
@@ -166,7 +176,7 @@ class _Session(onesession.Session):
 
     def _watch(self) -> str:
         """The session (see the module) until it is stopped (""), or why it ended."""
-        global _shared
+        global _shared, _format
         source = _take_source()
         if not (source.shared is not None and not source.closed()):
             _set_state(ASKING)
@@ -181,6 +191,7 @@ class _Session(onesession.Session):
         with _share_lock:
             _shared = got
         _set_state(SHARING)
+        _format = ""
         try:
             pipeline = gst.Pipeline(got.node, got.fd)
         except gst.GstUnavailable as e:
@@ -193,6 +204,7 @@ class _Session(onesession.Session):
     def _follow(self, pipeline: gst.Pipeline, source: Any) -> str:
         """The stream's frames taken (see the module) until the session is stopped (""), the share ends or the
         pipeline does."""
+        global _format
         taken_at, checked_at = float("-inf"), time.monotonic()
         while not self._stop.is_set():
             if self._now:
@@ -205,6 +217,8 @@ class _Session(onesession.Session):
                 continue
             if pipeline.pull(CHECK_S, self._arrived):
                 taken_at = time.monotonic()
+                if not _format:  # (negotiated once the first frame came: `source_format`)
+                    _format = getattr(pipeline, "source_format", lambda: "")() or ""
             if time.monotonic() - checked_at >= CHECK_S:
                 checked_at = time.monotonic()
                 why = pipeline.ended()

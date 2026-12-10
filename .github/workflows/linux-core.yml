@@ -140,7 +140,7 @@ jobs:
       # installed here: it says so, and its exit code says something is missing), translate and audit with the echo
       # translator (the pipeline whole, on the processor, nothing written), the stores' listings, and gui outside a
       # desktop session (no display named: in the X server's job the window would start), which says in one line
-      # that the window's part needs an X11 session. (The window on the X server: tests/test_x11_app.py.)
+      # that the window's part needs a desktop session. (The window on the X server: tests/test_x11_app.py.)
       - name: The commands without a window
         env:
           TASLATION_KEYSTORE: memory
@@ -336,8 +336,14 @@ jobs:
             fi
             code=$?
             echo "TASlation.sh, $session: exit $code: $said"
-            [ "$code" = 1 ] && printf '%s\n' "$said" | grep -q "needs an X11 (Xorg) desktop session" \
-              || { echo "::error::TASlation.sh in a session of $session did not say that it needs X11"; bad=1; }
+            # (a Wayland session without XWayland: the program's own preflight says what lacks; none: the launcher)
+            if [ "$session" = wayland ]; then
+              want="needs XWayland under Wayland"
+            else
+              want="needs a desktop session (X11, or Wayland with XWayland)"
+            fi
+            [ "$code" = 1 ] && printf '%s\n' "$said" | grep -qF "$want" \
+              || { echo "::error::TASlation.sh in a session of $session did not say: $want"; bad=1; }
           done
 
           old=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$clean/pyproject.toml" | head -n 1)

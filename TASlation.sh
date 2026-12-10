@@ -80,12 +80,12 @@ if [ "$SYSTEM" != Darwin ]; then
             session=x11
         fi
     fi
+    # (a Wayland session: what the window's part needs there - XWayland, the desktop's portal, GStreamer's pieces -
+    # is the program's own to look at and say, in the window's language: `cli.window_part_preflight`)
     case "$session" in
-        x11) ;;
-        wayland) fail "TASlation's window needs an X11 (Xorg) desktop session, and this is a Wayland session." \
-            "Log out, choose an X11 or Xorg session at the login screen, and start TASlation again." ;;
-        *) fail "TASlation's window needs an X11 (Xorg) desktop session, and none was found here." \
-            "Start TASlation from the desktop of an X11 session." ;;
+        x11 | wayland) ;;
+        *) fail "TASlation's window needs a desktop session (X11, or Wayland with XWayland), and none was found here." \
+            "Start TASlation from the desktop." ;;
     esac
 fi
 

@@ -64,6 +64,14 @@ PARAMS: dict[str, tuple[str, ...]] = {
     "viewer.window_api_failed": ("call", "hwnd"),
     "viewer.empty_rect": (),
     "viewer.error": ("detail",),
+    # capture/wayland/desktop.py: the shared window in a Wayland session - not full screen, the sharing's states
+    "viewer.wayland_full_screen": (),
+    "viewer.wayland_asking": (),
+    "viewer.wayland_stopped": (),
+    "viewer.wayland_not_shared": (),
+    "viewer.wayland_no_portal": (),
+    "viewer.wayland_no_window_source": (),
+    "viewer.wayland_share_failed": (),
     # pipeline: the stages of a page (the progress callback)
     "pipeline.stage_finding": (),
     "pipeline.stage_reading": ("done", "total"),
@@ -142,6 +150,17 @@ TEMPLATES: dict[str, str] = {
     "viewer.window_api_failed": "TASlation cannot see the viewer's window. Check it is open and not minimised.",
     "viewer.empty_rect": "TASlation cannot see the viewer's window. Check it is open and not minimised.",
     "viewer.error": "{detail}",
+    "viewer.wayland_full_screen": ("Make the viewer full screen: under Wayland TASlation reads it only when it is "
+                                  "full screen."),
+    "viewer.wayland_asking": "Choose the viewer's window in the desktop's sharing dialog.",
+    "viewer.wayland_stopped": ("The viewer's window is no longer shared. Choose the viewer again in TASlation to "
+                              "share it."),
+    "viewer.wayland_not_shared": "No window was shared. Choose the viewer again in TASlation to share it.",
+    "viewer.wayland_no_portal": "This desktop has no screen-sharing portal, which TASlation needs under Wayland.",
+    "viewer.wayland_no_window_source": ("This desktop shares whole screens only, not one window, which TASlation "
+                                       "needs under Wayland."),
+    "viewer.wayland_share_failed": ("The desktop did not share the window. Choose the viewer again in TASlation to "
+                                   "try again."),
     "pipeline.stage_finding": "Finding bubbles...",
     "pipeline.stage_reading": "Reading text {done}/{total}...",
     "pipeline.stage_translating": "Translating {bubbles} bubble(s) with {translator}...",

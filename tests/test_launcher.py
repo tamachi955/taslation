@@ -247,13 +247,12 @@ def _desktop_run(path: Path, path_dirs: str | None = None, **env: str) -> subpro
 @pytest.mark.parametrize("session, said", [
     ({"XDG_SESSION_TYPE": "x11", "DISPLAY": ":0"}, None),
     ({"DISPLAY": ":1"}, None),
-    ({"XDG_SESSION_TYPE": "wayland", "DISPLAY": ":0", "WAYLAND_DISPLAY": "wayland-0"},
-     "TASlation's window needs an X11 (Xorg) desktop session, and this is a Wayland session."),
-    ({"WAYLAND_DISPLAY": "wayland-0"}, "TASlation's window needs an X11 (Xorg) desktop session, and this is a Wayland "
-                                       "session."),
-    ({}, "TASlation's window needs an X11 (Xorg) desktop session, and none was found here."),
+    # (a Wayland session: started - the program's own preflight says what lacks there, `cli.window_part_preflight`)
+    ({"XDG_SESSION_TYPE": "wayland", "DISPLAY": ":0", "WAYLAND_DISPLAY": "wayland-0"}, None),
+    ({"WAYLAND_DISPLAY": "wayland-0"}, None),
+    ({}, "TASlation's window needs a desktop session (X11, or Wayland with XWayland), and none was found here."),
 ])
-def test_on_linux_the_desktop_launcher_starts_the_window_only_in_an_x11_session(tmp_path, session, said):
+def test_on_linux_the_desktop_launcher_starts_the_window_only_in_a_desktop_session(tmp_path, session, said):
     folder = _desktop_folder(tmp_path)
     done = _desktop_run(folder / "TASlation.sh", TASLATION_LAUNCHER_DRY="1", **session)
     if said is None:

@@ -10,8 +10,9 @@
 #
 #   1. what the system has, never as root (nothing is installed into the system: everything goes into this folder) -
 #      on Linux: an x86-64 or 64-bit Arm processor; Python 3.11 or newer with venv (and tkinter for the window); the
-#      desktop session (the window's part needs X11; Wayland is said, the commands without a window work anywhere)
-#      and, in an X11 session, a compositing manager (checked once the program files are there); the GPU, which
+#      desktop session (the window's part runs in X11 and in Wayland - with XWayland, the viewer full screen -; the
+#      commands without a window work anywhere) and, once the program files are there, in an X11 session a
+#      compositing manager, in a Wayland one the desktop's screen-sharing portal and GStreamer's pieces; the GPU, which
 #      chooses the builds as install.ps1 chooses them; the system's libraries TASlation and the translation program
 #      load. A missing package is never installed here - this script never runs sudo -: the distribution's own command
 #      for all that lacks is printed (apt, dnf or pacman; else the libraries' file names), and the run goes on, the
@@ -217,6 +218,10 @@ linux_system() {
             dnf:vulkan-AMD | dnf:vulkan-Intel) say mesa-vulkan-drivers ;;
             pacman:vulkan-AMD) say vulkan-radeon ;; pacman:vulkan-Intel) say vulkan-intel ;;
             apt:tk) say python3-tk ;; dnf:tk) say python3-tkinter ;; pacman:tk) say tk ;;
+            apt:gst) say gstreamer1.0-plugins-base ;; dnf:gst) say gstreamer1-plugins-base ;;
+            pacman:gst) say gst-plugins-base ;;
+            apt:gst-pipewire) say gstreamer1.0-pipewire ;; dnf:gst-pipewire) say pipewire-gstreamer ;;
+            pacman:gst-pipewire) say gst-plugin-pipewire ;;
             apt:python) say "python3 python3-venv python3-tk" ;; dnf:python) say "python3 python3-tkinter" ;;
             pacman:python) say "python tk" ;;
         esac
@@ -302,8 +307,15 @@ linux_system() {
     case "$SESSION" in
         x11) ok "an X11 session (DISPLAY ${DISPLAY:-?}): TASlation's window can run here" ;;
         wayland)
-            warn "a Wayland session: TASlation's window needs an X11 session (log in with one);"
-            warn "the commands without a window work"
+            # (TASlation's windows are Tk's, X11's: XWayland; the viewer is read through the desktop's portal, full
+            # screen - what that needs besides is checked once the program files are there)
+            if [ -n "${DISPLAY:-}" ]; then
+                ok "a Wayland session with XWayland (DISPLAY $DISPLAY): TASlation's window can run here, reading"
+                say "      the viewer full screen"
+            else
+                warn "a Wayland session without XWayland (no DISPLAY): TASlation's window needs XWayland (turn it on"
+                warn "in the desktop's settings); the commands without a window work"
+            fi
             ;;
         *) info "no desktop session here: the commands without a window work (taslation translate IMAGE)" ;;
     esac
@@ -407,6 +419,10 @@ linux_system() {
     need_lib libXdamage.so.1 xdamage "the window: the viewer's frames"
     need_lib libXrandr.so.2 xrandr "the window: the monitors"
     need_lib libXRes.so.1 xres "the window: the viewer's program"
+    if [ "$SESSION" = wayland ]; then  # (the viewer's frames under Wayland: capture.wayland.gst)
+        need_lib libgstreamer-1.0.so.0 gst "the window under Wayland: the viewer's frames"
+        need_lib libgstapp-1.0.so.0 gst "the window under Wayland: the viewer's frames"
+    fi
     if [ "$ENGINE" = vulkan ]; then
         need_lib libvulkan.so.1 vulkan "the translation program's Vulkan build"
         case "$VK_MAKER" in
@@ -618,7 +634,7 @@ linux_after() {
     step "Starting TASlation"
     if [ "${SHORTCUT_MADE:-}" = 1 ]; then
         say "  From the desktop's menu: TASlation (it runs TASlation.sh in this folder; the window needs an X11"
-        say "  session)."
+        say "  session, or a Wayland one with XWayland and the viewer full screen)."
         say "  Or in a terminal:"
     else
         say "  In a terminal:"
@@ -671,7 +687,7 @@ SYSTEM=$(uname -s)
 case "$SYSTEM" in
     Linux)
         say "TASlation for Linux - installer (EXPERIMENTAL, released as such in 2.6.0, not yet run on a real Linux"
-        say "PC; this script is in English alone, and the window's part needs an X11 session)."
+        say "PC; this script is in English alone, and the window's part needs an X11 session, or a Wayland one)."
         ;;
     Darwin)
         say "TASlation for macOS - installer (EXPERIMENTAL, released as such in 2.6.0, not yet run on a real Mac;"
@@ -761,6 +777,37 @@ c.close()' 2> /dev/null) || composited=""
             warn "(most desktops have one; with a plain window manager, picom)"
             ;;
         *) info "whether a compositing manager runs could not be asked of the X server" ;;
+    esac
+fi
+
+# in a Wayland session: the desktop's ScreenCast portal able to share one window, and GStreamer's elements the viewer's
+# frames need (capture.wayland_lacks - only looked at, no dialog; the packages named by the package manager)
+if [ "$SESSION" = wayland ]; then
+    lacks=$("$VPY" -c 'from taslation.capture import wayland_lacks
+found = wayland_lacks()
+print("portal:" + str(found["portal"]))
+for name in found["gstreamer"]:
+    print("gst:" + " ".join(str(name).split()))' 2> /dev/null) || lacks="unasked"
+    case "$lacks" in
+        unasked) info "what the window needs under Wayland could not be looked at here" ;;
+        *)
+            case "$lacks" in
+                *"portal:no-window-source"*) warn "the desktop shares whole screens only, not one window, which" \
+                    "TASlation's window needs under Wayland" ;;
+                *"portal:"[a-z]*) warn "no screen-sharing portal answers on the session bus: TASlation's window" \
+                    "needs the desktop's ScreenCast portal under Wayland (xdg-desktop-portal and the desktop's own)" ;;
+                *) ok "the desktop's screen-sharing portal can share a window" ;;
+            esac
+            if printf '%s\n' "$lacks" | grep -q "^gst:"; then
+                gone=$(printf '%s\n' "$lacks" | sed -n 's/^gst://p' | tr '\n' ' ')
+                warn "GStreamer's pieces the viewer's frames need are missing: $gone"
+                for name in gst-pipewire gst; do
+                    [ -z "$(pkg "$name")" ] || say "      the package to install: $(pkg "$name")"
+                done
+            else
+                ok "GStreamer's PipeWire source and base plugins are there"
+            fi
+            ;;
     esac
 fi
 

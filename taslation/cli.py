@@ -110,7 +110,10 @@ def build_parser() -> argparse.ArgumentParser:
                    help="start in Reader mode (reader: every click goes to the viewer) or editing (translator, the "
                         "default: the page's regions edited over the viewer, which takes the keys only)")
 
-    sub.add_parser("windows", help="list capturable windows")
+    wn = sub.add_parser("windows", help="list capturable windows")
+    wn.add_argument("--forget-share", action="store_true",
+                    help="(a Wayland session) drop the kept permission to share the same window again without the "
+                         "desktop's dialog: the next share asks in the dialog")
     sub.add_parser("doctor", help="check models, fonts, the translation program and the network guard")
     nt = sub.add_parser("notice", help="print the legal notice shown at the start (--reset: show it again on the next start)")
     nt.add_argument("--country", metavar="CODE",
@@ -645,7 +648,8 @@ def _pick_window(query: str):
 def windows_list_missing() -> list[str]:
     """What keeps `taslation windows` from listing the windows here, as the lines that say so (none: it lists them):
     the window's part's own preflights (`window_part_preflight`'s lines), but for what a list does not need. Linux and
-    the BSDs outside an X11 session: `WINDOW_PART_NEEDS_X11`. macOS: the desktop of a person logged in at the Mac
+    the BSDs without a desktop session (`WINDOW_PART_NEEDS_SESSION`) or with a Wayland one that lacks what the
+    window's part needs there (`wayland_window_part_missing`). macOS: the desktop of a person logged in at the Mac
     (`WINDOW_PART_NEEDS_AQUA`) and the Screen Recording permission (`WINDOW_PART_NEEDS_SCREEN_RECORDING`: without it
     the window server gives no other program's window a title, and the list would hold nothing but this process's
     windows, which it has none of) - the Accessibility permission is the turn keys' and the foreground's, which a list
@@ -659,13 +663,26 @@ def cmd_windows(_args: argparse.Namespace, settings: Settings) -> int:
     """The windows TASlation can read here, each with its number and its label (`capture.list_windows`, through the
     seam: Windows', X11's or macOS's own - the windows the viewer chooser offers). Where the list cannot be had
     (`windows_list_missing`), the lines that say why, in the window's language, and exit code 1; an error of the
-    system's in one line, and exit code 1 too."""
+    system's in one line, and exit code 1 too. With --forget-share (a Wayland session: `capture.forget_share`), the
+    kept permission to share the same window again without the desktop's dialog dropped instead, said in one line;
+    elsewhere none is kept, and nothing of the window's part is imported for it."""
+    if getattr(_args, "forget_share", False):
+        from . import osys
+
+        dropped = False
+        if osys.x11_system() and osys.display_session() == osys.WAYLAND:
+            from .capture import forget_share
+
+            dropped = forget_share()
+        print("the permission to share a window again without the desktop's dialog: "
+              + ("forgotten (the next share asks in the dialog)" if dropped else "none was kept"))
+        return 0
     missing = windows_list_missing()
     if missing:
-        from .i18n import set_language, tr
+        from .i18n import set_language
 
         set_language(_ui_language(settings))
-        _complain(" ".join(tr(line) for line in missing))
+        _complain(window_part_text(missing))
         return 1
     from .capture import CaptureError, list_windows
 
@@ -716,12 +733,14 @@ def cmd_doctor(args: argparse.Namespace, settings: Settings) -> int:
 
     ok = True
     windows = osys.is_windows()
-    # (the window's part: Windows, an X11 session on Linux and the BSDs, and macOS where its preflights pass -
-    # `window_part_preflight`, whose lines are said on macOS alone; elsewhere `taslation.capture` is not imported,
-    # and on macOS only in a desktop session, for the permissions' look)
-    lacks = window_part_preflight()[1]
+    # (the window's part: Windows, an X11 session on Linux and the BSDs, a Wayland one and macOS where their
+    # preflights pass - `window_part_preflight`, whose lines are said on macOS and in a Wayland session alone;
+    # elsewhere `taslation.capture` is not imported, and on macOS only in a desktop session, for the permissions'
+    # look)
+    session, lacks = window_part_preflight()
     window_part = not lacks
-    mac_missing = lacks if osys.family() == osys.MACOS else []
+    wayland = osys.x11_system() and session == osys.WAYLAND
+    mac_missing = lacks if osys.family() == osys.MACOS or wayland else []
     print(f"taslation {__version__}  python {sys.version.split()[0]}  {sys.platform}")
     print(netguard.describe())
     print(f"Config file: {_config_line(getattr(args, 'config', None))}")
@@ -734,10 +753,19 @@ def cmd_doctor(args: argparse.Namespace, settings: Settings) -> int:
             print(f"Capture: error {type(e).__name__}: {e}")
     elif mac_missing:
         for line in mac_missing:
-            print(f"Capture: none here yet - {line}")
+            said = line.format(**_gstreamer_fields) if line == WINDOW_PART_NEEDS_GSTREAMER else line
+            print(f"Capture: none here yet - {said}")
     else:
-        print("Capture: none here (the window's part of TASlation needs Windows, an X11 session on Linux, or macOS "
-              "with its permissions; `taslation translate IMAGE` works here)")
+        print("Capture: none here (the window's part of TASlation needs Windows, an X11 or Wayland session on Linux, "
+              "or macOS with its permissions; `taslation translate IMAGE` works here)")
+    if wayland:  # (the session's facts worth a bug report: `capture.wayland_report`)
+        try:
+            from .capture import wayland_report
+
+            for line in wayland_report():
+                print(f"Wayland: {line}")
+        except Exception as e:  # noqa: BLE001 - said, never fatal
+            print(f"Wayland: error {type(e).__name__}: {e}")
     if not windows:
         from . import protect
 
@@ -1452,8 +1480,25 @@ def _audit_saved_files(settings: Settings) -> None:
 
 
 WINDOW_PART_ELSEWHERE = "Window capture needs Windows; use `taslation translate IMAGE` on this OS."
-WINDOW_PART_NEEDS_X11 = ("Window capture needs an X11 (Xorg) desktop session here: under Wayland one program cannot "
-                         "follow another's window. Log in with an X11 session, or use `taslation translate IMAGE`.")
+# Linux and the BSDs: no desktop session at all (a console, a remote shell); in a Wayland session (Wayland's stage 1:
+# the viewer shared through the desktop's portal, read full screen), what the window's part lacks there - XWayland (Tk's
+# windows), the desktop's ScreenCast portal able to share one window, GStreamer's PipeWire source and base plugins
+# (`wayland_window_part_missing`; {missing} and {packages} filled in as the line is said: `window_part_text`)
+WINDOW_PART_NEEDS_SESSION = ("Window capture needs a desktop session here (X11, or Wayland with XWayland), and none "
+                             "was found. Start TASlation from the desktop, or use `taslation translate IMAGE`.")
+WINDOW_PART_NEEDS_XWAYLAND = ("TASlation's window needs XWayland under Wayland, and this session has none (no "
+                              "DISPLAY). Turn XWayland on in the desktop's settings, or use `taslation translate "
+                              "IMAGE`.")
+WINDOW_PART_NEEDS_PORTAL = "This desktop has no screen-sharing portal, which TASlation needs under Wayland."
+WINDOW_PART_NEEDS_WINDOW_SOURCE = ("This desktop shares whole screens only, not one window, which TASlation needs "
+                                   "under Wayland.")
+WINDOW_PART_NEEDS_GSTREAMER = ("TASlation needs GStreamer's PipeWire source and base plugins under Wayland ({missing} "
+                               "missing): install {packages}.")
+# the packages of GStreamer's PipeWire source and base plugins, by the system's package manager (`gstreamer_packages`)
+GSTREAMER_PACKAGES = {"apt-get": "gstreamer1.0-pipewire gstreamer1.0-plugins-base",
+                      "dnf": "pipewire-gstreamer gstreamer1-plugins-base",
+                      "pacman": "gst-plugin-pipewire gst-plugins-base"}
+GSTREAMER_PACKAGES_ELSE = "the packages of GStreamer's PipeWire plugin and of its base plugins"
 # macOS (stage 3b of the port): the window's part needs the desktop of a person logged in at the Mac, and two of the
 # permissions of Privacy & Security (each named in its line; both missing: both lines, one after the other on one line)
 WINDOW_PART_NEEDS_AQUA = ("Window capture on macOS needs the desktop of a person logged in at this Mac, not a login "
@@ -1495,23 +1540,70 @@ def macos_window_part_missing() -> list[str]:
     return [lines[name] for name in capture.permissions_missing()]
 
 
+_gstreamer_fields = {"missing": "", "packages": ""}  # ({missing} and {packages} of WINDOW_PART_NEEDS_GSTREAMER)
+
+
+def gstreamer_packages(which: Any = None) -> str:
+    """The packages to install for GStreamer's PipeWire source and base plugins, by the package manager the system
+    has (`GSTREAMER_PACKAGES`: apt, dnf, pacman), else what they are."""
+    import shutil
+
+    which = which or shutil.which
+    return next((names for tool, names in GSTREAMER_PACKAGES.items() if which(tool)), GSTREAMER_PACKAGES_ELSE)
+
+
+def wayland_window_part_missing() -> list[str]:
+    """(a Wayland session on Linux and the BSDs) What the window's part lacks here, as the lines that say so (none: it
+    runs), each only looked at - no dialog: XWayland (TASlation's windows are Tk's, X11's: DISPLAY), the desktop's
+    ScreenCast portal on the session bus and its window source (`capture.wayland_lacks`), GStreamer's PipeWire source
+    and base plugins (named, and the packages to install by the package manager: `gstreamer_packages`)."""
+    lines = [] if os.environ.get("DISPLAY") else [WINDOW_PART_NEEDS_XWAYLAND]
+    from . import capture
+
+    lacks = capture.wayland_lacks()
+    why = str(lacks.get("portal") or "")
+    if why == "no-window-source":
+        lines.append(WINDOW_PART_NEEDS_WINDOW_SOURCE)
+    elif why:
+        lines.append(WINDOW_PART_NEEDS_PORTAL)
+    missing = [str(name) for name in lacks.get("gstreamer") or []]
+    if missing:
+        named = [name for name in missing if " " not in name] or ["GStreamer"]  # (a sentence: its libraries)
+        _gstreamer_fields.update(missing=", ".join(named), packages=gstreamer_packages())
+        lines.append(WINDOW_PART_NEEDS_GSTREAMER)
+    return lines
+
+
+def window_part_text(lines: list[str]) -> str:
+    """*lines* (`window_part_preflight`'s) in the window's language, in one line, their fields filled in."""
+    from .i18n import tr
+
+    return " ".join(tr(line).format(**_gstreamer_fields) if line == WINDOW_PART_NEEDS_GSTREAMER else tr(line)
+                    for line in lines)
+
+
 def window_part_preflight() -> tuple[str, list[str]]:
     """The one judgement of whether the window's part of TASlation may run here (`_no_window_part`, doctor's
     "Capture:" lines, `windows_list_missing`): the kind of desktop session here (`osys.display_session`'s kinds; ""
     where none is looked at) and the lines that say what the window's part lacks (none: it runs). Windows: ("", none)
     at once - its desktop is its own, nothing is looked at. Linux and the BSDs (`osys.x11_system`): the session
-    `osys.display_session` reads, read once, and `WINDOW_PART_NEEDS_X11` outside an X11 one (a Wayland session, or
-    none). macOS: `macos_window_part_missing`'s lines, the session "aqua" unless they say it lacks (it asks
-    `osys.display_session` itself). Any other system: ("", `WINDOW_PART_ELSEWHERE`). Only looked at: nothing of the
-    window's part is imported before the session is known (on macOS its preflights are the first of it), no dialog
-    of the system's comes up."""
+    `osys.display_session` reads, read once - an X11 one runs it, a Wayland one where `wayland_window_part_missing`
+    finds nothing lacking, none says it needs one (`WINDOW_PART_NEEDS_SESSION`). macOS: `macos_window_part_missing`'s
+    lines, the session "aqua" unless they say it lacks (it asks `osys.display_session` itself). Any other system:
+    ("", `WINDOW_PART_ELSEWHERE`). Only looked at: nothing of the window's part is imported before the session is
+    known (on macOS and in a Wayland session its preflights are the first of it), no dialog of the system's comes
+    up."""
     from . import osys
 
     if osys.is_windows():
         return "", []
     if osys.x11_system():
         session = osys.display_session()
-        return session, [] if session == osys.X11 else [WINDOW_PART_NEEDS_X11]
+        if session == osys.X11:
+            return session, []
+        if session == osys.WAYLAND:
+            return session, wayland_window_part_missing()
+        return session, [WINDOW_PART_NEEDS_SESSION]
     if osys.family() != osys.MACOS:
         return "", [WINDOW_PART_ELSEWHERE]
     lines = macos_window_part_missing()
@@ -1584,10 +1676,12 @@ def _no_window_part(settings: Settings) -> bool:
     `taslation.ui`) is missing on this system, said in one line in the window's language when it is (the status line's
     own text for it, `ui.viewers`). It is there on Windows, on Linux and the BSDs in an X11 session
     (`osys.display_session`; stage 2 of the port, docs/DEVELOPMENT.md: an X server that does not answer, or one without
-    a compositing manager, is the see-through layer's to tell as the window starts), and on macOS where its preflights
-    pass (stage 3b: `macos_window_part_missing` - a desktop session, the Screen Recording and the Accessibility
-    permissions; what lacks is named). Missing on Linux and the BSDs outside an X11 session - a Wayland session, or
-    none -, which is said to need one (`WINDOW_PART_NEEDS_X11`), and on the other systems, said to need Windows
+    a compositing manager, is the see-through layer's to tell as the window starts) and in a Wayland session where its
+    preflights pass (Wayland's stage 1: `wayland_window_part_missing` - XWayland, the desktop's portal able to share a
+    window, GStreamer's pieces; what lacks is named), and on macOS where its preflights pass (stage 3b:
+    `macos_window_part_missing` - a desktop session, the Screen Recording and the Accessibility permissions; what
+    lacks is named). Missing on Linux and the BSDs without a desktop session, which is said to need one
+    (`WINDOW_PART_NEEDS_SESSION`), and on the other systems, said to need Windows
     (`WINDOW_PART_ELSEWHERE`): `window_part_preflight`'s judgement. Nothing of the window's part is imported before
     this is asked (on macOS its preflights are the first of it)."""
     from . import osys
@@ -1598,7 +1692,7 @@ def _no_window_part(settings: Settings) -> bool:
     from .i18n import set_language, tr
 
     set_language(_ui_language(settings))
-    text = " ".join(tr(line) for line in lines)
+    text = window_part_text(lines)
     # (a Mac's desktop session with a permission lacking, started from TASlation.app: the program it goes to)
     if session == osys.AQUA and os.environ.get("TASLATION_STARTED_BY") == "app":
         text += " " + tr(WINDOW_PART_PYTHON_FROM_APP).format(path=python_app_path())

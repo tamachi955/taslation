@@ -2402,9 +2402,11 @@ third under way:
    key the Secret Service keeps (`osys.keystore`: GNOME Keyring, KDE Wallet, KeePassXC; nothing is saved where none
    answers) -, the Trash for deletes (`osys.trash`) and the translation program's process control (`osys.procs`:
    signals to its process group, `flock` for the record, nice values only where they can be raised again). `taslation
-   gui` and `taslation read` run in an X11 session (stage 2); on Linux and the BSDs outside one, a Wayland one or none
-   (`osys.display_session`: `XDG_SESSION_TYPE`, else `WAYLAND_DISPLAY`, else `DISPLAY`), they say in one line that
-   the window's part needs an X11 session (`cli.WINDOW_PART_NEEDS_X11`, in every language of the window); on macOS
+   gui` and `taslation read` run in an X11 session (stage 2) and in a Wayland one (Wayland's stage 1, item 5 below:
+   what lacks there - XWayland, the portal, GStreamer's pieces - said in one line, `cli.wayland_window_part_missing`);
+   on Linux and the BSDs with no session (`osys.display_session`: `XDG_SESSION_TYPE`, else `WAYLAND_DISPLAY`, else
+   `DISPLAY`), they say in one line that the window's part needs one (`cli.WINDOW_PART_NEEDS_SESSION`, in every
+   language of the window: `locales/features/display_session.py`); on macOS
    they run where the window's preflights pass, and say in one line what lacks otherwise (stage 3b). The
    translation program's CPU builds for Linux (x64, arm64: the release's "ubuntu" archives) and macOS (arm64, x64)
    are pinned in `engine-pin.json`'s `systems`, with the sizes and sums GitHub lists for them, and `setup_models.py
@@ -2579,16 +2581,64 @@ third under way:
    session bus's protocol in pure Python, and read the shared window's PipeWire stream through GStreamer's libraries by
    ctypes, so that the virtual environment needs no new package and no system binding (the system's packages
    GStreamer, its base plugins and its PipeWire source are what a Wayland session needs besides PipeWire and the
-   portal). They are not yet the seam's services: a Wayland session still gets X11's until the full-screen rule, the
-   layer service over the chosen kind and the following of the turns by frames alone are there.
+   portal). In a Wayland session they are the seam's services (`capture.SERVICES`: `wayland.desktop`, `.stream`,
+   `.layer`, `.keys`; TASlation's own windows are Tk's under XWayland, X11's desktop answers for them):
+
+   * **The shared window** is the one window listed (`desktop.SHARED_TITLE`, a number no X window has); choosing it
+     shares it (`capture.share_again`: the portal's dialog, or none where a kept permission is taken - a share in use
+     or a dialog up is kept). `taslation windows --forget-share` drops the kept permission (`capture.forget_share`).
+   * **Full screen only** (`desktop.full_screen_output`): a frame is the window full screen where its size is one of
+     an output's sizes - its mode's pixels (turned with its transform) or its logical size at its integer scale - and,
+     where the frames carry an alpha (`stream.source_format` holds an "A"), its last row and its last column each hold
+     a pixel that is not clear. Of several outputs of that size the portal's position chooses, else the first. A
+     frame that is not full screen is no capture (`viewer.wayland_full_screen`: "Make the viewer full screen") and
+     the lettering hides (`desktop.viewer_state`). Without an alpha the content is not judged: black edges would take
+     a dark viewer full screen with letterbox margins for a window made smaller (a one-strike-out defect), so where a
+     compositor sends window streams of the output's size in a format without an alpha (Mutter, round 6: BGRx), a
+     maximised or normal window is taken for full screen - Wayland core's GNOME leg asks the stream for BGRA alone to
+     learn whether Mutter gives clear pixels outside the window, which would let the program ask for it.
+   * **Scaled outputs**: a frame of an output at a scale other than 1 is read at the logical size (`desktop.logical`,
+     once per frame), the size TASlation's windows have under XWayland; the surfaces are placed at the factor 1.
+   * **The sharing's states** each give one line (`desktop.state_message`: asking in the dialog, stopped, not shared,
+     no portal, whole screens only, failed), as the capture's error and with the lettering hidden; the person
+     chooses the viewer again to share again.
+   * **The page turns** are told by the frames (`keys.Hooks`, the keeper, first of the change listeners): a change
+     after the picture stood still for 50 ms or more is a turn with the frame before it (`TurnKeys.on_frame`, a
+     `Turn` by "frame"); closer changes are the same turn's. The Wayland desktop's `WindowEvents` has no events (the
+     shared window is the one in front for the following), so the following of the turns begins as with keys.
+   * **The action keys** work only while one of TASlation's surfaces holds the keyboard: a layer surface takes it on
+     demand at a press (layer shell 4 on, never exclusive), and the keys are read from it by their place
+     (`layer.EVDEV_CODES`: a letter at its place on a US keyboard). Under XWayland the overlay windows are never
+     focused: no action key, the pane's buttons and the menus do it all.
+   * **Known limits** (nothing generic tells them): no stacking information - a window stream keeps sending the
+     window's own pixels while another window covers it, so the lettering stays over a window put over the viewer;
+     the pointer over the viewer and its buttons are not seen (no hover modes); frames stopping says nothing (a still
+     page sends none, measured), so only the not-full-screen frame, the share's end and the session's end hide the
+     lettering; two outputs of one size with no position from the portal: the first; sway's portal shares whole
+     screens only (refused: `viewer.wayland_no_window_source`).
+   * **Before the window starts** (`cli.window_part_preflight`): XWayland (DISPLAY), the portal's ScreenCast with a
+     window source on the session bus and GStreamer's elements (`capture.wayland_lacks`, only looked at) - what lacks
+     said in one line, the GStreamer packages named by the package manager (`cli.gstreamer_packages`); TASlation.sh
+     starts the program in a Wayland session and install.sh checks the same pieces once the program files are
+     there. `taslation doctor` prints the session's facts for a bug report as "Wayland:" lines
+     (`capture.wayland_report`: the surfaces' kind and the layer shell's version, XWayland's display, the portal's
+     version, sources and cursor modes, the kept permission, GStreamer's pieces, the outputs and their scales) - no
+     desktop is named.
+
    `.github/workflows/wayland-core.yml` ("Wayland core", for a `ci/` push whose head commit says `[wayland]`, or by
    hand) runs tests/test_wayland_live.py in a headless session of each job's own on GitHub's runner, started by the
-   probe's helpers: GNOME Shell (the overlay under XWayland, and the window's frames - a window stream of Mutter's own
-   private interface stands in for the portal there, test-only, as the portal's dialog needs a person), sway and KWin
-   (the layer surface), with a native GTK window full screen as the viewer: the overlay's kind, the outputs, the bus
-   client against a real bus daemon, the surface drawn, a press let through where it takes none and taken in its box,
-   hidden and shown again; the frames while the window draws and none while it is still, the surface not in them,
-   the share's end. It runs on the system's Python with the archive's packages, without the suite's conftest.
+   probe's helpers: GNOME Shell (the overlay under XWayland), sway and KWin 5 (the layer surface) on the runner, and
+   KWin 6 in a container of Ubuntu 26.04's official image, with a native GTK window full screen as the viewer: the
+   overlay's kind, the outputs, the bus client against a real bus daemon, the surface drawn, a press let through where
+   it takes none and taken in its box, hidden and shown again. On GNOME and KWin a window stream of the compositor's
+   own interface stands in for the portal (test-only: Mutter's private ScreenCast, KWin's screencast protocol), and
+   the program's services read it: the page read as the window reads it, frames while the window draws and none while
+   it is still, the surface not in them, a change after standing still told as a turn with the frame before it, the
+   full-screen rule's verdicts on the window full screen, maximised and normal, the stream asked for BGRA alone, and
+   the share's end giving the stopped state and its line. It runs on the system's Python with the archive's packages,
+   without the suite's conftest. Not yet on a runner: the whole window (`ui.app`) from end to end in a Wayland session
+   - OCR, translation and lettering over a shared stand-in viewer -, which needs the program's whole set of packages
+   in the GNOME job.
 
 What the probe on GitHub's runners found (`tools/port_probe.py` on the branch `port-probe`, not merged): on Linux
 with X11 (an Xvfb of the job's own) another process's window is found and captured, a borderless always-on-top
@@ -3215,8 +3265,9 @@ venv broken by a Homebrew upgrade said by the launcher's second line.
 `taslation/osys/start_entries.py`, written by install.sh's step 6 unless `--no-shortcut`; TASlation.command stays macOS's
 named start). TASlation.sh is a tracked launcher beside install.sh (mode 100755, LF, bash 3.2): it finds its folder
 as TASlation.command does, says in two lines on stderr what lacks - the program files missing or their Python no
-longer running (install.sh named, with the `cd` line), and on Linux a session that is not X11 (the rule of
-`osys.display_session`: Wayland, or none) - and, with no terminal on stderr off macOS, shows the same two lines in the
+longer running (install.sh named, with the `cd` line), and on Linux no desktop session (the rule of
+`osys.display_session`; a Wayland session starts the program, whose own preflight says what lacks there) - and, with
+no terminal on stderr off macOS, shows the same two lines in the
 first box program of the desktop's it finds (zenity, kdialog, xmessage); then it sets `TASLATION_STARTED_BY` (desktop,
 or app as TASlation.app gives it) and runs `.venv/bin/taslation gui` with `exec`, in its own process.
 `TASLATION_LAUNCHER_DRY=1` says the command and starts nothing. `taslation gui`, started so without a terminal, says a
@@ -3380,8 +3431,8 @@ TASlation's layer) and `XGetImage`; the layer an ARGB (32-bit TrueColor) overrid
 rendered page and the panes, its input region (Shape 1.1's `XShapeCombineRectangles`, ShapeInput) the panes' boxes
 alone, so that every other click goes through; a turn key taken by a passive `XGrabKey` on the viewer's window and given on
 with `XAllowEvents(ReplayKeyboard)` once the page is secured - the very key, nothing synthesised - and the wheel by
-`XGrabButton` the same way. A Wayland session (`XDG_SESSION_TYPE`, `WAYLAND_DISPLAY` without `DISPLAY`) is said
-to need an X11 session in the window's language, with no half-working mode; a viewer under XWayland is stage 4's.
+`XGrabButton` the same way. A Wayland session (`XDG_SESSION_TYPE`, `WAYLAND_DISPLAY` without `DISPLAY`) gets the
+Wayland services (item 5 of "where the port stands"); a viewer under XWayland is stage 4's.
 
 **What the first run with an X server found.** The window's colours named Windows' own (`SystemWindow`,
 `SystemButtonFace`, ...), which Tk knows on Windows alone: there a box that took the light mode's field colour
@@ -3629,8 +3680,8 @@ counted), passed on (the stand-in shows its next page) and that page read and tr
 see-through windows gone and the process ended. That one key and a move of the pointer by one pixel and back
 (tests/test_x11_desktop.py: a later time of the last input) are the only input any test sends, and only where the X
 leg names its own Xvfb for it (`TASLATION_TEST_KEYS_DISPLAY`, which must be $DISPLAY: never a person's desktop, never
-on Windows; conftest's `sends_keys`); no click is sent. The `taslation gui` of the workflow's commands runs with no display named, where
-it says in one line that it needs an X11 session.
+on Windows; conftest's `sends_keys`); no click is sent. The `taslation gui` of the workflow's commands runs with no
+display named, where it says in one line that it needs a desktop session.
 
 ### How fast the port is, against Windows
 

@@ -254,16 +254,41 @@ class FakeX:
         return []
 
 
-def test_the_xwayland_overlay_is_nudged_after_each_change_of_its_input_region(monkeypatch):
+class FakeTimer:
+    """`threading.Timer` held until the test lets it run (`fire`)."""
+
+    made: list["FakeTimer"] = []
+
+    def __init__(self, wait, call) -> None:
+        self.wait, self.call, self.started, self.cancelled, self.daemon = wait, call, False, False, False
+        FakeTimer.made.append(self)
+
+    def start(self) -> None:
+        self.started = True
+
+    def cancel(self) -> None:
+        self.cancelled = True
+
+    def fire(self) -> None:
+        self.call()
+
+
+def test_the_xwayland_overlay_is_nudged_after_each_change_of_its_input_region_off_the_callers_thread(monkeypatch):
     overlay = object.__new__(shell.NudgedOverlay)
     overlay.c, overlay.window, overlay._input = FakeX(), 77, ()
     overlay.shown, overlay.placed = True, (10, 20, 300, 200)
-    slept = []
-    monkeypatch.setattr(shell.time, "sleep", slept.append)
+    FakeTimer.made = []
+    monkeypatch.setattr(shell.threading, "Timer", FakeTimer)
     assert overlay.take([(0, 0, 50, 50)])
-    assert overlay.c.calls == [("input", ((0, 0, 50, 50),)), ("XMoveResizeWindow", 10, 20, 301, 200), ("XFlush",),
-                               ("XMoveResizeWindow", 10, 20, 300, 200), ("XFlush",)]
-    assert slept == [shell.NUDGE_S]
+    # (the caller is not held: the window is wider at once, its size given back by the timer NUDGE_S later)
+    assert overlay.c.calls == [("input", ((0, 0, 50, 50),)), ("XMoveResizeWindow", 10, 20, 301, 200), ("XFlush",)]
+    assert [(t.wait, t.started, t.daemon) for t in FakeTimer.made] == [(shell.NUDGE_S, True, True)]
+    assert overlay.take([(0, 0, 60, 60)]) and len(FakeTimer.made) == 1  # (one timer gives the newest size back)
+    overlay.placed = (15, 20, 300, 200)  # (moved meanwhile: its place as it is then)
+    FakeTimer.made[0].fire()
+    assert overlay.c.calls[-2:] == [("XMoveResizeWindow", 15, 20, 300, 200), ("XFlush",)]
+    assert overlay.take([(0, 0, 70, 70)]) and len(FakeTimer.made) == 2  # (a new nudge: a new timer)
+    overlay.take([(0, 0, 50, 50)])
     overlay.c.calls.clear()
     assert overlay.take([(0, 0, 50, 50)]) and overlay.c.calls == []  # (the same region: nothing)
     overlay.shown = False

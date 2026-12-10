@@ -24,6 +24,7 @@ from ..capture import (
     looks_like_viewer,
     match_windows,
     same_book_window,
+    share_again,
     still_the_book,
     stop_capture,
     taskbar_title,
@@ -248,6 +249,8 @@ class ViewerMixin:
         if before is not None and not same:
             self._viewer_left()
         self.selected = chosen
+        if picked:  # (a Wayland session: the window to read shared anew, the desktop's dialog asking which)
+            share_again()
         # a browser window the person picked is on trial until a frame under its tab is judged a page of a book
         # (`_pick_lets`): nothing of it is read or learned before; the trial goes on, nothing learned, as the window
         # shows another tab taken for the viewer's (`_tab_of`, followed: chosen again) or the book's tab is moved out

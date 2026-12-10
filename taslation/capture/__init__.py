@@ -15,7 +15,9 @@ from `capture.x11`, one service at a time as it works on the Linux runner's X se
 `keys` are `capture.x11.desktop`, `capture.x11.stream`, `capture.x11.layer` and `capture.x11.keys` there, and the
 names the first two give (their `PROVIDES`) are their own here. On macOS (stage 3b) they come from `capture.macos` the
 same way, as each works on the macOS runner: `desktop`, `stream`, `layer` and `keys` are `capture.macos.desktop`,
-`capture.macos.stream`, `capture.macos.layer` and `capture.macos.keys` there.
+`capture.macos.stream`, `capture.macos.layer` and `capture.macos.keys` there. In a Wayland session on Linux and the
+BSDs (Wayland's stage 1) they are `capture.wayland`'s: the window the person shares through the desktop's portal,
+read full screen (`share_again`, `forget_share`: the sharing's two calls of the person's).
 Until a service comes, a name of it here is Windows' own, which on another system imports but reaches nothing of the
 screen (its tests skip there, each with its reason). Code that is the same on every system lives in modules of its
 own, which every system's modules import and Windows' hand on under their old names, the very same objects
@@ -31,6 +33,7 @@ from importlib import import_module
 from types import ModuleType
 
 from . import macos as _macos
+from . import wayland as _wayland
 from . import x11 as _x11
 
 from .frames import is_black, is_blank  # noqa: F401
@@ -165,7 +168,105 @@ def mac_letter_at(keycode: int) -> str | None:
 
     return ANSI_LETTERS.get(int(keycode))
 
-if _x11.ON_X11:
+
+def share_again() -> None:
+    """(the person chose the viewer in the window's list: `ui.viewers`) In a Wayland session the window to read is
+    shared anew - the desktop's dialog asks which, whatever ended the share before (stopped, declined, refused) -
+    (`capture.wayland.stream.share_again`), unless a window is shared or the dialog is up: the share in use is kept
+    (another window is shared once the person has stopped this share). Nothing on another system, whose window part
+    reads any window."""
+    if _wayland.ON_WAYLAND:
+        from .wayland import stream
+
+        if stream.sharing()[0] not in (stream.SHARING, stream.ASKING):
+            stream.share_again()
+
+
+def forget_share() -> bool:
+    """(Wayland) The kept permission to share the same window again without the desktop's dialog dropped
+    (`capture.wayland.stream.forget_share`): whether there was one. False on another system."""
+    if not _wayland.ON_WAYLAND:
+        return False
+    from .wayland import stream
+
+    return stream.forget_share()
+
+
+def wayland_lacks() -> dict[str, object]:
+    """(a Wayland session, before the window starts: `cli.window_part_preflight`) What the window's part lacks here,
+    only looked at - no dialog: "portal" - why the desktop's ScreenCast portal cannot share a window ("" where it can;
+    `wayland.portal.NO_PORTAL`, `NO_WINDOW_SOURCE`) -, "gstreamer" - GStreamer's pieces the frames need that are not
+    on the system (`wayland.gst.missing`: the elements by name, or a sentence for its libraries)."""
+    from .wayland import gst, portal, stream
+
+    try:
+        facts = portal.ScreenCast(stream._state_dir()).facts()
+        why = "" if facts["sources"] & portal.SOURCE_WINDOW else portal.NO_WINDOW_SOURCE
+    except portal.Refused as e:
+        why = e.why
+    except OSError:  # (no session bus to reach)
+        why = portal.NO_PORTAL
+    return {"portal": why, "gstreamer": gst.missing()}
+
+
+def wayland_report() -> list[str]:
+    """(a Wayland session: `taslation doctor`) The facts of the session worth a bug report, one line each, only
+    looked at: the see-through surfaces' kind and the layer shell's version, XWayland's display, the portal's
+    ScreenCast (its version, the sources and cursor modes it offers), whether a permission to share again without the
+    dialog is kept, GStreamer's pieces, the outputs with their scales. No desktop or compositor is named: none is
+    asked."""
+    import os
+
+    from .wayland import gst, portal, shell, stream, wire
+
+    lines = []
+    try:
+        offered = wire.offered()
+        version = offered.get(shell.LAYER_SHELL_INTERFACE, 0)
+        kind = shell.LAYER_SHELL if version else shell.XWAYLAND
+        lines.append(f"see-through surfaces: {kind}" + (f" (layer shell version {version})" if version else
+                                                         " (no layer shell offered)"))
+    except OSError as e:
+        lines.append(f"see-through surfaces: no compositor answers ({e})")
+    display = os.environ.get("DISPLAY", "")
+    lines.append(f"XWayland: {'DISPLAY=' + display if display else 'none (no DISPLAY)'}")
+    try:
+        facts = portal.ScreenCast(stream._state_dir()).facts()
+        sources = [name for bit, name in ((portal.SOURCE_MONITOR, "monitor"), (portal.SOURCE_WINDOW, "window"),
+                                          (4, "virtual")) if facts["sources"] & bit]
+        lines.append(f"ScreenCast portal: version {facts['version']}, sources {', '.join(sources) or 'none'}, cursor "
+                     f"modes {facts['cursors']}")
+    except portal.Refused as e:
+        lines.append(f"ScreenCast portal: none ({e})")
+    except OSError as e:
+        lines.append(f"ScreenCast portal: no session bus ({e})")
+    lines.append("sharing again without the dialog: " + ("kept" if portal.load_token(stream._state_dir()) else
+                                                         "not kept"))
+    lacking = gst.missing()
+    lines.append("GStreamer: " + (f"missing {', '.join(lacking)}" if lacking else
+                                  f"{', '.join(gst.ELEMENTS)} found"))
+    try:
+        found = wire.outputs()
+        lines.append("outputs: " + ("; ".join(f"{o.name} at ({o.x}, {o.y}) {o.width}x{o.height} logical, {o.pixels[0]}x"
+                                              f"{o.pixels[1]} pixels, scale {o.scale}, transform {o.transform}"
+                                              for o in found) or "none"))
+    except OSError as e:
+        lines.append(f"outputs: not read ({e})")
+    return lines
+
+
+# On Linux and the BSDs the session's kind decides (`osys.display_session`, read once): a Wayland session's four
+# services are `capture.wayland`'s, an X11 session's `capture.x11`'s - and nothing else is told apart (no desktop, no
+# compositor: tests/test_no_desktop_names.py)
+if _wayland.ON_WAYLAND:
+    from .wayland import desktop as _desktop
+    from .wayland import stream as _stream
+
+    SERVICES.update(desktop=".wayland.desktop", stream=".wayland.stream", layer=".wayland.layer",
+                    keys=".wayland.keys")
+    globals().update({name: getattr(_desktop, name) for name in _desktop.PROVIDES if name in globals()})
+    globals().update({name: getattr(_stream, own) for name, own in _stream.PROVIDES.items()})
+elif _x11.ON_X11:
     from .x11 import desktop as _desktop
     from .x11 import stream as _stream
 

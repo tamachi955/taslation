@@ -1698,34 +1698,108 @@ def test_on_macos_the_window_s_part_runs_where_its_preflights_pass_and_names_wha
             assert "TASlation" in CATALOGS[code][line] and "Python" in CATALOGS[code][line], (code, line)
 
 
-def test_on_linux_outside_an_x11_session_the_window_s_part_says_it_needs_one(monkeypatch, capsys, tmp_path):
+def test_on_linux_without_a_desktop_session_the_window_s_part_says_it_needs_one(monkeypatch, capsys, tmp_path):
     from taslation.config import Settings
     from taslation.i18n import CATALOGS, FEATURE_LANGUAGES, set_language
 
     monkeypatch.setattr(osys, "is_windows", lambda: False)
     monkeypatch.setattr(osys, "family", lambda platform=None: osys.LINUX)
     args = SimpleNamespace(window=None, role=None, window_options=None, auto=True, book=None, series=None, volume=None)
-    for session in ({"XDG_SESSION_TYPE": "wayland", "WAYLAND_DISPLAY": "wayland-0", "DISPLAY": ":0"}, {}):
-        for name in ("XDG_SESSION_TYPE", "WAYLAND_DISPLAY", "DISPLAY"):
-            monkeypatch.delenv(name, raising=False)
-        for name, value in session.items():
-            monkeypatch.setenv(name, value)
-        assert cli.cmd_gui(args, Settings(state_dir=tmp_path / "state", ui_language="ja")) == 1
-        assert capsys.readouterr().err.strip().splitlines() == [CATALOGS["ja"][cli.WINDOW_PART_NEEDS_X11]]
+    for name in ("XDG_SESSION_TYPE", "WAYLAND_DISPLAY", "DISPLAY"):
+        monkeypatch.delenv(name, raising=False)
+    assert cli.cmd_gui(args, Settings(state_dir=tmp_path / "state", ui_language="ja")) == 1
+    assert capsys.readouterr().err.strip().splitlines() == [CATALOGS["ja"][cli.WINDOW_PART_NEEDS_SESSION]]
     set_language("en")
     assert cli.cmd_read(SimpleNamespace(window="x"), Settings(state_dir=tmp_path / "state")) == 1
-    assert capsys.readouterr().err.strip() == cli.WINDOW_PART_NEEDS_X11
-    # (every language of the window has it, its placeholder said as the line for another system says it)
+    assert capsys.readouterr().err.strip() == cli.WINDOW_PART_NEEDS_SESSION
+    # (every language of the window has it and XWayland's line, the placeholder said as the line for another system
+    # says it)
     for code in FEATURE_LANGUAGES:
-        said = CATALOGS[code][cli.WINDOW_PART_NEEDS_X11]
-        assert "X11" in said and "Wayland" in said and "`taslation translate " in said, code
         other = CATALOGS[code][cli.WINDOW_PART_ELSEWHERE]
-        assert said.split("`taslation translate ")[1].split("`")[0] == other.split("`taslation translate ")[1].split(
-            "`")[0], code
+        for line in (cli.WINDOW_PART_NEEDS_SESSION, cli.WINDOW_PART_NEEDS_XWAYLAND):
+            said = CATALOGS[code][line]
+            assert "Wayland" in said and "XWayland" in said and "`taslation translate " in said, (code, line)
+            placeholder = said.split("`taslation translate ")[1].split("`")[0]
+            assert placeholder == other.split("`taslation translate ")[1].split("`")[0], (code, line)
+        assert "X11" in CATALOGS[code][cli.WINDOW_PART_NEEDS_SESSION], code
+        assert "DISPLAY" in CATALOGS[code][cli.WINDOW_PART_NEEDS_XWAYLAND], code
+        gst = CATALOGS[code][cli.WINDOW_PART_NEEDS_GSTREAMER]
+        assert "{missing}" in gst and "{packages}" in gst and "GStreamer" in gst and "PipeWire" in gst, code
+        assert "Wayland" in CATALOGS[code][cli.WINDOW_PART_NEEDS_PORTAL], code
+        assert "Wayland" in CATALOGS[code][cli.WINDOW_PART_NEEDS_WINDOW_SOURCE], code
     # (an X11 session: the window's part runs there - stage 2 of the port -, nothing said)
     monkeypatch.setenv("DISPLAY", ":0")
     assert not cli._no_window_part(Settings(state_dir=tmp_path / "state"))
     assert capsys.readouterr().err == ""
+
+
+def test_in_a_wayland_session_the_window_s_part_says_each_thing_it_lacks_in_one_line(monkeypatch, capsys, tmp_path):
+    """A Wayland session (Wayland's stage 1): the window's part runs where XWayland (DISPLAY), the desktop's portal
+    able to share a window and GStreamer's pieces are there (`cli.wayland_window_part_missing`, the portal and
+    GStreamer looked at through the seam: `capture.wayland_lacks`, stood in here); what lacks is said, each in its own
+    words, in one line in the window's language, the GStreamer pieces named and the packages by the package manager
+    (`cli.gstreamer_packages`)."""
+    import shutil
+
+    from taslation import capture
+    from taslation.config import Settings
+    from taslation.i18n import CATALOGS, set_language
+
+    monkeypatch.setattr(osys, "is_windows", lambda: False)
+    monkeypatch.setattr(osys, "family", lambda platform=None: osys.LINUX)
+    for name in ("XDG_SESSION_TYPE", "WAYLAND_DISPLAY", "DISPLAY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-0")
+    lacks = {"portal": "", "gstreamer": []}
+    monkeypatch.setattr(capture, "wayland_lacks", lambda: dict(lacks))
+    monkeypatch.setattr(shutil, "which", lambda tool: "/usr/bin/dnf" if tool == "dnf" else None)
+    settings = Settings(state_dir=tmp_path / "state", ui_language="en")
+
+    def said(language: str = "en") -> tuple[str, list[str]]:
+        session, lines = cli.window_part_preflight()
+        assert session == osys.WAYLAND
+        refused = cli._no_window_part(Settings(state_dir=tmp_path / "state", ui_language=language))
+        set_language("en")
+        err = capsys.readouterr().err.strip()
+        assert refused == bool(lines) and len(err.splitlines()) <= 1
+        return err, lines
+
+    assert said() == (CATALOGS["en"].get(cli.WINDOW_PART_NEEDS_XWAYLAND, cli.WINDOW_PART_NEEDS_XWAYLAND),
+                      [cli.WINDOW_PART_NEEDS_XWAYLAND])
+    monkeypatch.setenv("DISPLAY", ":0")
+    assert said() == ("", [])  # (it runs)
+    lacks.update(portal="no-portal", gstreamer=["pipewiresrc"])
+    err, lines = said()
+    assert lines == [cli.WINDOW_PART_NEEDS_PORTAL, cli.WINDOW_PART_NEEDS_GSTREAMER]
+    assert err == (f"{cli.WINDOW_PART_NEEDS_PORTAL} TASlation needs GStreamer's PipeWire source and base plugins under "
+                   f"Wayland (pipewiresrc missing): install {cli.GSTREAMER_PACKAGES['dnf']}.")
+    lacks.update(portal="no-window-source", gstreamer=["GStreamer's library libgstreamer-1.0.so.0 is not installed"])
+    err, lines = said("ja")
+    assert lines == [cli.WINDOW_PART_NEEDS_WINDOW_SOURCE, cli.WINDOW_PART_NEEDS_GSTREAMER]
+    assert err == " ".join([CATALOGS["ja"][cli.WINDOW_PART_NEEDS_WINDOW_SOURCE],
+                            CATALOGS["ja"][cli.WINDOW_PART_NEEDS_GSTREAMER].format(
+                                missing="GStreamer", packages=cli.GSTREAMER_PACKAGES["dnf"])])
+    # (the package manager decides the packages named; none known: what they are)
+    assert cli.gstreamer_packages(lambda tool: "/usr/bin/apt-get" if tool == "apt-get" else None) == (
+        "gstreamer1.0-pipewire gstreamer1.0-plugins-base")
+    assert cli.gstreamer_packages(lambda tool: "/usr/bin/pacman" if tool == "pacman" else None) == (
+        "gst-plugin-pipewire gst-plugins-base")
+    assert cli.gstreamer_packages(lambda tool: None) == cli.GSTREAMER_PACKAGES_ELSE
+    # (the list says the same; an X11 session is not asked any of it)
+    lacks.update(portal="", gstreamer=[])
+    assert cli.windows_list_missing() == []
+    # (the kept permission to share again without the dialog: forgotten on asking, in a Wayland session alone)
+    forgotten = []
+    monkeypatch.setattr(capture, "forget_share", lambda: forgotten.append(True) or True)
+    assert cli.cmd_windows(SimpleNamespace(forget_share=True), settings) == 0
+    assert capsys.readouterr().out.strip() == ("the permission to share a window again without the desktop's dialog: "
+                                               "forgotten (the next share asks in the dialog)") and forgotten == [True]
+    monkeypatch.setattr(capture, "wayland_lacks", lambda: pytest.fail("asked outside a Wayland session"))
+    monkeypatch.setenv("XDG_SESSION_TYPE", "x11")
+    assert cli.window_part_preflight() == (osys.X11, [])
+    assert not cli._no_window_part(settings)
+    assert cli.cmd_windows(SimpleNamespace(forget_share=True), settings) == 0
+    assert capsys.readouterr().out.strip().endswith("none was kept") and forgotten == [True]
 
 
 def test_on_a_bsd_the_window_s_part_is_x11_s_as_on_linux_and_another_system_s_needs_windows(monkeypatch, capsys,
@@ -1746,7 +1820,7 @@ def test_on_a_bsd_the_window_s_part_is_x11_s_as_on_linux_and_another_system_s_ne
         finally:
             sys.platform = real
 
-    assert missing("freebsd14") and capsys.readouterr().err.strip() == cli.WINDOW_PART_NEEDS_X11
+    assert missing("freebsd14") and capsys.readouterr().err.strip() == cli.WINDOW_PART_NEEDS_SESSION
     assert missing("sunos5") and capsys.readouterr().err.strip() == cli.WINDOW_PART_ELSEWHERE
     monkeypatch.setenv("DISPLAY", ":0")
     assert not missing("openbsd7") and capsys.readouterr().err == ""
@@ -1779,8 +1853,8 @@ def test_the_windows_command_lists_through_the_seam_on_every_system_with_its_own
         out = capsys.readouterr()
         return code, out.out, out.err.strip()
 
-    # (no X11 session: Wayland, or none)
-    assert run(osys.LINUX, "ja") == (1, "", CATALOGS["ja"][cli.WINDOW_PART_NEEDS_X11])
+    # (no desktop session)
+    assert run(osys.LINUX, "ja") == (1, "", CATALOGS["ja"][cli.WINDOW_PART_NEEDS_SESSION])
     monkeypatch.setenv("DISPLAY", ":0")
     code, out, err = run(osys.LINUX)
     assert code == 0 and err == "" and out.splitlines() == [f"{4242:>10d}  {listed[0].label()}"]
@@ -1817,11 +1891,14 @@ def test_the_windows_command_lists_through_the_seam_on_every_system_with_its_own
 # what doctor says of the window's part on each system and session (its "Capture:" lines), beside what the list and gui
 # say there: the three ask the window's part's one preflight. Each row: the system, its environment, macOS's desktop
 # session and two permissions (None: not a Mac), doctor's lines, the list's line (""; it lists) and gui's (None: it
-# starts). Windows' row has a Wayland session's environment, which Windows does not look at.
+# starts). Windows' row has a Wayland session's environment, which Windows does not look at. A Wayland session's
+# portal and GStreamer are stood in as there (`capture.wayland_lacks`), its facts for a bug report too
+# (`capture.wayland_report`: doctor's "Wayland:" lines, in a Wayland session on Linux alone).
 ROUTE = "a route (stood in)"
-NO_CAPTURE = ("Capture: none here (the window's part of TASlation needs Windows, an X11 session on Linux, or macOS "
-              "with its permissions; `taslation translate IMAGE` works here)")
+NO_CAPTURE = ("Capture: none here (the window's part of TASlation needs Windows, an X11 or Wayland session on Linux, "
+              "or macOS with its permissions; `taslation translate IMAGE` works here)")
 WAYLAND_SESSION = {"XDG_SESSION_TYPE": "wayland", "WAYLAND_DISPLAY": "wayland-0", "DISPLAY": ":0"}
+WAYLAND_FACT = "a fact of the session (stood in)"
 ROUTE_LINES = [f"Capture: {ROUTE}", "Capture: 1 window(s) visible"]
 LACKS = "Capture: none here yet - "
 
@@ -1829,8 +1906,10 @@ LACKS = "Capture: none here yet - "
 @pytest.mark.parametrize("system, environ, mac, doctor, listed, gui", [
     (osys.WINDOWS, WAYLAND_SESSION, None, ROUTE_LINES, "", None),
     (osys.LINUX, {"DISPLAY": ":0"}, None, ROUTE_LINES, "", None),
-    (osys.LINUX, WAYLAND_SESSION, None, [NO_CAPTURE], cli.WINDOW_PART_NEEDS_X11, cli.WINDOW_PART_NEEDS_X11),
-    (osys.LINUX, {}, None, [NO_CAPTURE], cli.WINDOW_PART_NEEDS_X11, cli.WINDOW_PART_NEEDS_X11),
+    (osys.LINUX, WAYLAND_SESSION, None, ROUTE_LINES, "", None),
+    (osys.LINUX, {"WAYLAND_DISPLAY": "wayland-0"}, None, [LACKS + cli.WINDOW_PART_NEEDS_XWAYLAND],
+     cli.WINDOW_PART_NEEDS_XWAYLAND, cli.WINDOW_PART_NEEDS_XWAYLAND),
+    (osys.LINUX, {}, None, [NO_CAPTURE], cli.WINDOW_PART_NEEDS_SESSION, cli.WINDOW_PART_NEEDS_SESSION),
     (osys.OTHER, {"DISPLAY": ":0"}, None, [NO_CAPTURE], cli.WINDOW_PART_ELSEWHERE, cli.WINDOW_PART_ELSEWHERE),
     (osys.MACOS, {"DISPLAY": ":0"}, (False, False, False), [LACKS + cli.WINDOW_PART_NEEDS_AQUA],
      cli.WINDOW_PART_NEEDS_AQUA, cli.WINDOW_PART_NEEDS_AQUA),
@@ -1841,8 +1920,8 @@ LACKS = "Capture: none here yet - "
     (osys.MACOS, {}, (True, True, False), [LACKS + cli.WINDOW_PART_NEEDS_ACCESSIBILITY], "",
      cli.WINDOW_PART_NEEDS_ACCESSIBILITY),
     (osys.MACOS, {}, (True, True, True), ROUTE_LINES, "", None),
-], ids=["windows", "x11", "wayland", "no-display", "other", "mac-no-session", "mac-no-permission",
-        "mac-no-accessibility", "mac-ready"])
+], ids=["windows", "x11", "wayland", "wayland-no-xwayland", "no-display", "other", "mac-no-session",
+        "mac-no-permission", "mac-no-accessibility", "mac-ready"])
 def test_doctor_the_list_and_gui_judge_the_window_s_part_alike(monkeypatch, capsys, tmp_path, system, environ, mac,
                                                                 doctor, listed, gui):
     from taslation import applegpu, capture, devices, render
@@ -1864,6 +1943,8 @@ def test_doctor_the_list_and_gui_judge_the_window_s_part_alike(monkeypatch, caps
     window = capture.WindowInfo(4242, "Stand-in viewer", "standin", 77, (0, 0, 800, 600), "python")
     monkeypatch.setattr(capture, "capture_route", lambda: ROUTE)
     monkeypatch.setattr(capture, "list_windows", lambda include_own=False: [window])
+    monkeypatch.setattr(capture, "wayland_lacks", lambda: {"portal": "", "gstreamer": []})
+    monkeypatch.setattr(capture, "wayland_report", lambda: [WAYLAND_FACT])
     # (doctor's other looks: none of this computer's)
     monkeypatch.setattr(protect, "missing", lambda: "")
     monkeypatch.setattr(keystore, "store_name", lambda: "a stand-in")
@@ -1875,7 +1956,11 @@ def test_doctor_the_list_and_gui_judge_the_window_s_part_alike(monkeypatch, caps
     settings = Settings(state_dir=tmp_path, models_dir=tmp_path, ui_language="en")
     try:
         cli.cmd_doctor(SimpleNamespace(config=None), settings)
-        assert [line for line in capsys.readouterr().out.splitlines() if line.startswith("Capture:")] == doctor
+        said = capsys.readouterr().out.splitlines()
+        assert [line for line in said if line.startswith("Capture:")] == doctor
+        wayland = system == osys.LINUX and "WAYLAND_DISPLAY" in environ
+        assert [line for line in said if line.startswith("Wayland:")] == ([f"Wayland: {WAYLAND_FACT}"] if wayland
+                                                                          else [])
         code = cli.cmd_windows(SimpleNamespace(), settings)
         out = capsys.readouterr()
         assert (code, out.err.strip()) == ((1, listed) if listed else (0, ""))
