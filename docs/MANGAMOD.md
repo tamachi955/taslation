@@ -37,7 +37,7 @@ to 20000. TASlation keeps its own positions as fractions of the same box with fo
   "format": "mangamod",
   "version": "1.0",
   "kind": "translation",
-  "generator": "TASlation 2.5.7",
+  "generator": "TASlation 2.6.0",
   "created": "2026-12-11",
   "work": {"series": "Lantern Quay", "volume": "1", "title": "Lantern Quay", "author": "", "publisher": "",
            "isbn": "", "source_language": "ja", "reading_direction": "rtl"},

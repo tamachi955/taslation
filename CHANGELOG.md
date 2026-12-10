@@ -3,6 +3,32 @@
 What changed for someone who uses TASlation, newest first. The version is under Help → "About TASlation", and
 `update.cmd` shows it before it updates.
 
+## 2.6.0 - 2026-12-11
+
+- Translations and the series dictionary can be exported to `.mangamod` files and imported from them, without a
+  passphrase (docs/MANGAMOD.md describes the format). In File → "Translation bookshelf...", "Export
+  translations..." writes the chosen book in its row's language, and "Export dictionary..." its series' dictionary.
+  "Import..." reads either kind of file and, before anything is written, shows what the file holds, what the import
+  would do and the fonts it asks for that this computer does not have. Lines you wrote and page information of your
+  own stay; a line the import replaces is kept under the new one. "Imports of this book..." lists a book's imports,
+  and "Take back..." undoes one. On the command line: `taslation cache export`, `taslation cache import`,
+  `taslation cache imports` and `taslation cache undo`.
+- Files of the earlier encrypted export still import, with the passphrase they were made with. They are no longer
+  written, and the export of several books in one file is gone.
+- The region editor's Formatting has **Erase** and **Effects**, for lettering drawn on the picture such as a sound
+  effect or a sign. Erase: Automatic, Flat colour (in a colour of your choice, or the colour round the lettering),
+  Redraw the picture, or Leave as drawn (the original stays, and the translation goes on a small plate beside it);
+  Wider and Narrower take a little more or less round the lettering, and Erase again erases it afresh. Effects: 16
+  presets, Adjust... for the rims, shadow, fill, arc and wave, jitter and a filter, and Another variation for other
+  random marks. Each change shows on the page a moment later; Save keeps it, Edit → "Undo" takes it back, and Copy
+  format and Paste format carry it to other regions.
+- A fixed text size and letter spacing follow the page's size: when the viewer shows the page larger or smaller, the
+  lettering is larger or smaller with it. Before, it kept its size in pixels and came out smaller against a page
+  shown larger. A size set before this version is taken as set at the page's height when the region's formatting is
+  next saved.
+- The notice at the start, the README and docs/LEGAL.md are shorter. The notice is shown once more to everyone,
+  because its text changed.
+
 ## 2.5.7 - 2026-12-11
 
 - A file read in with "Import" (the Translation bookshelf, `taslation cache import`) can no longer name a font
