@@ -2477,6 +2477,56 @@ class ArtEraser:
         part[where] = pixels
         return paper_colour(*self._crop_mask(image, region), dark)
 
+    def fill_hole(self, image: np.ndarray, region: TextRegion, hole: np.ndarray) -> str:
+        """The person's own erase "inpaint" (`render.own_erase`, `Pipeline._own_erase`): *hole* (bool, the page: the
+        lettering they had taken away, widened or narrowed as they asked) filled in place by the model, in the window
+        it sees round the hole (`window`). What came of it: "filled" (the model's fill, or the one kept on the region
+        for the very window, `TextRegion.inpainted`); "owed" (*later*, the page shown first: nothing filled here, the
+        model's fill owed, `owes`, as `erase` owes one, and the pass fills it from the page as it was, `refining`);
+        "" (nothing filled: the model failed or cannot run, the page too small for it, `SMALLEST`, or the page's
+        budget refuses it, `_refused`; in the pass, refused there). Where nothing is filled the caller fills the hole
+        without the model (`own_erase.redraw`); a region whose erase the person chose is never put back as drawn
+        (no ``refused``)."""
+        region.toned = region.refused = False
+        self._tl.owes = False
+        if self.failed or not hole.any():
+            return ""
+        ys, xs = np.nonzero(hole)
+        x0, y0, x1, y1 = int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
+        wx0, wy0, wx1, wy1 = window(image.shape, x0, y0, y1 - y0, x1 - x0)
+        part, sub = image[wy0:wy1, wx0:wx1], hole[wy0:wy1, wx0:wx1]
+        if min(part.shape[:2]) < SMALLEST:
+            return ""
+        key = hashlib.sha1(np.ascontiguousarray(part).tobytes() + np.packbits(sub).tobytes() + b"own").digest()
+        kept = region.inpainted
+        if isinstance(kept, tuple) and kept[0] == key:
+            pixels, where = kept[1], kept[2]
+        elif self.later:
+            refining = getattr(self._tl, "refining", None)
+            if refining is None:  # (the page shown first: the model's fill comes after it, in the pass)
+                self.counts["later"] += 1
+                self._tl.owes = True
+                analysis.count("refine.owed")
+                return "owed"
+            filled = self._refine(part, sub, key, refining)
+            if filled is None:
+                return ""
+            where, pixels = paste(part, filled, sub)
+            region.inpainted = (key, pixels, where)
+        else:
+            refused = self._refused(part, sub)
+            if refused:
+                analysis.count(f"lama.refused.{refused}")
+                return ""
+            filled = self._fill(part, sub)
+            if filled is None:
+                return ""
+            where, pixels = paste(part, filled, sub)
+            region.inpainted = (key, pixels, where)
+        self.counts["art"] += 1
+        part[where] = pixels
+        return "filled"
+
     def _refused(self, part: np.ndarray, hole: np.ndarray) -> str:
         """Why the page's budget refuses LaMa this *part* (`budget.lama_refused`: "" where it may run), counted
         at the pixels it would be run on."""

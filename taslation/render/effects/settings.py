@@ -14,7 +14,7 @@ text-on-a-path curve), never pixels, so that the same settings give the same loo
 counter-clockwise as seen (0 points right, 90 up), and a direction (a gradient's, a screentone's, the extrude's, a
 filter's, the shadow's offset) is the page's whatever way the lettering runs; the warp's arc and wave follow the
 lettering (a stacked lettering's down its columns), and a path's points are shares of the region's box, the letters
-read along it from its first point. A slanted region's lettering is drawn upright and turned with its frame, the
+read along it from its first point (a stacked lettering's along it turned a quarter clockwise in the box, as the arc). A slanted region's lettering is drawn upright and turned with its frame, the
 effects with it. Colours are a style's codes (`annotations.ink_code`): "" automatic (the region's text colour for the
 paint, its outline colour for a stroke), "black", "white" or "#rrggbb".
 """
@@ -380,7 +380,9 @@ class Warp:
     *wavelength* em), a *bulge* (positive swells its middle, negative pinches it), a *shear* (the lean's tangent;
     positive leans right) and a perspective: its four *corners* (top left, top right, bottom right, bottom left; x and
     y each) moved by a share of its width and height; or set along a *path*, a cubic Bezier through four points (x, y
-    each) as shares of the region's box, each letter upright to the curve, the lettering centred on it."""
+    each) as shares of the region's box, each letter upright to the curve, the lettering centred on it. A path is drawn
+    for lettering across: stacked lettering follows it turned a quarter clockwise in the box (the point (x, y) at
+    (1 - y, x)), as its arc and wave are turned, so that a column runs down the curve with its letters upright."""
 
     arc: float = 0.0
     wave: float = 0.0

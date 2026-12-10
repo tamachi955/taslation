@@ -56,8 +56,9 @@ from typing import Any, Iterable, Sequence
 
 from . import backup
 from .annotations import (
-    ERASE_ONLY, LETTERING_KINDS, MAX_CHARACTERS, MAX_NOT_NAMES, MAX_TERMS, CharacterSheet, Glossary, GlossaryEntry,
-    HONORIFIC_POLICIES, LetteringStyle, RegionNote, RegionStyle, StyleGuide,
+    ERASE_GROWS, ERASE_ONLY, LETTER_SPACINGS, LETTERING_KINDS, MAX_CHARACTERS, MAX_NOT_NAMES, MAX_TERMS, PAGE_HEIGHTS,
+    STYLE_SIZES, CharacterSheet, Glossary, GlossaryEntry, HONORIFIC_POLICIES, LetteringStyle, RegionNote, RegionStyle,
+    StyleGuide, effects_code,
 )
 from .cache import CachedBubble, NBox
 from .fingerprint import FINGERPRINT_HEX_LEN
@@ -76,6 +77,7 @@ DICTIONARY = "dictionary"
 X = "x-taslation"  # the key of what TASlation keeps that the format has no field for
 UNIT = 10_000  # a position or a length in the file: this many to the page's content box (its width, its height)
 COORD_RANGE = (-10_000, 20_000)  # a position may lie this far outside the page (the cache keeps such boxes)
+OWN_ERASES = ("fill", "inpaint")  # the erases the format names that a person may set on a region (and "none")
 FINGERPRINT_KIND = "dhash16+ahash8"
 FINGERPRINT_NOTE = {"kind": FINGERPRINT_KIND, "bits": 320, "of": "page content box, grey"}
 UNITS_NOTE = {"position": "1/10000 of the page's content box: x of its width, y of its height, from its top left",
@@ -352,6 +354,47 @@ def _ink_in(code: Any) -> str:
     return _INK_IN.get(code, code) if isinstance(code, str) else ""
 
 
+def _erase_out(style: RegionStyle, box: Sequence[float]) -> dict[str, Any]:
+    """The format's ``erase`` of a region erased as the person set it (`RegionStyle.erase`): its ``method``, a flat
+    colour's ``color`` (none: the colour right round it) and the hole widened or narrowed, ``grow``, a length (the
+    share of the region's height it is kept as, of the height of its box *box*)."""
+    out: dict[str, Any] = {"method": style.erase}
+    if style.erase == "fill" and style.erase_colour:
+        out["color"] = _ink_out(style.erase_colour)
+    if style.erase in OWN_ERASES and style.erase_grow:
+        grow = _u(style.erase_grow * (box[3] - box[1]))
+        if grow:
+            out["grow"] = grow
+    return out
+
+
+def _erase_in(erase: dict[str, Any], box: NBox) -> dict[str, Any]:
+    """The style's erase fields the format's ``erase`` (`_canon_region`'s) gives a region of box *box*; "none" gives
+    none here (the region's line kept as drawn, `CachedBubble.kept`, as before the person could set it)."""
+    method = erase.get("method", "")
+    if method not in OWN_ERASES:
+        return {}
+    height = box[3] - box[1]
+    grow = erase.get("grow", 0) / UNIT / height if height > 0 else 0.0
+    return {"erase": method, "erase_colour": _ink_in(erase.get("color")) if method == "fill" else "",
+            "erase_grow": min(max(grow, ERASE_GROWS[0]), ERASE_GROWS[1])}
+
+
+def _length_height(size: float, tracking: float) -> int:
+    """The height of the page a style's font size and letter spacing read as the format's lengths (*size*, *tracking*:
+    1/10000 of the page's height) are kept at as pixels (`RegionStyle.page_height`; drawn at the height of the page they
+    go on, `RegionStyle.at_height`): as high as the style's pixel bounds (`STYLE_SIZES`, `LETTER_SPACINGS`) let them
+    be, at most the format's own unit, so that they lose as little as they can to whole pixels."""
+    limits = [float(UNIT)]
+    if size > 0:
+        limits.append(STYLE_SIZES[1] * UNIT / size)
+    if tracking > 0:
+        limits.append(LETTER_SPACINGS[1] * UNIT / tracking)
+    elif tracking < 0:
+        limits.append(LETTER_SPACINGS[0] * UNIT / tracking)
+    return int(min(max(min(limits), PAGE_HEIGHTS[0]), PAGE_HEIGHTS[1]))
+
+
 def runs_of(text: str, large: Any = None) -> list[dict[str, Any]]:
     """The runs a stored translation *text* is set in: its stressed words (``*like this*``, `render.lettering`) as
     runs with ``"em": true``, its part set larger (*large*, `CachedBubble.large`) as runs with ``"scale"``; adjacent
@@ -494,7 +537,9 @@ def _neutral_of(region: Region, fonts: Fonts) -> dict[str, Any]:
         out["placed"] = True
     if bubble is not None and bubble.poly:
         out["container"] = {"shape": [[_clamp(x), _clamp(y)] for x, y in bubble.poly]}
-    if bubble is not None and bubble.kept:
+    if style.erase:  # (the person's choice goes before what the erase kept)
+        out["erase"] = _erase_out(style, region.box)
+    elif bubble is not None and bubble.kept:
         out["erase"] = {"method": "none"}
     role = _role_of(region, fonts)
     fonts.use(role)
@@ -511,6 +556,13 @@ def _neutral_of(region: Region, fonts: Fonts) -> dict[str, Any]:
         lettering["strokes"] = []
     elif style.outline:
         lettering["strokes"] = [{"color": _ink_out(style.outline_colour)} if style.outline_colour else {}]
+    if style.page_height:  # (a size in pixels with the height of the page it was set on: a length of the format's)
+        if style.size:
+            lettering["size"] = _u(style.size / style.page_height)
+        if style.letter_spacing:
+            lettering["tracking"] = _u(style.letter_spacing / style.page_height)
+    if style.effects:
+        lettering["effects"] = json.loads(style.effects)
     out["style"] = lettering
     placement: dict[str, Any] = {"box": _ubox(region.box)}
     if style.direction:
@@ -563,6 +615,14 @@ def _region_of(content: dict[str, Any], fonts: Fonts) -> Region:
     }
     if rotate is not None and runs is None:
         values["slant"] = _cw(rotate)
+    values.update(_erase_in(content.get("erase", {}), box))
+    size, tracking = lettering.get("size", 0), lettering.get("tracking", 0)
+    if size or tracking:  # (lengths of the page's height: pixels of a page, drawn at the height of the page they go on)
+        height = _length_height(size, tracking)
+        values.update(size=max(1, round(size * height / UNIT)) if size else 0,
+                      letter_spacing=round(tracking * height / UNIT), page_height=height)
+    if lettering.get("effects"):
+        values["effects"] = lettering["effects"]
     style = RegionStyle.make(**values)
     speaker = content.get("speaker", "").replace(SPEAKER_MARK, "")
     note = RegionNote.from_json({"box": list(box), "speaker": speaker, "kind": ts_kind,
@@ -596,7 +656,11 @@ def line_json(bubble: CachedBubble) -> dict[str, Any]:
 
 
 def _style_fields(style: RegionStyle) -> dict[str, Any]:
-    return dataclasses.asdict(style)
+    """*style*'s fields as ``x-taslation`` keeps them: its effects as the object they are (`RegionStyle.to_json`),
+    not as one long text."""
+    fields = dataclasses.asdict(style)
+    fields["effects"] = json.loads(style.effects) if style.effects else {}
+    return fields
 
 
 def _diff(region: Region, guess: Region) -> dict[str, Any]:
@@ -1260,6 +1324,15 @@ def _canon_style(value: Any) -> dict[str, Any]:
             colour = _hex_colour(stroke.get("color"))
             strokes.append({"color": colour} if colour is not None else {})
         out["strokes"] = strokes
+    for key, low in (("size", 1), ("tracking", -UNIT)):  # (lengths: whole numbers of 1/10000 of the page's height)
+        if raw.get(key) is not None:
+            length = int(round(min(max(_num(raw[key], f"a style's {key}"), -UNIT), UNIT)))
+            if length and length >= low:
+                out[key] = length
+    if raw.get("effects") is not None:  # (anything a file holds read as `render.effects` reads it: within bounds)
+        code = effects_code(_obj(raw["effects"], "a style's effects"))
+        if code:
+            out["effects"] = json.loads(code)
     return out
 
 
@@ -1306,8 +1379,17 @@ def _canon_region(raw: Any, left_out: list[int]) -> tuple[str, int | None, dict[
     if shape:
         out["container"] = {"shape": shape}
     erase = _obj(region.get("erase"), "a region's erase")
-    if _str(erase.get("method"), "an erase method") == "none":
-        out["erase"] = {"method": "none"}
+    method = _str(erase.get("method"), "an erase method")
+    if method == "none" or method in OWN_ERASES:
+        kept: dict[str, Any] = {"method": method}
+        colour = _hex_colour(erase.get("color")) if method == "fill" else None
+        if colour is not None:
+            kept["color"] = colour
+        if method in OWN_ERASES and erase.get("grow") is not None:
+            grow = int(round(min(max(_num(erase["grow"], "an erase's growth"), -UNIT), UNIT)))
+            if grow:
+                kept["grow"] = grow
+        out["erase"] = kept
     mask = _obj(erase.get("mask"), "an erase mask")
     mask_points = [p for s in _lst(mask.get("shapes"), "an erase mask's shapes", 1000) for p in _points(s)]
     out["style"] = _canon_style(region.get("style"))

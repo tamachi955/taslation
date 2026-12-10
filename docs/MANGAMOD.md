@@ -122,12 +122,40 @@ to 20000. TASlation keeps its own positions as fractions of the same box with fo
 | `speaker`, `subject`, `context` | who speaks; the subject a line leaves out (`i`, `we`, `you`, `he`, `she`, `they`); a remark on the region |
 | `placed` | true: a region a person drew by hand |
 | `container.shape` | the outline of the space the text goes in, a list of points |
-| `erase` | `method` (`fill`, `inpaint`, `none`, ...) and `mask.shapes`; `none`: the original lettering stays as drawn |
-| `style` | `font` (a role of the manifest's `fonts`), `weight`, `italic`, `line_height` (times the size), `color`, `strokes` (each `color`, `width`) |
+| `erase` | `method` (`fill`, `inpaint`, `none`, ...), `color` (`fill`'s colour; none: the colour right round the lettering), `grow` (a length: the hole taken this much wider every way, below 0 narrower; `fill` and `inpaint`) and `mask.shapes`; `none`: the original lettering stays as drawn; no `method`: the reading program erases as it judges |
+| `style` | `font` (a role of the manifest's `fonts`), `weight`, `italic`, `size` (a length: the font size), `tracking` (a length added between two letters), `line_height` (times the size), `color`, `strokes` (each `color`, `width`), `effects` (lettering effects: below) |
 | `placement` | `box` (where the text goes: required, else the bounds of the outline or of the mask), `writing_mode` (`horizontal-tb`, `vertical-rl`, `vertical-lr`, `sideways-rl`, `sideways-lr`), `orientation` (`upright`, `sideways`), `align` and `valign` (`start`, `center`, `end`, `justify`), `rotate` (degrees clockwise) |
 
-Fields this version does not know are ignored, wherever they are (`style.size`, `style.tracking`, `placement.fit`,
-`ruby`, ...).
+Fields this version does not know are ignored, wherever they are (a stroke's `width`, `placement.fit`, `ruby`,
+...). TASlation writes `style.size` and `style.tracking` where it knows the height of the page they were set on,
+and reads them as the size on the page they go on, whatever its height; a stroke's `width` it neither writes nor
+reads (its outline's width follows the size, and an effects rim's is in `style.effects`). It writes an `erase` with a
+`method` only where the person chose how a region is erased, or where the lettering stays as drawn.
+
+#### Lettering effects (`style.effects`)
+
+An optional object for lettering that looks drawn rather than typed (a sound effect, a sign) - a reader that does
+not draw effects may ignore it and letter the text plainly. Lengths in it are in em (the font size) or shares of the
+region's box, never pixels or the format's units; angles are degrees counter-clockwise, 0 pointing right. Every
+number is brought within its range below, a value of another type is its default, keys not known are ignored, and
+lists are cut to their most. `v` is the version of this object (1).
+
+| Field | Meaning (range; default) |
+|---|---|
+| `seed` | the number every random mark is drawn from (0 to 2^31-1; 0) |
+| `paint` | the fill: `kind` (`solid`, `gradient`, `tone` (dots), `lines`, `hatch`), `colour`, `stops` (2 to 4, each `at` 0-1 and `colour`), `angle` (-180-180; -90), `pitch` (em from one dot or line to the next, 0.03-1; 0.12), `density` (the share they cover, 0.05-0.95; 0.5), `ground` (the colour between them), `opacity` (0-1; 1) |
+| `strokes` | up to 4 rims, outermost first: `colour`, `width` (em, 0.005-0.5; 0.08), `join` (`round`, `miter`), `opacity` (0-1) |
+| `shadow` | `dx`, `dy` (em right and down, -1-1; 0.06), `blur` (em, 0-0.5), `colour`, `opacity` (0-1; 0.5) |
+| `extrude` | `depth` (em, 0-1; 0.12), `angle` (the way it goes back, -180-180; -45), `colour`, `opacity` |
+| `glow` | `size` (em, 0-0.5; 0.08), `blur` (em, 0-0.5; 0.08), `colour` (white), `opacity` (0-1; 0.9) |
+| `letters` | up to 256 letters moved alone: `index` (from 0), `dx`, `dy` (em, -2-2), `rotate` (-180-180), `sx`, `sy` (0.2-5; 1) |
+| `jitter` | each letter moved, turned and sized at random: `shift` (em, 0-0.5), `rotate` (degrees, 0-45), `scale` (a share, 0-0.5) |
+| `baseline`, `baseline_length` | a wave of the baseline: its height (em, -1-1; 0) and length (em, 0.5-20; 4) |
+| `ramp` | the last letter's size over the first's (0.25-4; 1) |
+| `warp` | the word bent: `arc` (degrees over its length, -180-180; up above 0), `wave` (em, -0.5-0.5) and `wavelength` (em, 0.5-20; 3), `bulge` (-1-1), `shear` (the lean's tangent, -1-1), `corners` (8 numbers: each corner moved by a share of the word's width or height, -0.5-0.5), `path` (8 numbers: a cubic curve's points as shares of the region's box, -0.5-1.5, that the word follows; a column of vertical writing follows it turned a quarter clockwise) |
+| `filters` | up to 6 marks on the letters: `kind` (`dry-brush`, `rough`, `speed`, `shake`, `cracks`, `contrast`), `strength` (0-1; 0.5), `scale` (em, 0.02-2; 0.1), `angle` (-180-180), `spatter` (0-1) |
+
+Colours are `black`, `white` or `#rrggbb`; none (`""`) is the lettering's own.
 
 ## A dictionary
 
@@ -176,7 +204,8 @@ them, and then the fields alone are read. What it holds:
   the line's own `angle` where the person's formatting gives the region another; its `box` where it differs from the
   region's; its part set larger as `large`), `note`: the person's facts beyond the format's (`continues`, a speaker
   kept without a name such as "a woman", the note's own `box`, and in `style` the font size and letter spacing in
-  pixels, `slant`, `condense` and the other formatting), `added`: the exact box a person drew;
+  pixels with the height of the page they were set on, `slant`, `condense`, the erase and the effects exactly as kept
+  and the other formatting), `added`: the exact box a person drew;
 - on a page: `seq` (the order in which the page was first seen), `incomplete` (the page is to be translated
   further), `order` (the person's reading order as boxes), `cached`, and `marks` (where the person's facts sit under
   another fingerprint or aspect of the same page);
@@ -212,4 +241,5 @@ them, and then the fields alone are read. What it holds:
 The book's detection settings, its areas, the order its pages were first scanned and the series' defaults; the lines
 kept for reuse (the line memo); where a line came from and the record of imports; the translation model's id (its
 name travels as `engine`). The order of the person's region notes and drawn boxes within a page is not kept (they are
-found by position). A font size and a letter spacing in pixels travel only in `x-taslation`.
+found by position). A font size and a letter spacing set before TASlation kept the height of the page they were set
+on travel only in `x-taslation`, in pixels.

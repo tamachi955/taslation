@@ -12,9 +12,10 @@ import pytest
 
 from taslation import mangamod as mm
 from taslation.annotations import (
-    ERASE_ONLY, CharacterSheet, Glossary, LetteringStyle, RegionNote, RegionStyle,
+    ERASE_ONLY, CharacterSheet, Glossary, LetteringStyle, RegionNote, RegionStyle, effects_of,
 )
 from taslation.cache import CachedBubble
+from taslation.render.effects import PRESETS
 
 FP_A, FP_B = "a" * 80, "b" * 80
 MANIFEST = {"format": "mangamod", "version": "1.0", "kind": "translation",
@@ -77,6 +78,18 @@ REGIONS = [
     mm.Region(box=(0.0, 0.9, 0.2, 1.0), bubble=CachedBubble(box=(0.0, 0.9, 0.2, 1.0), text="Line\nbreak", reused=True,
                                                             joined=True, kept="display")),
     mm.Region(box=(0.3, 0.3, 0.5, 0.4), bubble=CachedBubble(box=(0.3, 0.3, 0.5, 0.4), text="2 * 3 is *six*")),
+    # drawn lettering re-lettered: redrawn under it, the hole widened, effects, a size set on a page 1170 px high
+    mm.Region(box=(0.6, 0.2, 0.8, 0.5), bubble=CachedBubble(box=(0.6, 0.2, 0.8, 0.5), text="WHAM", sfx=True),
+              note=RegionNote(box=(0.6, 0.2, 0.8, 0.5), kind="sfx", style=RegionStyle.make(
+                  size=60, letter_spacing=3, page_height=1170, erase="inpaint", erase_grow=0.06,
+                  effects=PRESETS["impact"].to_json()))),
+    # a flat colour of the person's over lettering the erase kept, the hole narrowed
+    mm.Region(box=(0.1, 0.6, 0.3, 0.7), bubble=CachedBubble(box=(0.1, 0.6, 0.3, 0.7), text="Psst", kept="display"),
+              note=RegionNote(box=(0.1, 0.6, 0.3, 0.7), style=RegionStyle.make(erase="fill", erase_colour="#ffeedd",
+                                                                                erase_grow=-0.04))),
+    # left as drawn by the person; a size of before, with no page height
+    mm.Region(box=(0.4, 0.8, 0.6, 0.9), bubble=CachedBubble(box=(0.4, 0.8, 0.6, 0.9), text="Sign"),
+              note=RegionNote(box=(0.4, 0.8, 0.6, 0.9), style=RegionStyle.make(erase="none", size=20))),
 ]
 
 
@@ -99,6 +112,42 @@ def test_the_format_fields_say_what_they_can_without_x():
     assert plain.bubble.text == "BOOM" and plain.note.kind == "shout" and plain.bubble.kept == "display"
     assert plain.bubble.angle == -12.0  # (the lettering's turn, counter-clockwise as TASlation keeps it)
     assert plain.note.style.font == "Comic Neue" and plain.note.style.bold and plain.note.style.direction == "stacked"
+
+
+def test_the_erase_sizes_and_effects_travel_in_the_format_s_own_fields():
+    fonts = mm.Fonts(growing=True)
+    content, x = mm.region_out(REGIONS[7], fonts)
+    assert content["erase"] == {"method": "inpaint", "grow": 180}  # (0.06 of a box 0.3 of the page high)
+    assert content["style"]["size"] == 513 and content["style"]["tracking"] == 26  # (60 px, 3 px of 1170)
+    assert content["style"]["effects"] == PRESETS["impact"].to_json()
+    plain = mm.region_in(content, {}, mm.Fonts(fonts.roles), [0]).note.style  # the fields alone
+    assert (plain.erase, plain.erase_grow, plain.effects) == ("inpaint", 0.06, REGIONS[7].note.style.effects)
+    assert plain.at_height(1170).size == 60 and plain.at_height(2340).size == 120  # (the right size on any page)
+    assert "style" in x["note"] and x["note"]["style"]["page_height"] == 1170  # (the exact pixels in x-taslation)
+    content, _x = mm.region_out(REGIONS[8], fonts)
+    assert content["erase"] == {"method": "fill", "color": "#ffeedd", "grow": -40}  # (before the kept lettering)
+    plain = mm.region_in(content, {}, mm.Fonts(fonts.roles), [0])
+    assert (plain.note.style.erase, plain.note.style.erase_colour, plain.note.style.erase_grow) == \
+        ("fill", "#ffeedd", -0.04)
+    content, _x = mm.region_out(REGIONS[9], fonts)
+    assert content["erase"] == {"method": "none"} and "size" not in content["style"]  # (no height: pixels in x only)
+    plain = mm.region_in(content, {}, mm.Fonts(fonts.roles), [0])
+    assert plain.bubble.kept == "display" and plain.note is None  # ("none" read as the erase kept lettering)
+
+
+def test_another_programs_page_relative_sizes_letter_at_the_size_of_this_page():
+    region = _region("BOOM", box=(1000, 1000, 3000, 4000), kind="sfx",
+                     erase={"method": "inpaint", "grow": 1e9, "color": "#000000"},
+                     style={"font": "speech", "size": 900, "tracking": 40, "effects": {
+                         "seed": 1e30, "strokes": [{"colour": "white", "width": 7}] * 9, "nonsense": [1, 2],
+                         "warp": {"arc": "very", "wave": 0.2}}})
+    style = mm.read_bytes(_file(_page(region))).pages[0].regions[0].note.style
+    assert style.erase == "inpaint" and style.erase_grow == 0.2 and style.erase_colour == ""  # (within bounds)
+    assert style.at_height(1170).size == 105 and style.at_height(1170).letter_spacing == 5  # (9 % and 0.4 %)
+    assert style.at_height(800).size == 72
+    e = effects_of(style)
+    assert len(e.strokes) == 4 and e.strokes[0].width == 0.5 and e.warp.arc == 0.0 and e.warp.wave == 0.2
+    assert 0 <= e.seed < 2 ** 31
 
 
 def test_an_x_that_no_longer_fits_the_fields_is_left_aside():

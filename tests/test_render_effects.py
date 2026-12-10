@@ -336,6 +336,48 @@ def test_a_path_is_followed(font_path):
     assert abs(xs.mean() - 300) < 0.3 * em and abs(ys.mean() - 150) < 0.3 * em  # centred on the path's middle
 
 
+def test_a_column_follows_a_path_turned_a_quarter_with_its_letters_upright(font_path):
+    """A path is drawn for lettering across; a stacked column follows it turned a quarter clockwise in the box, as the
+    arc: a straight line across runs down the column, every letter upright (laid on their side before)."""
+    em = 40
+    box = (0.0, 0.0, 200.0, 400.0)
+    e = Effects.from_json({"paint": {"colour": "black"}, "warp": {"path": [0.1, 0.5, 0.4, 0.5, 0.6, 0.5, 0.9, 0.5]}})
+    runs = [Run(_font(font_path, em), "I", 80, 60 + k * em) for k in range(6)]
+    a = _coverage(apply(runs, e, em, box=box, vertical=True), (400, 200))
+    ys, xs = np.nonzero(a >= 0.5)
+    assert xs.size and np.ptp(ys) > 3 * np.ptp(xs)  # (a column of upright bars down the box)
+    assert abs(xs.mean() - 100) < 0.3 * em and abs(ys.mean() - 200) < 0.3 * em  # (centred on the path's middle)
+    arch = PRESETS["arch"]
+    a = _coverage(apply([Run(_font(font_path, em), "I", 80, 60 + k * em) for k in range(4)], arch, em, box=box,
+                        vertical=True), (400, 200))
+    rows = np.nonzero(a.max(axis=1) >= 0.5)[0]
+    assert rows.size and np.ptp(rows) > 2 * em  # (the arch bows the column: it still runs down the box)
+
+
+def test_speed_tails_are_held_to_the_letters_size_in_a_column_as_in_a_line(font_path):
+    """A speed filter's tails reach at most as many em past a stacked column as past a line set across - a tail's
+    length is in the letter's em, whatever the column's length: a column twice as long has tails no longer. (A column
+    across the tails' direction shows a tail beside each of its letters, where a line's run on over the letters before
+    them, so it shows more of them, and the longest of more is longer: 1.3 em against 1.0 em here.)"""
+    em = 40
+    strength = 0.45
+    e = Effects.from_json({"paint": {"colour": "black"},
+                           "filters": [{"kind": "speed", "strength": strength, "scale": 0.12, "angle": 180}]})
+    plain = Effects.from_json({"paint": {"colour": "black"}, "strokes": [{"colour": "black", "width": 0.005}]})
+    # the longest a tail can be (`filters.speed`): (0.3 + 1.7 strength) em, faded to a tenth's cover 1.45 times that
+    cap = (0.3 + 1.7 * strength) * math.log(0.3667) / math.log(0.5) + 0.1
+    reach = []
+    for runs, vertical in (([Run(_font(font_path, em), "HHHH", 300, 100)], False),
+                           ([Run(_font(font_path, em), "H", 300, 100 + k * em) for k in range(4)], True),
+                           ([Run(_font(font_path, em), "H", 300, 100 + k * em) for k in range(8)], True)):
+        tails = _coverage(apply(runs, e, em, vertical=vertical), (500, 600))
+        letters = _coverage(apply(runs, plain, em, vertical=vertical), (500, 600))
+        reach.append((np.nonzero(letters.max(axis=0) >= 0.5)[0].min() - np.nonzero(tails.max(axis=0) >= 0.1)[0].min())
+                     / em)
+    assert all(0.5 < r < cap for r in reach), (reach, cap)
+    assert reach[2] < reach[1] + 0.35, reach  # (twice the column: tails no longer to speak of)
+
+
 def test_one_letter_moved_moves_that_letter_alone(font_path):
     em = 60
     font = _font(font_path, em)

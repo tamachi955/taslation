@@ -12,7 +12,8 @@ the model, which still produces every translation on the reader's machine:
   whether its sentence continues in the next bubble, a short remark (a pun,
   who is addressed), and how the reader formatted its lettering in the region
   editor (`RegionStyle`: alignment, font family, size, bold, italic, line and
-  letter spacing, slant, text direction, text colour, outline and its colour);
+  letter spacing, slant, text direction, text colour, outline and its colour,
+  the lettering's effects and how its original lettering is erased);
   the reading order of the regions; whether the whole page is
   skipped (an advertisement).
   Per book: detection settings that suit the book, the sequence of page
@@ -54,6 +55,7 @@ of the style guide, the lettering of a kind) is a `Conflict` the reader answers
 from __future__ import annotations
 
 import copy
+import functools
 import json
 import math
 import time
@@ -104,6 +106,14 @@ SLANTS = (-89.0, 89.0)  # degrees the lettering may be turned counter-clockwise 
 # a text or outline colour (`RegionStyle.colour`, `LetteringStyle.colour`): automatic (""), black, white, or a colour of
 # the reader's as "#rrggbb" (`ink_code`)
 INK_NAMES = ("", "black", "white")
+# how a region's original lettering is taken away (`RegionStyle.erase`): automatic, as the erase judges it (""); painted
+# over in one flat colour ("fill"); the picture drawn again where it was ("inpaint": the inpainting model where this
+# computer runs it, else the rule-based fills, `render.own_erase`); left as drawn, the translation on a plate beside it
+# ("none", as lettering the erase keeps: `render.plate`)
+ERASE_METHODS = ("", "fill", "inpaint", "none")
+ERASE_GROWS = (-0.2, 0.2)  # the erase's hole widened (+) or narrowed (-) by this share of the region's height at most
+PAGE_HEIGHTS = (64, 20000)  # px: the page height a style's pixel sizes were set at (`RegionStyle.page_height`)
+MAX_EFFECTS_TEXT = 65536  # characters of a style's effects read from a text at the most (a longer one: none)
 STORE_KINDS = ("annotations", "glossary")
 CONFLICT_AREAS = ("term", "character", "style")  # what two series sheets may say otherwise (`compare_sheets`)
 CHARACTER_FIELDS = ("rendering", "gender", "age", "pronoun", "style", "role")
@@ -220,6 +230,51 @@ def _tristate(value: Any) -> bool | None:
     return value if isinstance(value, bool) else None
 
 
+def effects_code(value: Any) -> str:
+    """*value* - lettering effects as their JSON object (`render.effects.Effects.to_json`), or that object's text - as a
+    style keeps them (`RegionStyle.effects`): read as a file's are (`Effects.from_json`: every number brought within
+    its bounds, every list cut to its most, keys not known left out) and written back compact with its keys in order,
+    so that two styles with the same effects are equal; "" for no effect at all (`Effects.plain`), anything that is no
+    such object, and a text longer than `MAX_EFFECTS_TEXT`."""
+    if isinstance(value, str):
+        if not value.strip() or len(value) > MAX_EFFECTS_TEXT:
+            return ""
+        try:
+            value = json.loads(value)
+        except (ValueError, RecursionError):
+            return ""
+    if not isinstance(value, dict):
+        return ""
+    from .render.effects.settings import Effects  # (the drawing's package: only where a style has effects)
+
+    try:
+        effects = Effects.from_json(value)
+        return "" if effects.plain else json.dumps(effects.to_json(), sort_keys=True, separators=(",", ":"),
+                                                   ensure_ascii=False)
+    except (TypeError, ValueError, RecursionError):  # (a value no check foresaw: none rather than a lost file)
+        return ""
+
+
+@functools.lru_cache(maxsize=64)
+def _effects_from(code: str) -> Any:
+    from .render.effects.settings import Effects
+
+    return Effects.from_json(json.loads(code))
+
+
+def effects_of(style: "RegionStyle | None") -> Any:
+    """The lettering effects *style* sets (`render.effects.Effects`, read from its `RegionStyle.effects`), or None for
+    none (no style, no effect)."""
+    code = getattr(style, "effects", "") if style is not None else ""
+    if not code:
+        return None
+    try:
+        effects = _effects_from(code)
+    except (TypeError, ValueError, RecursionError):
+        return None
+    return None if effects.plain else effects
+
+
 def ink_of(style: "RegionStyle | None", lettering: "LetteringStyle | None" = None) -> tuple[str, bool | None, str]:
     """The text colour, the outline and the outline's colour a region is lettered with: each the region's own
     (*style*, the region editor's) where it is set, else the one its kind has in the series sheet (*lettering*), else
@@ -248,6 +303,16 @@ class RegionStyle:
     the opposite of the text's). The ink never moves a line: a style with only a colour or an outline set lays the
     text out as the automatic lettering does (`formats_nothing`). Where the region's own ink is automatic, its kind's
     in the series sheet is used (`ink_of`).
+    For drawn lettering re-lettered as a text object (a sound effect), the style also holds the lettering's effects
+    (`effects`: `render.effects.Effects` as its JSON, read by `effects_code`; they are drawn over the laid-out lines
+    and never move one, so they too leave the layout automatic) and how the original lettering is taken away
+    (`erase`, one of `ERASE_METHODS`, with the flat colour's `erase_colour` and `erase_grow`, the hole widened or
+    narrowed by a share of the region's height): settings of the region's own, kept with its formatting so that the
+    region editor's live preview, Copy format and Paste format, Reset formatting and undo carry them as they carry
+    the rest (a region's premises for the model, `RegionNote`, say nothing of how a page is drawn).
+    The fixed size and the letter spacing are pixels of the page they were set on: `page_height` is that page's
+    height (its page unit's, `pipeline._place`), and on a page shown at another size they are scaled with it
+    (`at_height`); a style written before it holds none (0) and is drawn at its pixels as ever.
     A field at its default leaves that part of the lettering automatic, and all of them at their defaults are the
     automatic lettering itself; only the fields set are written. The line breaks are the translation's own ("\\n")."""
 
@@ -265,17 +330,58 @@ class RegionStyle:
     colour: str = ""  # the text colour: "", "black", "white" or "#rrggbb" (`ink_code`; "" = from the ground)
     outline: bool | None = None  # the outline round the letters forced on or off (None = on a drawing or a tone)
     outline_colour: str = ""  # the outline's colour, as *colour* ("" = the opposite of the text colour)
+    effects: str = ""  # the lettering's effects as compact JSON (`effects_code`; "" = none)
+    erase: str = ""  # how its original lettering is taken away: one of ERASE_METHODS ("" = as the erase judges)
+    erase_colour: str = ""  # the flat colour ("fill"): as *colour* ("" = the colour round the lettering)
+    erase_grow: float = 0.0  # the erase's hole widened (+) or narrowed (-) by this share of the region's height
+    page_height: int = 0  # px: the height of the page *size* and *letter_spacing* were set on (0 = not known)
 
     @property
     def is_empty(self) -> bool:
-        """All automatic: the lettering as without a style."""
-        return self == RegionStyle()
+        """All automatic: the lettering as without a style (the page height alone, with no pixel size, is none)."""
+        return replace(self, page_height=0) == RegionStyle()
 
     @property
     def formats_nothing(self) -> bool:
         """The lines as the automatic lettering sets them (a slant and a text direction aside, which only turn or
-        stack them, and the ink, which only colours them)."""
-        return replace(self, slant=None, direction="", colour="", outline=None, outline_colour="").is_empty
+        stack them, the ink, which only colours them, the effects, drawn over the lines as they are laid out, and the
+        erase, which is no part of the lettering)."""
+        return replace(self, slant=None, direction="", colour="", outline=None, outline_colour="", effects="",
+                       erase="", erase_colour="", erase_grow=0.0, page_height=0).is_empty
+
+    @property
+    def own_erase(self) -> bool:
+        """Whether the original lettering is taken away as set here ("fill", "inpaint"), not as the erase judges it
+        (automatic) nor left as drawn ("none"). Only such an erase is widened or narrowed (`erase_grow`): the
+        automatic one finds its own hole."""
+        return self.erase in ("fill", "inpaint")
+
+    def at_height(self, height: float) -> "RegionStyle":
+        """The style as it is drawn on a page *height* px high (its page unit's): the fixed size and the letter spacing
+        scaled from the height they were set at (`page_height`) to *height*, and that height kept with them - a page
+        shown larger letters a region at the size it had, in proportion. As it is where no pixel size is set or
+        *height* is not known; where the height they were set at is not known (a style of an earlier version), their
+        pixels as they are, taken as set at *height*. Never brought within `STYLE_SIZES`: on a page shown at twice the
+        size a size of 150 px is drawn at 300."""
+        h = int(round(height)) if height and math.isfinite(height) and height > 0 else 0
+        if not h or not (self.size or self.letter_spacing):
+            return self
+        if not self.page_height or self.page_height == h:
+            return self if self.page_height == h else replace(self, page_height=h)
+        ratio = h / self.page_height
+        return replace(self, size=max(1, int(round(self.size * ratio))) if self.size else 0,
+                       letter_spacing=int(round(self.letter_spacing * ratio)), page_height=h)
+
+    def set_at(self, height: float, **values: Any) -> "RegionStyle":
+        """The style with *values* set (fields, as the person set them) on a page *height* px high (its page unit's,
+        `TextRegion.page_height`; 0: not known): its pixel sizes first brought to that height (`at_height`), and that
+        height kept with them - the one way a person's edit stores a pixel size (the region editor's Size and Letter
+        spacing, Format > Set text size...)."""
+        out = replace(self.at_height(height), **values)
+        h = int(round(height)) if height and math.isfinite(height) and height > 0 else 0
+        if not (out.size or out.letter_spacing):
+            return replace(out, page_height=0)
+        return replace(out, page_height=h) if h else out
 
     def to_json(self) -> dict[str, Any]:
         d: dict[str, Any] = {}
@@ -307,13 +413,24 @@ class RegionStyle:
             d["outline"] = self.outline
         if self.outline_colour:
             d["outline_colour"] = self.outline_colour
+        if self.effects:  # (an object in the file, as the effects' own JSON is)
+            d["effects"] = json.loads(self.effects)
+        if self.erase:
+            d["erase"] = self.erase
+        if self.erase_colour:
+            d["erase_colour"] = self.erase_colour
+        if self.erase_grow:
+            d["erase_grow"] = self.erase_grow
+        if self.page_height and (self.size or self.letter_spacing):
+            d["page_height"] = self.page_height
         return d
 
     @classmethod
     def from_json(cls, d: Any) -> "RegionStyle":
-        """The style *d* describes, every field checked: an unknown alignment, a value that is not a number or a
-        tri-state, a colour that is not one (`ink_code`), is left automatic; a number beyond its bounds is brought
-        within them (0 stays automatic)."""
+        """The style *d* describes, every field checked: an unknown alignment or erase, a value that is not a number or
+        a tri-state, a colour that is not one (`ink_code`), effects that are none (`effects_code`), is left automatic;
+        a number beyond its bounds is brought within them (0 stays automatic); a page height is kept only with a pixel
+        size it was set at. Versions before the effects and the erase leave those keys as they find them: unread."""
         if not isinstance(d, dict):
             return cls()
         align, valign = d.get("align"), d.get("valign")
@@ -322,17 +439,25 @@ class RegionStyle:
         letter = _number(d.get("letter_spacing"))
         bold, italic, condense = d.get("bold"), d.get("italic"), d.get("condense")
         slant = _number(d.get("slant"))
+        grow = _number(d.get("erase_grow"))
+        height = _number(d.get("page_height"))
+        size = int(round(_within(size, STYLE_SIZES))) if size is not None and size > 0 else 0
+        letter = int(round(_within(letter, LETTER_SPACINGS))) if letter is not None else 0
         return cls(align=align if align in ALIGNS else "center", valign=valign if valign in VALIGNS else "middle",
-                   font=_text(d.get("font"), 60),
-                   size=int(round(_within(size, STYLE_SIZES))) if size is not None and size > 0 else 0,
+                   font=_text(d.get("font"), 60), size=size,
                    bold=bold if isinstance(bold, bool) else None, italic=italic if isinstance(italic, bool) else None,
                    line_spacing=round(_within(line, LINE_SPACINGS), 2) if line is not None and line > 0 else 0.0,
-                   letter_spacing=int(round(_within(letter, LETTER_SPACINGS))) if letter is not None else 0,
+                   letter_spacing=letter,
                    condense=condense if isinstance(condense, bool) else None,
                    slant=round(_within(slant, SLANTS), 1) if slant is not None else None,
                    direction=d.get("direction") if d.get("direction") in DIRECTIONS else "",
                    colour=ink_code(d.get("colour")), outline=_tristate(d.get("outline")),
-                   outline_colour=ink_code(d.get("outline_colour")))
+                   outline_colour=ink_code(d.get("outline_colour")), effects=effects_code(d.get("effects")),
+                   erase=d.get("erase") if d.get("erase") in ERASE_METHODS else "",
+                   erase_colour=ink_code(d.get("erase_colour")),
+                   erase_grow=round(_within(grow, ERASE_GROWS), 3) if grow is not None else 0.0,
+                   page_height=(int(round(_within(height, PAGE_HEIGHTS))) if height is not None and height > 0
+                                and (size or letter) else 0))
 
     @classmethod
     def make(cls, **values: Any) -> "RegionStyle":

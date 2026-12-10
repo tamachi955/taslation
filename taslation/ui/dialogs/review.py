@@ -35,6 +35,7 @@ from ..font_memory import StarButton, font_choices
 from ..progress import status_word
 from ..tooltip import tip
 from . import caches
+from .drawn import DrawnLettering
 from .help import explain_button
 
 # The kinds of text a region holds, as the editor's Kind list names them (the annotations keep the codes).
@@ -476,7 +477,9 @@ class EditBubbleDialog(tk.Toplevel):
     measured on the original lettering), the text direction (Auto: across, or turned in a tall, narrow bubble as
     ``fit_tries`` says, `render.typeset.fitted_frame`; `DIRECTION_WORDS`), the text colour, the
     outline and its colour (`InkChoice`, the system's colour chooser for a colour of the reader's; Auto: as the series
-    sheet says for the region's kind, else the automatic ink), Reset formatting, and Copy format and Paste format
+    sheet says for the region's kind, else the automatic ink), for drawn lettering re-lettered how its original is
+    erased and the lettering effects (`drawn.DrawnLettering`: Erase, Wider, Narrower, Erase again; Effects, Adjust...,
+    Another variation), Reset formatting, and Copy format and Paste format
     (Ctrl+Shift+C, Ctrl+Shift+V; *clip*: what the window copied, `formats.FormatClip`). Enter in the translation
     starts a new line, which the lettering keeps; Ctrl+Enter saves. A moment (`PREVIEW_MS`) after the last change of
     the text or of the formatting, *on_preview*(text, style) is called: the window letters the region again on the
@@ -619,6 +622,10 @@ class EditBubbleDialog(tk.Toplevel):
         ttk.Entry(grid, textvariable=self.reader_var, width=64).grid(row=7, column=0, columnspan=4, sticky="we")
         ttk.Label(frm, text=_("Translation (what is drawn in the region):")).pack(anchor="w", pady=(8, 0))
         style = getattr(region, "style", None) or RegionStyle()
+        # the reader's pixel sizes as this page shows them (`RegionStyle.at_height`: set on a page of another height,
+        # brought to this one's, `TextRegion.page_height`), and what the bar keeps with them (`style`)
+        self._page_height = int(getattr(region, "page_height", 0) or 0) or style.page_height
+        style = style.at_height(self._page_height)
         self._build_bar(frm, style, faces)
         self.fit_var = tk.StringVar(value="")  # what the lettering could not do as formatted
         self.fit_label = ttk.Label(frm, textvariable=self.fit_var, foreground=theme.colour("warning"), justify="left", wraplength=480)
@@ -1016,6 +1023,8 @@ class EditBubbleDialog(tk.Toplevel):
         self.direction_box.pack(side="left", padx=(4, 0))
         tip(_(DIRECTION_TIP), label, self.direction_box)
         self._build_ink(bar, style)
+        # drawn lettering re-lettered: how its original is erased, and the lettering effects (`drawn.DrawnLettering`)
+        self.drawn = DrawnLettering(bar, style, InkChoice, self._changed, self._erase_again)
         g = bar.group()
         self.reset_btn = ttk.Button(g, text=_("Reset formatting"), command=lambda: self.set_style(RegionStyle()))
         self.reset_btn.pack(side="left")
@@ -1187,12 +1196,16 @@ class EditBubbleDialog(tk.Toplevel):
                                 letter_spacing=letter or 0, condense=self._condense,
                                 slant=0.0 if slant is None and not self.slant_auto.get() else slant,
                                 direction=self._direction(), colour=self.colour_choice.get(),
-                                outline=outline_of(self.outline_var.get()), outline_colour=self.outline_choice.get())
+                                outline=outline_of(self.outline_var.get()), outline_colour=self.outline_choice.get(),
+                                page_height=self._page_height, **self.drawn.get())
 
     def set_style(self, style: RegionStyle) -> None:
-        """Show *style* on the bar (Reset formatting: the automatic one); the page follows a moment later."""
+        """Show *style* on the bar (Reset formatting: the automatic one; a style copied from a region of a page of
+        another height, its pixel sizes brought to this one's); the page follows a moment later."""
+        style = style.at_height(self._page_height)
         self._ready = False
         try:
+            self.drawn.set(style)
             self._faces = {"bold": style.bold, "italic": style.italic}
             for name in ("bold", "italic"):
                 forced = self._faces[name]
@@ -1304,6 +1317,13 @@ class EditBubbleDialog(tk.Toplevel):
         if self._preview_job is not None:
             self.after_cancel(self._preview_job)
         self._preview_job = self.after(PREVIEW_MS, self._preview)
+
+    def _erase_again(self) -> None:
+        """Erase again: what was kept of the region's erase is forgotten (`TextRegion.inpainted`, the inpainting's
+        fill), and the page shows the region erased afresh from the page as it is now."""
+        if hasattr(self.region, "inpainted"):
+            self.region.inpainted = None
+        self._preview()
 
     def _preview(self) -> None:
         if self._preview_job is not None:  # called before its time: the waiting one goes
