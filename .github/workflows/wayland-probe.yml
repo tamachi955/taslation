@@ -9,7 +9,11 @@
 # native window (and such a window over an XWayland one) and whether presses go through them (a control press on
 # every window first; presses by the compositor's own test-only input), what the X11 port's own code sees under
 # XWayland, whether a window's frames reach a Python process through PipeWire, and on GNOME what a window stream and a
-# monitor stream give (Mutter's private interface, test-only: a window's place by matching, frames a second, delays).
+# monitor stream give (Mutter's private interface, test-only: a window's place by matching, frames a second, delays);
+# where the compositor has wlr-layer-shell, a layer client of the probe's own in pure Python (the product's candidate),
+# the areas layer surfaces are given beside stand-in panels, the keys (who gets them while a native window has the
+# keyboard's focus, and a layer surface asking for it), and last a second session of the compositor with two outputs -
+# on sway drawn on a render node where the job could make one (the kernel's vgem module: a try, never relied on).
 # Each fact is printed as "wayland: <compositor> <topic>: <result>", each step as it starts as "wayland-step: ...";
 # the jobs' tables are set side by side at the end. Every job ends within 15 minutes (`timeout-minutes`).
 #
@@ -43,8 +47,8 @@ jobs:
     name: Wayland probe (${{ matrix.compositor }})
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[wayland]')
     runs-on: ubuntu-24.04
-    # (the packages: at most 4 minutes, one to two as a rule; the probe's own deadline 7 minutes, `timeout` ending
-    # its session at 9 whatever it does)
+    # (the packages: at most 4 minutes, one to two as a rule; sway's render node at most 2; the probe's own deadline
+    # 400 s, `timeout` ending its session at 460 s whatever it does)
     timeout-minutes: 15
     strategy:
       fail-fast: false  # (each compositor's facts are wanted whatever the others')
@@ -90,6 +94,25 @@ jobs:
           done
           dpkg-query -W -f '${Package} ${Version}\n' $common $own 2> /dev/null || true
 
+      - name: A render node (sway's job alone, a try)
+        if: matrix.compositor == 'sway'
+        timeout-minutes: 2
+        continue-on-error: true  # (without one, the second session draws with pixman as the first does)
+        run: |
+          # wlroots' GL renderer - and with it the DMA-BUF buffers xdg-desktop-portal-wlr asks wlr-screencopy for -
+          # needs a GPU's render node, which the runner has none of. The kernel's vgem module (a memory manager for
+          # buffers, no GPU) makes one: as the runner's kernel has it, else from Ubuntu's archive (the running
+          # kernel's linux-modules-extra). Made readable and writable for the job's user; the probe says what it found.
+          if ! sudo modprobe vgem 2> /dev/null; then
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+              "linux-modules-extra-$(uname -r)" > /dev/null || echo "no linux-modules-extra-$(uname -r) installed"
+            sudo modprobe vgem || echo "::notice::no vgem module for the kernel $(uname -r): no render node"
+          fi
+          for node in /dev/dri/renderD*; do
+            if [ -e "$node" ]; then sudo chmod 0666 "$node"; fi
+          done
+          ls -l /dev/dri 2> /dev/null || echo "no /dev/dri"
+
       - name: The probe
         env:
           COMPOSITOR: ${{ matrix.compositor }}
@@ -97,12 +120,12 @@ jobs:
           out="$RUNNER_TEMP/wayland-probe-$COMPOSITOR"
           mkdir -p "$out"
           # the system's Python (its PyGObject, Tk, NumPy and Pillow are the archive's), on a session bus of the
-          # job's own; the probe ends with 0 whatever it found, 2 for an error of its own. Its deadline (420 s) cuts
-          # a step that hangs and keeps the facts; `timeout` ends the whole session at 9 minutes should even that
-          # not end it (124 / 137: said, and the facts written so far kept all the same)
+          # job's own; the probe ends with 0 whatever it found, 2 for an error of its own. Its deadline (400 s) cuts
+          # a step that hangs and keeps the facts; `timeout` ends the whole session at 460 s should even that not
+          # end it (124 / 137: said, and the facts written so far kept all the same)
           set +e
-          timeout --kill-after=20 540 dbus-run-session -- /usr/bin/python3 tools/wayland_probe.py run \
-            --compositor "$COMPOSITOR" --out "$out" --deadline 420
+          timeout --kill-after=20 460 dbus-run-session -- /usr/bin/python3 tools/wayland_probe.py run \
+            --compositor "$COMPOSITOR" --out "$out" --deadline 400
           code=$?
           set -e
           if [ "$code" -eq 124 ] || [ "$code" -eq 137 ]; then
@@ -130,7 +153,9 @@ jobs:
     name: Wayland probe (kwin6, Ubuntu 26.04 in a container)
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[wayland]')
     runs-on: ubuntu-24.04
-    # (the packages: at most 5 minutes; the probe's own deadline 7 minutes, `timeout` ending its session at 8)
+    # (the packages: at most 5 minutes; the probe's own deadline 400 s, `timeout` ending its session at 8 minutes;
+    # no render node: the container is made before any step, and the 26.04 archive has no modules of the runner's
+    # kernel)
     timeout-minutes: 15
     container:
       image: ubuntu:26.04  # (Docker Hub's official image: KWin 6.6 from Ubuntu 26.04's archive)
@@ -187,7 +212,7 @@ jobs:
           set +e
           timeout --kill-after=20 480 runuser -u probe -- env RUNNER_TEMP=/tmp/probe-temp PYTHONDONTWRITEBYTECODE=1 \
             dbus-run-session -- /usr/bin/python3 tools/wayland_probe.py run --compositor kwin --label kwin6 \
-            --out "$out" --deadline 420
+            --out "$out" --deadline 400
           code=$?
           set -e
           if [ "$code" -eq 124 ] || [ "$code" -eq 137 ]; then

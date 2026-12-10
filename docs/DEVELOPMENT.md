@@ -2530,20 +2530,40 @@ third under way:
    frame in the monitor's while the X layer covers a part, the frames a second while the content changes and while it
    is still, the delay from a change to its frame, the window stream's frame full screen, maximised and as a normal
    window (its size, where the window lies in it, the crop it gives) against the compositor's frame and buffer
-   rects - and whether the X layer is in a monitor stream and kept out of a window stream, read at known points. KWin is
-   started in up to two ways (with XWayland - without glamor: KWin 5.27's XWayland died as it started on the runner,
-   and KWin waited for it for good - and its switches that leave out the screen locker, the global shortcuts and the
-   activities; without XWayland) until one answers a Wayland client and goes on answering; where one does not, the
-   end of its log, the processes and its thread stacks (gdb) go to the job's log as `wayland-log:` lines. Each fact
+   rects - and whether the X layer is in a monitor stream and kept out of a window stream, read at known points, and
+   what lies over the window (the X layer, the layer-shell surface) read in the window stream's frame. Where the
+   compositor has wlr-layer-shell, the probe tries the product's candidate for the layer: a layer surface of a
+   pure-Python client of its own (`WaylandLayer`, in the shape of the X11 port's overlay - its picture in a memory file
+   shared with the compositor, its input region empty, a part, changed while shown, its pointer events, moved, hidden
+   and shown again); and it reads what a layer surface anchored to every edge is given with exclusive zone 0 and -1,
+   without a panel and beside stand-in panels (a layer-shell one at the top, then at the bottom; on KWin a window of
+   plasma-shell's panel role), against the maximised window's frame and, on KWin, its window stream. It sends F9 and
+   Ctrl+F9 by the compositor's test-only keyboard (on sway wlroots' virtual-keyboard protocol) while the native window
+   has the keyboard's focus and the X11 layer grabs them on XWayland's root, and has a layer surface ask for the
+   keyboard (exclusive, none, on demand before and after a press on it); over a full-screen window it reads which of an
+   X pane and the layer-shell surface is drawn over the other, and what is still drawn after a press on the window. Last
+   it ends the session and starts the compositor again with two outputs (facts named `two outputs: ...`): the native
+   window full screen on each, which output a layer surface given none is put on, the monitor streams' sizes. Sway's job
+   first tries to make a render node (the kernel's `vgem` module, as the runner has it or from Ubuntu's archive; a step
+   the job goes on without), on which that second session draws with wlroots' GL renderer and asks again what
+   wlr-screencopy offers and what the portal's stream gives; KWin 6's container gets none (it is made before any step,
+   and the 26.04 archive has no modules of the runner's kernel). A portal frontend some program had the bus start before
+   the activation environment was set is replaced by one started with it (round 5: KWin 6's `--help`, which now runs
+   without the bus). KWin is started in up to two ways (with XWayland - without glamor: KWin 5.27's XWayland died as it
+   started on the runner, and KWin waited for it for good - and its switches that leave out the screen locker, the
+   global shortcuts and the activities; without XWayland) until one answers a Wayland client and goes on answering;
+   where one does not, the end of its log, the processes and its thread stacks (gdb) go to the job's log as
+   `wayland-log:` lines. Each fact
    is a line `wayland: <compositor> <topic>: <result>`, each step is said as it starts (`wayland-step:`), the jobs'
    tables are set side by side at the end, and only an error of the probe's own fails the run. Whatever could hang
-   the probe's own process (Xlib calls, GStreamer) runs in children waited for a bounded time; a deadline of 7
-   minutes names the step it cut and kills every process of the probe's, `timeout` ends the session at 9 (8 in the
+   the probe's own process (Xlib calls, GStreamer) runs in children waited for a bounded time; a deadline of 400 s
+   names the step it cut and kills every process of the probe's, `timeout` ends the session at 460 s (8 minutes in the
    container), and every job ends within 15 minutes. GNOME Shell runs with its test switch `--unsafe-mode` (for the
    windows' places, Mutter's pick and its screenshots; the last step turns it off and records what an ordinary
    program is refused), KWin with `KWIN_SCREENSHOT_NO_PERMISSION_CHECKS` for its screenshots and
-   `KWIN_WAYLAND_NO_PERMISSION_CHECKS` for its fake input and its screencast protocol. A restore token of the
-   ScreenCast portal (the consent kept for the next session) cannot be had without a person and is not tried for.
+   `KWIN_WAYLAND_NO_PERMISSION_CHECKS` for its fake input, its screencast protocol and plasma-shell's panel role. A
+   restore token of the ScreenCast portal (the consent kept for the next session) cannot be had without a person and is
+   not tried for.
 
 What the probe on GitHub's runners found (`tools/port_probe.py` on the branch `port-probe`, not merged): on Linux
 with X11 (an Xvfb of the job's own) another process's window is found and captured, a borderless always-on-top
