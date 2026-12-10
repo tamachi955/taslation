@@ -22,7 +22,7 @@ TEMPLATES: dict[str, str] = {
     "viewer.window_api_failed": "TASlation görüntüleyici penceresini göremiyor. Açık ve simge durumuna küçültülmemiş olduğunu denetleyin.",
     "viewer.empty_rect": "TASlation görüntüleyici penceresini göremiyor. Açık ve simge durumuna küçültülmemiş olduğunu denetleyin.",
     "viewer.error": "{detail}",
-    "viewer.wayland_full_screen": "Görüntüleyiciyi tam ekran yapın: Wayland altında TASlation onu yalnızca tam ekrandayken okur.",
+    "viewer.wayland_full_screen": "Görüntüleyicinin tüm ekranı kaplamasını sağlayın: Wayland altında TASlation onu yalnızca ekranı kapladığı sürece okur.",
     "viewer.wayland_asking": "Masaüstünün paylaşım iletişim kutusunda görüntüleyicinin penceresini seçin.",
     "viewer.wayland_stopped": "Görüntüleyicinin penceresi artık paylaşılmıyor. Paylaşmak için TASlation'da görüntüleyiciyi yeniden seçin.",
     "viewer.wayland_not_shared": "Hiçbir pencere paylaşılmadı. Paylaşmak için TASlation'da görüntüleyiciyi yeniden seçin.",

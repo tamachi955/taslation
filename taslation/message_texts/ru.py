@@ -22,7 +22,7 @@ TEMPLATES: dict[str, str] = {
     "viewer.window_api_failed": "TASlation не видит окно просмотрщика. Проверьте, что оно открыто и не свёрнуто.",
     "viewer.empty_rect": "TASlation не видит окно просмотрщика. Проверьте, что оно открыто и не свёрнуто.",
     "viewer.error": "{detail}",
-    "viewer.wayland_full_screen": "Разверните просмотрщик на весь экран: в Wayland TASlation читает его только в полноэкранном режиме.",
+    "viewer.wayland_full_screen": "Пусть просмотрщик займёт весь экран: в Wayland TASlation читает его, только пока он занимает экран.",
     "viewer.wayland_asking": "Выберите окно просмотрщика в диалоге общего доступа рабочего стола.",
     "viewer.wayland_stopped": "Окно просмотрщика больше не передаётся. Выберите просмотрщик в TASlation ещё раз, чтобы открыть к нему доступ.",
     "viewer.wayland_not_shared": "Ни одно окно не было передано. Выберите просмотрщик в TASlation ещё раз, чтобы открыть к нему доступ.",

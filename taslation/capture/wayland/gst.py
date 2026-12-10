@@ -24,6 +24,8 @@ SECOND_NS = 1_000_000_000
 LIBRARIES = {"gstreamer": ("gstreamer-1.0", "libgstreamer-1.0.so.0"), "app": ("gstapp-1.0", "libgstapp-1.0.so.0"),
              "glib": ("glib-2.0", "libglib-2.0.so.0")}
 ELEMENTS = ("pipewiresrc", "videoconvert", "appsink")  # (gstreamer1.0-pipewire; gstreamer1.0-plugins-base twice)
+# the formats with an alpha a compositor may send a window's frames in (GStreamer's names), asked for first (`stream`)
+ALPHA_FORMATS = ("BGRA", "RGBA", "ARGB", "ABGR")
 
 _lock = threading.Lock()
 _libs: dict[str, Any] | None = None
@@ -124,24 +126,27 @@ def missing() -> list[str]:
     return out
 
 
-def description(node: int, fd: int) -> str:
+def description(node: int, fd: int, alpha: bool = False) -> str:
     """The pipeline for the PipeWire stream *node* on the connection *fd* (-1: the session's PipeWire daemon): the
-    source copies each buffer (none of the compositor's held), videoconvert gives BGRA, the appsink keeps the newest
-    sample alone and never waits for a clock. (The source is named: `Pipeline.source_format` reads what it gives.)"""
+    source copies each buffer (none of the compositor's held) - with *alpha*, in one of ALPHA_FORMATS alone, which the
+    compositor then chooses among (none of them sent: no format is negotiated) -, videoconvert gives BGRA, the appsink
+    keeps the newest sample alone and never waits for a clock. (The source is named: `Pipeline.source_format` reads
+    what it gives.)"""
     source = f"pipewiresrc name=source path={int(node)} always-copy=true" + (f" fd={int(fd)}" if fd >= 0 else "")
-    return (f"{source} ! videoconvert ! video/x-raw,format=BGRA ! "
+    asked = f" ! video/x-raw,format=(string){{{','.join(ALPHA_FORMATS)}}}" if alpha else ""
+    return (f"{source}{asked} ! videoconvert ! video/x-raw,format=BGRA ! "
             "appsink name=sink max-buffers=1 drop=true sync=false emit-signals=false")
 
 
 class Pipeline:
-    """One pipeline of `description` (see the module), playing from its making until `close`; GstUnavailable where it
-    cannot be made or started. `pull` gives the next frame."""
+    """One pipeline of `description` (see the module; *alpha*: a format with an alpha asked for), playing from its
+    making until `close`; GstUnavailable where it cannot be made or started. `pull` gives the next frame."""
 
-    def __init__(self, node: int, fd: int = -1) -> None:
+    def __init__(self, node: int, fd: int = -1, alpha: bool = False) -> None:
         self.libs = libraries()
         g = self.libs["gstreamer"]
         error = ctypes.POINTER(GError)()
-        self.pipeline = g.gst_parse_launch(description(node, fd).encode(), ctypes.byref(error))
+        self.pipeline = g.gst_parse_launch(description(node, fd, alpha).encode(), ctypes.byref(error))
         if error:
             text = _error_text(self.libs, error)
             if self.pipeline:
@@ -181,8 +186,9 @@ class Pipeline:
 
     def source_format(self) -> str:
         """The pixel format the compositor sends, as the source negotiated it ("BGRx", "BGRA", ...; "" while none is
-        negotiated): whether its frames carry an alpha - what a window stream leaves out of the window is then clear,
-        not black (`desktop.full_screen_output`) - and a fact for a report (`taslation doctor`)."""
+        negotiated - the source's caps are set once the compositor and it agree, before the first frame): whether its
+        frames carry an alpha - what a window stream leaves out of the window is then clear, not black
+        (`desktop.full_screen_output`) - and a fact for a report (`taslation doctor`)."""
         g = self.libs["gstreamer"]
         source = g.gst_bin_get_by_name(self.pipeline, b"source") if self.pipeline else None
         if not source:

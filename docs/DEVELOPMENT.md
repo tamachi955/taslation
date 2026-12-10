@@ -2589,19 +2589,40 @@ third under way:
      or a dialog up is kept). `taslation windows --forget-share` drops the kept permission (`capture.forget_share`).
    * **Full screen only** (`desktop.full_screen_output`): a frame is the window full screen where its size is one of
      an output's sizes - its mode's pixels (turned with its transform) or its logical size at its integer scale - and,
-     where the frames carry an alpha (`stream.source_format` holds an "A"), its last row and its last column each hold
-     a pixel that is not clear. Of several outputs of that size the portal's position chooses, else the first. A
-     frame that is not full screen is no capture (`viewer.wayland_full_screen`: "Make the viewer full screen") and
-     the lettering hides (`desktop.viewer_state`). Without an alpha the content is not judged: black edges would take
-     a dark viewer full screen with letterbox margins for a window made smaller (a one-strike-out defect), so where a
-     compositor sends window streams of the output's size in a format without an alpha (Mutter, round 6: BGRx), a
-     maximised or normal window is taken for full screen - Wayland core's GNOME leg asks the stream for BGRA alone to
-     learn whether Mutter gives clear pixels outside the window, which would let the program ask for it.
+     where the frames carry an alpha (`stream.carries_alpha` of `stream.source_format`), its last row and its last
+     column each hold a pixel that is not clear. Of several outputs of that size the portal's position chooses, else
+     the first. What the rule asks is that the frame map onto an output one to one: a maximised window that covers a
+     whole output with no panel passes, rightly. A frame that is not full screen is no capture
+     (`viewer.wayland_full_screen`: "Let the viewer fill the whole screen" - the shown words avoid "full screen", the
+     former window's mode: tests/test_see_panes.py) and the lettering hides (`desktop.viewer_state`). Without an alpha
+     the content is not judged: black edges would take a dark viewer full screen with letterbox margins for a window
+     made smaller (a one-strike-out defect), and a window stream of the output's size whatever the window's (Mutter's)
+     would take a maximised or normal window for full screen.
+   * **The frames' format** (`gst.description`): the stream is asked for a format with an alpha first (BGRA, RGBA,
+     ARGB or ABGR; Wayland core, ci/linux-50: Mutter then leaves what is not the window clear - a normal window 44 %
+     of the frame clear, its last row and column wholly; maximised, the last row clear under the window; full screen
+     none -, and KWin sends BGRA too). Where the compositor sends none - the pipeline ends before its first frame, or
+     its source has negotiated no format `stream.NEGOTIATE_S` after it was made - the share's next pipelines take the
+     format it sends. The format is told before a pipeline's first frame is delivered (a frame is never judged
+     without it - ci/linux-50's GNOME leg judged the first frames before the format was read), said once in the log
+     when it changes ("the shared window's frames: BGRA - with an alpha: ...") and kept in the state folder, its name
+     alone (`stream.FORMAT_FILE`), for `taslation doctor`.
+   * **A stream that stops** (`stream._Session._follow`): a pipeline that has taken frames and then none for
+     `stream.STALE_S` (3 s), or none `FIRST_FRAME_S` (10 s) after it was made, is made anew on the same share - no
+     dialog, the session's count going on, a first frame of the very bytes of the newest the same frame (no change, no
+     turn). Wayland core's KWin leg (ci/linux-50, KWin 5.27, PipeWire 1.0.5): after the window changed size the
+     running pipeline took no frame for 5 s and more, while a pipeline made then took one at once; whether the
+     renegotiation of the stream's size or the runner's software GL holds it is what the leg's facts now say ("a
+     frame after N s, once the pipeline was made anew" or "on the running pipeline"). A still window costs a pipeline
+     made anew every STALE_S, whose first frame (the compositors send one to a new consumer, measured on both) is the
+     same. Every pipeline after the share's first gets a PipeWire connection of its own (`portal.ScreenCast.remote`:
+     OpenPipeWireRemote asked again on the same session).
    * **Scaled outputs**: a frame of an output at a scale other than 1 is read at the logical size (`desktop.logical`,
      once per frame), the size TASlation's windows have under XWayland; the surfaces are placed at the factor 1.
    * **The sharing's states** each give one line (`desktop.state_message`: asking in the dialog, stopped, not shared,
      no portal, whole screens only, failed), as the capture's error and with the lettering hidden; the person
-     chooses the viewer again to share again.
+     chooses the viewer again to share again. A window shared whose stream has given no frame says the viewer is not
+     seen (`viewer.gone`, "Check it is open and not minimised"), not the dialog's line.
    * **The page turns** are told by the frames (`keys.Hooks`, the keeper, first of the change listeners): a change
      after the picture stood still for 50 ms or more is a turn with the frame before it (`TurnKeys.on_frame`, a
      `Turn` by "frame"); closer changes are the same turn's. The Wayland desktop's `WindowEvents` has no events (the
@@ -2614,31 +2635,39 @@ third under way:
      window's own pixels while another window covers it, so the lettering stays over a window put over the viewer;
      the pointer over the viewer and its buttons are not seen (no hover modes); frames stopping says nothing (a still
      page sends none, measured), so only the not-full-screen frame, the share's end and the session's end hide the
-     lettering; two outputs of one size with no position from the portal: the first; sway's portal shares whole
-     screens only (refused: `viewer.wayland_no_window_source`).
+     lettering - a window made smaller while its stream holds no frame keeps the lettering up to STALE_S and the new
+     pipeline's first frame; two outputs of one size with no position from the portal: the first; sway's portal
+     shares whole screens only (refused: `viewer.wayland_no_window_source`).
    * **Before the window starts** (`cli.window_part_preflight`): XWayland (DISPLAY), the portal's ScreenCast with a
      window source on the session bus and GStreamer's elements (`capture.wayland_lacks`, only looked at) - what lacks
      said in one line, the GStreamer packages named by the package manager (`cli.gstreamer_packages`); TASlation.sh
      starts the program in a Wayland session and install.sh checks the same pieces once the program files are
      there. `taslation doctor` prints the session's facts for a bug report as "Wayland:" lines
      (`capture.wayland_report`: the surfaces' kind and the layer shell's version, XWayland's display, the portal's
-     version, sources and cursor modes, the kept permission, GStreamer's pieces, the outputs and their scales) - no
-     desktop is named.
+     version, sources and cursor modes, the kept permission, the format the last share's frames came in and what it
+     means for the full-screen rule - "with an alpha: the full-screen rule looks at the window's edges too" or "no
+     alpha: the full-screen rule judges the frame's size alone" -, GStreamer's pieces, the outputs and their scales) -
+     no desktop is named.
 
    `.github/workflows/wayland-core.yml` ("Wayland core", for a `ci/` push whose head commit says `[wayland]`, or by
    hand) runs tests/test_wayland_live.py in a headless session of each job's own on GitHub's runner, started by the
    probe's helpers: GNOME Shell (the overlay under XWayland), sway and KWin 5 (the layer surface) on the runner, and
    KWin 6 in a container of Ubuntu 26.04's official image, with a native GTK window full screen as the viewer: the
-   overlay's kind, the outputs, the bus client against a real bus daemon, the surface drawn, a press let through where
-   it takes none and taken in its box, hidden and shown again. On GNOME and KWin a window stream of the compositor's
-   own interface stands in for the portal (test-only: Mutter's private ScreenCast, KWin's screencast protocol), and
-   the program's services read it: the page read as the window reads it, frames while the window draws and none while
-   it is still, the surface not in them, a change after standing still told as a turn with the frame before it, the
-   full-screen rule's verdicts on the window full screen, maximised and normal, the stream asked for BGRA alone, and
-   the share's end giving the stopped state and its line. It runs on the system's Python with the archive's packages,
-   without the suite's conftest. Not yet on a runner: the whole window (`ui.app`) from end to end in a Wayland session
-   - OCR, translation and lettering over a shared stand-in viewer -, which needs the program's whole set of packages
-   in the GNOME job.
+   overlay's kind, the outputs, the bus client against a real bus daemon, a press let through where the surface takes
+   none and taken in its box, the surface drawn, hidden and shown again, and `taslation doctor`'s Wayland lines with
+   what the window's part lacks as the program reads them. On GNOME and KWin a window stream of the compositor's own
+   interface stands in for the portal (test-only: Mutter's private ScreenCast, KWin's screencast protocol), and the
+   program's services read it: the format with an alpha the program asks for, the page read as the window reads it,
+   frames while the window draws (KWin on the runner's software GL: one at least) and none while it is still, the
+   surface not in them, a change after standing still told as a turn with the frame before it, the full-screen rule's
+   verdicts on the window full screen, maximised, normal and full screen again - each change of size followed by the
+   program's stream, with whether a pipeline had to be made anew -, and the share's end giving the stopped state and
+   its line. What needs the compositor's pixels (its screenshots, a window stream) is skipped with the reason where it
+   gives none at all - KWin 6 in the container ("Unsupported compositing type") -, the rest runs there too. It runs on
+   the system's Python with the archive's packages, without the suite's conftest. Not yet on a runner: the whole
+   window (`ui.app`) from end to end in a Wayland session - OCR, translation and lettering over a shared stand-in
+   viewer -, which needs the program's whole set of packages in the GNOME job (the Linux core job's own: the CPU
+   build of PyTorch and the program's packages 40-57 s, the models' download without a cache 38 s, ci/linux-20/21).
 
 What the probe on GitHub's runners found (`tools/port_probe.py` on the branch `port-probe`, not merged): on Linux
 with X11 (an Xvfb of the job's own) another process's window is found and captured, a borderless always-on-top

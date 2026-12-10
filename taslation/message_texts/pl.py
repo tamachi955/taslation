@@ -23,7 +23,7 @@ TEMPLATES: dict[str, str] = {
     "viewer.window_api_failed": "TASlation nie widzi okna czytnika. Sprawdź, czy jest otwarte i niezminimalizowane.",
     "viewer.empty_rect": "TASlation nie widzi okna czytnika. Sprawdź, czy jest otwarte i niezminimalizowane.",
     "viewer.error": "{detail}",
-    "viewer.wayland_full_screen": "Przełącz czytnik na pełny ekran: w Waylandzie TASlation odczytuje go tylko na pełnym ekranie.",
+    "viewer.wayland_full_screen": "Niech czytnik wypełni cały ekran: w Waylandzie TASlation odczytuje go tylko wtedy, gdy wypełnia ekran.",
     "viewer.wayland_asking": "Wybierz okno czytnika w oknie udostępniania pulpitu.",
     "viewer.wayland_stopped": "Okno czytnika nie jest już udostępniane. Wybierz ponownie czytnik w TASlation, aby je udostępnić.",
     "viewer.wayland_not_shared": "Nie udostępniono żadnego okna. Wybierz ponownie czytnik w TASlation, aby je udostępnić.",

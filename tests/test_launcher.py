@@ -250,7 +250,7 @@ def _desktop_run(path: Path, path_dirs: str | None = None, **env: str) -> subpro
     # (a Wayland session: started - the program's own preflight says what lacks there, `cli.window_part_preflight`)
     ({"XDG_SESSION_TYPE": "wayland", "DISPLAY": ":0", "WAYLAND_DISPLAY": "wayland-0"}, None),
     ({"WAYLAND_DISPLAY": "wayland-0"}, None),
-    ({}, "TASlation's window needs a desktop session (X11, or Wayland with XWayland), and none was found here."),
+    ({}, "TASlation needs a desktop session (X11, or Wayland with XWayland), and none was found here."),
 ])
 def test_on_linux_the_desktop_launcher_starts_the_window_only_in_a_desktop_session(tmp_path, session, said):
     folder = _desktop_folder(tmp_path)

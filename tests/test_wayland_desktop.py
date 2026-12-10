@@ -129,6 +129,8 @@ def test_a_capture_of_the_shared_window_is_its_frame_full_screen_else_the_line_t
     assert why() == "viewer.wayland_asking"
     share.state = stream.IDLE
     assert why() == "viewer.wayland_asking"  # (no frame yet: the share under way)
+    share.state = stream.SHARING
+    assert why() == "viewer.gone"  # (shared, and no frame: the window is not seen - a minimised one draws none)
     share.state, share.frame = stream.STOPPED, Frame(picture(1280, 1024), 5, change=5)
     assert desktop.viewer_state(desktop.SHARED_WINDOW) == "minimised"  # (a frame of a share that ended: hidden)
 
@@ -159,6 +161,30 @@ def test_the_list_holds_the_shared_window_alone_and_other_windows_are_x11_s(monk
     assert desktop.windows_over(desktop.SHARED_WINDOW) == [] and not desktop.fully_covered(desktop.SHARED_WINDOW)
     assert desktop.front_facts(desktop.SHARED_WINDOW) == (0, (desktop.SHARED_WINDOW,))
     assert stream.SHARED_WINDOW >= 1 << 29  # (no X window's number: X's are of 29 bits)
+
+
+def test_doctor_s_wayland_lines_say_what_the_last_share_s_frames_came_in(monkeypatch, tmp_path):
+    """`taslation doctor`'s "Wayland:" lines (`capture.wayland_report`) against stand-ins: the surfaces' kind, the
+    portal, the last share's format kept by the running program and what it means for the full-screen rule."""
+    from taslation import capture
+    from taslation.capture.wayland import gst, shell
+
+    monkeypatch.setattr(stream, "_state_dir", lambda: tmp_path)
+    monkeypatch.setattr(wire, "offered", lambda: {shell.LAYER_SHELL_INTERFACE: 4})
+    monkeypatch.setattr(wire, "outputs", lambda: [ONE])
+    monkeypatch.setattr(gst, "missing", lambda: [])
+    monkeypatch.setattr(portal.ScreenCast, "facts", lambda self: {"version": 5, "sources": 3, "cursors": 7})
+    monkeypatch.setenv("DISPLAY", ":0")
+    lines = capture.wayland_report()
+    assert lines[0] == f"see-through surfaces: {shell.LAYER_SHELL} (layer shell version 4)"
+    assert "ScreenCast portal: version 5, sources monitor, window, cursor modes 7" in lines
+    assert "the last share's frames: none yet (no window shared on this computer)" in lines
+    stream._keep_format("BGRA")
+    assert ("the last share's frames: BGRA - with an alpha: the full-screen rule looks at the window's edges too"
+            in capture.wayland_report())
+    stream._keep_format("BGRx")
+    assert ("the last share's frames: BGRx - no alpha: the full-screen rule judges the frame's size alone"
+            in capture.wayland_report())
 
 
 def test_the_window_events_of_a_wayland_session_are_none_and_the_shared_window_is_in_front():

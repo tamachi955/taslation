@@ -150,8 +150,8 @@ TEMPLATES: dict[str, str] = {
     "viewer.window_api_failed": "TASlation cannot see the viewer's window. Check it is open and not minimised.",
     "viewer.empty_rect": "TASlation cannot see the viewer's window. Check it is open and not minimised.",
     "viewer.error": "{detail}",
-    "viewer.wayland_full_screen": ("Make the viewer full screen: under Wayland TASlation reads it only when it is "
-                                  "full screen."),
+    "viewer.wayland_full_screen": ("Let the viewer fill the whole screen: under Wayland TASlation reads it only while "
+                                  "it fills the screen."),
     "viewer.wayland_asking": "Choose the viewer's window in the desktop's sharing dialog.",
     "viewer.wayland_stopped": ("The viewer's window is no longer shared. Choose the viewer again in TASlation to "
                               "share it."),

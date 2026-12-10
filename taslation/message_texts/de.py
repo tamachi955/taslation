@@ -20,7 +20,7 @@ TEMPLATES: dict[str, str] = {
     "viewer.window_api_failed": "TASlation kann das Viewer-Fenster nicht sehen. Prüfen Sie, ob es offen und nicht minimiert ist.",
     "viewer.empty_rect": "TASlation kann das Viewer-Fenster nicht sehen. Prüfen Sie, ob es offen und nicht minimiert ist.",
     "viewer.error": "{detail}",
-    "viewer.wayland_full_screen": "Schalten Sie den Viewer in den Vollbildmodus: Unter Wayland liest TASlation ihn nur im Vollbild.",
+    "viewer.wayland_full_screen": "Lassen Sie den Viewer den ganzen Bildschirm füllen: Unter Wayland liest TASlation ihn nur, solange er den Bildschirm füllt.",
     "viewer.wayland_asking": "Wählen Sie das Viewer-Fenster im Freigabedialog des Desktops.",
     "viewer.wayland_stopped": "Das Viewer-Fenster wird nicht mehr freigegeben. Wählen Sie den Viewer in TASlation erneut, um es freizugeben.",
     "viewer.wayland_not_shared": "Es wurde kein Fenster freigegeben. Wählen Sie den Viewer in TASlation erneut, um es freizugeben.",

@@ -10,12 +10,25 @@ the very bytes of the one before is `Frame.same`, the counts, the arrivals, the 
   started again reads the same share, no dialog -; `close_share` ends it, at exit too.
 * A frame comes as the compositor sends one, at most one in `update_ms` (`set_update_ms`: the appsink keeps the newest
   alone, so the last draw of a burst is taken too); `again` waits for the next one as for a first.
+* The frames are asked for in a format with an alpha first (`gst.description`): a window stream of the output's size
+  leaves what is not the window clear then, which tells a window full screen from one that is not
+  (`desktop.full_screen_output`). Where the compositor sends none - the pipeline ends before its first frame, or its
+  source has negotiated no format NEGOTIATE_S after it was made -, the share's next pipelines take the format it
+  sends; `source_format` says which came, told before the first frame of each pipeline is delivered, once in the log
+  when it changes, and kept for `taslation doctor` (`kept_format`: the format's name alone, FORMAT_FILE).
+* A pipeline that has taken frames and then none for STALE_S, or none at all FIRST_FRAME_S after it was made, is made
+  anew on the same share, the session going on (its count, its newest frame: a first frame of the very bytes of the
+  newest is `Frame.same`, no change). A window stream whose window changes size is negotiated anew, and a running
+  pipeline was seen to take no frame after it while a pipeline made then takes one at once (docs/DEVELOPMENT.md);
+  a still window costs a pipeline made anew every STALE_S, whose first frame is the same. Each pipeline after the
+  share's first is given a PipeWire connection of its own where the source makes one (`portal.ScreenCast.remote`).
 * What ends sharing - the person stopping it in the desktop's own way, the window gone (the portal's Session.Closed) -
   ends the session and leaves the state STOPPED; the person declining the dialog leaves DECLINED; a portal without a
   window source, or none, REFUSED (`sharing`). In those states no session is started and no dialog shown again until
   the person asks for it (`share_again`). A session that ended for another reason (the stream's pipeline) is started
   again after RETRY_S on the share still open.
-* Only the latest frame is kept, in memory; nothing is written to a file, and nothing is sent to the window.
+* Only the latest frame is kept, in memory; nothing of a frame is written to a file (the format's name alone is kept,
+  FORMAT_FILE), and nothing is sent to the window.
 
 Where GStreamer's libraries or its PipeWire source are missing, `latest` gives None and `route` says what is missing
 (`taslation doctor`). *SOURCE* makes the share's source - the portal's (`portal.ScreenCast`, the token in the state
@@ -24,6 +37,8 @@ folder); a runner's test puts a stand-in of its own there, never the program."""
 from __future__ import annotations
 
 import atexit
+import logging
+import os
 import sys
 import threading
 import time
@@ -49,6 +64,8 @@ from ..frames import (  # noqa: F401 - the names the window's part asks of the s
 )
 from . import gst, portal
 
+LOG = logging.getLogger(__name__)
+
 ROUTE = "the ScreenCast portal (PipeWire, through GStreamer)"
 FALLBACK = "no frames"  # (a Wayland program has no other way to another program's pixels)
 # the names of the seam (`taslation.capture`) this service's functions are given by, and their names here
@@ -63,6 +80,12 @@ WAITING = (STOPPED, DECLINED, REFUSED)  # (no session started, no dialog shown, 
 # how long a stream that ended is given for its share's end to be told too: the person stopping the share ends the
 # stream as well, and the portal's Closed may come a moment after the pipeline's end
 CLOSED_WAIT_S = 0.5
+# a pipeline that has taken frames and then none for STALE_S, or none FIRST_FRAME_S after it was made, is made anew on
+# the same share (see the module); a pipeline asking for an alpha that has negotiated no format NEGOTIATE_S after it
+# was made gives way to one that takes what the compositor sends
+STALE_S, FIRST_FRAME_S, NEGOTIATE_S = 3.0, 10.0, 3.0
+FORMAT_FILE = "wayland-frames.txt"  # the format of the last share's frames, its name alone (`kept_format`)
+RENEW = "renew"  # (`_Session._follow`: the pipeline is to be made anew)
 
 _update_ms = MIN_UPDATE_MS  # the least time between two frames of a session (`set_update_ms`)
 
@@ -86,6 +109,11 @@ _fresh = False  # the next session drops the source before (`share_again`)
 _state, _state_why = IDLE, ""  # (`sharing`)
 _shared: portal.Shared | None = None  # what the portal told of the share in use (`shared`)
 _format = ""  # the pixel format the compositor sends (`source_format`)
+_format_noted = False  # whether the share's format has been noted (`_note_format`: logged once, kept for doctor)
+_share_of: Any = None  # the share the facts below are of (a new one resets them)
+_no_alpha = ""  # why the share's compositor sends no format with an alpha ("": asked for first)
+_fd_taken = False  # whether the share's own PipeWire connection has been given to a pipeline
+_renewals = 0  # pipelines made anew on a share in this process (`renewals`)
 
 
 def _set_state(state: str, why: str = "") -> None:
@@ -102,10 +130,74 @@ def sharing() -> tuple[str, str]:
 
 
 def source_format() -> str:
-    """The pixel format the compositor sends the shared window's frames in ("BGRx", "BGRA", ...: `gst.Pipeline.
-    source_format`), as the newest session negotiated it; "" before its first frame. A format with an alpha carries
-    what a window stream leaves out of the window as clear (`desktop.full_screen_output`)."""
+    """The pixel format the compositor sends the shared window's frames in ("BGRA", "BGRx", ...: `gst.Pipeline.
+    source_format`), as the newest pipeline negotiated it, told before its first frame is delivered; "" before the
+    share's first frame. A format with an alpha (`carries_alpha`) carries what a window stream leaves out of the window
+    as clear (`desktop.full_screen_output`)."""
     return _format
+
+
+def carries_alpha(pixel_format: str) -> bool:
+    """Whether frames of *pixel_format* (GStreamer's name: "BGRA", "RGBx", ...) carry an alpha of the compositor's:
+    "x" is a byte left unused, "A" an alpha."""
+    return "A" in (pixel_format or "").upper().replace("X", "")
+
+
+def alpha_line(pixel_format: str) -> str:
+    """What the frames' format means for the full-screen rule, in a line of the log and of `taslation doctor`."""
+    if carries_alpha(pixel_format):
+        return "with an alpha: the full-screen rule looks at the window's edges too"
+    return "no alpha: the full-screen rule judges the frame's size alone"
+
+
+def kept_format() -> str:
+    """The format of the last share's frames as kept in the state folder (FORMAT_FILE), "" where none is kept: what
+    `taslation doctor` says of the last share."""
+    try:
+        text = (_state_dir() / FORMAT_FILE).read_text("ascii", "replace").strip()
+    except OSError:
+        return ""
+    return text if text and len(text) <= 16 and text.isascii() and text.replace("_", "").isalnum() else ""
+
+
+def _keep_format(pixel_format: str) -> None:
+    """*pixel_format* kept in the state folder where it is not the one kept (see `kept_format`)."""
+    if not pixel_format or kept_format() == pixel_format:
+        return
+    try:
+        folder = _state_dir()
+        folder.mkdir(parents=True, exist_ok=True)
+        part = folder / (FORMAT_FILE + ".part")
+        part.write_text(pixel_format + "\n", "ascii")
+        os.replace(part, folder / FORMAT_FILE)
+    except OSError as e:
+        LOG.info("the frames' format could not be kept for taslation doctor: %s", e)
+
+
+def _note_format(pixel_format: str) -> None:
+    """(a session's thread, before a pipeline's first frame is delivered) The format its source negotiated: in
+    `source_format`, in the log where it changed, kept for doctor."""
+    global _format, _format_noted
+    if _format_noted and pixel_format == _format:
+        return
+    _format, _format_noted = pixel_format, True
+    why = _no_alpha
+    LOG.info("the shared window's frames: %s - %s%s", pixel_format or "(format not told)", alpha_line(pixel_format),
+             f" (the compositor sends no format with an alpha: {why})" if why else "")
+    _keep_format(pixel_format)
+
+
+def _refuse_alpha(why: str) -> None:
+    """(a session's thread) The share's compositor sends no format with an alpha: its next pipelines take its own."""
+    global _no_alpha
+    with _share_lock:
+        _no_alpha = why or "no reason given"
+    LOG.info("the shared window's stream gave no format with an alpha (%s): its own format is taken", why)
+
+
+def renewals() -> int:
+    """How many pipelines were made anew on a share in this process (see the module): a fact for the tests."""
+    return _renewals
 
 
 def shared() -> portal.Shared | None:
@@ -176,7 +268,7 @@ class _Session(onesession.Session):
 
     def _watch(self) -> str:
         """The session (see the module) until it is stopped (""), or why it ended."""
-        global _shared, _format
+        global _shared, _format, _format_noted, _share_of, _no_alpha, _fd_taken, _renewals
         source = _take_source()
         if not (source.shared is not None and not source.closed()):
             _set_state(ASKING)
@@ -190,22 +282,45 @@ class _Session(onesession.Session):
             return f"no window shared ({e})"
         with _share_lock:
             _shared = got
+            if _share_of is not got:  # (a new share: its format and its compositor's alpha learnt anew)
+                _share_of, _no_alpha, _fd_taken, _format, _format_noted = got, "", False, "", False
         _set_state(SHARING)
-        _format = ""
-        try:
-            pipeline = gst.Pipeline(got.node, got.fd)
-        except gst.GstUnavailable as e:
-            return str(e)
-        try:
-            return self._follow(pipeline, source)
-        finally:
-            pipeline.close()
+        while not self._stop.is_set():
+            alpha = not _no_alpha
+            fd, own = _connection(source, got)
+            try:
+                pipeline = gst.Pipeline(got.node, fd, alpha=alpha)
+            except gst.GstUnavailable as e:
+                _close_fd(fd, own)
+                if alpha:  # (the pipeline asking for an alpha not made: the one taking the compositor's format)
+                    _refuse_alpha(str(e))
+                    continue
+                return str(e)
+            try:
+                why = self._follow(pipeline, source, alpha)
+            finally:
+                pipeline.close()
+                _close_fd(fd, own)
+            if why != RENEW:
+                return why
+            _renewals += 1
+        return ""
 
-    def _follow(self, pipeline: gst.Pipeline, source: Any) -> str:
+    def _follow(self, pipeline: gst.Pipeline, source: Any, alpha: bool) -> str:
         """The stream's frames taken (see the module) until the session is stopped (""), the share ends or the
-        pipeline does."""
-        global _format
-        taken_at, checked_at = float("-inf"), time.monotonic()
+        pipeline does (why), or the pipeline is to be made anew (RENEW: it takes no frame, or the alpha it asked for
+        is not sent)."""
+        made_at = time.monotonic()
+        taken_at, checked_at, last_at = float("-inf"), made_at, None  # (last_at: the newest frame's; None: none yet)
+        told = False
+
+        def take(bgra: Any) -> None:
+            nonlocal told
+            if not told:  # (the format before the frame: `source_format` holds it when the frame is judged)
+                told = True
+                _note_format(getattr(pipeline, "source_format", lambda: "")() or "")
+            self._arrived(bgra)
+
         while not self._stop.is_set():
             if self._now:
                 self._now, taken_at = False, float("-inf")
@@ -215,18 +330,23 @@ class _Session(onesession.Session):
                 self._poke.wait(min(wait, CHECK_S))
                 self._poke.clear()
                 continue
-            if pipeline.pull(CHECK_S, self._arrived):
-                taken_at = time.monotonic()
-                if not _format:  # (negotiated once the first frame came: `source_format`)
-                    _format = getattr(pipeline, "source_format", lambda: "")() or ""
-            if time.monotonic() - checked_at >= CHECK_S:
-                checked_at = time.monotonic()
-                why = pipeline.ended()
-                if source.closed() or (why and _closed_soon(source)):
-                    _set_state(STOPPED)
-                    return "the window is no longer shared"
-                if why:
-                    return why
+            if pipeline.pull(CHECK_S, take):
+                taken_at = last_at = time.monotonic()
+            now = time.monotonic()
+            if now - checked_at < CHECK_S:
+                continue
+            checked_at = now
+            why = pipeline.ended()
+            if source.closed() or (why and _closed_soon(source)):
+                _set_state(STOPPED)
+                return "the window is no longer shared"
+            if alpha and last_at is None and (why or (now - made_at >= NEGOTIATE_S and not _negotiated(pipeline))):
+                _refuse_alpha(why or f"no format negotiated within {NEGOTIATE_S:g} s")
+                return RENEW
+            if why:
+                return why
+            if now - (made_at if last_at is None else last_at) >= (FIRST_FRAME_S if last_at is None else STALE_S):
+                return RENEW
         return ""
 
     def wake(self) -> None:
@@ -240,6 +360,38 @@ class _Session(onesession.Session):
             self._wanted = (time.monotonic(), self._seq)
             self._now = True
         self.wake()
+
+
+def _negotiated(pipeline: Any) -> bool:
+    """Whether the pipeline's source has negotiated a format with the compositor (a stand-in without the question:
+    yes)."""
+    ask = getattr(pipeline, "source_format", None)
+    return True if ask is None else bool(ask())
+
+
+def _connection(source: Any, got: portal.Shared) -> tuple[int, bool]:
+    """(a session's thread) The PipeWire connection for the share's next pipeline: the share's own for its first, a
+    new one of the source's for each after it (`portal.ScreenCast.remote`; the share's own where it makes none), and
+    whether it is the pipeline's own to close (`_close_fd`)."""
+    global _fd_taken
+    with _share_lock:
+        first, _fd_taken = not _fd_taken, True
+    remote = getattr(source, "remote", None)
+    if got.fd < 0 or first or remote is None:
+        return got.fd, False
+    try:
+        return int(remote()), True
+    except (portal.Refused, OSError) as e:
+        LOG.info("no new PipeWire connection for the shared window (%s): the share's own is used again", e)
+        return got.fd, False
+
+
+def _close_fd(fd: int, own: bool) -> None:
+    if own and fd >= 0:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
 
 
 def _closed_soon(source: Any) -> bool:

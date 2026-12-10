@@ -21,7 +21,7 @@ TEMPLATES: dict[str, str] = {
     "viewer.window_api_failed": "TASlation tidak dapat melihat jendela penampil. Pastikan jendela terbuka dan tidak diminimalkan.",
     "viewer.empty_rect": "TASlation tidak dapat melihat jendela penampil. Pastikan jendela terbuka dan tidak diminimalkan.",
     "viewer.error": "{detail}",
-    "viewer.wayland_full_screen": "Jadikan penampil layar penuh: di Wayland, TASlation hanya membacanya saat layar penuh.",
+    "viewer.wayland_full_screen": "Buat penampil memenuhi seluruh layar: di Wayland, TASlation hanya membacanya selama ia memenuhi layar.",
     "viewer.wayland_asking": "Pilih jendela penampil di dialog berbagi milik desktop.",
     "viewer.wayland_stopped": "Jendela penampil tidak dibagikan lagi. Pilih penampil lagi di TASlation untuk membagikannya.",
     "viewer.wayland_not_shared": "Tidak ada jendela yang dibagikan. Pilih penampil lagi di TASlation untuk membagikannya.",

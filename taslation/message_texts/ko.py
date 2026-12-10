@@ -19,7 +19,7 @@ TEMPLATES: dict[str, str] = {
     "viewer.window_api_failed": "TASlation이 뷰어 창을 볼 수 없습니다. 창이 열려 있고 최소화되지 않았는지 확인하세요.",
     "viewer.empty_rect": "TASlation이 뷰어 창을 볼 수 없습니다. 창이 열려 있고 최소화되지 않았는지 확인하세요.",
     "viewer.error": "{detail}",
-    "viewer.wayland_full_screen": "뷰어를 전체 화면으로 하세요. Wayland에서는 TASlation이 뷰어가 전체 화면일 때만 읽습니다.",
+    "viewer.wayland_full_screen": "뷰어가 화면 전체를 채우게 하세요. Wayland에서는 TASlation이 뷰어가 화면을 채우는 동안에만 읽습니다.",
     "viewer.wayland_asking": "데스크톱의 공유 대화 상자에서 뷰어 창을 선택하세요.",
     "viewer.wayland_stopped": "뷰어 창이 더 이상 공유되지 않습니다. 공유하려면 TASlation에서 뷰어를 다시 선택하세요.",
     "viewer.wayland_not_shared": "공유된 창이 없습니다. 공유하려면 TASlation에서 뷰어를 다시 선택하세요.",

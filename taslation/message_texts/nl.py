@@ -20,7 +20,7 @@ TEMPLATES: dict[str, str] = {
     "viewer.window_api_failed": "TASlation kan het venster van de viewer niet zien. Controleer of het open is en niet geminimaliseerd.",
     "viewer.empty_rect": "TASlation kan het venster van de viewer niet zien. Controleer of het open is en niet geminimaliseerd.",
     "viewer.error": "{detail}",
-    "viewer.wayland_full_screen": "Zet de viewer op volledig scherm: onder Wayland leest TASlation hem alleen op volledig scherm.",
+    "viewer.wayland_full_screen": "Laat de viewer het hele scherm vullen: onder Wayland leest TASlation hem alleen zolang hij het scherm vult.",
     "viewer.wayland_asking": "Kies het venster van de viewer in het deelvenster van het bureaublad.",
     "viewer.wayland_stopped": "Het venster van de viewer wordt niet meer gedeeld. Kies de viewer opnieuw in TASlation om het te delen.",
     "viewer.wayland_not_shared": "Er is geen venster gedeeld. Kies de viewer opnieuw in TASlation om het te delen.",

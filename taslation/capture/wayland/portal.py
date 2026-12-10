@@ -8,7 +8,8 @@ session bus (`dbus`), the one way a Wayland program is given another program's p
   or until told to stop).
 * The answer: the stream's PipeWire node, its size and place where the portal tells them (`Shared`), and a
   descriptor of a PipeWire connection that reaches that stream alone (OpenPipeWireRemote): the frames are read on it
-  (`stream`).
+  (`stream`). Each pipeline after the first is given a connection of its own (`remote`: OpenPipeWireRemote asked
+  again on the same session), as one connection is not taken up again by a second client.
 * The restore token: where the portal gives one, it is kept in the state folder (`TOKEN_FILE`, readable and writable
   by the user alone, replaced at each start that gives one, dropped at a start that gives none or fails), and given
   back at the next start, which then needs no dialog where the desktop allows it. `forget_token` drops it: the next
@@ -248,6 +249,15 @@ class ScreenCast:
         if props.get("source_type", SOURCE_WINDOW) not in (SOURCE_WINDOW, 0):
             raise Refused(NO_WINDOW_SOURCE, f"the stream's source type {props.get('source_type')}")
         save_token(self.state_dir, str(results.get("restore_token") or ""))
+        fd = self._open_remote()
+        size, position = props.get("size"), props.get("position")
+        return Shared(int(node), fd, tuple(size) if size else None, tuple(position) if position else None,
+                      restored=bool(kept))
+
+    def _open_remote(self) -> int:
+        """A descriptor of a new PipeWire connection that reaches the session's stream alone (OpenPipeWireRemote);
+        Refused(NO_REMOTE) where the portal gives none."""
+        bus = self._connect()
         try:
             index = int(bus.call(PORTAL, PORTAL_PATH, SCREENCAST, "OpenPipeWireRemote", "oa{sv}", (self.session, {}),
                                  CALL_S)[0])
@@ -259,9 +269,14 @@ class ScreenCast:
             os.close(other)
         if fd < 0:
             raise Refused(NO_REMOTE, "no descriptor came with the answer")
-        size, position = props.get("size"), props.get("position")
-        return Shared(int(node), fd, tuple(size) if size else None, tuple(position) if position else None,
-                      restored=bool(kept))
+        return fd
+
+    def remote(self) -> int:
+        """A new PipeWire connection to the share in use, for a pipeline after its first (see the module): the
+        caller's to close. Refused(NO_REMOTE) where there is no share or the portal gives none."""
+        if self.shared is None or self.closed():
+            raise Refused(NO_REMOTE, "no share")
+        return self._open_remote()
 
     def closed(self) -> bool:
         """Whether the share has ended: the portal said its session closed (the person stopped it, the window

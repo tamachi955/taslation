@@ -313,7 +313,7 @@ linux_system() {
                 ok "a Wayland session with XWayland (DISPLAY $DISPLAY): TASlation's window can run here, reading"
                 say "      the viewer full screen"
             else
-                warn "a Wayland session without XWayland (no DISPLAY): TASlation's window needs XWayland (turn it on"
+                warn "a Wayland session without XWayland (no DISPLAY): TASlation needs XWayland (turn it on"
                 warn "in the desktop's settings); the commands without a window work"
             fi
             ;;

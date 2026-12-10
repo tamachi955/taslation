@@ -19,7 +19,7 @@ TEMPLATES: dict[str, str] = {
     "viewer.window_api_failed": "TASlation 看不到檢視器視窗。請確認視窗已開啟且未最小化。",
     "viewer.empty_rect": "TASlation 看不到檢視器視窗。請確認視窗已開啟且未最小化。",
     "viewer.error": "{detail}",
-    "viewer.wayland_full_screen": "請將檢視器設為全螢幕：在 Wayland 下，TASlation 只在檢視器全螢幕時讀取它。",
+    "viewer.wayland_full_screen": "請讓檢視器佔滿整個螢幕：在 Wayland 下，TASlation 只在檢視器佔滿螢幕時讀取它。",
     "viewer.wayland_asking": "請在桌面的分享對話框中選擇檢視器視窗。",
     "viewer.wayland_stopped": "檢視器視窗已不再分享。請在 TASlation 中重新選擇檢視器以分享它。",
     "viewer.wayland_not_shared": "沒有分享任何視窗。請在 TASlation 中重新選擇檢視器以分享它。",

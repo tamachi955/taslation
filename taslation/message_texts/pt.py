@@ -19,7 +19,7 @@ TEMPLATES: dict[str, str] = {
     "viewer.window_api_failed": "O TASlation não consegue ver a janela do visualizador. Verifique se ela está aberta e não minimizada.",
     "viewer.empty_rect": "O TASlation não consegue ver a janela do visualizador. Verifique se ela está aberta e não minimizada.",
     "viewer.error": "{detail}",
-    "viewer.wayland_full_screen": "Coloque o visualizador em tela cheia: no Wayland, o TASlation só o lê quando está em tela cheia.",
+    "viewer.wayland_full_screen": "Faça o visualizador ocupar a tela inteira: no Wayland, o TASlation só o lê enquanto ele ocupa a tela.",
     "viewer.wayland_asking": "Escolha a janela do visualizador na caixa de diálogo de compartilhamento da área de trabalho.",
     "viewer.wayland_stopped": "A janela do visualizador não está mais compartilhada. Escolha o visualizador de novo no TASlation para compartilhá-la.",
     "viewer.wayland_not_shared": "Nenhuma janela foi compartilhada. Escolha o visualizador de novo no TASlation para compartilhá-la.",

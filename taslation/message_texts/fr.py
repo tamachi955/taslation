@@ -23,7 +23,7 @@ TEMPLATES: dict[str, str] = {
     "viewer.window_api_failed": "TASlation ne voit pas la fenêtre de la visionneuse. Vérifiez qu'elle est ouverte et non réduite.",
     "viewer.empty_rect": "TASlation ne voit pas la fenêtre de la visionneuse. Vérifiez qu'elle est ouverte et non réduite.",
     "viewer.error": "{detail}",
-    "viewer.wayland_full_screen": "Mettez la visionneuse en plein écran : sous Wayland, TASlation ne la lit qu'en plein écran.",
+    "viewer.wayland_full_screen": "Faites occuper tout l'écran à la visionneuse : sous Wayland, TASlation ne la lit que tant qu'elle occupe l'écran.",
     "viewer.wayland_asking": "Choisissez la fenêtre de la visionneuse dans la boîte de dialogue de partage du bureau.",
     "viewer.wayland_stopped": "La fenêtre de la visionneuse n'est plus partagée. Choisissez de nouveau la visionneuse dans TASlation pour la partager.",
     "viewer.wayland_not_shared": "Aucune fenêtre n'a été partagée. Choisissez de nouveau la visionneuse dans TASlation pour la partager.",

@@ -17,7 +17,8 @@ hands any other window to `capture.x11.desktop`, whose `__getattr__` hands the n
   that is not full screen is no capture (`capture_window` raises the CaptureError that tells the person to make the
   viewer full screen), and the layer hides the lettering (`viewer_state`: "minimised").
 * The sharing's own states each give their one line (`state_message`: asking in the dialog, stopped, declined, not
-  possible here), as a CaptureError of `capture_window` and through the layer's hidden lettering.
+  possible here), as a CaptureError of `capture_window` and through the layer's hidden lettering; a window shared
+  whose stream gives no frame says the viewer is not seen (`viewer.gone`: a minimised window draws none).
 * Scaled outputs: a frame of an output at another scale than 1 is read at the output's logical size (`logical`: the
   pixels resized), the size TASlation's own windows have under XWayland - the page is read and lettered at the
   logical size there.
@@ -77,10 +78,7 @@ def _is_shared(hwnd: int | None) -> bool:
 
 
 # ------------------------------------------------------------------ the full-screen rule (no system asked)
-def carries_alpha(pixel_format: str) -> bool:
-    """Whether frames of *pixel_format* (GStreamer's name: "BGRA", "RGBx", ...) carry an alpha of the compositor's:
-    "x" is a byte left unused, "A" an alpha."""
-    return "A" in (pixel_format or "").upper().replace("X", "")
+carries_alpha = stream.carries_alpha  # (whether frames of a format carry an alpha: the stream's, which logs it too)
 
 
 def frame_sizes(output: wire.Output) -> set[tuple[int, int]]:
@@ -210,8 +208,9 @@ def full_screen_frame(wait: float = 0.0) -> tuple[Frame, wire.Output]:
     said = state_message()
     if said is not None and said.code != "viewer.wayland_asking":
         raise CaptureError(said)
-    if frame is None:
-        raise CaptureError(said or Message("viewer.wayland_asking"))
+    if frame is None:  # (shared, and no frame: a minimised window draws none - the dialog's line only while it is up)
+        sharing = stream.sharing()[0] == stream.SHARING
+        raise CaptureError(said or Message("viewer.gone" if sharing else "viewer.wayland_asking"))
     output = placed(frame)
     if output is None:
         raise CaptureError(Message("viewer.wayland_full_screen"))

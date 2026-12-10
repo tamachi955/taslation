@@ -1486,9 +1486,8 @@ WINDOW_PART_ELSEWHERE = "Window capture needs Windows; use `taslation translate 
 # (`wayland_window_part_missing`; {missing} and {packages} filled in as the line is said: `window_part_text`)
 WINDOW_PART_NEEDS_SESSION = ("Window capture needs a desktop session here (X11, or Wayland with XWayland), and none "
                              "was found. Start TASlation from the desktop, or use `taslation translate IMAGE`.")
-WINDOW_PART_NEEDS_XWAYLAND = ("TASlation's window needs XWayland under Wayland, and this session has none (no "
-                              "DISPLAY). Turn XWayland on in the desktop's settings, or use `taslation translate "
-                              "IMAGE`.")
+WINDOW_PART_NEEDS_XWAYLAND = ("TASlation needs XWayland under Wayland, and this session has none (no DISPLAY). "
+                              "Turn XWayland on in the desktop's settings, or use `taslation translate IMAGE`.")
 WINDOW_PART_NEEDS_PORTAL = "This desktop has no screen-sharing portal, which TASlation needs under Wayland."
 WINDOW_PART_NEEDS_WINDOW_SOURCE = ("This desktop shares whole screens only, not one window, which TASlation needs "
                                    "under Wayland.")

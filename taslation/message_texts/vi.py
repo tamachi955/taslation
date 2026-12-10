@@ -19,7 +19,7 @@ TEMPLATES: dict[str, str] = {
     "viewer.window_api_failed": "TASlation không thấy cửa sổ trình xem. Hãy kiểm tra cửa sổ đang mở và không bị thu nhỏ.",
     "viewer.empty_rect": "TASlation không thấy cửa sổ trình xem. Hãy kiểm tra cửa sổ đang mở và không bị thu nhỏ.",
     "viewer.error": "{detail}",
-    "viewer.wayland_full_screen": "Hãy đặt trình xem ở chế độ toàn màn hình: trên Wayland, TASlation chỉ đọc nó khi ở chế độ toàn màn hình.",
+    "viewer.wayland_full_screen": "Hãy để trình xem chiếm toàn bộ màn hình: trên Wayland, TASlation chỉ đọc nó khi nó chiếm toàn màn hình.",
     "viewer.wayland_asking": "Hãy chọn cửa sổ trình xem trong hộp thoại chia sẻ của màn hình nền.",
     "viewer.wayland_stopped": "Cửa sổ trình xem không còn được chia sẻ. Hãy chọn lại trình xem trong TASlation để chia sẻ nó.",
     "viewer.wayland_not_shared": "Không có cửa sổ nào được chia sẻ. Hãy chọn lại trình xem trong TASlation để chia sẻ nó.",

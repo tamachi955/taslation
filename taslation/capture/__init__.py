@@ -213,8 +213,8 @@ def wayland_report() -> list[str]:
     """(a Wayland session: `taslation doctor`) The facts of the session worth a bug report, one line each, only
     looked at: the see-through surfaces' kind and the layer shell's version, XWayland's display, the portal's
     ScreenCast (its version, the sources and cursor modes it offers), whether a permission to share again without the
-    dialog is kept, GStreamer's pieces, the outputs with their scales. No desktop or compositor is named: none is
-    asked."""
+    dialog is kept, the format the last share's frames came in and whether it carries an alpha (`stream.kept_format`),
+    GStreamer's pieces, the outputs with their scales. No desktop or compositor is named: none is asked."""
     import os
 
     from .wayland import gst, portal, shell, stream, wire
@@ -242,6 +242,9 @@ def wayland_report() -> list[str]:
         lines.append(f"ScreenCast portal: no session bus ({e})")
     lines.append("sharing again without the dialog: " + ("kept" if portal.load_token(stream._state_dir()) else
                                                          "not kept"))
+    kept = stream.kept_format()  # (what the last share's frames came in: the running program keeps it)
+    lines.append(f"the last share's frames: {kept} - {stream.alpha_line(kept)}" if kept else
+                 "the last share's frames: none yet (no window shared on this computer)")
     lacking = gst.missing()
     lines.append("GStreamer: " + (f"missing {', '.join(lacking)}" if lacking else
                                   f"{', '.join(gst.ELEMENTS)} found"))

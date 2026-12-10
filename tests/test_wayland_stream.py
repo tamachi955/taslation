@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import ast
+import logging
+import os
 import threading
 from pathlib import Path
 
@@ -18,10 +20,13 @@ WINDOW = stream.SHARED_WINDOW
 
 
 class FakeSource:
-    """A share as `portal.ScreenCast` gives it: `start` (Refused where *refuse* says why), `closed`, `close`."""
+    """A share as `portal.ScreenCast` gives it: `start` (Refused where *refuse* says why), `closed`, `close`, `remote`
+    (a new connection: a pipe's end of its own, kept in *remotes*). *fd*: the share's own connection (-1: none)."""
 
     made: list["FakeSource"] = []
     refuse = ""
+    fd = -1
+    remotes: list[int] = []
 
     def __init__(self) -> None:
         self.shared: portal.Shared | None = None
@@ -36,8 +41,14 @@ class FakeSource:
         self.starts += 1
         if FakeSource.refuse:
             raise portal.Refused(FakeSource.refuse)
-        self.shared = portal.Shared(42, -1, (640, 480))
+        self.shared = portal.Shared(42, FakeSource.fd, (640, 480))
         return self.shared
+
+    def remote(self) -> int:
+        read, write = os.pipe()
+        os.close(write)
+        FakeSource.remotes.append(read)
+        return read
 
     def closed(self) -> bool:
         return self.ended
@@ -48,20 +59,27 @@ class FakeSource:
 
 
 class FakePipeline:
-    """A pipeline as `gst.Pipeline` is: frames handed out as the test queues them, an end said where it is set."""
+    """A pipeline as `gst.Pipeline` is: frames handed out as the test queues them, an end said where it is set; the
+    format its source negotiates as *formats* says, asked for an alpha or not ("": none, and no frame); with
+    *refuse_alpha*, a pipeline asking for an alpha ends so before any frame."""
 
     made: list["FakePipeline"] = []
     frames: list[np.ndarray] = []
     why = ""
+    formats = {True: "BGRA", False: "BGRx"}
+    refuse_alpha = ""
 
-    def __init__(self, node: int, fd: int = -1) -> None:
-        self.node, self.fd, self.closed = node, fd, False
+    def __init__(self, node: int, fd: int = -1, alpha: bool = False) -> None:
+        self.node, self.fd, self.alpha, self.closed = node, fd, alpha, False
         self.lock = threading.Lock()
         FakePipeline.made.append(self)
 
+    def _refused(self) -> bool:
+        return self.alpha and bool(FakePipeline.refuse_alpha or not FakePipeline.formats[True])
+
     def pull(self, timeout: float, take) -> bool:
         with self.lock:
-            frame = FakePipeline.frames.pop(0) if FakePipeline.frames else None
+            frame = FakePipeline.frames.pop(0) if FakePipeline.frames and not self._refused() else None
         if frame is None:
             threading.Event().wait(min(timeout, 0.01))
             return False
@@ -69,25 +87,32 @@ class FakePipeline:
         return True
 
     def ended(self) -> str:
-        return FakePipeline.why
+        return (FakePipeline.refuse_alpha if self.alpha else "") or FakePipeline.why
+
+    def source_format(self) -> str:
+        return FakePipeline.formats[self.alpha]
 
     def close(self) -> None:
         self.closed = True
 
 
 @pytest.fixture
-def share(monkeypatch):
+def share(monkeypatch, tmp_path):
     monkeypatch.setattr(stream, "SOURCE", FakeSource)
     monkeypatch.setattr(stream.gst, "Pipeline", FakePipeline)
     monkeypatch.setattr(stream.gst, "missing", lambda: [])
     monkeypatch.setattr(stream, "_update_ms", 1)
-    FakeSource.made, FakeSource.refuse = [], ""
+    monkeypatch.setattr(stream, "_state_dir", lambda: tmp_path)
+    FakeSource.made, FakeSource.refuse, FakeSource.fd, FakeSource.remotes = [], "", -1, []
     FakePipeline.made, FakePipeline.frames, FakePipeline.why = [], [], ""
+    FakePipeline.formats, FakePipeline.refuse_alpha = {True: "BGRA", False: "BGRx"}, ""
     yield
     stream.close(wait=True)
     stream.close_share()
     stream._set_state(stream.IDLE)
     stream._fresh, stream._restarted = False, None
+    stream._share_of, stream._no_alpha, stream._fd_taken, stream._format = None, "", False, ""
+    stream._format_noted = False
 
 
 def picture(value: int) -> np.ndarray:
@@ -169,11 +194,127 @@ def test_without_gstreamer_no_session_and_the_route_says_what_is_missing(monkeyp
     assert stream.route() == "no frames (GStreamer's library libgstreamer-1.0.so.0 is not installed)"
 
 
-def test_the_pipeline_reads_the_portals_remote_or_the_sessions_daemon():
+def test_the_pipeline_reads_the_portals_remote_or_the_sessions_daemon_and_asks_for_an_alpha_first():
     assert gst.description(42, 7) == ("pipewiresrc name=source path=42 always-copy=true fd=7 ! videoconvert ! "
                                       "video/x-raw,format=BGRA ! appsink name=sink max-buffers=1 drop=true sync=false "
                                       "emit-signals=false")
     assert " fd=" not in gst.description(42, -1)
+    assert gst.description(42, -1, alpha=True) == (
+        "pipewiresrc name=source path=42 always-copy=true ! video/x-raw,format=(string){BGRA,RGBA,ARGB,ABGR} ! "
+        "videoconvert ! video/x-raw,format=BGRA ! appsink name=sink max-buffers=1 drop=true sync=false "
+        "emit-signals=false")
+    assert all(stream.carries_alpha(name) for name in gst.ALPHA_FORMATS)
+
+
+# ------------------------------------------------------------------ the format, the alpha, the pipeline made anew
+def test_the_format_is_told_before_the_frame_is_delivered_logged_once_and_kept_for_doctor(share, tmp_path, caplog):
+    caplog.set_level(logging.INFO, logger=stream.LOG.name)
+    told: list[str] = []
+
+    def listener(hwnd: int, seq: int) -> None:
+        told.append(stream.source_format())
+
+    stream.add_listener(listener)
+    try:
+        FakePipeline.frames = [picture(10), picture(20)]
+        first = stream.latest(WINDOW, timeout=2.0)
+        assert first is not None and stream.source_format() == "BGRA"  # (no frame before its format: no race)
+        assert wait(lambda: len(told) == 2)
+    finally:
+        stream.remove_listener(listener)
+    assert told == ["BGRA", "BGRA"] and FakePipeline.made[0].alpha
+    lines = [r.getMessage() for r in caplog.records if "the shared window's frames" in r.getMessage()]
+    assert lines == ["the shared window's frames: BGRA - with an alpha: the full-screen rule looks at the window's "
+                     "edges too"]
+    assert stream.kept_format() == "BGRA" and (tmp_path / stream.FORMAT_FILE).read_text("ascii") == "BGRA\n"
+    (tmp_path / stream.FORMAT_FILE).write_text("BGRA; rm -rf\n", "ascii")
+    assert stream.kept_format() == ""  # (a name alone is read back)
+    assert stream.alpha_line("BGRx") == "no alpha: the full-screen rule judges the frame's size alone"
+
+
+@pytest.mark.parametrize("how", ["ended", "nothing negotiated"])
+def test_a_compositor_that_sends_no_alpha_is_read_in_its_own_format_for_the_rest_of_the_share(share, monkeypatch,
+                                                                                             caplog, how):
+    caplog.set_level(logging.INFO, logger=stream.LOG.name)
+    monkeypatch.setattr(stream, "NEGOTIATE_S", 0.2)
+    if how == "ended":
+        FakePipeline.refuse_alpha = "Internal data stream error: not-negotiated"
+    else:
+        FakePipeline.formats = {True: "", False: "BGRx"}
+    FakePipeline.frames = [picture(10)]
+    assert stream.latest(WINDOW, timeout=3.0) is not None
+    assert [p.alpha for p in FakePipeline.made] == [True, False] and FakePipeline.made[0].closed
+    assert stream.source_format() == "BGRx" and stream.kept_format() == "BGRx"
+    why = "Internal data stream error: not-negotiated" if how == "ended" else "no format negotiated within 0.2 s"
+    assert stream._no_alpha == why
+    assert f"BGRx - no alpha: the full-screen rule judges the frame's size alone (the compositor sends no format " \
+           f"with an alpha: {why})" in caplog.text
+    assert FakeSource.made[0].starts == 1  # (the same share: no dialog)
+    # the share's next session asks for the alpha no more; a new share asks again
+    stream.close(WINDOW, wait=True)
+    FakePipeline.frames = [picture(11)]
+    assert stream.latest(WINDOW, timeout=2.0) is not None and FakePipeline.made[-1].alpha is False
+    stream.close(WINDOW, wait=True)
+    FakePipeline.refuse_alpha, FakePipeline.formats = "", {True: "BGRA", False: "BGRx"}
+    stream.share_again()
+    FakePipeline.frames = [picture(12)]
+    assert stream.latest(WINDOW, timeout=2.0) is not None and FakePipeline.made[-1].alpha is True
+    assert stream.source_format() == "BGRA" and len(FakeSource.made) == 2
+
+
+def test_a_pipeline_that_takes_no_frame_for_a_while_is_made_anew_and_the_session_goes_on(share, monkeypatch):
+    """A window stream whose window changed size was seen to give a running pipeline no frame (Wayland core, KWin):
+    the pipeline is made anew on the same share - no dialog -, the session's count goes on, and a first frame of
+    the very bytes of the newest is the same frame (no change: no turn told by the frames)."""
+    monkeypatch.setattr(stream, "STALE_S", 0.3)
+    monkeypatch.setattr(stream, "FIRST_FRAME_S", 0.4)
+    changes: list[int] = []
+
+    def changed(hwnd: int, seq: int) -> None:
+        changes.append(seq)
+
+    stream.add_change_listener(changed)
+    try:
+        FakePipeline.frames = [picture(10)]
+        assert stream.latest(WINDOW, timeout=2.0) is not None
+        before = stream.renewals()
+        assert wait(lambda: len(FakePipeline.made) == 2)  # (no frame for STALE_S: made anew)
+        assert FakePipeline.made[0].closed and stream.renewals() == before + 1
+        FakePipeline.frames = [picture(10)]  # (the window still: its first frame is the same picture)
+        assert wait(lambda: stream.count(WINDOW) == 2)
+        assert stream.same_count(WINDOW) == 1 and changes == [1]
+        FakePipeline.frames = [picture(20)]  # (then it draws: a change)
+        assert wait(lambda: changes == [1, 3])
+        assert wait(lambda: len(FakePipeline.made) >= 4, timeout=5.0)  # (and anew again, with or without a frame)
+    finally:
+        stream.remove_change_listener(changed)
+    assert len(FakeSource.made) == 1 and FakeSource.made[0].starts == 1 and stream.sharing()[0] == stream.SHARING
+    assert stream._session.error is None or stream._session.error == ""
+
+
+def test_each_pipeline_after_the_shares_first_gets_a_connection_of_its_own(share, monkeypatch):
+    monkeypatch.setattr(stream, "STALE_S", 0.2)
+    own_read, own_write = os.pipe()
+    FakeSource.fd = own_read
+    try:
+        FakePipeline.frames = [picture(10)]
+        assert stream.latest(WINDOW, timeout=2.0) is not None
+        assert wait(lambda: len(FakePipeline.made) >= 2)
+        assert FakePipeline.made[0].fd == own_read and FakePipeline.made[1].fd == FakeSource.remotes[0]
+        stream.close(WINDOW, wait=True)
+        assert all(p.closed for p in FakePipeline.made)
+        for fd in FakeSource.remotes:  # (each the pipeline's own: closed with it)
+            with pytest.raises(OSError):
+                os.fstat(fd)
+        os.fstat(own_read)  # (the share's own stays the source's, closed with the share)
+    finally:
+        stream.close(wait=True)
+        stream.close_share()
+        for fd in (own_read, own_write):
+            try:
+                os.close(fd)
+            except OSError:
+                pass
 
 
 def test_the_wayland_parts_import_no_binding_of_glib_or_wayland():

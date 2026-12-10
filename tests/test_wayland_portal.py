@@ -108,10 +108,20 @@ def test_a_window_shared_with_the_cursor_hidden_and_kept_for_the_next_start(tmp_
     if os.name == "posix":
         assert stat.S_IMODE(os.stat(portal.token_path(tmp_path)).st_mode) == 0o600
     assert share.start() is got and not share.closed()  # (the share in use)
+    # a pipeline after the first: a connection of its own (OpenPipeWireRemote asked again), the caller's to close
+    again = share.remote()
+    assert again >= 0 and again != got.fd
+    os.write(pipe_w, b"y")
+    assert os.read(again, 1) == b"y"
+    os.close(again)
+    assert [m for _i, m, _b in bus.calls].count("OpenPipeWireRemote") == 2
     bus.close_session()
     from wayland_fakes import wait
 
     assert wait(share.closed)  # (the person stopped it: the portal's Closed)
+    with pytest.raises(portal.Refused) as e:
+        share.remote()  # (no share: no connection)
+    assert e.value.why == portal.NO_REMOTE
     share.close()
     os.close(pipe_w)
 

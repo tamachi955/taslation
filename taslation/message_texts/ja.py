@@ -21,7 +21,7 @@ TEMPLATES: dict[str, str] = {
     "viewer.window_api_failed": "TASlation からビューアのウィンドウが見えません。開いていて、最小化されていないか確かめてください。",
     "viewer.empty_rect": "TASlation からビューアのウィンドウが見えません。開いていて、最小化されていないか確かめてください。",
     "viewer.error": "{detail}",
-    "viewer.wayland_full_screen": "ビューアを全画面にしてください。Wayland では、TASlation はビューアが全画面のときだけ読み取ります。",
+    "viewer.wayland_full_screen": "ビューアを画面全体に表示してください。Wayland では、TASlation はビューアが画面全体を占めている間だけ読み取ります。",
     "viewer.wayland_asking": "デスクトップの共有ダイアログで、ビューアのウィンドウを選んでください。",
     "viewer.wayland_stopped": "ビューアのウィンドウはもう共有されていません。共有するには、TASlation でビューアをもう一度選んでください。",
     "viewer.wayland_not_shared": "ウィンドウが共有されませんでした。共有するには、TASlation でビューアをもう一度選んでください。",

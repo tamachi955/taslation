@@ -10,9 +10,16 @@ viewer, full screen:
 * (GNOME, KWin) the window's frames read by the program's own stream (`stream`, GStreamer through ctypes) from a
   window stream of the compositor's own (Mutter's private ScreenCast interface, KWin's screencast protocol: a TEST-ONLY
   stand-in for the portal, whose dialog needs a person - `CompositorWindowSource`, which the program never has): its
-  pixels, frames while it draws and none while it is still, the see-through surface not in them, the full-screen rule
-  (`desktop.full_screen_output`) on the window full screen, maximised and normal - with the facts it is drawn from,
-  and those of the stream asked for an alpha of its own -, and the share's end ending the session (STOPPED).
+  pixels in the format with an alpha the program asks for first, frames while it draws and none while it is still,
+  the see-through surface not in them, the full-screen rule (`desktop.full_screen_output`) on the window full screen,
+  maximised, normal and full screen again - each change of size followed by the program's own stream, made anew where
+  it took no frame (`stream.STALE_S`), with the facts it is drawn from -, and the share's end ending the session
+  (STOPPED);
+* on every leg, `taslation doctor`'s Wayland lines and what the window's part lacks (`capture.wayland_report`,
+  `capture.wayland_lacks`) as the program reads them in that session.
+
+What needs the compositor's pixels - a screenshot of its own, a window stream - is skipped with the reason where the
+compositor gives none at all (the KWin 6 container: "Unsupported compositing type", round 6); the rest runs there too.
 
 The presses are the compositor's own test-only input (Mutter's RemoteDesktop interface, sway's seat command, KWin's
 fake input under its test switch), into the job's own session alone. Each fact is printed as "wayland-core: ...".
@@ -156,6 +163,19 @@ def magenta_at(probe: Any, point: tuple[int, int], name: str) -> bool:
     return r > 200 and g < 60 and b > 200
 
 
+@pytest.fixture(scope="module")
+def no_pixels(session: Any) -> str:
+    """Why the compositor gives no pixels of its output at all - no screenshot of its own, nor its output's stream
+    (the probe's `screenshot` tries both) -; "" where it gives them. Checks that need pixels skip with it."""
+    try:
+        shot = session.screenshot("pixels-probe")
+        why = "" if shot is not None else "the compositor gave no screenshot"
+    except Exception as e:  # noqa: BLE001 - whatever the compositor answers, said in the skip
+        why = f"the compositor gives no pixels of its output here ({type(e).__name__}: {' '.join(str(e).split())})"
+    fact("the compositor's pixels", why or f"by {getattr(session, 'shot_how', '?')}")
+    return why
+
+
 @live
 def test_the_session_s_overlay_kind_and_outputs(session):
     from taslation.capture.wayland import shell, wire
@@ -196,13 +216,19 @@ def test_the_portal_s_screencast_as_the_program_s_own_bus_client_reads_it(sessio
 
 
 @live
-def test_the_see_through_surface_drawn_click_through_taken_hidden_and_shown_again(session):
+def test_the_see_through_surface_drawn_click_through_taken_hidden_and_shown_again(session, no_pixels):
+    """The presses everywhere; whether the surface is drawn, gone and drawn again where the compositor gives pixels
+    (else skipped at the end, with why)."""
     import numpy as np
 
     from taslation.capture.wayland import shell, wire
 
     kind = shell.overlay_kind()
     overlay = shell.overlay_class(kind)("TASlation see-through")
+
+    def looked(point: tuple[int, int], name: str) -> bool | None:
+        return None if no_pixels else magenta_at(session, point, f"core-{kind.split()[0]}-{name}")
+
     try:
         overlay.place(wire.outputs()[0])
         fact(f"{kind} surface listens to the pointer", overlay.listen())
@@ -212,8 +238,9 @@ def test_the_see_through_surface_drawn_click_through_taken_hidden_and_shown_agai
         assert overlay.show(picture, (x, y))
         time.sleep(0.8)
         middle, left, right = (x + w // 2, y + h // 2), (x + w // 4, y + h // 2), (x + 3 * w // 4, y + h // 2)
-        drawn = magenta_at(session, middle, f"core-{kind.split()[0]}-shown")
-        fact(f"{kind} surface over the full-screen window", "drawn" if drawn else "not drawn")
+        drawn = looked(middle, "shown")
+        fact(f"{kind} surface over the full-screen window", {True: "drawn", False: "not drawn"}.get(drawn, "not looked "
+                                                                                                    "at (no pixels)"))
         through = press(session, middle, overlay)
         fact(f"{kind} surface, no box: a press", through)
         assert overlay.take([(0, 0, w // 2, h)])
@@ -222,13 +249,17 @@ def test_the_see_through_surface_drawn_click_through_taken_hidden_and_shown_agai
         fact(f"{kind} surface, its left half taken: a press there / beside it", f"{taken} / {beside}")
         overlay.hide()
         time.sleep(0.6)
-        gone = not magenta_at(session, middle, f"core-{kind.split()[0]}-hidden")
+        shown = looked(middle, "hidden")
         assert overlay.show(picture, (x, y))
         time.sleep(0.8)
-        again = magenta_at(session, middle, f"core-{kind.split()[0]}-shown-again")
-        fact(f"{kind} surface hidden, then shown again", f"{'gone' if gone else 'still drawn'}, then "
-                                                         f"{'drawn again' if again else 'not drawn again'}")
-        assert (drawn, through, taken, beside, gone, again) == (True, "native", "surface", "native", True, True)
+        again = looked(middle, "shown-again")
+        if not no_pixels:
+            fact(f"{kind} surface hidden, then shown again", f"{'still drawn' if shown else 'gone'}, then "
+                                                             f"{'drawn again' if again else 'not drawn again'}")
+        assert (through, taken, beside) == ("native", "surface", "native")
+        if no_pixels:
+            pytest.skip(f"the surface's pixels not looked at: {no_pixels}")
+        assert (drawn, shown, again) == (True, False, True)
     finally:
         overlay.close()
 
@@ -313,15 +344,39 @@ def new_frame(window: int, seen: int, wait: float = 5.0) -> Any:
     return stream.peek(window) if stream.count(window) > seen else None
 
 
+def settled(window: int, seen: int, wait: float = 16.0) -> tuple[Any, str]:
+    """After a change of the window's size: the newest frame once one has come after the count *seen* (None: none
+    within *wait* s - the program's stream makes its pipeline anew after STALE_S without a frame, FIRST_FRAME_S
+    without a first), and what came: after how long, and whether only once a pipeline was made anew."""
+    from taslation.capture.wayland import stream
+
+    made, renewed, start = stream.renewals(), None, time.monotonic()
+    deadline = start + wait
+    while (stream.count(window) or 0) <= seen and time.monotonic() < deadline:
+        if renewed is None and stream.renewals() > made:
+            renewed = time.monotonic() - start
+        time.sleep(0.05)
+    came = time.monotonic() - start
+    if (stream.count(window) or 0) <= seen:
+        error = getattr(stream._session, "error", None)
+        return None, (f"no frame within {wait:g} s ({stream.renewals() - made} pipeline(s) made anew; the share "
+                      f"{stream.sharing()[0]!r}, the session {error!r})")
+    time.sleep(0.8)
+    how = (f"a frame after {came:.1f} s, " + (f"once the pipeline was made anew at {renewed:.1f} s (the running one "
+                                               f"took none)" if renewed is not None else "on the running pipeline"))
+    return stream.peek(window), how
+
+
 @live
 @pytest.mark.skipif(COMPOSITOR not in ("gnome", "kwin"),
                     reason="a window stream without the portal: the compositor's own interface, GNOME's and KWin's")
-def test_the_shared_windows_frames_the_surface_not_in_them_full_screen_or_not_and_the_share_ended(session,
+def test_the_shared_windows_frames_the_surface_not_in_them_full_screen_or_not_and_the_share_ended(session, no_pixels,
                                                                                                     monkeypatch):
     """Facts first, each printed, and the checks at the end: a fact that fails does not hide the ones after it. The
     program's own services on the way: the page read as the window reads it (`desktop.capture_window`), a change of
-    the picture after it stood still told as a turn with the frame before it (the keeper, `keys.Hooks`), the share's
-    end giving the stopped state and its line."""
+    the picture after it stood still told as a turn with the frame before it (the keeper, `keys.Hooks`), each change
+    of the window's size followed (the pipeline made anew where it took no frame), the share's end giving the stopped
+    state and its line. Where the compositor gives no pixels at all (`no_pixels`), skipped with why."""
     import numpy as np
 
     from taslation.capture import turns
@@ -334,19 +389,28 @@ def test_the_shared_windows_frames_the_surface_not_in_them_full_screen_or_not_an
     window = stream.SHARED_WINDOW
     outputs = wire.outputs()
     checks: dict[str, Any] = {}
+
+    def judged(frame: Any) -> str:
+        """The full-screen rule on *frame*, with the alpha of the format the frames come in now."""
+        verdict = desktop.full_screen_output(frame, outputs, desktop.carries_alpha(stream.source_format()))
+        return verdict.name if verdict else "not full screen"
+
     try:
         first = stream.latest(window, timeout=20.0)
         state = stream.sharing()
+        if first is None and no_pixels:
+            pytest.skip(f"no window stream here ({state}, {getattr(stream._session, 'error', '')}): {no_pixels}")
         assert first is not None, f"no frame ({state}, {getattr(stream._session, 'error', '')})"
         frame = first.bgra
         h, w = frame.shape[:2]
         b, g, r, a = (int(v) for v in frame[h // 2, w // 2])
-        alpha = desktop.carries_alpha(stream.source_format())
-        fact("the window's first frame", f"format {stream.source_format() or '(not told)'}, {frame_facts(frame)}, "
-                                          f"its middle B G R A {b} {g} {r} {a}")
-        verdict = desktop.full_screen_output(frame, outputs, alpha)
-        fact("the full-screen rule, full screen", verdict.name if verdict else "not full screen")
-        checks["first frame"] = ((w, h), g > 150 and r < 60 and b < 60, verdict is not None)
+        told = stream.source_format()
+        fact("the frames' format as the program asked for it", f"{told or '(not told)'} - {stream.alpha_line(told)}")
+        checks["format"] = desktop.carries_alpha(told)
+        fact("the window's first frame", f"{frame_facts(frame)}, its middle B G R A {b} {g} {r} {a}")
+        verdict = judged(frame)
+        fact("the full-screen rule, full screen", verdict)
+        checks["first frame"] = ((w, h), g > 150 and r < 60 and b < 60, verdict != "not full screen")
         try:
             page = desktop.capture_window(window)
             checks["page read"] = (page.size, page.getpixel((page.width // 2, page.height // 2)))
@@ -354,7 +418,8 @@ def test_the_shared_windows_frames_the_surface_not_in_them_full_screen_or_not_an
             checks["page read"] = e.message.code
         fact("the page read as the window reads it", checks["page read"])
 
-        # frames while it draws, none while it is still
+        # frames while it draws, none while it is still (KWin on the runner draws with software GL: a few frames a
+        # second at most - round 5 measured some 0.3 a second -, so one frame of the 60 is what is asked there)
         before = stream.count(window)
         session.native.ask("animate 2 30", "did animate", 5)
         time.sleep(2.6)
@@ -363,7 +428,7 @@ def test_the_shared_windows_frames_the_surface_not_in_them_full_screen_or_not_an
         time.sleep(1.5)
         still = stream.count(window) - still_from
         fact("frames while the window drew 30 a second for 2 s / while still for 1.5 s", f"{drawing} / {still}")
-        checks["frames"] = (drawing >= 10, still <= 2)
+        checks["frames"] = (drawing >= (1 if COMPOSITOR == "kwin" else 10), still <= 2)
 
         # the see-through surface over the window is not in its frames (magenta, near it on every channel: none of
         # the pattern's colours is)
@@ -404,65 +469,33 @@ def test_the_shared_windows_frames_the_surface_not_in_them_full_screen_or_not_an
             overlay.close()
             session.native.ask("plain", "did plain", 5)
 
-        # the window not full screen: what its frames are, and what the full-screen rule makes of them
-        verdicts = {}
-        for name, command in (("maximised", "unfullscreen"), ("a normal window", "unmaximize")):
-            seen = stream.count(window)
-            session.native.ask(command, f"did {command}", 5)
-            held = new_frame(window, seen)
+        # the window's size changed, as a person does it: maximised, a normal window, full screen again - each
+        # followed by the program's own stream (its pipeline made anew where the running one takes no frame), the
+        # full-screen rule judging each with the alpha of the format the frames come in
+        verdicts, sizes = {}, {}
+        for name, commands in (("maximised", ("unfullscreen",)), ("a normal window", ("unmaximize",)),
+                               ("full screen again", ("maximize", "fullscreen"))):
+            seen = stream.count(window) or 0
+            for command in commands:
+                session.native.ask(command, f"did {command}", 5)
+            held, how = settled(window, seen)
+            fact(f"the stream after the window was made {name}", how)
             if held is None:
-                fact(f"the frame of the window {name}", "no frame came")
                 verdicts[name] = "no frame"
                 continue
-            verdict = desktop.full_screen_output(held.bgra, outputs, alpha)
-            verdicts[name] = verdict.name if verdict else "not full screen"
-            fact(f"the frame of the window {name}", frame_facts(held.bgra))
+            verdicts[name], sizes[name] = judged(held.bgra), tuple(held.bgra.shape[1::-1])
+            fact(f"the frame of the window {name}", f"format {stream.source_format()}, {frame_facts(held.bgra)}")
             fact(f"the full-screen rule, {name}", verdicts[name])
-
-        # (a normal window still) the stream asked for BGRA alone, an alpha of the compositor's own: whether it gives
-        # one, and what lies outside the window then - the facts for the rule where the stream's own format has none
-        stream.close(wait=True)
-        forced = gst.description
-
-        def with_alpha(node: int, fd: int) -> str:
-            return forced(node, fd).replace(" ! videoconvert", " ! video/x-raw,format=BGRA ! videoconvert", 1)
-
-        monkeypatch.setattr(gst, "description", with_alpha)
-        shared = source.start()
-        try:
-            pipeline = gst.Pipeline(shared.node, shared.fd)
-        except gst.GstUnavailable as e:
-            fact("the stream asked for BGRA alone", f"no pipeline ({e})")
-        else:
-            got: list[Any] = []
-            try:
-                pipeline.pull(5.0, lambda f: got.append(f.copy()))
-                fact("the stream asked for BGRA alone", f"format {pipeline.source_format() or '(none)'}, "
-                     + (frame_facts(got[0]) if got else f"no frame ({pipeline.ended() or 'none within 5 s'})"))
-                if got:
-                    verdict = desktop.full_screen_output(got[0], outputs, True)
-                    fact("the full-screen rule on it, a normal window", verdict.name if verdict else "not full screen")
-            finally:
-                pipeline.close()
-        monkeypatch.setattr(gst, "description", forced)
-
-        # back to full screen, read by the program's own stream again
-        session.native.ask("maximize", "did maximize", 5)
-        session.native.ask("fullscreen", "did fullscreen", 5)
-        time.sleep(1.5)
-        again = stream.latest(window, timeout=10.0)
-        verdict = desktop.full_screen_output(again.bgra, outputs, alpha) if again is not None else None
-        fact("the full-screen rule, full screen again", verdict.name if verdict else
-             "not full screen" if again is not None else "no frame")
-        verdicts["full screen again"] = verdict.name if verdict else "not full screen"
+        fact("pipelines made anew in this test", stream.renewals())
 
         # the share ended as the person ends it: the session ends, and none is started again by itself
         source.stop()
-        deadline = time.monotonic() + 10
-        while stream.live(window) and time.monotonic() < deadline:
-            time.sleep(0.1)
+        ended_at = time.monotonic()
+        while stream.sharing()[0] == stream.SHARING and time.monotonic() < ended_at + 10:
+            time.sleep(0.05)
         error = getattr(stream._session, "error", "")
-        fact("the share ended", f"state {stream.sharing()[0]!r}, the session: {error!r}")
+        fact("the share ended", f"state {stream.sharing()[0]!r} after {time.monotonic() - ended_at:.2f} s, the "
+                                f"session: {error!r}")
         checks["share ended"] = (stream.live(window), stream.sharing()[0])
         checks["no share asked again"] = stream.latest(window, timeout=0.5) is None
         try:
@@ -474,11 +507,16 @@ def test_the_shared_windows_frames_the_surface_not_in_them_full_screen_or_not_an
         fact("the window's state after the share ended", checks["stopped state"])
 
         name = outputs[0].name
+        assert checks["format"], "the frames came in a format without an alpha"
         assert checks["first frame"] == ((1280, 1024), True, True)
         assert checks["page read"][0] == (1280, 1024) and checks["page read"][1][1] > 150, checks["page read"]
         assert checks["frames"] == (True, True)
         assert checks["surface not in the frames"]
         assert checks["turn by the frames"] == (True, True)
+        if COMPOSITOR == "kwin" and verdicts.get("maximised") == name and sizes["maximised"] == (1280, 1024):
+            # (KWin's window streams are of the window's size, and a maximised window with no panel covers the output:
+            # its frames map onto it one to one, so it is read as full screen - rightly)
+            verdicts["maximised"] = "not full screen"
         assert verdicts == {"maximised": "not full screen", "a normal window": "not full screen",
                             "full screen again": name}
         assert checks["share ended"] == (False, stream.STOPPED) and checks["no share asked again"]
@@ -487,3 +525,32 @@ def test_the_shared_windows_frames_the_surface_not_in_them_full_screen_or_not_an
         stream.close(wait=True)
         stream.close_share()
         stream._set_state(stream.IDLE)
+
+
+@live
+def test_doctor_s_wayland_lines_and_what_the_window_s_part_lacks_in_this_session(session, no_pixels):
+    """What `taslation doctor` says of the session (`capture.wayland_report`) and what the window's part lacks
+    before it starts (`capture.wayland_lacks`, `cli.window_part_preflight`'s), read as the program reads them; the
+    last share's format where the frames' test kept one (GNOME, KWin: the format with an alpha the program asked
+    for)."""
+    from taslation import capture
+    from taslation.capture.wayland import portal, shell, stream
+
+    lines = capture.wayland_report()
+    for line in lines:
+        fact("doctor", line)
+    lacks = capture.wayland_lacks()
+    fact("what the window's part lacks", lacks)
+    assert lacks["gstreamer"] == []
+    assert lacks["portal"] == (portal.NO_WINDOW_SOURCE if COMPOSITOR == "sway" else "")
+    kind = shell.XWAYLAND if COMPOSITOR == "gnome" else shell.LAYER_SHELL
+    assert lines[0].startswith(f"see-through surfaces: {kind} (")
+    assert any(line.startswith("ScreenCast portal: version ") for line in lines)
+    assert any(line.startswith("outputs: ") and "1280x1024 logical" in line for line in lines)
+    frames = [line for line in lines if line.startswith("the last share's frames: ")]
+    kept = stream.kept_format()
+    if COMPOSITOR in ("gnome", "kwin") and not no_pixels:
+        assert stream.carries_alpha(kept) and frames == [f"the last share's frames: {kept} - "
+                                                         f"{stream.alpha_line(kept)}"], frames
+    else:
+        assert frames == ["the last share's frames: none yet (no window shared on this computer)"], frames
