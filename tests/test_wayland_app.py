@@ -48,6 +48,18 @@ SHARED_WINDOW = 1 << 30  # (`capture.wayland.stream.SHARED_WINDOW`)
 OUTPUT = (1280, 1024)  # the headless output (tools/wayland_probe.py's WIDTH, HEIGHT)
 PAGE_SIZE = (724, 1024)  # the sample page (1240 x 1754) fitted to the output's height, as a reader shows it
 DARK = (0x2B, 0x2B, 0x2B)  # the stand-in's margins
+# GNOME Shell's Eval (unsafe mode, test-only): its notifications' banners blocked and the ones it has dismissed - a
+# session without GNOME's display manager says at its start that the screen lock is off, in a banner over the top of
+# the screen that does not go while the session is idle (ci/linux-52: 3.5 % of the screen)
+GNOME_QUIET_JS = """(function () {
+try {
+  const tray = Main.messageTray; let gone = 0;
+  if ('bannerBlocked' in tray) tray.bannerBlocked = true;
+  for (const source of tray.getSources())
+    for (const n of [...source.notifications]) { n.destroy(); gone++; }
+  return {dismissed: gone, blocked: !!tray.bannerBlocked};
+} catch (e) { return {error: String(e)}; }
+})()"""
 START_S = 60.0  # the window made and the shared window chosen
 READ_S = 240.0  # the models loaded on the processor, the page read and translated
 SHOW_S = 60.0  # the lettering on show once the page is translated
@@ -190,6 +202,7 @@ def run():
         assert probe.start_compositor(), f"the compositor did not start: {probe.log_tail(COMPOSITOR, 20)}"
         probe.connect_bus()
         assert probe.display, "no XWayland display in the session"
+        fact("GNOME Shell's notifications (Eval, test-only)", probe.shell_eval(GNOME_QUIET_JS))
         page = out / "page.png"  # (the repository's sample page, fitted: no other picture is made here)
         with Image.open(SAMPLE) as image:
             image.convert("RGB").resize(PAGE_SIZE, Image.LANCZOS).save(page)
@@ -214,6 +227,7 @@ def run():
             expected[y:y + h, x:x + w] = np.asarray(image.convert("RGB"))
         before = None
         for _ in range(20):  # (the screen as the stand-in drew it, once the compositor has shown it)
+            probe.shell_eval(GNOME_QUIET_JS)  # (a notification that came since)
             before = probe.screenshot("standin")
             if before is not None and off_part(before, expected, (0, 0) + OUTPUT) < 0.02:
                 break

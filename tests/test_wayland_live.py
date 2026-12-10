@@ -13,8 +13,9 @@ viewer, full screen:
   pixels in the format with an alpha the program asks for first, frames while it draws and none while it is still,
   the see-through surface not in them, the full-screen rule (`desktop.full_screen_output`) on the window full screen,
   maximised, normal and full screen again - each change of size followed by the program's own stream on its running
-  pipeline (none made anew: one that has taken frames is kept), with the facts it is drawn from -, the keeper handing
-  over the page left whole, and the share's end ending the session (STOPPED);
+  pipeline (none made anew by itself: one that has taken frames is kept; on KWin, whose headless output sends a
+  running pipeline next to no frame, the test asks for one made anew where none came: `frame_after`), with the facts
+  it is drawn from -, the keeper handing over the page left whole, and the share's end ending the session (STOPPED);
 * on every leg, `taslation doctor`'s Wayland lines and what the window's part lacks (`capture.wayland_report`,
   `capture.wayland_lacks`) as the program reads them in that session.
 
@@ -340,29 +341,33 @@ def frame_facts(bgra: Any) -> str:
             f"not black {box(~black)}")
 
 
-def new_frame(window: int, seen: int, wait: float = 5.0) -> Any:
-    """The stream's newest frame once one has come after the count *seen* (None: none within *wait* s), and a moment
-    later (a state change draws a few)."""
+# KWin on the runner (its headless virtual output, software GL) sends a window stream's new consumer its first frame
+# and next to none after it - the Wayland probe: 1 of 90 pictures in 3 s, its output's stream none at all; Wayland
+# core, ci/linux-50 and 52: none within 16 s of a change of the window's size. Where a frame is wanted there and the
+# running pipeline gives none within RUNNING_WAIT_S, the test asks the stream for a pipeline made anew
+# (`stream.renew`), whose first frame KWin sends at once; on GNOME the running pipeline gives them all
+RUNNING_WAIT_S = 4.0
+_asked: list[float] = []  # (the pipelines the test asked to be made anew: `asked`)
+
+
+def asked() -> int:
+    """How many pipelines the test has asked to be made anew (KWin's leg alone)."""
+    return len(_asked)
+
+
+def frame_after(window: int, seen: int, wait: float) -> tuple[Any, str]:
+    """The stream's newest frame once one has come after the count *seen* (None: none within *wait* s), a moment later
+    (a change draws a few), and how it came: after how long, on the running pipeline, once the stream made it anew by
+    itself (FIRST_FRAME_S without a first frame), or once the test asked for that (KWin: RUNNING_WAIT_S without one)."""
     from taslation.capture.wayland import stream
 
-    deadline = time.monotonic() + wait
-    while stream.count(window) <= seen and time.monotonic() < deadline:
-        time.sleep(0.05)
-    time.sleep(0.8)
-    return stream.peek(window) if stream.count(window) > seen else None
-
-
-def settled(window: int, seen: int, wait: float = 16.0) -> tuple[Any, str]:
-    """After a change of the window's size: the newest frame once one has come after the count *seen* (None: none
-    within *wait* s), and what came: after how long, and whether only once a pipeline was made anew (the program's
-    stream makes one anew FIRST_FRAME_S after it was made without a first frame, never one that has taken frames)."""
-    from taslation.capture.wayland import stream
-
-    made, renewed, start = stream.renewals(), None, time.monotonic()
+    made, asked_at, start = stream.renewals(), None, time.monotonic()
     deadline = start + wait
     while (stream.count(window) or 0) <= seen and time.monotonic() < deadline:
-        if renewed is None and stream.renewals() > made:
-            renewed = time.monotonic() - start
+        if COMPOSITOR == "kwin" and asked_at is None and time.monotonic() - start >= RUNNING_WAIT_S:
+            if stream.renew(window):
+                asked_at = time.monotonic() - start
+                _asked.append(asked_at)
         time.sleep(0.05)
     came = time.monotonic() - start
     if (stream.count(window) or 0) <= seen:
@@ -370,9 +375,15 @@ def settled(window: int, seen: int, wait: float = 16.0) -> tuple[Any, str]:
         return None, (f"no frame within {wait:g} s ({stream.renewals() - made} pipeline(s) made anew; the share "
                       f"{stream.sharing()[0]!r}, the session {error!r})")
     time.sleep(0.8)
-    how = (f"a frame after {came:.1f} s, " + (f"once the pipeline was made anew at {renewed:.1f} s (the running one "
-                                               f"took none)" if renewed is not None else "on the running pipeline"))
-    return stream.peek(window), how
+    # (read after the wait: a pipeline made anew and its first frame may come within one look of the loop's)
+    renewed = stream.renewals() - made
+    if asked_at is not None:
+        how = f"once the test made the pipeline anew at {asked_at:.1f} s (the running one took none)"
+    elif renewed:
+        how = f"once the stream made the pipeline anew by itself ({renewed} time(s))"
+    else:
+        how = "on the running pipeline"
+    return stream.peek(window), f"a frame after {came:.1f} s, {how}"
 
 
 @live
@@ -383,8 +394,9 @@ def test_the_shared_windows_frames_the_surface_not_in_them_full_screen_or_not_an
     """Facts first, each printed, and the checks at the end: a fact that fails does not hide the ones after it. The
     program's own services on the way: the page read as the window reads it (`desktop.capture_window`), a change of
     the picture after it stood still told as a turn with the frame before it (the keeper, `keys.Hooks`), each change
-    of the window's size followed (the pipeline made anew where it took no frame), the share's end giving the stopped
-    state and its line. Where the compositor gives no pixels at all (`no_pixels`), skipped with why."""
+    of the window's size followed on the running pipeline (on KWin a pipeline the test asked to be made anew where the
+    running one took none: `frame_after`), the share's end giving the stopped state and its line. Where the
+    compositor gives no pixels at all (`no_pixels`), skipped with why."""
     import numpy as np
 
     from taslation.capture import turns
@@ -463,8 +475,9 @@ def test_the_shared_windows_frames_the_surface_not_in_them_full_screen_or_not_an
             seen = stream.count(window)
             page_left = stream.peek(window)
             session.native.ask("pattern", "did pattern", 5)
-            held = new_frame(window, seen)
+            held, how = frame_after(window, seen, 16.0)
             hooks.stop()
+            fact("the stream after the pattern was drawn", how)
             first_turn = queued[0] if queued else None
             left = first_turn.held.frame.bgra if first_turn is not None and first_turn.held is not None else None
             mid = left[left.shape[0] // 2:left.shape[0] // 2 + 1, left.shape[1] // 2:left.shape[1] // 2 + 1] \
@@ -486,16 +499,17 @@ def test_the_shared_windows_frames_the_surface_not_in_them_full_screen_or_not_an
             session.native.ask("plain", "did plain", 5)
 
         # the window's size changed, as a person does it: maximised, a normal window, full screen again - each
-        # followed by the program's own stream on its running pipeline (none made anew: a pipeline that has taken
-        # frames is kept), the full-screen rule judging each with the alpha of the format the frames come in
+        # followed by the program's own stream on its running pipeline (none made anew by the stream itself: a
+        # pipeline that has taken frames is kept; on KWin the test's own asked for, `frame_after`), the full-screen
+        # rule judging each with the alpha of the format the frames come in
         verdicts, sizes = {}, {}
-        renewed_before = stream.renewals()
+        renewed_before, asked_before = stream.renewals(), asked()
         for name, commands in (("maximised", ("unfullscreen",)), ("a normal window", ("unmaximize",)),
                                ("full screen again", ("maximize", "fullscreen"))):
             seen = stream.count(window) or 0
             for command in commands:
                 session.native.ask(command, f"did {command}", 5)
-            held, how = settled(window, seen)
+            held, how = frame_after(window, seen, 16.0)
             fact(f"the stream after the window was made {name}", how)
             if held is None:
                 verdicts[name] = "no frame"
@@ -503,8 +517,8 @@ def test_the_shared_windows_frames_the_surface_not_in_them_full_screen_or_not_an
             verdicts[name], sizes[name] = judged(held.bgra), tuple(held.bgra.shape[1::-1])
             fact(f"the frame of the window {name}", f"format {stream.source_format()}, {frame_facts(held.bgra)}")
             fact(f"the full-screen rule, {name}", verdicts[name])
-        fact("pipelines made anew in this test", stream.renewals())
-        checks["kept"] = stream.renewals() - renewed_before
+        fact("pipelines made anew in this test", f"{stream.renewals()}, {asked()} of them asked by the test")
+        checks["kept"] = stream.renewals() - renewed_before - (asked() - asked_before)
 
         # the share ended as the person ends it: the session ends, and none is started again by itself
         source.stop()

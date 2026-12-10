@@ -19,9 +19,10 @@ the very bytes of the one before is `Frame.same`, the counts, the arrivals, the 
 * A pipeline that has taken no frame FIRST_FRAME_S after it was made is made anew on the same share, the session going
   on - a compositor sends a new consumer a frame at once (measured), so none at all is a stream that does not run. A
   pipeline that has taken frames is never made anew for taking no more: a still window sends none, by design, and a
-  window that changes size has its next frames on the running pipeline (measured, docs/DEVELOPMENT.md). Each
-  pipeline after the share's first is given a PipeWire connection of its own where the source makes one
-  (`portal.ScreenCast.remote`).
+  window that changes size has its next frames on the running pipeline (measured, docs/DEVELOPMENT.md). `renew`
+  makes one anew when asked - the program never asks: a test does, where a compositor's headless output sends a
+  window stream no frame after a pipeline's first. Each pipeline after the share's first is given a PipeWire
+  connection of its own where the source makes one (`portal.ScreenCast.remote`).
 * What ends sharing - the person stopping it in the desktop's own way, the window gone (the portal's Session.Closed) -
   ends the session and leaves the state STOPPED; the person declining the dialog leaves DECLINED; a portal without a
   window source, or none, REFUSED (`sharing`). In those states no session is started and no dialog shown again until
@@ -195,6 +196,18 @@ def _refuse_alpha(why: str) -> None:
     LOG.info("the shared window's stream gave no format with an alpha (%s): its own format is taken", why)
 
 
+def renew(hwnd: int = SHARED_WINDOW) -> bool:
+    """The running session's pipeline made anew on the share in use, the session going on (see the module): whether
+    there was one. Never asked by the program - a still window sends no frame, by design -; a test's way to the first
+    frame a compositor sends a new consumer where it sends a running one none (Wayland core, docs/DEVELOPMENT.md)."""
+    with _lock:
+        session = _session
+    if session is None or session.hwnd != hwnd or session.ended:
+        return False
+    session.renew()
+    return True
+
+
 def renewals() -> int:
     """How many pipelines were made anew on a share in this process (see the module): a fact for the tests."""
     return _renewals
@@ -256,6 +269,7 @@ class _Session(onesession.Session):
     def __init__(self, hwnd: int, seq: int = 0):
         self._poke = threading.Event()  # (what makes the thread look at once: `again`, `wake`, `close`)
         self._now = False  # (a frame asked for now: `again`)
+        self._renew = False  # (the pipeline to be made anew now: `renew`)
         super().__init__(hwnd, None, seq)
         self._thread.name = "wayland-stream"
 
@@ -322,6 +336,9 @@ class _Session(onesession.Session):
             self._arrived(bgra)
 
         while not self._stop.is_set():
+            if self._renew:
+                self._renew = False
+                return RENEW
             if self._now:
                 self._now, taken_at = False, float("-inf")
             now = time.monotonic()
@@ -352,6 +369,11 @@ class _Session(onesession.Session):
     def wake(self) -> None:
         """The thread made to look at once (a new update interval, a frame asked for, Stop)."""
         self._poke.set()
+
+    def renew(self) -> None:
+        """The pipeline made anew at the thread's next look (the module's `renew`)."""
+        self._renew = True
+        self.wake()
 
     def again(self) -> None:
         """The next frame taken as soon as it comes, whatever the update interval (`restart`); `latest` waits for it

@@ -2610,14 +2610,19 @@ third under way:
    * **A stream without a first frame** (`stream._Session._follow`): a pipeline that has taken no frame
      `stream.FIRST_FRAME_S` (10 s) after it was made is made anew on the same share - no dialog, the session going
      on: the compositors send a new consumer a frame at once (measured on GNOME and KWin), so none at all is a stream
-     that does not run. A
-     pipeline that has taken frames is never made anew for taking no more - a still page sends none, by design, and a
-     change of the window's size has its frames on the running pipeline: Wayland core's KWin leg (KWin 5.27, PipeWire
-     1.0.5) saw none for 5 s and more after a change of size on ci/linux-50, and ci/linux-51 had them on the running
-     pipeline 1.1 to 2.3 s after each change (the runner's software GL draws slowly; GNOME's came at once) - a renewal
-     after 3 s without a frame, tried in ci/linux-51, fired three times there for nothing and was taken out. Every
-     pipeline after the share's first gets a PipeWire connection of its own (`portal.ScreenCast.remote`:
-     OpenPipeWireRemote asked again on the same session).
+     that does not run. A pipeline that has taken frames is never made anew for taking no more - a still page sends
+     none, by design. On GNOME a change of the window's size has its frames on the running pipeline at once. KWin on
+     the runner (KWin 5.27, PipeWire 1.0.5, its headless virtual output with software GL) sends a running pipeline
+     next to none: the Wayland probe saw 1 of 90 pictures in 3 s on a window stream and none at all on the output's
+     stream; Wayland core saw none for 5 s and more after a change of size (ci/linux-50) and none within 16 s
+     (ci/linux-52). A renewal after 3 s without a frame (ci/linux-51) had every frame after a change come from a
+     pipeline made anew - the test's "on the running pipeline" there was its own race, a renewal and its first frame
+     within one look - and was taken out of the program: the output's stream sending nothing at all marks the
+     runner's headless output, not a desktop's way (KDE's screen sharing runs on these streams), and a renewal every
+     3 s on a still page would be work on every reader's computer. A pipeline is made anew when asked (`stream.renew`,
+     never by the program): the KWin leg's way to the frames its output does not send. Every pipeline after the
+     share's first gets a PipeWire connection of its own (`portal.ScreenCast.remote`: OpenPipeWireRemote asked again
+     on the same session).
    * **Scaled outputs**: a frame of an output at a scale other than 1 is read at the logical size (`desktop.logical`,
      once per frame), the size TASlation's windows have under XWayland; the surfaces are placed at the factor 1.
    * **The sharing's states** each give one line (`desktop.state_message`: asking in the dialog, stopped, not shared,
@@ -2636,9 +2641,10 @@ third under way:
      window's own pixels while another window covers it, so the lettering stays over a window put over the viewer;
      the pointer over the viewer and its buttons are not seen (no hover modes); frames stopping says nothing (a still
      page sends none, measured), so only the not-full-screen frame, the share's end and the session's end hide the
-     lettering - a window made smaller keeps the lettering until its next frame comes (on the runner's KWin up to
-     2.3 s); two outputs of one size with no position from the portal: the first; sway's portal shares whole screens
-     only (refused: `viewer.wayland_no_window_source`).
+     lettering - a window made smaller keeps the lettering until its next frame comes; a compositor whose window
+     stream sent a running pipeline no frames, as the runner's KWin does, would leave the lettering over a turned page
+     (not seen on a desktop; unverified on a real KDE Plasma); two outputs of one size with no position from the
+     portal: the first; sway's portal shares whole screens only (refused: `viewer.wayland_no_window_source`).
    * **Before the window starts** (`cli.window_part_preflight`): XWayland (DISPLAY), the portal's ScreenCast with a
      window source on the session bus and GStreamer's elements (`capture.wayland_lacks`, only looked at) - what lacks
      said in one line, the GStreamer packages named by the package manager (`cli.gstreamer_packages`); TASlation.sh
@@ -2662,19 +2668,22 @@ third under way:
    frames while the window draws (KWin on the runner's software GL: one at least) and none while it is still, the
    surface not in them, a change after standing still told as a turn with the frame before it, the full-screen rule's
    verdicts on the window full screen, maximised, normal and full screen again - each change of size followed by the
-   program's stream on its running pipeline, none made anew -, and the share's end giving the stopped state and its
-   line. What needs the compositor's pixels (its screenshots, a window stream) is skipped with the reason where it
-   gives none at all - KWin 6 in the container ("Unsupported compositing type") -, the rest runs there too. It runs on
-   the system's Python with the archive's packages, without the suite's conftest. Its app job runs the whole window
-   (`ui.app`) from end to end in GNOME Shell's session (tests/test_wayland_app.py): the program's whole set of packages
-   in a virtual environment of the job's own, as the Linux core job installs them (the CPU build of PyTorch and the
-   program's packages in about 50 s, the models' download without a cache 7-38 s: ci/linux-20/21/51), the X leg's
-   runner (tests/x11_app_run.py) with the canned engine, over a Tk stand-in viewer full screen under XWayland showing
-   the sample page; the window stream of the stand-in is started by Mutter's own interface and its node handed to the
-   runner (`x11_app_run.use_node`, TEST-ONLY, in place of the portal's dialog). Checked: the shared window chosen by
-   its query ("Shared window") at the output's place, the page read from its frames (the share's state and format,
-   the frame taken for full screen) and its lines translated, the lettering on the compositor's screenshot where the
-   patches are (against a screenshot of the stand-in before the window started), the side panes beside the page, and
+   program's stream on its running pipeline, none made anew by itself (on KWin the test asks for a pipeline made anew
+   where the running one gives no frame within 4 s, `stream.renew`) -, and the share's end giving the stopped state
+   and its line. What needs the compositor's pixels (its screenshots, a window stream) is skipped with the reason
+   where it gives none at all - KWin 6 in the container ("Unsupported compositing type") -, the rest runs there too.
+   It runs on the system's Python with the archive's packages, without the suite's conftest. Its app job runs the
+   whole window (`ui.app`) from end to end in GNOME Shell's session (tests/test_wayland_app.py): the program's whole set
+   of packages in a virtual environment of the job's own, as the Linux core job installs them (the CPU build of
+   PyTorch and the program's packages in about 50 s, the models' download without a cache 7-38 s: ci/linux-20/21/51),
+   the X leg's runner (tests/x11_app_run.py) with the canned engine, over a Tk stand-in viewer full screen under
+   XWayland showing the sample page; the window stream of the stand-in is started by Mutter's own interface and its node
+   handed to the runner (`x11_app_run.use_node`, TEST-ONLY, in place of the portal's dialog); GNOME Shell's banners are
+   blocked and dismissed by its Eval (test-only: a session without GNOME's display manager says at its start that the
+   screen lock is off, in a banner that stays while the session is idle - ci/linux-52). Checked: the shared window
+   chosen by its query ("Shared window") at the output's place, the page read from its frames (the share's state and
+   format, the frame taken for full screen) and its lines translated, the lettering on the compositor's screenshot where
+   the patches are (against a screenshot of the stand-in before the window started), the side panes beside the page, and
    the close.
 
 What the probe on GitHub's runners found (`tools/port_probe.py` on the branch `port-probe`, not merged): on Linux

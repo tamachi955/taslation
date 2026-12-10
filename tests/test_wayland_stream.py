@@ -265,8 +265,7 @@ def test_a_compositor_that_sends_no_alpha_is_read_in_its_own_format_for_the_rest
 def test_a_pipeline_without_a_first_frame_is_made_anew_and_one_with_frames_never_is(share, monkeypatch):
     """A compositor sends a new consumer a frame at once: a pipeline with none FIRST_FRAME_S after it was made is made
     anew on the same share - no dialog, the session going on. A pipeline that has taken frames is kept however long
-    the window stands still (Wayland core, ci/linux-51: after a change of the window's size its frames came on the
-    running pipeline)."""
+    the window stands still (a still window sends none, by design)."""
     monkeypatch.setattr(stream, "FIRST_FRAME_S", 0.3)
     before = stream.renewals()
     assert stream.latest(WINDOW, timeout=0.1) is None  # (the stream gives nothing yet)
@@ -278,6 +277,38 @@ def test_a_pipeline_without_a_first_frame_is_made_anew_and_one_with_frames_never
     threading.Event().wait(1.0)  # (the window still for over three times FIRST_FRAME_S: the pipeline kept)
     assert len(FakePipeline.made) == 2 and stream.renewals() == before + 1 and not FakePipeline.made[1].closed
     assert len(FakeSource.made) == 1 and FakeSource.made[0].starts == 1 and stream.sharing()[0] == stream.SHARING
+
+
+def test_a_pipeline_is_made_anew_when_asked_the_session_and_its_newest_frame_going_on(share):
+    """`renew` (a test's way to the first frame a compositor sends a new consumer, never the program's): the running
+    session's pipeline made anew on the same share, its count going on, a first frame of the very bytes of the newest
+    the same frame (no change), another picture a change; nothing where no session runs."""
+    changes: list[int] = []
+
+    def changed(hwnd: int, seq: int) -> None:
+        changes.append(seq)
+
+    assert not stream.renew(WINDOW)  # (no session yet)
+    stream.add_change_listener(changed)
+    try:
+        FakePipeline.frames = [picture(10)]
+        assert stream.latest(WINDOW, timeout=2.0) is not None
+        session, before = stream._session, stream.renewals()
+        assert stream.renew(WINDOW) and not stream.renew(WINDOW + 1)
+        assert wait(lambda: len(FakePipeline.made) == 2)
+        assert FakePipeline.made[0].closed and stream.renewals() == before + 1 and stream._session is session
+        FakePipeline.frames = [picture(10)]  # (the window still: the new pipeline's first frame is the same picture)
+        assert wait(lambda: stream.count(WINDOW) == 2)
+        assert stream.same_count(WINDOW) == 1 and changes == [1]
+        assert stream.renew(WINDOW)
+        assert wait(lambda: len(FakePipeline.made) == 3)
+        FakePipeline.frames = [picture(20)]  # (another picture: a change)
+        assert wait(lambda: changes == [1, 3])
+    finally:
+        stream.remove_change_listener(changed)
+    assert len(FakeSource.made) == 1 and FakeSource.made[0].starts == 1 and stream.sharing()[0] == stream.SHARING
+    stream.close(WINDOW, wait=True)
+    assert not stream.renew(WINDOW)  # (none running)
 
 
 def test_each_pipeline_after_the_shares_first_gets_a_connection_of_its_own(share):
