@@ -3084,6 +3084,8 @@ setting of "system" shows as Light and is kept until another choice is made. The
 shows on Linux and macOS, every message, in every language, for the words of Windows' desktop
 (`systemtexts.WINDOWS_WORDS`: Windows, PC, the Recycle Bin, the taskbar in each language's word); set apart, each with
 why: the high contrast line (Windows alone), the line that the window needs Windows and the Windows part's own guard.
+Both kinds, the files and the words, are laid over Windows' texts by one rule, for the window's keys, the messages'
+English and every language's alike (`systemtexts.layered`: Windows' own table as it is, the very object).
 
 **The start by double-click on macOS: TASlation.command** (EXPERIMENTAL; the owner's choice for now, 2026-12-09 -
 the application bundle waits). A tracked bash script in the repository's folder, mode 100755 in git (a

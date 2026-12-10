@@ -30,11 +30,19 @@ to the key of Linux (neutral words: the trash, the desktop's panel, your compute
 macOS's own where the Mac has its own word (the Trash, the Dock, your Mac, the login keychain); both translated in
 locales/features/system_words.py, with each language's word for them (废纸篓 and Prullenmand on a Mac, ゴミ箱, Çöp
 Kutusu, ...). The Messages' are `taslation.messages.TEMPLATES_WORDS` and ``TEMPLATES_MAC_WORDS``. The sweep reads
-every text the window shows off Windows, in every language, for the words of `WINDOWS_WORDS`."""
+every text the window shows off Windows, in every language, for the words of `WINDOWS_WORDS`.
+
+One rule lays each catalogue's tables over Windows' text, `layered`: Windows' own as it is; on any other system the
+whole sentences of `ELSEWHERE` and the words of `WORDS` in its place, and on macOS the words of `MAC_WORDS` over those.
+The window's keys (`for_system`), the Messages' English (`taslation.messages.english_templates`, a Message's own text)
+and each language's templates (`taslation.message_texts.catalog`) all go through it; the tables stay apart, one set
+per catalogue."""
 
 from __future__ import annotations
 
 import re
+from collections import ChainMap
+from collections.abc import Mapping
 
 from . import osys
 
@@ -257,22 +265,35 @@ WINDOWS_WORDS = re.compile(
 
 
 def on_windows(system: str | None = None) -> bool:
-    """Whether *system* (`osys.family`'s name; the one that runs when None) is Windows."""
+    """Whether *system* (`osys.family`'s name; the one that runs when None, read at each call) is Windows."""
     return (system or osys.family()) == osys.WINDOWS
+
+
+def layered(windows: Mapping[str, str], elsewhere: Mapping[str, str], words: Mapping[str, str],
+            mac_words: Mapping[str, str], system: str | None = None) -> Mapping[str, str]:
+    """One catalogue's texts on *system* (`osys.family`'s name; the one that runs when None, read at each call):
+    *windows* itself on Windows, the very object; on every other system *elsewhere* and *words* over it, and on macOS
+    *mac_words* over those (Linux's words where the Mac has none of its own) - a view of the tables, nothing copied,
+    only to be read. *elsewhere* and *words* share no key, *mac_words*'s keys are some of *words*'
+    (tests/test_systemtexts.py). The tables: `ELSEWHERE`, `WORDS` and `MAC_WORDS` for the window's keys (`for_system`);
+    ``TEMPLATES`` with ``TEMPLATES_ELSEWHERE``, ``TEMPLATES_WORDS`` and ``TEMPLATES_MAC_WORDS`` for the Messages, of
+    `taslation.messages` in English and of each language's module of `taslation.message_texts`."""
+    system = system or osys.family()
+    if on_windows(system):
+        return windows
+    return ChainMap(*([mac_words] if system == osys.MACOS else []), words, elsewhere, windows)
 
 
 def for_system(key: str, windows: bool | None = None) -> str:
     """The window's key to say for *key* (a key of `ELSEWHERE` or `WORDS`, as Windows says it): *key* itself on
-    Windows, its Linux and macOS key elsewhere (macOS's own of `MAC_WORDS` on macOS). *windows* None reads the system
-    that runs; True or False says which side is meant (the update dialog's, whose button decides:
-    `ui.updates.updates_itself`). A key that names nothing of Windows' is the same on every system."""
-    if windows is None:
-        windows = on_windows()
-    if windows:
-        return key
-    if key in MAC_WORDS and osys.family() == osys.MACOS:
-        return MAC_WORDS[key]
-    return ELSEWHERE.get(key) or WORDS.get(key, key)
+    Windows, its Linux and macOS key elsewhere (macOS's own of `MAC_WORDS` on macOS; `layered`). *windows* None reads
+    the system that runs; True or False says which side is meant (the update dialog's, whose button decides:
+    `ui.updates.updates_itself`): False on Windows is Linux's side, on a Mac macOS's. A key that names nothing of
+    Windows' is the same on every system."""
+    system = osys.family()
+    if windows is not None and windows != on_windows(system):  # the other side than the one that runs
+        system = osys.WINDOWS if windows else osys.LINUX
+    return layered({}, ELSEWHERE, WORDS, MAC_WORDS, system).get(key, key)
 
 
 def paired(key: str) -> list[str]:
@@ -282,4 +303,4 @@ def paired(key: str) -> list[str]:
 
 
 __all__ = ["DOUBLE_CLICK", "ELSEWHERE", "INSTALLER", "MAC_WORDS", "WINDOWS_FILES", "WINDOWS_ONLY", "WINDOWS_WORDS",
-           "WORDS", "for_system", "on_windows", "paired"]
+           "WORDS", "for_system", "layered", "on_windows", "paired"]
