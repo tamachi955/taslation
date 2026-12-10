@@ -22,10 +22,10 @@ The contract, for a window or anything else that shows them:
   the CLI, a log line) uses it as the string it always got.
 * A few codes say a step of Windows' own (install.cmd): on Linux and macOS their English template is
   ``TEMPLATES_ELSEWHERE[code]`` (install.sh in a terminal), read at the Message's making and at each `render`
-  (`english_templates`; the languages' catalogs do the same: `taslation.message_texts.catalog`,
-  `taslation.systemtexts`). Those that name a part of Windows (the PC, a Windows user) take ``TEMPLATES_WORDS[code]``
-  there, and ``TEMPLATES_MAC_WORDS[code]`` on macOS where the Mac has its own word. The code and its params are the
-  same on every system.
+  (`english_templates`; the languages' catalogs do the same: `taslation.message_texts.catalog`; one rule for both,
+  `taslation.systemtexts.layered`). Those that name a part of Windows (the PC, a Windows user) take
+  ``TEMPLATES_WORDS[code]`` there, and ``TEMPLATES_MAC_WORDS[code]`` on macOS where the Mac has its own word. The code
+  and its params are the same on every system.
 
 Templates use ``str.format`` fields. Two additions: a format spec with a bar, ``{n:entry|entries}``, renders the
 number and the singular or plural word ("1 entry", "3 entries"); a missing param or one of the wrong type never
@@ -38,7 +38,7 @@ import string
 import types
 from typing import Any, Mapping
 
-from . import osys
+from .systemtexts import layered, on_windows  # (on_windows: `systemtexts.on_windows`, by this name here too)
 
 JOINER = " - "  # between a message and its follow-ups
 
@@ -323,31 +323,17 @@ def _format(template: str, params: Mapping[str, Any], catalog: Mapping[str, str]
         return template
 
 
-def on_windows(system: str | None = None) -> bool:
-    """Whether *system* (`osys.family`'s name; the one that runs when None, read at each call) is Windows."""
-    return (system or osys.family()) == osys.WINDOWS
-
-
 def english_templates(system: str | None = None) -> dict[str, str]:
     """{code: English template} on *system* (`osys.family`'s name; the one that runs when None): `TEMPLATES` on
     Windows, with `TEMPLATES_ELSEWHERE` and `TEMPLATES_WORDS` in place of Windows' texts on every other system and
-    `TEMPLATES_MAC_WORDS` over them on macOS. A new dict on every call; as a catalog for `render` it gives one system's
-    English on any system (what the tests compare)."""
-    system = system or osys.family()
-    if on_windows(system):
-        return dict(TEMPLATES)
-    mac = TEMPLATES_MAC_WORDS if system == osys.MACOS else {}
-    return {**TEMPLATES, **TEMPLATES_ELSEWHERE, **TEMPLATES_WORDS, **mac}
+    `TEMPLATES_MAC_WORDS` over them on macOS (`systemtexts.layered`). A new dict on every call; as a catalog for
+    `render` it gives one system's English on any system (what the tests compare)."""
+    return dict(layered(TEMPLATES, TEMPLATES_ELSEWHERE, TEMPLATES_WORDS, TEMPLATES_MAC_WORDS, system))
 
 
 def _english(code: str) -> str | None:
     """*code*'s English template on the system that runs (`english_templates`, without the copy)."""
-    system = osys.family()
-    if system == osys.WINDOWS:
-        return TEMPLATES.get(code)
-    if system == osys.MACOS and code in TEMPLATES_MAC_WORDS:
-        return TEMPLATES_MAC_WORDS[code]
-    return TEMPLATES_ELSEWHERE.get(code) or TEMPLATES_WORDS.get(code) or TEMPLATES.get(code)
+    return layered(TEMPLATES, TEMPLATES_ELSEWHERE, TEMPLATES_WORDS, TEMPLATES_MAC_WORDS).get(code)
 
 
 def _own_text(code: str, params: Mapping[str, Any], catalog: Mapping[str, str] | None) -> str:

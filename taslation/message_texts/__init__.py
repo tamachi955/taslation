@@ -25,8 +25,8 @@ from __future__ import annotations
 
 import importlib
 
-from .. import osys
-from ..messages import english_templates, on_windows
+from ..messages import english_templates
+from ..systemtexts import layered
 
 LANGUAGES: tuple[str, ...] = ("ja", "es", "pt", "fr", "de", "it", "nl", "pl", "ru", "tr", "id", "vi", "zh", "zh-tw", "ko", "th")
 
@@ -41,19 +41,14 @@ def catalog(lang: str | None, system: str | None = None) -> dict[str, str]:
     "zh-tw", ...); English for "en" and for a language that has no module here. On *system* (`osys.family`'s name;
     the one that runs when None): off Windows the codes of ``TEMPLATES_ELSEWHERE`` and ``TEMPLATES_WORDS`` take the
     language's template of Linux and macOS, those of ``TEMPLATES_MAC_WORDS`` macOS's own there
-    (`taslation.messages.english_templates` in English). A new dict on every call."""
+    (`taslation.systemtexts.layered`; `taslation.messages.english_templates` in English). A new dict on every call."""
     english = english_templates(system)
     code = _language(lang)
     if code not in LANGUAGES:
         return english
     module = importlib.import_module(f"{__name__}.{code.replace('-', '_')}")
-    texts: dict[str, str] = dict(module.TEMPLATES)
-    system = system or osys.family()
-    if not on_windows(system):
-        texts.update(module.TEMPLATES_ELSEWHERE)
-        texts.update(module.TEMPLATES_WORDS)
-        if system == osys.MACOS:
-            texts.update(module.TEMPLATES_MAC_WORDS)
+    texts = layered(module.TEMPLATES, module.TEMPLATES_ELSEWHERE, module.TEMPLATES_WORDS, module.TEMPLATES_MAC_WORDS,
+                    system)
     return {key: texts.get(key) or text for key, text in english.items()}
 
 
