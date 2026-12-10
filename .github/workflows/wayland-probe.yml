@@ -17,7 +17,9 @@
 # audit.yml is on "[audit]"), and when started by hand. Nothing in it fails a run but a setup error or an error of the
 # probe's own (exit 2): what the probe finds, whatever it is, is the result. It writes no cache and reads none, uses
 # no secret, and keeps its reports, logs and the pictures of its own headless sessions for seven days. Packages come
-# from Ubuntu's archive alone (apt), each installed on its own so that one missing leaves the others.
+# from Ubuntu's archive alone (apt), each installed on its own so that one missing leaves the others. KWin is probed
+# twice: Ubuntu 24.04's 5.27 on the runner, and Plasma 6's KWin from Ubuntu 26.04's archive in the official
+# ubuntu:26.04 image (a container job of its own: nothing but that image and its own archive).
 name: Wayland probe
 
 on:
@@ -122,9 +124,89 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
+  probe-kwin6:
+    name: Wayland probe (kwin6, Ubuntu 26.04 in a container)
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[wayland]')
+    runs-on: ubuntu-24.04
+    # (the packages: at most 5 minutes; the probe's own deadline 7 minutes, `timeout` ending its session at 8)
+    timeout-minutes: 15
+    container:
+      image: ubuntu:26.04  # (Docker Hub's official image: KWin 6.6 from Ubuntu 26.04's archive)
+      options: --cap-add=SYS_PTRACE  # (gdb's stacks of a KWin that does not answer)
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: The packages (Ubuntu 26.04's archive)
+        timeout-minutes: 5
+        run: |
+          # As the runner's jobs have them, with KWin 6, Qt 6's Wayland platform (xdg-desktop-portal-kde), Python,
+          # the session bus, ps, gdb and sudo (for gdb alone) - the image has none of them.
+          all="python3 dbus dbus-daemon dbus-bin procps sudo gdb kwin-wayland xdg-desktop-portal-kde qt6-wayland
+            xwayland pipewire wireplumber gstreamer1.0-pipewire gstreamer1.0-tools gstreamer1.0-plugins-base
+            gir1.2-gstreamer-1.0 gir1.2-gst-plugins-base-1.0 python3-gi python3-gi-cairo gir1.2-gtk-3.0
+            gir1.2-gtklayershell-0.1 python3-tk python3-numpy python3-pil xdg-desktop-portal wayland-utils x11-utils
+            x11-xserver-utils fonts-dejavu-core libgl1-mesa-dri libegl-mesa0 libgbm1"
+          # KWin refuses to run as root: the probe runs as a user of the job's own, gdb alone by sudo
+          useradd --create-home probe
+          mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix
+          # (the container is thrown away: dpkg neither syncs each file nor unpacks the documentation)
+          echo force-unsafe-io > /etc/dpkg/dpkg.cfg.d/probe-unsafe-io
+          printf 'path-exclude=/usr/share/doc/*\npath-exclude=/usr/share/man/*\n' > /etc/dpkg/dpkg.cfg.d/probe-nodoc
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update -q
+          if ! apt-get install -y -q --no-install-recommends $all > /dev/null; then
+            for p in $all; do
+              apt-get install -y -q --no-install-recommends "$p" > /dev/null \
+                || echo "::warning::the package $p did not install; the probe says what that leaves out"
+            done
+          fi
+          dpkg-query -W -f '${Package} ${Version}\n' $all 2> /dev/null || true
+          mkdir -p /etc/sudoers.d
+          echo "probe ALL=(root) NOPASSWD: /usr/bin/timeout" > /etc/sudoers.d/probe-gdb
+          chmod 0440 /etc/sudoers.d/probe-gdb
+
+      - name: The probe
+        run: |
+          out=/tmp/wayland-probe-kwin6
+          install -d -o probe -g probe "$out" /tmp/probe-temp
+          # as on the runner, as the job's own user, its runtime folder under /tmp/probe-temp (the probe's
+          # RUNNER_TEMP: the container's own is root's); `timeout` ends the session at 8 minutes
+          set +e
+          timeout --kill-after=20 480 runuser -u probe -- env RUNNER_TEMP=/tmp/probe-temp PYTHONDONTWRITEBYTECODE=1 \
+            dbus-run-session -- /usr/bin/python3 tools/wayland_probe.py run --compositor kwin --label kwin6 \
+            --out "$out" --deadline 420
+          code=$?
+          set -e
+          if [ "$code" -eq 124 ] || [ "$code" -eq 137 ]; then
+            echo "::warning::the probe's session was ended by timeout (exit $code); the facts so far are kept"
+            code=0
+          fi
+          if [ -f "$out/table.md" ]; then
+            { echo "### Wayland probe: kwin6"; echo; cat "$out/table.md"; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ "$code" -ne 0 ]; then
+            echo "::error::the probe itself failed (exit $code)"
+            exit "$code"
+          fi
+
+      - name: Keep the report, the logs and the pictures of the job's own session
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: wayland-probe-kwin6
+          path: /tmp/wayland-probe-kwin6
+          retention-days: 7
+          if-no-files-found: warn
+
   table:
     name: Wayland probe (every compositor)
-    needs: probe
+    needs: [probe, probe-kwin6]
     if: >-
       always() &&
       (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[wayland]'))
