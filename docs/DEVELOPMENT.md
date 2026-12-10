@@ -2204,7 +2204,8 @@ runner it asks the real `torchdev.mps()` (not available there: nothing due, chec
 (`windows-2025`: 4 processors, 16 GB, no GPU, so the OCR, the layout model and PLaMo run on the CPU). The GPU computer
 keeps only the timing figures (the stand-in's times from the sharp frame to the finished page, the benchmark's seconds
 per stage and tokens a second); what must hold on any computer is judged on the runners. It runs for every push to a
-branch named `ci/...` (one push starts it and `tests.yml`), for a push to `main` (the caches alone, see below), and
+branch named `ci/...` (one push starts it, `tests.yml`, `linux-core.yml` and `macos-core.yml`), for a push to `main`
+(the caches alone, see below), and
 when started by hand (Actions > GPU checks on runners > Run workflow), with inputs: which checks (both, stand-in,
 benchmark or none), the stand-in's groups and the benchmark's titles, the benchmark's `detect_model`
 (`on`, the layout model, as a GPU computer's default has it) and pages, the stand-in's `--wait-done` cap (90 s; 0
@@ -2551,11 +2552,14 @@ release publishes archives for Ubuntu and macOS.
 
 **Testing on Linux.** `.github/workflows/linux-core.yml` runs on every push to a `ci/` branch, as `tests.yml` does
 (and by hand): the commands without a window once each, then the whole test suite with the CPU build of PyTorch and the
-models, then - without a display - install.sh run on a clean copy of the commit with `--no-models` (it must end with 0
+models (downloaded at each run, as on macOS: main's caches are saved on Windows, where no Linux or macOS job can open
+them), then - without a display - install.sh run on a clean copy of the commit with `--no-models` (it must end with 0
 and leave the program files and the translation program, whose CPU build is then started) and the Vulkan build
 installed and started (stage 1 above), the tests against a real Secret Service (a GNOME Keyring of the run's own,
 under `dbus-run-session`), an export made on Linux for the import on Windows ("An export between systems" below), and
-a table of what passed, failed and was skipped, by reason. A test that needs Windows says so with
+a table of what passed, failed and was skipped, by reason, with the outcome of each step after the suite
+(`.github/ci/junit_summary.py`, which macOS's run takes too: the suite's junit report, and the steps' words and
+outcomes in `STEP_n` and `OUTCOME_n`). A test that needs Windows says so with
 `windows_part("why")` (tests/conftest.py), or from inside a fixture or one case of a parametrised test with
 `needs_windows("why")` - a fixture that stands in for user32's functions (`capture.seethrough._user32`,
 `capture.windows.user32`, which those modules have on Windows alone) skips its tests that way; the reasons the window's
@@ -2583,7 +2587,8 @@ timer of Python's, macOS having no `timeout`), the pinned macOS build of the tra
 started (`--version`, its libraries by `otool`, what it takes on disk and the devices it finds printed), the tests
 against a real Keychain - a keychain of the run's own, made the default and the only one the user's search list
 names, so that no dialog of the runner's login keychain can come (`TASLATION_TEST_KEYCHAIN=1`) -, an export made on
-macOS for the import on the other systems, and the table of what passed, failed and was skipped. Tk is refused in
+macOS for the import on the other systems, and the table of what passed, failed and was skipped (the script Linux's
+run takes). Tk is refused in
 the suite's own process on macOS as on a machine without a display (tests/conftest.py, `TASLATION_TEST_MAC_TK=1` lets
 it open): Cocoa makes a process's windows on its main thread alone and ends the process otherwise, which the window's
 tests were not written for. Stage 3b's tests open their windows in child Pythons of their own, each on its own main

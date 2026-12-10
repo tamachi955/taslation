@@ -14,14 +14,14 @@
 # number of the repository's jobs at a time and queues the rest - tests.yml's eight shards, gpu-checks.yml's jobs,
 # this workflow's two legs and macos-core.yml's one -, so a push's jobs go on as places come free.)
 #
-# It keeps nothing between runs: the models come from main's cache where one fits (a cache made on Windows does not
-# open here, so they are downloaded), pip's downloads are not kept, and the translation program's Linux builds (the
-# pin's CPU and Vulkan builds, about 24 and 38 MB) are downloaded by the headless leg at each run, the CPU build by
-# Linux's installer, install.sh, run there on a clean copy without the models. No secret is used. The saved files are
-# sealed with the stand-in of the secret store (TASLATION_KEYSTORE=memory: the keys in each process's memory, never on
-# disk); one step at the end seals and opens with a real Secret Service, a GNOME Keyring of the run's own. The headless
-# leg also writes an encrypted export of an invented book, kept with its output (made/), for the test that imports an
-# export made on Linux on Windows (tests/test_cross_system_export.py).
+# It keeps nothing between runs: the models are downloaded at each run (main's cache of them, made on Windows, does
+# not open here), pip's downloads are not kept, and the translation program's Linux builds (the pin's CPU and Vulkan
+# builds, about 24 and 38 MB) are downloaded by the headless leg at each run, the CPU build by Linux's installer,
+# install.sh, run there on a clean copy without the models. No secret is used. The saved files are sealed with the
+# stand-in of the secret store (TASLATION_KEYSTORE=memory: the keys in each process's memory, never on disk); one step
+# at the end seals and opens with a real Secret Service, a GNOME Keyring of the run's own. The headless leg also
+# writes an encrypted export of an invented book, kept with its output (made/), for the test that imports an export
+# made on Linux on Windows (tests/test_cross_system_export.py).
 name: Linux core
 
 on:
@@ -58,6 +58,8 @@ jobs:
     steps:
       - name: Check out the repository
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false  # nothing here pushes, so no token stays in the checkout
 
       - name: The state folder (the runner's own temporary folder, which a job's env cannot name)
         run: echo "TASLATION_STATE_DIR=$RUNNER_TEMP/taslation-state" >> "$GITHUB_ENV"
@@ -131,15 +133,7 @@ jobs:
           .venv/bin/python -m pip freeze --exclude-editable > packages-linux.txt
 
       # The OCR, layout and inpainting models and the fonts, about 1.1 GB, at the revisions setup_models.py fixes
-      - name: The models from main
-        id: models
-        uses: actions/cache/restore@v5
-        with:
-          path: models
-          key: models-${{ hashFiles('setup_models.py') }}
-
       - name: Download the models
-        if: steps.models.outputs.cache-hit != 'true'
         run: $PY setup_models.py --models-dir models --agreed --brief --font --fonts
 
       # The commands of the headless core, once each, as a person would run them: doctor (no translation program is
@@ -396,69 +390,25 @@ jobs:
             >> "$GITHUB_STEP_SUMMARY"
           exit $bad
 
+      # The run's table (.github/ci/junit_summary.py, which macos-core.yml runs too): the suite's junit report, then a
+      # line for each step it does not cover - STEP_n its words, OUTCOME_n its outcome -, under TITLE in the summary
       - name: What passed, failed and was skipped
         if: always()
         env:
-          SECRET_OUTCOME: ${{ steps.secret.outcome }}
-          ENGINE_OUTCOME: ${{ steps.engine.outcome }}
-          VULKAN_OUTCOME: ${{ steps.vulkan.outcome }}
-          EXPORT_OUTCOME: ${{ steps.export.outcome }}
           TITLE: >-
             ${{ matrix.display == 'x11' && 'Linux with an X server (Xvfb, openbox, picom)' || 'Linux, no display' }}
+          STEP_1: A real Secret Service (GNOME Keyring)
+          OUTCOME_1: ${{ steps.secret.outcome }}
+          STEP_2: >-
+            install.sh on a clean copy (no models), and the pinned translation program it installed started
+            (--version)
+          OUTCOME_2: ${{ steps.engine.outcome }}
+          STEP_3: '... its Vulkan build installed and started (--version)'
+          OUTCOME_3: ${{ steps.vulkan.outcome }}
+          STEP_4: An export written on Linux for the import on Windows (made/ in the run's output)
+          OUTCOME_4: ${{ steps.export.outcome }}
         run: |
-          "${PY:-python3}" - linux-${{ matrix.display }}.xml << 'EOF'
-          import collections, os, sys
-          import xml.etree.ElementTree as ET
-
-          lines = []
-          try:
-              root = ET.parse(sys.argv[1]).getroot()
-          except (OSError, ET.ParseError) as e:
-              lines.append(f"No report of the test suite ({type(e).__name__}): it did not run to its end; its log says where it stopped.")
-              root = None
-          if root is not None:
-              counts, skips, failed = collections.Counter(), collections.Counter(), []
-              for case in root.iter("testcase"):
-                  name = f"{case.get('classname', '')}::{case.get('name', '')}"
-                  kind = "passed"
-                  for child in case:
-                      if child.tag in ("failure", "error"):
-                          kind = "failed" if child.tag == "failure" else "error"
-                          failed.append((kind, name, child.get("message") or "", child.text or ""))
-                          break
-                      if child.tag == "skipped":
-                          kind = "skipped"
-                          skips[" ".join((child.get("message") or "(no reason given)").split())] += 1
-                          break
-                  counts[kind] += 1
-              lines += ["| passed | failed | errors | skipped | in all |", "|---:|---:|---:|---:|---:|",
-                        f"| {counts['passed']} | {counts['failed']} | {counts['error']} | {counts['skipped']} "
-                        f"| {sum(counts.values())} |", ""]
-              lines += ["Skipped, by reason:", "", "| tests | reason |", "|---:|---|"]
-              lines += [f"| {n} | {reason[:300].replace('|', '/')} |" for reason, n in skips.most_common()]
-              lines.append("")
-              if failed:
-                  lines.append(f"Failed ({len(failed)}):")
-                  lines += [f"* {kind}: `{name}`: {message[:200]}" for kind, name, message, _text in failed]
-                  lines.append("")
-                  for kind, name, message, text in failed[:5]:
-                      lines += [f"First failures in full - {kind}: `{name}`", "", "```", text.strip()[-12000:], "```", ""]
-          secret = os.environ.get("SECRET_OUTCOME") or "not run"
-          lines.append(f"A real Secret Service (GNOME Keyring): {secret}")
-          engine = os.environ.get("ENGINE_OUTCOME") or "not run"
-          lines.append(f"install.sh on a clean copy (no models), and the pinned translation program it installed "
-                       f"started (--version): {engine}")
-          vulkan = os.environ.get("VULKAN_OUTCOME") or "not run"
-          lines.append(f"... its Vulkan build installed and started (--version): {vulkan}")
-          made = os.environ.get("EXPORT_OUTCOME") or "not run"
-          lines.append(f"An export written on Linux for the import on Windows (made/ in the run's output): {made}")
-          text = "\n".join(lines)
-          print(text)
-          summary = os.environ.get("GITHUB_STEP_SUMMARY")
-          if summary:
-              with open(summary, "a", encoding="utf-8") as f:
-                  f.write(f"### {os.environ.get('TITLE') or 'Linux core'}\n\n" + text + "\n")
-          EOF
+          "${PY:-python3}" .github/ci/junit_summary.py linux-${{ matrix.display }}.xml
 
       - name: Keep the output
         if: always()
