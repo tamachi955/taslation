@@ -1112,9 +1112,10 @@ def _continue() -> bool:
     return answer.strip().lower() in ("y", "yes")
 
 
-def _passphrase(confirm: bool) -> str:
+def _passphrase() -> str:
     """The passphrase of a file of the earlier encrypted export: from TASLATION_PASSPHRASE when it is set (scripts),
-    else typed unseen, twice when *confirm*; never from the command line, where other programs could read it."""
+    else typed unseen, once (a file is only read now, never written); never from the command line, where other
+    programs could read it."""
     import getpass
 
     from .backup import PASSPHRASE_ENV, check_passphrase
@@ -1122,8 +1123,6 @@ def _passphrase(confirm: bool) -> str:
     phrase = os.environ.get(PASSPHRASE_ENV) or os.environ.get("SELFTRANS_PASSPHRASE")  # the old name is still read
     if phrase is None:
         phrase = getpass.getpass("Passphrase: ")
-        if confirm and getpass.getpass("Repeat the passphrase: ") != phrase:
-            raise SystemExit("error: the two passphrases differ")
     check_passphrase(phrase)
     return phrase
 
@@ -1378,7 +1377,7 @@ def _import_sealed(args: argparse.Namespace, stores: Any) -> int:
     if not _before_backup(IMPORT_NOTE, confirm):
         print("cancelled: nothing was imported", file=sys.stderr)
         return 1
-    opened = backup.open_export(args.target, _passphrase(confirm=False))
+    opened = backup.open_export(args.target, _passphrase())
     if args.list_only:
         for held in opened.held:
             parts = [f"{held.pages} page(s)", f"{held.bubbles} bubble(s)"]

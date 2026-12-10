@@ -9,6 +9,7 @@ from conftest import FIXTURES, requires_ocr
 
 from taslation import cli, netguard
 from taslation.cli import main
+import old_export  # (the earlier encrypted export's writer, for the tests alone)
 
 BOOK = "A book of my own, volume 1"
 PASSPHRASE = "correct horse battery staple"
@@ -79,7 +80,7 @@ def test_cache_export_and_import_say_what_they_do_first(cached, tmp_path, monkey
     assert all(len(line) <= cli.NOTE_WIDTH for line in captured.err.splitlines()) and "\n\n" in captured.err
     assert captured.out.startswith("exported") and captured.out.count("\n") == 1  # the one line of result
     old = tmp_path / "mine.stcache"
-    backup.export_cache(cached, BOOK, old, PASSPHRASE, "English")
+    old_export.export_cache(cached, BOOK, old, PASSPHRASE, "English")
     monkeypatch.setenv("TASLATION_STATE_DIR", str(tmp_path / "laptop"))
     for path, asked in ((old, True), (out, False)):
         said.clear()
@@ -111,7 +112,7 @@ def test_confirm_asks_and_anything_but_yes_exits_1_with_nothing_touched(cached, 
     from taslation import backup
 
     made = tmp_path / "made-earlier.stcache"
-    backup.export_cache(cached, BOOK, made, PASSPHRASE, "English")
+    old_export.export_cache(cached, BOOK, made, PASSPHRASE, "English")
     monkeypatch.delenv(backup.PASSPHRASE_ENV)  # and getpass fails the test: the passphrase is never asked for
     files, made_bytes = _files(cached.cache_dir), made.read_bytes()
     out = tmp_path / "new.stcache"

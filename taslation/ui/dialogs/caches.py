@@ -1,9 +1,10 @@
-"""The Caches dialog (the library: list, sort, rename and delete the translation caches; export one or more of them,
-with their page information and series sheets, to an encrypted file, import one), the warning it shows before an
-export or an import, the passphrase it asks for, the new name it asks for (`RenameBookDialog`), and what it says
-when an import fails. Also TASlation's own message box (`WarningBox`) and the two ways the whole window
-uses it in place of Windows' message boxes, whose buttons speak Windows' language and which come up behind a
-full-screen viewer: `ask` (a question, two buttons named for what they do) and `tell` (one OK)."""
+"""The Translation bookshelf (the library: list, sort, rename and delete the translation caches; export a book's
+translations or its series' dictionary to a file, import such a file, list a book's imports and take one back:
+`pack_dialogs.py`), the passphrase it asks for to open a file of the earlier encrypted export, the new name it asks for
+(`RenameBookDialog`), and what it says when an import of such a file fails. Also TASlation's own message box
+(`WarningBox`) and the two ways the whole window uses it in place of Windows' message boxes, whose buttons speak
+Windows' language and which come up behind a full-screen viewer: `ask` (a question, two buttons named for what they
+do) and `tell` (one OK)."""
 
 from __future__ import annotations
 
@@ -15,10 +16,10 @@ from pathlib import Path
 from tkinter import filedialog, ttk
 from typing import Any, Callable, Sequence
 
-from ... import backup
+from ... import backup, mangamod, packs
 from ...bookname import split_name
 from ...capture import foreground_owner, foreground_window, give_foreground
-from ...cache import CacheStore
+from ...cache import CacheStore, language_key
 from ...i18n import _
 from ...recycle import to_recycle_bin
 from .. import theme
@@ -127,7 +128,8 @@ def _backup_error(name: str) -> type | None:
 
 
 def import_error_text(error: BaseException) -> str:
-    """What the window says when an import of an encrypted cache fails, by why it failed."""
+    """What the window says when an import of a file of the earlier encrypted export fails, by why it failed (a
+    mangamod file's: `pack_dialogs.pack_error_text`)."""
     for name, text in (("WrongPassphrase", _("Wrong passphrase or damaged file.")),
                        ("BrokenPassphrase", _("The passphrase holds a broken or control character; type it again.")),
                        ("UnreadableExport", _("This file was written by a newer version of TASlation; update TASlation to import it.")),
@@ -301,15 +303,13 @@ def tell(parent: tk.Misc, text: str, *, title: str = "TASlation", icon: str = "w
 
 
 class PassphraseDialog(tk.Toplevel):
-    """The passphrase of an encrypted cache file, typed twice for an export, below a line that says what it is: for
-    an export, that without it nobody can open the file, TASlation included; for an import, the one the file was
-    made with. OK waits until backup.check_passphrase takes it (long enough, no broken or control character) and
-    both match; the line under the fields says, as the reader types, what it waits for (too short, counted as
-    backup.passphrase_length counts; a broken or control character; the two differ, once the repeat is no longer
-    the start of the first), nothing once all is well. Show unmasks both fields. ``passphrase`` stays None when the
-    reader cancels."""
+    """The passphrase a file of the earlier encrypted export was made with (an import of such a file; nothing is
+    exported so any more), below a line that asks for it. OK waits until backup.check_passphrase takes it (long
+    enough, no broken or control character); the line under the field says, as the reader types, what it waits for
+    (too short, counted as backup.passphrase_length counts; a broken or control character), nothing once all is well.
+    Show unmasks the field. ``passphrase`` stays None when the reader cancels."""
 
-    def __init__(self, master: tk.Misc, confirm: bool):
+    def __init__(self, master: tk.Misc):
         super().__init__(master)
         self.title("TASlation")
         self.transient(master)
@@ -317,32 +317,24 @@ class PassphraseDialog(tk.Toplevel):
         self.passphrase: str | None = None
         frm = ttk.Frame(self, padding=12)
         frm.pack(fill="both", expand=True)
-        if confirm:
-            self.intro_text = _("Choose a passphrase for this backup ({min} characters or more). Without it nobody can open the file, not even TASlation – keep it safe.").format(
-                min=backup.MIN_PASSPHRASE)
-        else:
-            self.intro_text = _("Type the passphrase this backup was made with.")
-        self.intro = ttk.Label(frm, justify="left")  # its text once the fields' width is known
+        self.intro_text = _("Type the passphrase this backup was made with.")
+        self.intro = ttk.Label(frm, justify="left")  # its text once the field's width is known
         self.intro.grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 8))
-        self.vars = [tk.StringVar(self) for _i in range(2 if confirm else 1)]
-        self.entries: list[ttk.Entry] = []
-        labels: list[ttk.Label] = []
-        for i, (var, label) in enumerate(zip(self.vars, (_("Passphrase:"), _("Repeat the passphrase:")))):
-            labels.append(ttk.Label(frm, text=label))
-            labels[-1].grid(row=1 + i, column=0, sticky="w", pady=2)
-            entry = ttk.Entry(frm, textvariable=var, show="*", width=34)
-            entry.grid(row=1 + i, column=1, sticky="we", padx=(6, 0), pady=2)
-            self.entries.append(entry)
-            var.trace_add("write", lambda *_args: self._sync())
-        row = 1 + len(self.vars)
+        self.vars = [tk.StringVar(self)]
+        label = ttk.Label(frm, text=_("Passphrase:"))
+        label.grid(row=1, column=0, sticky="w", pady=2)
+        entry = ttk.Entry(frm, textvariable=self.vars[0], show="*", width=34)
+        entry.grid(row=1, column=1, sticky="we", padx=(6, 0), pady=2)
+        self.entries: list[ttk.Entry] = [entry]
+        self.vars[0].trace_add("write", lambda *_args: self._sync())
+        row = 2
         self.show_var = tk.BooleanVar(self, value=False)
         self.show_box = ttk.Checkbutton(frm, text=_("Show"), variable=self.show_var, command=self._show)
         self.show_box.grid(row=row, column=1, sticky="w", padx=(6, 0), pady=(2, 0))
         self.hint_var = tk.StringVar(self, value="")
         self.hint = ttk.Label(frm, textvariable=self.hint_var, justify="left", foreground=theme.colour("error"))
         self.hint.grid(row=row + 1, column=0, columnspan=2, sticky="w", pady=(4, 0))
-        field = self.entries[0].winfo_reqwidth()
-        self.intro_width = max(label.winfo_reqwidth() for label in labels) + 6 + field  # as wide as labels and fields
+        self.intro_width = label.winfo_reqwidth() + 6 + entry.winfo_reqwidth()  # as wide as the label and the field
         self.intro.configure(text=in_lines(self.intro_text, self.intro_width))
         self.hint.configure(wraplength=self.intro_width)  # a hint of any language on one line, mostly
         self._problem: Exception | None = None
@@ -358,15 +350,14 @@ class PassphraseDialog(tk.Toplevel):
         self.grab_set()
 
     def valid(self) -> bool:
-        """Whether backup.check_passphrase takes the passphrase (its reason kept when not) and both entries match."""
-        first = self.vars[0].get()
+        """Whether backup.check_passphrase takes the passphrase (its reason kept when not)."""
         try:
-            backup.check_passphrase(first)
+            backup.check_passphrase(self.vars[0].get())
         except backup.BackupError as e:
             self._problem = e
             return False
         self._problem = None
-        return all(v.get() == first for v in self.vars)
+        return True
 
     def broken(self) -> bool:
         """Whether the passphrase was refused for a broken or control character (not for its length)."""
@@ -386,26 +377,21 @@ class PassphraseDialog(tk.Toplevel):
             return len(passphrase)
 
     def hint_text(self, force: bool = False) -> str:
-        """What the line under the fields says: what keeps OK disabled, or nothing: also while nothing is typed, and
-        while the repeat is still being typed and so far the same, unless *force* (OK was pressed)."""
+        """What the line under the field says: what keeps OK disabled, or nothing: also while nothing is typed,
+        unless *force* (OK was pressed)."""
         self.valid()
         first = self.vars[0].get()
         if self.broken():
             return _("The passphrase holds a broken or control character; type it again.")
-        if not force and not any(v.get() for v in self.vars):
+        if not force and not first:
             return ""
         length = self.length(first)
         if self._problem is not None and length < backup.MIN_PASSPHRASE:
             return _("Too short ({n} of {min})").format(n=length, min=backup.MIN_PASSPHRASE)
-        if len(self.vars) > 1:
-            second = self.vars[1].get()
-            typing = bool(second) and len(second) < len(first) and first.startswith(second)
-            if second != first and (force or (second and not typing)):
-                return _("The two passphrases differ")
         return ""
 
     def _show(self) -> None:
-        """Show: both fields unmasked, or masked again."""
+        """Show: the field unmasked, or masked again."""
         for entry in self.entries:
             entry.configure(show="" if self.show_var.get() else "*")
 
@@ -486,19 +472,22 @@ class CachesDialog(tk.Toplevel):
     otherwise, then its files moved), and the list follows once the window is done. Open folder shows where the files
     are.
 
-    Export writes the rows chosen to one file encrypted with a passphrase, each book with its page information, the
-    series sheet it reads and its series' defaults (`backup.export_books`; the stores are the window's, *annotations*
-    and *sheets*, else the caches alone); Import reads one back (`backup.open_export`, `backup.plan_import`), after a
-    review (`import_review.ImportReviewDialog`) when the file holds several books or meets corrections, page
-    information, series' defaults or sheet values of the reader's own, and imports what the reader chose
-    (`backup.apply_import`). A line above Export and
-    Import says what such a file is for and that it holds the translated text; each of them first shows a warning
-    (`WarningBox`) before it asks for a file: an export's file holds the book's translated text and is for the reader
-    alone, an import is only of a file the reader made; Cancel there does nothing else. The line below them says what
-    the last export or import did (the file's name and the pages; the list is filled again, the books selected), or,
-    from the start, that both need the optional cryptography package when it is not installed (both disabled then).
-    The dialog takes the size of what it shows in the window's language: the columns as wide as their headings and
-    cells, the explanations wrapped to the dialog's width."""
+    The row under them acts on the one book chosen, in its row's language (the stores are the window's, *annotations*
+    and *sheets*, else the caches alone): Export translations... writes its translations to a mangamod file after
+    `pack_dialogs.ExportTranslationsDialog` (what the file holds, the Translator field, the licence's sentence) and
+    the file name asked for (`packs.export_translations`); Export dictionary... writes its series' dictionary in that
+    language (`packs.export_dictionary`), or says the series has none; Imports of this book... lists the imports made
+    into it, each of which can be taken back (`pack_dialogs.ImportsDialog`). Import... reads a file of either kind
+    (`mangamod.sniff`): a mangamod file is read and checked whole, what it holds and what importing it would do are
+    shown (`pack_dialogs.PackImportDialog`: the book its translations go into, the values its dictionary says
+    otherwise), and what the person chose is imported (`packs.apply_translations`, `packs.apply_dictionary`); a file
+    of the earlier encrypted export asks for its passphrase (`PassphraseDialog`; the optional cryptography package
+    reads it, and where it is missing the line says what to do) and is imported as before (`backup.open_export`,
+    `backup.plan_import`, a review - `import_review.ImportReviewDialog` - when the file holds several books or meets
+    corrections, page information, series' defaults or sheet values of the reader's own, `backup.apply_import`). The
+    line below the buttons says what the last of them did (the list is filled again, the book selected). The dialog
+    takes the size of what it shows in the window's language: the columns as wide as their headings and cells, the
+    line wrapped to the dialog's width."""
 
     def __init__(self, master: tk.Misc, store: CacheStore,
                  on_changed: Callable[[str], None] | None = None, on_status: Callable[[str], None] | None = None,
@@ -521,7 +510,6 @@ class CachesDialog(tk.Toplevel):
         self._sort: tuple[str, bool] | None = None  # the heading the reader sorted by, and whether the other way round
         self.recycle = to_recycle_bin  # where Delete puts a cache's files (tests put them elsewhere)
         self._explanations: list[ttk.Label] = []
-        self._backup_ready = self.crypto_available()  # export and import need the cryptography package
         self.title(_("Translation bookshelf"))
         self.transient(master)
         frm = ttk.Frame(self, padding=8)
@@ -552,49 +540,41 @@ class CachesDialog(tk.Toplevel):
         explain_button(btns, _("Each file holds translated text and bubble positions, matched to each page by a short code made from its picture; no picture is kept, and no original text.")).pack(
             side="left", padx=(6, 0))
         ttk.Button(btns, text=_("Close"), command=self.destroy).pack(side="right")
-        self._explain(frm, _("Export makes an encrypted backup of the selected book's translations, to keep as a spare or to move to another computer. Without its passphrase the file cannot be opened."),
-                      pady=(10, 0))
-        backups = ttk.Frame(frm)  # a row of its own: with the row above it would not fit every language
-        backups.pack(fill="x", pady=(4, 0))
-        self.export_btn = ttk.Button(backups, text=_("Export (encrypted)..."), command=self._export, state="disabled")
+        files = ttk.Frame(frm)  # a row of its own: with the row above it would not fit every language
+        files.pack(fill="x", pady=(10, 0))
+        self.export_btn = ttk.Button(files, text=_("Export translations..."), command=self._export_translations,
+                                     state="disabled")
         self.export_btn.pack(side="left")
-        tip(_("Make an encrypted backup of the chosen book."), self.export_btn, disabled=_("Choose a book in the list first."))
-        self.import_btn = ttk.Button(backups, text=_("Import..."), command=self._import,
-                                     state="normal" if self._backup_ready else "disabled")
+        tip(_("Write the chosen book's translations in its language to a file."), self.export_btn,
+            disabled=_("Choose a book in the list first."))
+        self.dictionary_btn = ttk.Button(files, text=_("Export dictionary..."), command=self._export_dictionary,
+                                         state="disabled")
+        self.dictionary_btn.pack(side="left", padx=(6, 0))
+        tip(_("Write the dictionary of the chosen book's series, in its language, to a file."), self.dictionary_btn,
+            disabled=_("Choose a book in the list first."))
+        self.import_btn = ttk.Button(files, text=_("Import..."), command=self._import)
         self.import_btn.pack(side="left", padx=(6, 0))
-        self.backup_var = tk.StringVar(self, value="")  # what the last export or import did
+        self.imports_btn = ttk.Button(files, text=_("Imports of this book..."), command=self._show_imports,
+                                      state="disabled")
+        self.imports_btn.pack(side="left", padx=(6, 0))
+        tip(_("The imports into the chosen book in its language, each of which can be taken back."), self.imports_btn,
+            disabled=_("Choose a book in the list first."))
+        self.backup_var = tk.StringVar(self, value="")  # what the last export, import or take-back did
         self.backup_line = ttk.Label(frm, textvariable=self.backup_var, justify="left", wraplength=600)
         self.backup_line.pack(anchor="w", fill="x", pady=(4, 0))
         self._explanations.append(self.backup_line)
-        if not self._backup_ready:
-            self._say(_("Export and import are not installed. Double-click install.cmd in the TASlation folder."), error=True)
 
         frm.bind("<Configure>", lambda e: self._wrap_explanations(e.width - 16))
         self._fill()
         place_window(self, master)
         self.minsize(min(self.winfo_reqwidth(), 900), min(self.winfo_reqheight(), 700))
 
-    @staticmethod
-    def crypto_available() -> bool:
-        """Whether the optional cryptography package, which export and import need, is installed (`backup.require`)."""
-        try:
-            backup.require()
-        except backup.LibraryMissing:
-            return False
-        return True
-
-    def _explain(self, parent: tk.Misc, text: str, pady: tuple[int, int] = (0, 0)) -> None:
-        """An explanation above a list or a row of buttons, wrapped to the dialog's width."""
-        label = ttk.Label(parent, text=text, justify="left", wraplength=600)
-        label.pack(anchor="w", fill="x", pady=pady)
-        self._explanations.append(label)
-
     def _wrap_explanations(self, width: int) -> None:
         for label in self._explanations:
             wrap_label(label, width)
 
     def _say(self, text: str, error: bool = False) -> None:
-        """The line under Export and Import: what the last export or import did, a failure in red."""
+        """The line under the buttons: what the last export, import or take-back did, a failure in red."""
         self.backup_var.set(text)
         self.backup_line.configure(foreground=theme.colour("error") if error else "")
 
@@ -670,9 +650,10 @@ class CachesDialog(tk.Toplevel):
         return self._entries.get(items[0]) if len(items) == 1 else None
 
     def _sync_buttons(self) -> None:
-        self.export_btn.configure(state="normal" if self._chosen() and self._backup_ready else "disabled")
-        one = self._selected() is not None and self.rename_flow is not None
-        self.rename_btn.configure(state="normal" if one else "disabled")
+        one = self._selected() is not None
+        for button in (self.export_btn, self.dictionary_btn, self.imports_btn):
+            button.configure(state="normal" if one else "disabled")
+        self.rename_btn.configure(state="normal" if one and self.rename_flow is not None else "disabled")
 
     # ------------------------------------------------------------------ delete, rename
     def _delete(self) -> None:
@@ -755,26 +736,105 @@ class CachesDialog(tk.Toplevel):
             self._fill(book=old)
             self._say(_("{book} keeps its name; the status line in the right pane says why.").format(book=old))
 
-    # ------------------------------------------------------------------ export, import
-    def _before(self, title: str, text: str) -> bool:
-        """The warning before an export or an import (`WarningBox`): whether the reader chose Continue."""
-        box = WarningBox(self, title, text)
-        self.wait_window(box)
-        return box.answer
+    # ------------------------------------------------------------------ export
+    def _book_of(self, entry: dict[str, Any]) -> tuple[str, str]:
+        """The book of a row and its language."""
+        return str(entry.get("book", "")), str(entry.get("language", "") or "English")
 
-    def _passphrase(self, confirm: bool) -> str | None:
-        dialog = PassphraseDialog(self, confirm)
+    def _ask_translators(self, entry: dict[str, Any]) -> list[str] | None:
+        """What the export of *entry*'s translations holds, shown, and the translator's name the person may type
+        (`pack_dialogs.ExportTranslationsDialog`): the names, or None when they cancel."""
+        from .pack_dialogs import ExportTranslationsDialog
+
+        book, language = self._book_of(entry)
+        dialog = ExportTranslationsDialog(self, book, language, int(entry.get("pages", 0) or 0),
+                                          int(entry.get("bubbles", 0) or 0),
+                                          mangamod.license_notice(str(entry.get("model", ""))))
+        self.wait_window(dialog)
+        return dialog.translators
+
+    def _save_as(self, name: str) -> str:
+        """The file an export goes to, asked for (the name suggested names no book); "" when the person cancels."""
+        return filedialog.asksaveasfilename(parent=self, defaultextension=mangamod.SUFFIX,
+                                            initialfile=name + mangamod.SUFFIX,
+                                            filetypes=[("mangamod", "*" + mangamod.SUFFIX), (_("All files"), "*.*")])
+
+    def _export_failed(self, error: BaseException) -> None:
+        if isinstance(error, backup.TooLarge):
+            self._warn(_("This book's translations are larger than TASlation can export."))
+        elif isinstance(error, backup.BackupError):  # (its own text is English: for the command line)
+            self._warn(_("Could not export: choose another file name or folder."))
+        else:
+            self._warn(_("Could not write the file: {error}").format(error=error))
+
+    def _export_translations(self) -> None:
+        """Export translations...: the chosen book's translations in its row's language to a mangamod file, once the
+        person has seen what it holds (and typed a translator's name, or none) and chosen where it goes."""
+        from .pack_dialogs import exported_lines
+
+        entry = self._selected()
+        if entry is None:
+            return
+        translators = self._ask_translators(entry)
+        if translators is None:
+            return  # Cancel: no file is asked for, nothing changes
+        path = self._save_as("taslation-translations")
+        if not path:
+            return
+        book, language = self._book_of(entry)
+        try:
+            done = self._busy(lambda: packs.export_translations(self.stores, book, language, path, translators))
+        except (backup.BackupError, OSError) as e:
+            self._export_failed(e)
+            return
+        self._fill(select=entry["file"])
+        self._say(" ".join(exported_lines(done, book, language, Path(path).name)))
+        self.on_status(exported_lines(done, book, language, path)[0])
+
+    def _export_dictionary(self) -> None:
+        """Export dictionary...: the dictionary of the chosen book's series in its row's language to a mangamod file,
+        or, where the series has none in that language, a line that says so."""
+        from .pack_dialogs import exported_dictionary_lines
+
+        entry = self._selected()
+        if entry is None:
+            return
+        book, language = self._book_of(entry)
+        try:
+            found = [e for e in packs.exportable(self.stores, book)
+                     if e.kind == mangamod.DICTIONARY and language_key(e.language) == language_key(language)]
+        except (backup.BackupError, OSError):
+            found = []
+        if not found:
+            self._say(_("The series of {book} has no dictionary in {language} yet.").format(book=book, language=language))
+            return
+        path = self._save_as("taslation-dictionary")
+        if not path:
+            return
+        series = found[0].series
+        try:
+            done = self._busy(lambda: packs.export_dictionary(self.stores, series, language, path))
+        except (backup.BackupError, OSError) as e:
+            self._export_failed(e)
+            return
+        self._say(" ".join(exported_dictionary_lines(done, series, language, Path(path).name)))
+        self.on_status(exported_dictionary_lines(done, series, language, path)[0])
+
+    # ------------------------------------------------------------------ import
+    def _passphrase(self) -> str | None:
+        dialog = PassphraseDialog(self)
         self.wait_window(dialog)
         return dialog.passphrase
 
     def _review(self, opened: Any, plan: Any, file: str) -> ImportChoice | None:
-        """What to import of *opened*, asked (`ImportReviewDialog`); None when the reader cancels."""
+        """What to import of *opened* (a file of the earlier encrypted export), asked (`ImportReviewDialog`); None
+        when the reader cancels."""
         dialog = ImportReviewDialog(self, opened, plan, file)
         self.wait_window(dialog)
         return dialog.choice
 
     def _busy(self, work: Callable[[], Any]) -> Any:
-        """*work* under the busy cursor (deriving the key from the passphrase takes a moment)."""
+        """*work* under the busy cursor (reading a file, deriving a key from a passphrase take a moment)."""
         self.configure(cursor="watch")
         self.update_idletasks()
         try:
@@ -788,62 +848,109 @@ class CachesDialog(tk.Toplevel):
         tell(self, text)
 
     def _missing(self) -> None:
-        """The cryptography package is gone since the dialog opened: Export and Import off, and the line says so."""
-        self._backup_ready = False
-        self.import_btn.configure(state="disabled")
-        self._sync_buttons()
-        self._warn(_("Export and import are not installed. Double-click install.cmd in the TASlation folder."))
+        """A file of the earlier encrypted export, and the cryptography package that reads it is not installed."""
+        self._warn(_("This file of an earlier version of TASlation needs a part that is not installed: double-click install.cmd in the TASlation folder."))
 
-    def _export(self) -> None:
-        """The caches chosen to one file encrypted with a passphrase, each with its page information and series sheet,
-        once the reader has read what the file is and chosen Continue; the file name is the reader's (the suggested
-        one names no book)."""
-        entries = self._chosen()
-        if not entries or not self._backup_ready:
-            return
-        if not self._before(_("Before exporting"), _("This file will contain the translated text of the book and what TASlation keeps with it, encrypted with the passphrase you choose next. A forgotten passphrase cannot be recovered.")):
-            return  # Cancel: no file is asked for, nothing changes
-        path = filedialog.asksaveasfilename(parent=self, defaultextension=backup.SUFFIX,
-                                            initialfile="taslation-cache" + backup.SUFFIX,
-                                            filetypes=[("TASlation", "*" + backup.SUFFIX), (_("All files"), "*.*")])
+    def _import(self) -> None:
+        """Import...: a file the person chooses, by what it is (`mangamod.sniff`): exported translations or a
+        dictionary (`_import_pack`), or a file of the earlier encrypted export (`_import_sealed`)."""
+        from .pack_dialogs import pack_error_text
+
+        path = filedialog.askopenfilename(parent=self, filetypes=[
+            ("TASlation", f"*{mangamod.SUFFIX} *{backup.SUFFIX}"), (_("All files"), "*.*")])
         if not path:
             return
-        passphrase = self._passphrase(confirm=True)
-        if passphrase is None:
-            return
-        books = [(str(e["book"]), str(e.get("language", "") or "English")) for e in entries]
         try:
-            done = self._busy(lambda: backup.export_books(self.stores, books, path, passphrase))
-        except backup.LibraryMissing:
-            self._missing()
-        except backup.TooLarge:
-            self._warn(_("This book's translations are larger than TASlation can export.") if len(entries) == 1
-                       else _("These books are larger than TASlation can export in one file; export fewer at a time."))
-        except backup.BackupError:  # (its own text is English: for the command line)
-            self._warn(_("Could not export: choose another file name or folder."))
+            kind = mangamod.sniff(path)
         except OSError as e:
-            self._warn(_("Could not write the file: {error}").format(error=e))
+            self._warn(pack_error_text(e))
+            return
+        if kind == "stcache":
+            self._import_sealed(path)
+        elif kind == "mangamod":
+            self._import_pack(path)
         else:
-            self._fill(select=[e["file"] for e in entries])
-            if len(entries) == 1:
-                line = _("Exported {pages} page(s) of {book} to {file}.").format(pages=done.pages, book=entries[0]["book"],
-                                                                                 file=Path(path).name)
-                status = _("Exported {book} to {path}").format(book=entries[0]["book"], path=path)
-            else:
-                line = _("Exported {books} books, {pages} page(s), to {file}.").format(
-                    books=done.books, pages=done.pages, file=Path(path).name)
-                status = _("Exported {books} books, {pages} page(s), to {file}.").format(
-                    books=done.books, pages=done.pages, file=path)
-            more = []
-            if done.annotations or done.sheets:
-                more.append(_("With them: the page information of {marks} book(s) and {sheets} series sheet(s).").format(
-                    marks=done.annotations, sheets=done.sheets))
-            if getattr(done, "defaults", 0):
-                more.append(_("Also with them: the defaults of {n} series.").format(n=done.defaults))
-            if done.left_out:
-                more.append(_("{n} file(s) that cannot be opened on this computer were left out.").format(n=done.left_out))
-            self._say(" ".join([line, *more]))
-            self.on_status(status)
+            self._warn(pack_error_text(mangamod.PackError("not a mangamod file")))
+
+    def _preview(self, pack: Any, info: Any, file: str) -> Any:
+        """What importing *pack* would do, shown before anything is written, and what the person chooses
+        (`pack_dialogs.PackImportDialog`): a `PackChoice`, or None when they cancel."""
+        from ...notes import sheet_key
+        from .pack_dialogs import PackImportDialog
+
+        sheets = getattr(self.stores, "sheets", None)
+        books = sorted({str(b["book"]) for b in self.store.list()}, key=str.casefold)
+        series: list[str] = []
+        if sheets is not None:
+            try:
+                series = sorted({str(s["series"]) for s in sheets.list()}, key=str.casefold)
+            except OSError:
+                series = []
+        dialog = PackImportDialog(self, self.stores, pack, info, file, books=books, resolve=self.store.kept_name,
+                                  series_of=(lambda book: sheet_key(sheets, book)) if sheets is not None else None,
+                                  series=series)
+        self.wait_window(dialog)
+        return dialog.choice
+
+    def _fonts_dir(self) -> Path | None:
+        """The folder of the fonts TASlation looks in beside the installed ones (the window's settings), or None."""
+        found = getattr(getattr(self.master, "settings", None), "fonts_dir", None)
+        return Path(found) if found else None
+
+    def _import_pack(self, path: str) -> None:
+        """A mangamod file: read and checked whole (nothing written for a file it refuses), shown with what importing
+        it would do (`_preview`; Cancel there imports nothing), then its translations imported into the book chosen and
+        its dictionary into the series (the values answered taken from the file, the others kept); the line says what
+        was done, with the fonts the file asks for that are not installed here."""
+        from .pack_dialogs import dictionary_lines, imported_lines, missing_fonts_line, pack_error_text, \
+            unknown_language_text
+
+        name = Path(path).name
+        try:
+            pack = self._busy(lambda: packs.open_pack(path))
+            info = packs.summary(pack, self._fonts_dir())
+        except (backup.BackupError, OSError) as e:
+            self._warn(pack_error_text(e))
+            return
+        dictionary = pack.has_dictionary and getattr(self.stores, "sheets", None) is not None
+        if not (pack.has_translations or dictionary):
+            self._warn(pack_error_text(mangamod.PackError("nothing TASlation reads")))
+            return
+        if not info.language:
+            self._warn(unknown_language_text(info))
+            return
+        choice = self._preview(pack, info, name)
+        if choice is None:
+            return  # Cancel: nothing is imported
+        said: list[str] = []
+        book, wrote, premises = None, False, False
+        try:
+            if pack.has_translations and choice.book:
+                plan = self._busy(lambda: packs.apply_translations(self.stores, pack, choice.book))
+                said += imported_lines(plan, name)
+                book, wrote, premises = plan.book, plan.wrote, plan.wrote and plan.facts_added > 0
+            if dictionary and choice.series:
+                result = self._busy(lambda: packs.apply_dictionary(self.stores, pack, choice.series, None,
+                                                                   choice.answers))
+                said += dictionary_lines(result, name)
+                premises = premises or result.added or result.joined
+        except (backup.BackupError, OSError) as e:
+            if said:  # (the translations went in: what was done stays said)
+                self._say(" ".join(said))
+            self._warn(pack_error_text(e))
+            return
+        finally:
+            if book is not None:
+                self._fill(book=book)
+                if wrote and self.on_changed:
+                    self.on_changed(book)
+        if premises:
+            self._premises_changed()
+        if info.fonts_missing:
+            said.append(missing_fonts_line(info.fonts_missing))
+        self._say(" ".join(said))
+        if said:
+            self.on_status(said[0])
 
     def _import_failed(self, error: BaseException) -> None:
         clash = _backup_error("NameClash")
@@ -852,22 +959,19 @@ class CachesDialog(tk.Toplevel):
         else:
             self._warn(_("Could not import: {error}").format(error=error))
 
-    def _import(self) -> None:
-        """A file made by an export, once the reader has read that it must be one of their own and chosen Continue:
-        what it holds is read and checked, and what an import would do counted (nothing written); the review asks
-        what to import when the file holds several books or meets corrections, page information, series' defaults or
-        sheet values of the reader's own (Cancel there: nothing is imported); then its pages replace the same pages of
-        each book's
-        cache here and join the others, the reader's corrections kept unless they took the file as it is."""
-        if not self._backup_ready:
+    def _import_sealed(self, path: str) -> None:
+        """A file of the earlier encrypted export: its passphrase asked for (the cryptography package needed, else
+        the line says what to do), what it holds read and checked, and what an import would do counted (nothing
+        written); the review asks what to import when the file holds several books or meets corrections, page
+        information, series' defaults or sheet values of the reader's own (Cancel there: nothing is imported); then
+        its pages replace the same pages of each book's cache here and join the others, the reader's corrections kept
+        unless they took the file as it is."""
+        try:
+            backup.require()
+        except backup.LibraryMissing:
+            self._missing()
             return
-        if not self._before(_("Before importing"), _("This imports a file made by TASlation's export into the books here. Each file the import changes is first kept beside it as a copy.")):
-            return  # Cancel: no file is asked for, nothing changes
-        path = filedialog.askopenfilename(parent=self, filetypes=[("TASlation", "*" + backup.SUFFIX),
-                                                                  (_("All files"), "*.*")])
-        if not path:
-            return
-        passphrase = self._passphrase(confirm=False)
+        passphrase = self._passphrase()
         if passphrase is None:
             return
         try:
@@ -921,7 +1025,8 @@ class CachesDialog(tk.Toplevel):
 
     @staticmethod
     def _import_details(result: Any) -> list[str]:
-        """What an import did beyond its pages, a sentence each, where there is something to say."""
+        """What an import of a file of the earlier encrypted export did beyond its pages, a sentence each, where there
+        is something to say."""
         said = []
         if result.replaced or result.kept:
             said.append(_("{added} page(s) added, {replaced} replaced, {kept} of your corrections kept.").format(
@@ -940,6 +1045,32 @@ class CachesDialog(tk.Toplevel):
         if fonts:
             said.append(_("{n} font name(s) in the file were left out: only a font's family name is taken, never a file or a path. The automatic font is used there.").format(n=fonts))
         return said
+
+    # ------------------------------------------------------------------ the imports of a book
+    def _show_imports(self) -> None:
+        """Imports of this book...: the imports made into the chosen book in its row's language, each of which can be
+        taken back (`pack_dialogs.ImportsDialog`)."""
+        from .pack_dialogs import ImportsDialog
+
+        entry = self._selected()
+        if entry is None:
+            return
+        book, language = self._book_of(entry)
+        dialog = ImportsDialog(self, self.stores, book, language,
+                               on_taken_back=lambda done: self._taken_back(book, entry, done))
+        self.wait_window(dialog)
+
+    def _taken_back(self, book: str, entry: dict[str, Any], done: Any) -> None:
+        """An import of *book* was taken back: the list as the files are now, the window told, the line says what was
+        done."""
+        from .pack_dialogs import taken_back_lines
+
+        self._fill(select=entry["file"], book=book)
+        if self.on_changed:
+            self.on_changed(book)
+        if done.facts_removed:
+            self._premises_changed()
+        self._say(" ".join(taken_back_lines(done)))
 
     def _premises_changed(self) -> None:
         """Page information or a series sheet was written: the window's book takes them anew (its sheet may be one an

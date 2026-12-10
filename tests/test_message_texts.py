@@ -27,7 +27,7 @@ BUTTONS = {
                                          "ollama.broke_off", "ollama.bad_answer", "ollama.not_answering")},
     "pipeline.no_content": ("File", "Set the reading area by hand..."),
     "pipeline.to_review": ("Reader mode", "Review", "Check translations (page)..."),
-    **{code: ("File", "Translation bookshelf...", "Export (encrypted)...")
+    **{code: ("File", "Translation bookshelf...", "Export translations...")
        for code in ("store.not_here", "store.set_aside")},
 }
 

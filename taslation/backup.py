@@ -1,6 +1,11 @@
-"""Encrypted export and import of what TASlation keeps of the reader's books: their own translations, page
-information and series sheets, as a backup or to move them to another computer. Without the passphrase the file is
-unreadable; the format is public and holds no secret, so its strength is the passphrase's alone.
+"""Import of the earlier encrypted export: what an earlier version of TASlation wrote of the reader's books (their own
+translations, page information and series sheets) to a file encrypted with a passphrase. No such file is written any
+more - a book's translations and a series' dictionary are exported as mangamod files (`packs.py`, `mangamod.py`) -
+but such a file is still read, with its passphrase. The format is public and holds no secret, so the file's strength
+is the passphrase's alone. (The writer lives on for the tests alone, `tests/old_export.py`, which make such files to
+import them.) Besides, this module keeps what the mangamod import shares with it: the errors (`BackupError` and its
+kinds), the cache file of a book (`cache_file`), the stores' parts (`_parts`) and the reading of page information and
+sheets as they are here (`_marks_here`, `_sheet_here`), a copy kept before a file changes (`_keep_copy`).
 
 The file is a first line ``TASLATION-CACHE-1`` and one JSON object::
 
@@ -51,9 +56,8 @@ each, a bubble with at most MAX_TEXT characters of translation and of note, MAX_
 MAX_FLAGS marks, at most MAX_BOOKS books and MAX_TOTAL_PAGES pages in one file, page information, sheets and series'
 defaults within the bounds their stores read, every page readable, no number that is not finite, a book's series'
 defaults those of its own series, and each book's cache file must be that book's, never another one whose name gives
-the same file. An export over those caps is
-refused the same way, and so is one whose payload would unpack to more than MAX_PAYLOAD (some 200 volumes of 200
-pages): a library larger than that goes in several files, a series or a few at a time.
+the same file. A file whose payload would unpack to more than MAX_PAYLOAD (some 200 volumes of 200 pages) is
+refused the same way; the earlier version wrote none over those caps.
 
 Every string of what the passphrase opens is cleaned as one from a file made elsewhere (`textclean.clean_incoming`):
 no control character (a terminal would act on it; a translation keeps its tabs and line breaks), no format character
@@ -68,15 +72,9 @@ file as a name, for what the reader types on their own computer (`render.fonts.r
 would have Windows contact that host and hand it the Windows user's NTLM hash, and the font library read a file of
 theirs.
 
-The export is the one form of these files that moves to another computer or Windows user: the files themselves are
-protected for the Windows user who saved them, on that computer (`protect.py`), and an export protected so would open
-nowhere else. It is written with `write_atomic` as it is, its passphrase its only protection; an import is saved
-through the stores, and so protected like every file of theirs.
-
-An export holds only what the stores give of the books named: it lists no folder of the state folder. What else lies
-there is never exported (`NEVER_EXPORTED`): the session's analysis log (``analysis.jsonl``, numbers only) and above
-all developer measuring's sessions (``dev-measure``: pages of the books as pictures, their readings and translations,
-kept for the developer's own measurements on that computer alone, `taslation.devmeasure`).
+Such a file was not protected for the Windows user who wrote it (`protect.py`), so that it opened on another
+computer too, its passphrase its only protection; an import is saved through the stores, and so protected like every
+file of theirs.
 
 An import (`open_export`, then `plan_import` to see what it would do, then `apply_import`) takes all of a file or the
 books chosen of it. A book's pages join its cache here the way saves merge (the file's page in place of the same page
@@ -131,9 +129,7 @@ if TYPE_CHECKING:
 MAGIC = b"TASLATION-CACHE-1"
 OLD_MAGICS = (b"SELFTRANS-CACHE-1",)  # the same format under the project's former name: still read, never written
 _MAGIC_ANY = re.compile(rb"TASLATION-CACHE-([0-9]{1,9})")  # the first line of any version's export
-SUFFIX = ".stcache"  # what the window suggests for an export file
-# what lies in the state folder and never goes into an export (see the module's notes; tests/test_analysis_log.py)
-NEVER_EXPORTED = ("dev-measure", "analysis.jsonl", "analysis.1.jsonl")
+SUFFIX = ".stcache"  # the files of the earlier export (the window's Import... offers them beside mangamod files)
 KDF: dict[str, Any] = {"name": "scrypt", "n": 2 ** 17, "r": 8, "p": 1}  # 128 MiB, about half a second
 MIN_PASSPHRASE = 12
 PASSPHRASE_ENV = "TASLATION_PASSPHRASE"  # the command line takes the passphrase from here when set (scripts)
@@ -154,11 +150,9 @@ MAX_BUBBLES_PER_PAGE = 500  # bubbles one page may hold, far more than a page of
 MAX_TEXT = 10_000
 MAX_POINTS = 5_000
 MAX_FLAGS = 100
-MAX_BOOKS = 1000  # caches (a book in one language each) one export may hold; so many page informations and sheets too
+MAX_BOOKS = 1000  # caches (a book in one language each) one file may hold; so many page informations and sheets too
 MAX_TOTAL_PAGES = 100_000  # pages of all of them together: some 500 volumes of 200 pages, more than MAX_PAYLOAD lets in
-PAYLOAD_SCHEMA = 2  # the payload's version this one writes (1: a cache's JSON alone, still read; see the docstring)
-PAYLOAD_NOTE = ("The reader's own translations, page information, series sheets and series defaults of the books "
-                "listed, for their own computers. No page images, no page text.")
+PAYLOAD_SCHEMA = 2  # the payload's last version (1: a cache's JSON alone, still read; see the docstring)
 MATCH_IOU = 0.4  # a bubble of the file is the one here whose box it overlaps so much (`config.Settings.match_min_iou`)
 # (the file an earlier version's export wrote is read with it; no export is written so any more: `packs.py`)
 INSTALL_HINT = "reading a file of the earlier encrypted export needs the cryptography package: pip install cryptography"
@@ -241,10 +235,6 @@ def check_passphrase(passphrase: str) -> None:
         raise BackupError(f"the passphrase must be at least {MIN_PASSPHRASE} characters")
 
 
-def _b64(data: bytes) -> str:
-    return base64.b64encode(data).decode("ascii")
-
-
 def _kdf_memory(n: int, r: int, p: int) -> int:
     """The bytes scrypt allocates for these parameters (OpenSSL: the blocks of every lane and the table)."""
     return 128 * r * (n + p + 2)
@@ -271,21 +261,6 @@ def _key(passphrase: str, salt: bytes, kdf: dict[str, Any]) -> bytes:
 
 def _associated(header: dict[str, Any]) -> bytes:
     return MAGIC + b"\n" + json.dumps(header, sort_keys=True, separators=(",", ":")).encode("ascii")
-
-
-def encrypt(payload: bytes, passphrase: str) -> bytes:
-    """*payload* compressed and encrypted with *passphrase*: the bytes of an export file."""
-    aesgcm = _aesgcm()
-    check_passphrase(passphrase)
-    if len(payload) > MAX_PAYLOAD:
-        raise TooLarge("the cache is larger than TASlation reads back; it cannot be exported")
-    kdf = dict(KDF)
-    if not _kdf_ok(kdf):  # never write a file this version would refuse to read
-        raise BackupError("the scrypt parameters are outside what TASlation reads back")
-    salt, nonce = os.urandom(SALT_BYTES), os.urandom(NONCE_BYTES)
-    header = {"kdf": kdf, "salt": _b64(salt), "nonce": _b64(nonce)}
-    sealed = aesgcm(_key(passphrase, salt, kdf)).encrypt(nonce, zlib.compress(payload, 9), _associated(header))
-    return MAGIC + b"\n" + json.dumps({**header, "data": _b64(sealed)}).encode("ascii") + b"\n"
 
 
 def _parse(blob: bytes) -> tuple[dict[str, Any], bytes, bytes, bytes]:
@@ -361,15 +336,15 @@ def cache_file(store: CacheStore, book: str, language: str = "English") -> Path:
 
 def _parts(stores: Any) -> tuple["CacheStore", "AnnotationStore | None", "GlossaryStore | None"]:
     """The cache store, the store of page information and the store of series sheets of *stores* (`rename.Stores`),
-    or a `cache.CacheStore` alone: then an export carries the caches alone, and an import takes nothing else."""
+    or a `cache.CacheStore` alone: then an import takes the caches alone (and a mangamod export its lines alone)."""
     if hasattr(stores, "cache_dir"):
         return stores, None, None
     return stores.cache, getattr(stores, "annotations", None), getattr(stores, "sheets", None)
 
 
 def _defaults_store(marks_store: "AnnotationStore | None") -> "SeriesDefaultsStore | None":
-    """Where the series' defaults are kept: the folder of them in the store of page information (`AnnotationStore.series`);
-    None without one (a store that keeps none: an export carries none, an import takes none)."""
+    """Where the series' defaults are kept: the folder of them in the store of page information
+    (`AnnotationStore.series`); None without one (a store that keeps none: an import takes none)."""
     return getattr(marks_store, "series", None) if marks_store is not None else None
 
 
@@ -465,141 +440,6 @@ def _same_defaults(a: "SeriesDefaults", b: "SeriesDefaults") -> bool:
     order (the series as written and the date aside)."""
     return (a.settings == b.settings and a.reading_direction == b.reading_direction
             and len(a.areas) == len(b.areas) and set(a.areas) == set(b.areas))
-
-
-@dataclass
-class Exported:
-    """What an export wrote: the books (a cache in one language each) and their pages, the files of page information,
-    the series sheets and the series' defaults that went with them, and how many such files could not be read here and
-    were left out."""
-
-    books: int = 0
-    pages: int = 0
-    annotations: int = 0
-    sheets: int = 0
-    left_out: int = 0
-    defaults: int = 0
-
-
-def _no_store_file(out: Path, folders: Iterable[tuple[Path, str]]) -> None:
-    """BackupError when *out* would take the place of a file of one of the stores' *folders* (each with what its files
-    are: "a cache in the cache folder")."""
-    for folder, what in folders:
-        if out.suffix.lower() == ".json" and out.resolve().parent == Path(folder).resolve():
-            raise BackupError(f"{out} would take the place of {what}; write the export somewhere else")
-
-
-def export_books(stores: Any, books: Sequence[tuple[str, str]], path: Path | str, passphrase: str) -> Exported:
-    """Write the caches of *books* ((book, language) pairs; one given twice is written once) to *path*, encrypted with
-    *passphrase*, in one file: with *stores* a `rename.Stores`, each with the book's page information, the series
-    sheet the book reads in that language and its series' defaults, where it has such files (defaults that hold
-    nothing are no file to carry); a `cache.CacheStore` alone carries the caches alone. The file appears whole or not
-    at all (written beside it first, readable by its owner only where the system has such permissions). BackupError
-    (TooLarge over the caps), and nothing written, when a book has no cache in its language or it cannot be read, or
-    the books are more than one file takes; a file of page information, a sheet or a series' defaults that cannot be
-    read here is left out of the file and counted (`Exported.left_out`)."""
-    from .annotations import series_id, series_of
-    from .cache import BookCache, language_key
-    from .notes import sheet_key
-
-    require()
-    check_passphrase(passphrase)
-    out = Path(path)
-    if out.is_dir():
-        raise BackupError(f"{out} is a folder; give the name of the file to write")
-    cache_store, marks_store, sheet_store = _parts(stores)
-    defaults_store = _defaults_store(marks_store)
-    wanted: dict[tuple[str, str], tuple[str, str]] = {}
-    for book, language in books:
-        wanted.setdefault((book, language_key(language)), (book, language))
-    if not wanted:
-        raise BackupError("nothing to export")
-    if len(wanted) > MAX_BOOKS:
-        raise TooLarge(f"more than {MAX_BOOKS} books cannot go in one file; export fewer at a time")
-    sources = [(book, language, cache_file(cache_store, book, language)) for book, language in wanted.values()]
-    if any(out.resolve() == source.resolve() for _book, _language, source in sources):
-        raise BackupError(f"{out} is the cache itself; write the export somewhere else")
-    _no_store_file(out, [(cache_store.cache_dir, "a cache in the cache folder"),
-                         *([(marks_store.annotations_dir, "a book's page information in its folder")] if marks_store
-                           else []),
-                         *([(sheet_store.glossary_dir, "a series sheet in its folder")] if sheet_store else [])])
-    done = Exported()
-    entries: list[dict[str, Any]] = []
-    marks: list[dict[str, Any]] = []
-    sheets: list[dict[str, Any]] = []
-    defaults: list[dict[str, Any]] = []
-    marks_at: dict[str, int | None] = {}  # book -> its page information's index (None: it has none)
-    sheets_at: dict[tuple[str, str], int | None] = {}  # (series, language key) -> its sheet's index
-    defaults_at: dict[str, int | None] = {}  # a series' key (`series_id`) -> the index of its defaults
-    for book, _language, source in sources:
-        try:
-            cache = BookCache.load(source)
-        except (OSError, ValueError, KeyError, TypeError, OverflowError, RecursionError) as e:
-            raise BackupError(f"the cache of {book!r} cannot be read: {e}") from None
-        if len(cache.pages) > MAX_PAGES or any(len(page.bubbles) > MAX_BUBBLES_PER_PAGE
-                                               or any(_bubble_over(b) for b in page.bubbles) for page in cache.pages):
-            raise TooLarge(f"the cache of {book!r} holds more than TASlation imports (at most {MAX_PAGES} pages of at "
-                           f"most {MAX_BUBBLES_PER_PAGE} bubbles, {BUBBLE_CAPS}); it cannot be exported")
-        done.pages += len(cache)
-        if done.pages > MAX_TOTAL_PAGES:
-            raise TooLarge(f"more than {MAX_TOTAL_PAGES} pages cannot go in one file; export fewer books at a time")
-        entry: dict[str, Any] = {"cache": cache.to_json()}
-        if marks_store is not None:
-            if book not in marks_at:
-                marks_at[book] = None
-                try:
-                    _path, found = _marks_here(marks_store, book)
-                except _LeftOut:
-                    found, done.left_out = None, done.left_out + 1
-                if found is not None and not _marks_empty(found):
-                    marks_at[book] = len(marks)
-                    marks.append(found.to_json())
-            if marks_at[book] is not None:
-                entry["annotations"] = marks_at[book]
-        if sheet_store is not None:
-            series = sheet_key(sheet_store, book)
-            key = (series, language_key(cache.language))
-            if key not in sheets_at:
-                sheets_at[key] = None
-                try:
-                    _path, sheet = _sheet_here(sheet_store, series, cache.language)
-                except _LeftOut:
-                    sheet, done.left_out = None, done.left_out + 1
-                if sheet is not None and not sheet.is_empty:
-                    sheets_at[key] = len(sheets)
-                    sheets.append(sheet.to_json())
-            if sheets_at[key] is not None:
-                entry["sheet"] = sheets_at[key]
-        own_series = series_of(book) if defaults_store is not None else ""
-        if own_series:  # (a book of one volume, or with a temporary name, has no series' defaults)
-            defaults_key = series_id(own_series)
-            if defaults_key not in defaults_at:
-                defaults_at[defaults_key] = None
-                try:
-                    _path, found_defaults = _defaults_here(defaults_store, own_series)  # type: ignore[arg-type]
-                except _LeftOut:
-                    found_defaults, done.left_out = None, done.left_out + 1
-                if found_defaults is not None and not found_defaults.is_empty:
-                    defaults_at[defaults_key] = len(defaults)
-                    defaults.append(found_defaults.to_json())
-            if defaults_at[defaults_key] is not None:
-                entry["defaults"] = defaults_at[defaults_key]
-        entries.append(entry)
-    payload = json.dumps({"schema": PAYLOAD_SCHEMA, "app": "taslation", "kind": "export", "note": PAYLOAD_NOTE,
-                          "books": entries, "annotations": marks, "sheets": sheets, "defaults": defaults},
-                         ensure_ascii=False).encode("utf-8")
-    if len(payload) > MAX_PAYLOAD and len(entries) > 1:
-        raise TooLarge("these books are larger than TASlation reads back from one file; export fewer at a time")
-    blob = encrypt(payload, passphrase)
-    write_atomic(out, blob)
-    done.books, done.annotations, done.sheets, done.defaults = len(entries), len(marks), len(sheets), len(defaults)
-    return done
-
-
-def export_cache(stores: Any, book: str, path: Path | str, passphrase: str, language: str = "English") -> int:
-    """Write the cache of *book* in *language* to *path*, encrypted with *passphrase* (`export_books`: with its page
-    information and series sheet when *stores* has those stores); returns its page count."""
-    return export_books(stores, [(book, language)], path, passphrase).pages
 
 
 def _read_export(path: Path | str) -> bytes:
@@ -1429,25 +1269,9 @@ def apply_import(stores: Any, opened: Opened, books: Iterable[int] | None = None
     return result
 
 
-def import_cache(stores: Any, path: Path | str, passphrase: str, replace: bool = False,
-                 keep_corrections: bool = True) -> tuple[str, int]:
-    """Read an export file into *stores* (`rename.Stores`, or a `CacheStore` alone: then its caches alone), all of it
-    (`open_export`, `apply_import`: the reader's corrections, page information, sheet values and series' defaults kept
-    where the file says otherwise, the corrections unless *keep_corrections* is False; with *replace* the file's caches
-    replace the books'). Nothing is
-    written for a wrong passphrase, a damaged file or one with what this version cannot read (BackupError and its
-    kinds), nor when a file it would write holds another book (NameClash, an OSError: only for two names with the same
-    hash, since a book whose name gives the file name of another's gets a file of its own); what was there is kept
-    beside it as ``<file>.before-import.<date>.json``. Returns the first book and the number of pages read."""
-    opened = open_export(path, passphrase)
-    apply_import(stores, opened, replace=replace, keep_corrections=keep_corrections)
-    return opened.held[0].book, sum(h.pages for h in opened.held)
-
-
 __all__ = ["MAGIC", "SUFFIX", "KDF", "MIN_PASSPHRASE", "PASSPHRASE_ENV", "MAX_PAGES", "MAX_BUBBLES_PER_PAGE",
            "MAX_TEXT", "MAX_POINTS", "MAX_FLAGS", "MAX_BOOKS", "MAX_TOTAL_PAGES", "PAYLOAD_SCHEMA", "BackupError",
-           "LibraryMissing",
-           "WrongPassphrase", "BrokenPassphrase", "UnreadableExport", "TooLarge", "NameClash", "require",
-           "passphrase_length", "check_passphrase", "encrypt", "decrypt", "cache_file", "export_cache", "export_books",
-           "Exported", "Held", "Opened", "open_export", "BookPlan", "MarksPlan", "DefaultsPlan", "SheetPlan", "ImportPlan",
-           "plan_import", "ImportResult", "apply_import", "import_cache"]
+           "LibraryMissing", "WrongPassphrase", "BrokenPassphrase", "UnreadableExport", "TooLarge", "NameClash",
+           "require", "passphrase_length", "check_passphrase", "decrypt", "cache_file", "Held", "Opened", "open_export",
+           "BookPlan", "MarksPlan", "DefaultsPlan", "SheetPlan", "ImportPlan", "plan_import", "ImportResult",
+           "apply_import"]

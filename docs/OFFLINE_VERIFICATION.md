@@ -2583,11 +2583,11 @@ Series field, so "Some Title 3巻" kept before the two fields and "Some Title 4"
 translator, model and language, HMAC-SHA-256 of the key with a random 32-byte secret of the book's own, cut to 16 bytes,
 and the translation, marked when a person wrote it; the secret is in the same file. Never the Japanese:
 `tests/test_linememo.py` looks for it in the file's bytes and in the opened file. Whoever can open the file (its Windows
-user, or anyone with an export and its passphrase) sees the translations, which the cache holds anyway, how many short
+user, or anyone with a file of the earlier encrypted export and its passphrase) sees the translations, which the cache holds anyway, how many short
 lines were kept, and, holding the secret, can test whether a line they guess was in the book; a short exclamation is
 easy to guess. Without the secret, two hashes of one line in two books cannot be told to be the same line. The file is
-listed, deleted, exported, imported and renamed as the cache is; an import into a cache that has lines of its own adds
-only those it lacks.
+listed, deleted and renamed as the cache is. An export (a mangamod file) leaves the lines out; an import of a file of
+the earlier encrypted export brings them back, and into a cache that has lines of its own adds only those it lacks.
 
 **End to end, page by page.** The page-by-page flow once more with reuse on (the evaluation's pipeline given a cache
 that holds only a `LineMemo`, one per work), so that a page with a reused line sends the model a request without it:

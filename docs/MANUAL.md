@@ -204,7 +204,7 @@ At the start it comes as soon as the viewer is chosen and its page is seen, whil
 The cache and the series sheet are saved under this name. Some viewers read in a browser have a tab title that is only the viewer's name, whatever book is open,
 and with such a title it always asks (a viewer's or a browser's name is never used as the book's name).
 Which part of a title is the viewer's name is learned on this computer: when you choose a second book in the same viewer, or type the book's name without the viewer's part in "File > Series and Volume...". From then on that part is left out of the book's name. For the first book the whole title may show in the "Series" field; correct the name there. A browser-based viewer whose tab shows only its own name asks for the book's name first, and your answer teaches it that the title names no book.
-What is learned (the titles and program file names of the windows you chose as the viewer, and which parts of titles are a viewer's or a book's) is kept only in `~/.taslation/viewers.json` on this computer. It never goes into a cache export or a log, and it is never sent anywhere. Deleting the file only means choosing the viewer once more.
+What is learned (the titles and program file names of the windows you chose as the viewer, and which parts of titles are a viewer's or a book's) is kept only in `~/.taslation/viewers.json` on this computer. It never goes into an exported file or a log, and it is never sent anywhere. Deleting the file only means choosing the viewer once more.
 A book you have named once is recognised from its translated pages, whatever capture area you read it with, and its name is filled in. If several books look alike, the candidates are offered in the box's list,
 and if it cannot tell, the name last given with the same viewer is filled in ("Last time with this viewer: ...").
 Even after you resize the viewer's window, the book is recognised from its pages the next time you open it (if the two pages of a spread are both close to different pages of the same book, it is taken to be that book). Old caches are matched the way pages were cut out at the time, so they still work as they are.
@@ -634,42 +634,49 @@ It is kept beside as `<name>.unreadable-<date>.json`, a line is printed on the c
 When there are files that cannot be opened on this computer, TASlation says at its start how many and how to move the translations (only when the number changes).
 Deleting the book or the series deletes such copies too.
 
-A book's cache can be made into a file encrypted with a passphrase, as a backup or to move it to another computer ("Translation bookshelf...",
-or `taslation cache export` and `taslation cache import`). The file contains the translations, with the book's page information
-(the rectangles you added or skipped, speakers and notes, the book's settings and the order of its pages), the series sheet the book reads in that language
-and its series' defaults (one copy for all the volumes of a series in the file). Without the passphrase, no one, TASlation included, can open it, and a forgotten passphrase cannot be recovered.
-One file can hold several books: in "Translation bookshelf...", every row chosen; on the command line, a whole series (`--series NAME`: every cached volume of the series in the target language) or every book (`--all`).
-It holds no page images and no line read from the pages, only what the saved files themselves hold.
-Since the saved files cannot be read on another computer even when copied, this is the only way to move translations, page information, series sheets and series' defaults.
+A book's translations and a series' dictionary can be exported to a file, as a backup or to move them to another computer ("File > Translation bookshelf...",
+or `taslation cache export` and `taslation cache import`). The file is in the mangamod format (UTF-8 JSON in a ZIP archive, `docs/MANGAMOD.md`),
+not encrypted and without a passphrase. It holds no page image and no Japanese text.
+Since the saved files cannot be read on another computer even when copied, this is the only way to move translations, page information and series sheets.
 When an administrator resets your Windows password (changing it yourself is fine), when you move to a new Windows profile,
 or when Windows is reinstalled, the protected files can no longer be opened. If the translations matter to you, keep an exported file.
-Files exported by an earlier version (one book's translations) can still be imported. An earlier version cannot import a file exported by this one:
-it says the file comes from a newer version and imports nothing. Imported files are saved protected as well.
+What is imported is saved protected as well.
 
-* Export and import each start with a short note (for an export, what the file holds and its passphrase; for an import, that each file it changes is first kept beside it as a copy).
-  "Cancel" there stops before you choose a file.
-* While you type the passphrase, what it still lacks is shown, and "Show" unmasks it. A full-width space is treated as an ordinary space.
-  Without the extra package `cryptography`, export and import are greyed out.
-* An import into a book that already has translations here merges them by default. The file's pages are added or take the place of yours,
-  but a translation you corrected here stays where the file's line for that bubble is the model's (or where the file has none),
-  unless you take the file as it is (`--take-file`; `--replace` replaces the whole cache). Before writing, the import says
-  how many pages it adds and replaces, and how many of your corrections it keeps.
-* Page information you already have here stays unless you take the file's, and so do series' defaults you already have here. A series sheet you already have is joined with the file's,
-  as a rename joins two sheets: what the file adds is added, and where the two say different things, yours stays unless you take the file's.
-* In "Translation bookshelf...", an import of a file that holds several books, or that meets corrections, page information, series' defaults or sheet values of your own,
-  first shows what the file holds and what the import would do, and nothing is written until you press "Import": you choose the books,
-  "Keep my corrections" (the default) or "Take the file as it is", "Keep mine" or "Take the file's" for the page information and for the series' defaults, and for each place where the series sheets differ.
-* `cache import FILE --list` lists the books a file holds without importing anything, and `--book NAME` (again for several) imports only those.
-* Each import keeps every file it changes (cache, page information, series sheet, series' defaults) beside it as `<name>.before-import.<date>.json`,
-  so you can go back by hand. A wrong passphrase, a broken file, a file too large (a book's cache over 5,000 pages,
-  or over 500 bubbles on a page; over 1,000 books or 100,000 pages in one file), or parts made by a newer version of TASlation: in these cases it refuses without writing anything.
-  An export too large to be read back from one file is refused as well: export fewer books at a time.
-* `cache export` does not overwrite an existing file unless you add `--force`.
+* "Export translations..." writes the one book chosen in the list, in its row's language. The file holds the translations and where each goes on its page (the bubble's shape, what is erased, the lettering's format),
+  the page fingerprints, the book's page information (speakers, kinds, formatting, rectangles you drew or skipped, skipped pages, reading orders, the reading direction) and what the colophon says of the book.
+  Before it writes, it shows the book and the language with the numbers of pages and lines. A name typed in "Translator (optional):" goes into the file as well (left empty, none does).
+  The notice the translation model's licence asks for (for PLaMo's translations, the sentence of the PLaMo Community License) goes into the file too, and is shown there.
+  "Export..." then asks where to save it.
+* "Export dictionary..." writes the dictionary of the chosen book's series (the series sheet's characters, terms, style guide and lettering in that language). When the series has no dictionary in that language yet, this is said.
+* Fonts go in by their family names only, never a font file or a path. The book's detection settings, the reading areas, the series' defaults, the short lines kept for reuse
+  ("Reusing short lines") and notes do not go in.
+* "Import..." reads both kinds of file, and files an earlier version exported encrypted (`.stcache`). A mangamod file is checked whole first;
+  then what it holds (the book or series, the language, the numbers of pages and lines, the translators, the notice of the translation model's licence, fonts this computer does not have) and what the import would do are shown,
+  and nothing is written until you press "Import". The translations go into the book in "Import into:" (by default the series and volume the file names; a name not on your bookshelf makes a new book).
+  Each page of the file is matched with the page of the book whose fingerprint is nearest, and a page that matches none is added. A line you wrote stays. Any other line is replaced by the file's,
+  and the replaced line is kept under the new one. Page information such as speakers goes in only where you have none.
+  A dictionary joins the series sheet of the "Series:" field: what the file adds is added, and for each place where the two differ you choose "Keep yours" (the default) or "Take the file's".
+* Each import keeps every file it changes (cache, page information, series sheet) beside it as `<name>.before-import.<date>.json`.
+  An import that would change nothing (the same file again, for example) writes nothing. A broken file, a file too large, a file in a newer version of the format,
+  or one in a language TASlation does not translate into: in these cases it refuses without writing anything.
+* "Imports of this book..." lists the imports of translations into the chosen book in its language, with their date, kind, translators and numbers of pages and lines. "Take back..." undoes them one at a time:
+  the import's lines that nothing changed since go and the lines they replaced come back; lines and page information you changed since stay. A page it added goes when none of its lines is left.
+  Imports of a dictionary are not listed; the series sheet can be put back by hand from the copy kept beside it.
+* An import of a file an earlier version exported encrypted asks for the passphrase it was made with. While you type it, what it still lacks is shown, and "Show" unmasks it.
+  A full-width space is treated as an ordinary space. Reading such a file needs the extra package `cryptography` (install.cmd installs it); without it,
+  one sentence says to double-click install.cmd, and no passphrase is asked for. Exporting and importing mangamod files need none. This version writes no encrypted file.
+  Such a file is merged with what is there, as before: when it holds several books or meets corrections, page information, series' defaults or sheet values of your own,
+  what it holds and what the import would do are shown first, and you choose the books, "Keep my corrections" (the default) or "Take the file as it is", what to do with the page information and the series' defaults, and with each place where the series sheets differ.
+  A wrong passphrase, a broken file or a file too large (a book's cache over 5,000 pages, or over 500 bubbles on a page; over 1,000 books or 100,000 pages in one file): in these cases it refuses without writing anything.
 
-`cache export` and `cache import` only print the same note to standard error before asking for the passphrase,
-and ask nothing more, so they can run unattended from a script. With `--confirm` they ask "Continue? [y/N]",
-and anything but yes ends with exit status 1, reading and writing nothing. An import whose file meets corrections, page information, series' defaults or sheet values of your own
-prints on standard error what it will do with them and, with `--confirm`, asks once more. The passphrase is asked for without being shown. The environment variable
+On the command line, `taslation cache export <book> --out FILE` exports the book's translations in the target language (the `target_language` setting, or `--language`).
+`--translator NAME` (again for several) writes a translator's name, and `--kind dictionary` exports the dictionary of the book's series (or of `--series NAME`) instead. It does not overwrite an existing file unless you add `--force`.
+`taslation cache import FILE` imports a mangamod file: `--book NAME` is the book its translations go into, `--series NAME` the series its dictionary joins, and `--take-file` takes the file's values where the series sheets differ.
+`--list` shows what the file holds without importing anything. `taslation cache imports <book>` lists the imports, and `taslation cache undo <book> --id ID` takes one back.
+`cache export`, `cache import` and `cache undo` only print a short note to standard error before they start, and ask nothing more, so they can run unattended from a script. With `--confirm` they ask "Continue? [y/N]",
+and anything but yes ends with exit status 1, reading and writing nothing. An import that meets lines you wrote or sheet values of your own asks once more with `--confirm`.
+An import of a file an earlier version exported encrypted takes `--book NAME` (only that book; again for several), `--take-file` (your corrections, page information and series' defaults become the file's too)
+and `--replace` (the whole cache is replaced), as before, and asks for the passphrase without showing it. The environment variable
 `TASLATION_PASSPHRASE` is for scripts only, because PowerShell's PSReadLine writes a line such as
 `$env:TASLATION_PASSPHRASE = "…"` to its history file (its filter for secrets reacts to
 "password" but not to "passphrase"). The safe way is to type it at the command's prompt.
@@ -713,9 +720,9 @@ series sheet goes by: the Series field, so a volume still kept under a name type
 What is kept: in the book's cache file, for each such line, a keyed hash of the line (HMAC-SHA-256 with a random key of
 the book's own, kept in the same file) and its translation; the Japanese is not written. It is protected like the rest
 of the file, counted by `taslation cache list` ("line(s) kept for reuse"), deleted with the book's translations,
-carried by the encrypted export and brought back by an import (an import into a cache that has its own lines adds only
-the lines it lacks). Since the key is in the file, whoever can open the file (your Windows user, or anyone with an
-export and its passphrase) can test whether a line they guess was in the book, and a short exclamation is easy to
+left out of an exported file (what a file of the earlier encrypted export holds is brought back by its import, which adds
+only the lines a cache with its own lacks). Since the key is in the file, whoever can open the file (your Windows user,
+or anyone with a file of the earlier encrypted export and its passphrase) can test whether a line they guess was in the book, and a short exclamation is easy to
 guess. With the setting off nothing is reused or kept from then on; what was kept stays in the cache until the book's
 translations are deleted. The report ("File > Copy a report", "Reporting a problem") counts the lines this session reused.
 
@@ -739,9 +746,11 @@ taslation gui --window "<title>"   start with the viewer chosen (Auto-translate 
 taslation windows              list the windows that can be captured
 taslation doctor               check the models, fonts, the translation program, the network guard, and whether each stage runs on the GPU or the CPU
 taslation notice [--country CODE] [--reset]   show the legal notice of the start for a country (ISO code); --reset shows it again at the next start
-taslation cache export <book> --out FILE [--force] [--confirm]   export the book's translations, page information, series sheet and series' defaults to a file encrypted with your own passphrase (a backup, or to move them to another computer); --force overwrites an existing FILE
-taslation cache export --series NAME | --all --out FILE   every cached volume of a series in the target language, or every book, in one file
-taslation cache import FILE [--list] [--book NAME] [--take-file] [--replace] [--confirm]   read that file back (merged with what is there, your corrections, page information, series' defaults and sheet values kept unless --take-file; --replace replaces the cache); --list only lists the books it holds
+taslation cache export <book> --out FILE [--translator NAME] [--force] [--confirm]   export the book's translations with its page information to a mangamod file (not encrypted, docs/MANGAMOD.md) as a backup, or to move them to another computer; --translator writes a translator's name; --force overwrites an existing FILE
+taslation cache export <book> --kind dictionary --out FILE   export the dictionary of the book's series (with --series NAME, of that series in place of the book's)
+taslation cache import FILE [--list] [--book NAME] [--series NAME] [--take-file] [--confirm]   import that file (lines you wrote and your page information stay; --take-file takes the file's values where the series sheets differ); files of the earlier encrypted export are read too (the passphrase is asked for; --replace replaces the cache); --list only shows what it holds
+taslation cache imports <book>   list the imports into the book
+taslation cache undo <book> --id ID [--confirm]   take that import back (its lines that nothing changed since go, the lines they replaced come back)
 taslation read --window "<title>" --book "My Book 1"   capture the window once as it is, translate and show the result
     (it takes the book's name from the viewer window's title; a title with no book's name in it, such as
      "<viewer> - <browser>" with only the viewer's name, is refused, so give --book NAME)

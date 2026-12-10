@@ -32,6 +32,7 @@ from taslation.translate.plamo import PlamoTranslator
 from taslation.ui import formats
 from taslation.ui.dialogs import review
 from taslation.ui.history import _carry_notes, _same_note
+import old_export  # (the earlier encrypted export's writer, for the tests alone)
 
 LINE = "ミレアといったか"  # (invented) said to Mirea; translated as one about "she" without a subject
 
@@ -153,7 +154,7 @@ def test_the_export_takes_it_to_another_computer(tmp_path, monkeypatch):
     ann.page(fp, 0.71).set_note(box, speaker="Gard", subject="you")
     ann.save()
     out = tmp_path / "book.stcache"
-    backup.export_books(home, [(book, "English")], out, "correct horse battery staple")
+    old_export.export_books(home, [(book, "English")], out, "correct horse battery staple")
     backup.apply_import(laptop, backup.open_export(out, "correct horse battery staple"))
     note = laptop.annotations.open(book).page(fp, 0.71).note_at(box)
     assert (note.speaker, note.subject) == ("Gard", "you")
