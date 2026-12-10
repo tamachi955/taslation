@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import ctypes
 import os
-import sys
 from pathlib import Path
 from typing import Iterable
 
@@ -41,18 +40,19 @@ def available() -> bool:
         from .osys import macos
 
         return macos.can_trash_here()
-    return sys.platform == "win32" or system == osys.LINUX
+    return system in (osys.WINDOWS, osys.LINUX)
 
 
 def _has_bin(path: Path) -> bool:
     """Whether the drive of *path* has a Recycle Bin (`SHQueryRecycleBinW` answers for it; a network share does not);
     on Linux whether it has a Trash on its own device (`osys.trash.can_take`), on macOS whether its volume has one
     for this user (`osys.macos.can_trash`)."""
-    if osys.family() == osys.MACOS:
+    system = osys.family()
+    if system == osys.MACOS:
         from .osys import macos
 
         return macos.can_trash(path)
-    if sys.platform != "win32":
+    if system != osys.WINDOWS:
         from .osys import trash
 
         return trash.can_take(path)
@@ -78,7 +78,7 @@ def to_recycle_bin(paths: Iterable[Path]) -> list[Path]:
         raise NoRecycleBin("there is no Recycle Bin on this system")
     if not all(_has_bin(p) for p in files):
         raise NoRecycleBin("the drive of these files has no Recycle Bin")
-    if sys.platform != "win32" or osys.family() == osys.MACOS:
+    if osys.family() != osys.WINDOWS:
         return _to_trash(files)
 
     class SHFILEOPSTRUCTW(ctypes.Structure):
