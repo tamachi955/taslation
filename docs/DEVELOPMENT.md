@@ -18,8 +18,9 @@ python setup_models.py --translator-for English   # PLaMo 3 Translate 2B, after 
 taslation doctor
 ```
 
-`backup` brings `cryptography`, needed only for encrypted cache exports. `--font` fetches Comic Neue Bold and Bold Italic for English
-lettering, `--fonts` the Noto Sans family for other scripts (both SIL Open Font License); without them Windows' own fonts are used.
+`backup` brings `cryptography`, needed only for the earlier encrypted cache exports (the Caches dialog still writes them; the
+command line only reads them: `taslation cache export` writes a mangamod file, docs/MANGAMOD.md, with the standard library
+alone). `--font` fetches Comic Neue Bold and Bold Italic for English lettering, `--fonts` the Noto Sans family for other scripts (both SIL Open Font License); without them Windows' own fonts are used.
 
 The scripts under `tools/` are for developing TASlation. They are not part of the application, never ship in a
 release, and are the only code in the repository allowed to write page images to disk or to use the network.
