@@ -398,8 +398,12 @@ def draw_stacked(image: Image.Image, region: TextRegion, stacked: Stacked, color
         target = image.crop((region.x0, region.y0, region.x1, region.y1)) if stacked.overflow else image
         x0, y0 = (0, 0) if stacked.overflow else (region.x0, region.y0)
         runs = [_cell_run(own(cell)[0], own(cell)[1], cell, x0, y0) for cell in stacked.cells]
-        fx.draw_lines(target, runs, effects, size, color, contour,
-                      (x0, y0, x0 + region.x1 - region.x0, y0 + region.y1 - region.y0), vertical=True)
+        from .effects import compose as fx_compose
+
+        shift = (region.x0, region.y0) if stacked.overflow else (0, 0)
+        with fx_compose.framed(np.array([[1.0, 0.0, shift[0]], [0.0, 1.0, shift[1]]])):
+            fx.draw_lines(target, runs, effects, size, color, contour,
+                          (x0, y0, x0 + region.x1 - region.x0, y0 + region.y1 - region.y0), vertical=True)
         if stacked.overflow:
             mask = region.mask
             if mask.shape != (target.height, target.width):

@@ -30,6 +30,7 @@ by the count it is drawn from)."""
 from __future__ import annotations
 
 import math
+import threading
 from dataclasses import dataclass
 from typing import Any
 
@@ -491,6 +492,17 @@ def grey_ground(rgb: np.ndarray, ground: np.ndarray) -> bool:
     return float((spread > COLOUR_SPREAD).mean()) <= COLOUR_SHARE
 
 
+_LAST = threading.local()  # (`last`: the tile of this thread's last fill)
+
+
+def last() -> Tile | None:
+    """The tile this thread's last `fill` drew (its lattice and origin in the image's pixels), None where that fill
+    declined; taken once (a second call gives None)."""
+    tile = getattr(_LAST, "tile", None)
+    _LAST.tile = None
+    return tile
+
+
 @analysis.timed("tile_fill")
 def fill(image: np.ndarray, hole: np.ndarray, scale: float = 1.0) -> bool:
     """Fill *hole* (bool, the page) in place with the tone of the ground round it, where that ground is a sure grey
@@ -498,6 +510,7 @@ def fill(image: np.ndarray, hole: np.ndarray, scale: float = 1.0) -> bool:
     `artwork.fill_tone`, paints), its pixels drawn from the tile as the renderer draws a pattern (`tile_predict`),
     the grey in every channel. The ground is `TONE_BAND` px round it at the page's *scale*. Whether it was filled
     (nothing is changed otherwise)."""
+    _LAST.tile = None
     ys, xs = np.nonzero(hole)
     if not xs.size or image.ndim != 3:
         return False
@@ -521,4 +534,5 @@ def fill(image: np.ndarray, hole: np.ndarray, scale: float = 1.0) -> bool:
     pred = tile_predict(found.tile, found.v, found.c, tx, ty)
     grey = np.clip(np.round(pred), 0, 255).astype(np.uint8)
     part[ty, tx, :3] = grey[:, None]
+    _LAST.tile = Tile(found.tile, found.v, found.c + np.array([x0, y0], np.float64), found.conf, found.r2_out)
     return True

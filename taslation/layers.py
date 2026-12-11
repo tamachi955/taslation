@@ -16,7 +16,9 @@ the cache (`cache.CachedBubble.layers`) as one small JSON object, checked here w
   is stretched onto it) and its text (``svg``, at most `svglayer.MAX_BYTES`), checked against the SVG profile
   (`svglayer.check`) when a file is imported and again whenever it is drawn. A layer TASlation made itself also
   carries ``for``: twelve hex digits of the line's text and formatting it was drawn for (`made_for`); a file gets it
-  only while they are still the same.
+  only while they are still the same; and a lettering layer ``approx``: the parts of the lettering's look an outline
+  cannot carry (a glow, a blurred shadow, the shake's ghosts, a fill of tone, lines or hatch), drawn as their plain
+  shapes in it (never in a file: counted at the export).
 
 Nothing of the page's pixels is kept: an outline of the lettering's hole, two numbers of its registration, and layers
 that hold the program's own drawing (a tile of one screentone period is the program's redraw of the ground, not a
@@ -39,6 +41,7 @@ SCALE_RANGE = (0.9, 1.1)  # a lock's scale
 MAX_HEIGHT = 100_000  # px: a lock's page height at the most
 MAX_SVG = 2 * 1024 * 1024  # characters of one layer (`svglayer.MAX_BYTES`; the profile counts bytes, and refuses more)
 _FOR = re.compile(r"[0-9a-f]{12}")
+_ROLE = re.compile(r"[a-z][a-z-]{0,19}")
 
 
 def _int(value: Any, lo: int, hi: int) -> int:
@@ -112,6 +115,13 @@ def svg_of(value: Any) -> list[dict[str, Any]]:
         if any(o["role"] == item["role"] for o in out):
             continue
         layer = {"role": item["role"], "box": box_of(item.get("box")), "svg": text}
+        approx = item.get("approx")
+        if approx is not None:
+            if (not isinstance(approx, list) or len(approx) > 8
+                    or not all(isinstance(a, str) and _ROLE.fullmatch(a) for a in approx)):
+                raise ValueError("bad approx")
+            if approx:
+                layer["approx"] = list(approx)
         made = item.get("for")
         if made is not None:
             if not isinstance(made, str) or not _FOR.fullmatch(made):

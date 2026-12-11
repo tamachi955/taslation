@@ -61,6 +61,7 @@ from .annotations import (
 from .atomic import write_atomic
 from .backup import NameClash, SheetPlan, _keep_copy, _LeftOut, _marks_here, _parts, _sheet_here
 from .bookname import compose, split_name
+from . import layers as line_layers
 from .cache import INDEXED_WITHIN, BookCache, CachedBubble, CachedPage, CacheStore, language_key, seal_of
 from .fingerprint import hamming
 from .mangamod import (
@@ -114,7 +115,8 @@ class Exported:
     dictionary: its people and terms), the regions left out (a box the file cannot hold), whether the person's facts
     could not be read here (*marks_left_out*: the file has the lines alone), the font families it names, the lines
     with their lettering mask (*masks*), the SVG layers written (*layers*) and those left out past the file's caps
-    (*layers_left_out*)."""
+    (*layers_left_out*), and the lettering layers written with a part of the look an outline cannot carry drawn as its
+    plain shape (*approximated*: a glow, a blurred shadow, the shake's ghosts, a fill of tone, lines or hatch)."""
 
     path: Path
     kind: str
@@ -131,6 +133,7 @@ class Exported:
     masks: int = 0
     layers: int = 0
     layers_left_out: int = 0
+    approximated: int = 0
 
 
 def _today() -> str:
@@ -305,6 +308,13 @@ def export_translations(stores: Any, book: str, language: str, path: Path | str,
     done.masks = sum(1 for e in entries for r in e["regions"] if "mask" in r.get("erase", {}))
     done.layers_left_out = left[0]
     done.layers = sum(len(r.get("layers", [])) for e in entries for r in e["regions"]) - left[0]
+    for page in pages:
+        for region in page.regions:
+            line = region.bubble
+            item = line_layers.layer(line.layers if line is not None else None, "lettering")
+            style = region.note.style if region.note is not None else None
+            if item and item.get("approx") and item.get("for") == line_layers.made_for(line.text, style):
+                done.approximated += 1
     done.fonts = [f.family for f in required]
     done.path = _write(path, data)
     return done

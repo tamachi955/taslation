@@ -1,0 +1,178 @@
+"""A line's layers made on the writer's page and drawn on the reader's (`render.layerdraw`, `Pipeline._keep_layers`,
+`_layer_erase`, `_layer_lettering`): a tone the program's own erase redrew kept as its tile, the lettering of a region
+the person styled kept as outlines and written to a translation file; on the reader's page a line of such a file shown
+where its mask lies though the reading finds nothing there, erased by its mask and lettered from its layer; a line
+edited since lettered by the program; and nothing of it on a page without lines from a file."""
+
+from __future__ import annotations
+
+import numpy as np
+from helpers import FakeOcr
+from PIL import Image
+from test_page_units import StandInDetector
+from test_tone import halftone, rgb
+
+from taslation import fingerprint, layers, mangamod as mm, packs, svglayer
+from taslation.annotations import AnnotationStore, BookAnnotations, GlossaryStore, RegionStyle
+from taslation.cache import CacheStore, CachedBubble, CachedPage, seal_of
+from taslation.fingerprint import PageUnit
+from taslation.pipeline import Pipeline
+from taslation.render import layerdraw
+from taslation.rename import Stores
+from taslation.translate import DictTranslator
+
+H, W = 500, 400
+UNIT = PageUnit((0, 0, W, H), "5c" * 40, 0)
+BOX = (120, 180, 280, 300)
+EFFECTS = {"v": 1, "strokes": [{"colour": "#ffffff", "width": 0.12}], "glow": {"size": 0.1, "colour": "#ff0000"}}
+
+
+def _page() -> np.ndarray:
+    """A dot screentone (pitch 6) with dark lettering bars in its middle."""
+    page = rgb(halftone(6.0, 30.0, h=H, w=W))
+    for i, x in enumerate(range(150, 250, 20)):
+        page[205 + 3 * i:275 - 2 * i, x:x + 7] = 15
+    return page
+
+
+def _pipeline(settings, cache, ann) -> Pipeline:
+    return Pipeline(settings, ocr=FakeOcr(), translator=DictTranslator({}, default="Hello there"), cache=cache,
+                    annotations=ann, detector=StandInDetector(()))
+
+
+def _setup(settings, monkeypatch):
+    settings.detect_dark_bubbles = settings.detect_text_blocks = False
+    monkeypatch.setattr(fingerprint, "analyze", lambda rgb_, margins=(0, 0, 0, 0), **_k: [
+        PageUnit(UNIT.box, UNIT.fingerprint, UNIT.index)])
+
+
+def _written(settings, monkeypatch, style: RegionStyle):
+    """The writer's page processed with one region drawn by hand and styled: its cache, the result."""
+    _setup(settings, monkeypatch)
+    cache = CacheStore(settings.cache_dir).open("Book", "m", "English")
+    ann = BookAnnotations(settings.state_dir / "annotations" / "Book.json", "Book")
+    nbox = UNIT.normalize(BOX)
+    ann.add_box(UNIT.fingerprint, UNIT.aspect, nbox, "add")
+    ann.page(UNIT.fingerprint, UNIT.aspect).set_note(nbox, style=style)
+    ann.save()
+    p = _pipeline(settings, cache, ann)
+    result = p.process(Image.fromarray(_page()), complete=True)
+    return cache, result
+
+
+def test_a_tone_redrawn_and_drawn_lettering_are_kept_with_the_line_and_written_to_a_file(settings, monkeypatch,
+                                                                                          tmp_path):
+    style = RegionStyle.make(erase="inpaint", effects=EFFECTS)
+    cache, _result = _written(settings, monkeypatch, style)
+    (line,) = cache.pages[0].bubbles
+    assert line.text == "Hello there" and set(line.layers) == {"mask", "lock", "svg"}
+    erase, lettering = layers.layer(line.layers, "erase"), layers.layer(line.layers, "lettering")
+    for item in (erase, lettering):
+        svglayer.check(item["svg"].encode("utf-8"))  # (each through the profile)
+    tile, v_u, _c, width, height = layerdraw.stored_tile(erase)
+    assert tile.shape == (16, 16) and abs(np.linalg.norm(v_u, axis=1).min() / 10_000 * H - 6.0) < 0.15
+    assert "<path" in lettering["svg"] and " C" in lettering["svg"] and "<image" not in lettering["svg"]
+    assert lettering["for"] == layers.made_for("Hello there", style) and lettering["approx"] == ["glow"]
+    # written to a file: the erase, the lettering (one plain glow counted), the mask
+    stores = Stores(CacheStore(settings.cache_dir), AnnotationStore(settings.state_dir / "annotations"),
+                    GlossaryStore(tmp_path / "glossary"))
+    done = packs.export_translations(stores, "Book", "English", tmp_path / "book.mangamod")
+    assert (done.masks, done.layers, done.approximated) == (1, 2, 1)
+    pack = mm.read_bytes(done.path.read_bytes())
+    assert pack.layers == 2 and pack.layers_left_out == 0
+
+
+def _reader(settings, monkeypatch, record: dict, text: str = "Hello there", intact: bool = True):
+    """The reader's page with one line a file brought (its layers *record*), the reading finding nothing there."""
+    _setup(settings, monkeypatch)
+    cache = CacheStore(settings.cache_dir).open("Book", "m", "English")
+    line = CachedBubble(box=UNIT.normalize(BOX), text=text, layers=record, origin="import:0123456789ab")
+    line.seal = seal_of(line)
+    if not intact:
+        line.text = "Hello, edited"
+    cache.add(CachedPage(UNIT.fingerprint, UNIT.aspect, [line], seq=0))
+    ann = BookAnnotations(settings.state_dir / "annotations" / "Book.json", "Book")
+    p = _pipeline(settings, cache, ann)
+    return p.process(Image.fromarray(_page()), complete=True)
+
+
+def test_a_line_of_a_file_is_shown_where_its_mask_lies_erased_and_lettered_from_its_layer(settings, monkeypatch,
+                                                                                          tmp_path):
+    style = RegionStyle.make(erase="inpaint", effects=EFFECTS)
+    cache, written = _written(settings, monkeypatch, style)
+    record = cache.pages[0].bubbles[0].layers
+    mine = np.asarray(written.image)
+    reader = tmp_path / "reader"
+    settings.state_dir = reader
+    shown = _reader(settings, monkeypatch, {"mask": record["mask"], "lock": record["lock"],
+                                            "svg": [layers.layer(record, "lettering")]})
+    (r,) = shown.regions
+    assert r.kind == "cached" and r.translated_text == "Hello there" and r.layers is not None
+    out = np.asarray(shown.image)
+    page = _page()
+    hole = r.layers.frame_hole(out.shape)
+    bars = page.max(axis=2) < 40
+    assert (out[bars & hole].max(axis=1) > 60).mean() > 0.6  # the lettering's bars are gone ...
+    lettered = np.abs(out.astype(int) - page.astype(int)).max(axis=2) > 60
+    drawn = np.abs(mine.astype(int) - page.astype(int)).max(axis=2) > 60
+    both, either = (lettered & drawn).sum(), (lettered | drawn).sum()
+    assert both / either > 0.7  # ... and the lettering is the writer's, from its layer
+
+
+def test_a_line_edited_since_is_lettered_by_the_program(settings, monkeypatch, tmp_path):
+    style = RegionStyle.make(erase="inpaint", effects=EFFECTS)
+    cache, _written_page = _written(settings, monkeypatch, style)
+    record = cache.pages[0].bubbles[0].layers
+    reader = tmp_path / "reader"
+    settings.state_dir = reader
+    calls = []
+    monkeypatch.setattr(layerdraw, "draw_item", lambda *a, **k: calls.append(a) or False)
+    shown = _reader(settings, monkeypatch, record, intact=False)
+    (r,) = shown.regions
+    assert r.translated_text == "Hello, edited" and not r.layers.intact
+    assert not calls  # (its own lettering, and its erase from its own page's tone)
+
+
+def test_nothing_of_the_layers_runs_on_a_page_without_lines_from_a_file(settings, monkeypatch):
+    _setup(settings, monkeypatch)
+    cache = CacheStore(settings.cache_dir).open("Book", "m", "English")
+    cache.add(CachedPage(UNIT.fingerprint, UNIT.aspect, [CachedBubble(box=UNIT.normalize(BOX), text="Mine")], seq=0))
+    ann = BookAnnotations(settings.state_dir / "annotations" / "Book.json", "Book")
+    ann.add_box(UNIT.fingerprint, UNIT.aspect, UNIT.normalize(BOX), "add")
+
+    def never(*_a, **_k):
+        raise AssertionError("a layer's code ran")
+
+    for name in ("placed", "placement", "draw_item", "refit_tile", "grown_hole", "flat_colour", "erase_item",
+                 "lettering_item"):
+        monkeypatch.setattr(layerdraw, name, never)
+    monkeypatch.setattr(Pipeline, "_layer_erase", never)
+    monkeypatch.setattr(Pipeline, "_layer_lettering", never)
+    shown = _pipeline(settings, cache, ann).process(Image.fromarray(_page()), complete=True)
+    assert [r.translated_text for r in shown.regions] == ["Mine"] and shown.regions[0].layers is None
+
+
+def test_a_stored_tile_is_refitted_to_the_readers_page_shifted_and_scaled():
+    from test_tone import lettering
+
+    from taslation.render import tone
+
+    truth = halftone(6.0, 30.0)
+    hole = lettering()
+    page = rgb(truth)
+    page[hole] = 20
+    assert tone.fill(page, hole)
+    found = tone.last()
+    ys, xs = np.nonzero(hole)
+    content = (0, 0, page.shape[1], page.shape[0])
+    item = layerdraw.erase_item(found, (int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1), content)
+    svglayer.check(item["svg"].encode("utf-8"))
+    # the reader's page: the same tone 1 % larger and shifted by a third of a dot; the hole filled from the stored tile
+    shifted = halftone(6.0, 30.0, shift=(2.1, 1.3), zoom=1.01)
+    reader = rgb(shifted)
+    reader[hole] = 20
+    assert layerdraw.refit_tile(reader, hole, item, layerdraw.box_px(item["box"], content), 1.0)
+    taken = hole
+    err = np.abs(reader[taken][:, 0].astype(float) - shifted[taken]).mean()
+    plain = np.abs(np.median(shifted[~hole]) - shifted[taken]).mean()
+    assert err < 0.6 * plain  # (closer to the tone than its mean grey)

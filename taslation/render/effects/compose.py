@@ -20,7 +20,9 @@ grid, its edges anti-aliased by the supersampling.
 
 from __future__ import annotations
 
+import contextlib
 import math
+import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any, Sequence
@@ -447,11 +449,51 @@ def lay(image: Image.Image, picture: Picture) -> Box | None:
     return (max(b[0], ix0), max(b[1], iy0), min(b[2], ix1), min(b[3], iy1))
 
 
+RECORDER = threading.local()  # (`record`: what this thread draws, as outlines, while a list is set here)
+
+
+def record(runs: Sequence[Run], effects: Effects, em: float, colour: Colour,
+           contour: tuple[Colour, int] | None, box: tuple[float, float, float, float] | None,
+           vertical: bool = False) -> None:
+    """While this thread records (`RECORDER.got` a list: `Pipeline._render` for a region whose lettering a translation
+    file is to hold as outlines), the lettering about to be drawn as outlines (`vector.outline_polygons`, shares of
+    *box*), added to that list with *box* and the frame it is drawn in (`framed`: None, the page itself); nothing
+    otherwise."""
+    got = getattr(RECORDER, "got", None)
+    if got is None:
+        return
+    from .vector import outline_polygons
+
+    frame = getattr(RECORDER, "frame", None)
+    got.append((outline_polygons(runs, effects, em, colour, contour, box, vertical), box,
+                None if frame is None else frame.copy()))
+
+
+@contextlib.contextmanager
+def framed(matrix: np.ndarray) -> Any:
+    """While recording (`record`), the lettering drawn within is drawn on a picture whose pixels *matrix* (2 x 3, the
+    picture's continuous coordinates to the enclosing one's) places: an upright picture of a slanted region
+    (`render.slant`), a region's own copy (an overflowing fit). Nothing otherwise."""
+    if getattr(RECORDER, "got", None) is None:
+        yield
+        return
+    outer = getattr(RECORDER, "frame", None)
+    m = np.asarray(matrix, np.float64)
+    RECORDER.frame = m if outer is None else np.hstack([outer[:, :2] @ m[:, :2],
+                                                        (outer[:, :2] @ m[:, 2:]) + outer[:, 2:]])
+    try:
+        yield
+    finally:
+        RECORDER.frame = outer
+
+
 def draw_lines(image: Image.Image, runs: Sequence[Run], effects: Effects, em: float, colour: Colour = (0, 0, 0),
                contour: tuple[Colour, int] | None = None, box: tuple[float, float, float, float] | None = None,
                vertical: bool = False) -> Box | None:
     """The typesetter's hook (`typeset.letter_text`'s *effects*): *runs* - the lines (or the cells) it would have
     drawn on *image* with their font's ``draw`` in *colour*, with the outline *contour* - drawn with *effects* as one
-    picture (`apply`) laid over *image*; the part of the image changed (None: none)."""
+    picture (`apply`) laid over *image*; the part of the image changed (None: none). Recorded as outlines while this
+    thread records (`record`)."""
+    record(runs, effects, em, colour, contour, box, vertical)
     picture = apply(runs, effects, em, colour, contour, box, vertical, clip=(0, 0, image.width, image.height))
     return lay(image, picture) if picture is not None else None

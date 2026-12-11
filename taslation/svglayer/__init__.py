@@ -81,7 +81,7 @@ from __future__ import annotations
 from .profile import check
 from .raster import box_pixels, compose, render
 from .scene import Layer, Refused
-from .writer import DotScreen, LinearGradient, Outline, Picture, picture_from_rgba, to_svg
+from .writer import DotScreen, LinearGradient, Outline, Picture, TilePattern, picture_from_rgba, to_svg
 
 __all__ = ["DotScreen", "Layer", "LinearGradient", "Outline", "Picture", "Refused", "box_pixels", "check", "compose",
-           "picture_from_rgba", "render", "to_svg"]
+           "TilePattern", "picture_from_rgba", "render", "to_svg"]

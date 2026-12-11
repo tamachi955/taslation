@@ -147,6 +147,12 @@ class TextRegion:
     # that changed its outcome and, with developer measuring on, what each reader read. None while the log is off.
     # Memory only; shared by the copies a change keeps (`ui.history.snapshot`)
     trace: Any = None
+    # a line that came with layers from a translation file (`render.layerdraw.Placed`: its mask placed on this page,
+    # the hole the reader erases, its layers and whether the line is still as the file had it), else None; and the
+    # layers this region's render made for a translation file to hold (`Pipeline._keep_layers`: its tile and its
+    # lettering as outlines, kept with its cached line). Memory only
+    layers: Any = None
+    made_layers: Any = None
 
     @property
     def reused(self) -> bool:

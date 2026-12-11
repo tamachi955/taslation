@@ -190,6 +190,19 @@ Colours are `black`, `white` or `#rrggbb`; none (`""`) is the lettering's own.
   scripts, text (lettering comes as outlines), fonts, filters, animation, links, foreign content, events, a DOCTYPE or
   entity, an external or non-PNG image. Editor metadata (Inkscape's, Illustrator's) is dropped unread.
 
+TASlation writes a region's mask and lock for each line it read on a page with this version (made when the page's
+lines are stored); an `erase` layer where its own erase drew the hole again from a screentone (one period as a 16 x
+16 grey picture repeated on the tone's lattice); and a `lettering` layer where the person formatted the lettering as
+drawn (effects, or the erase chosen), as outlines of cubic curves within a quarter pixel of the lettering on the
+writer's page, each shape in its colour, opacity or gradient. A glow, a blurred shadow, the shake's ghosts and a fill
+of tone, lines or hatch go in as their plain shape (the export counts the lettering layers that hold one).
+
+On import, a line with a mask is shown where its mask lies, also where the page's reading finds no region there. Its
+erase: the person's fill where one is set; a flat ground filled with its colour; a screentone drawn again from the
+page's own ground round the hole where its lattice is sure; else the file's erase layer, only where the mask's
+placement was sure (a tone TASlation wrote is fitted to the page's own ground first); else TASlation's own erase. Its
+lettering comes from its lettering layer while the line is as the file had it; once edited, TASlation letters it.
+
 ## A dictionary
 
 ```json

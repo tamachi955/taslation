@@ -1,5 +1,6 @@
 """Writing the layers TASlation itself makes (`to_svg`): closed outlines (polygons and cubic Bezier contours) with a
-fill and a stroke, a screen of dots (screentone), a linear gradient and an embedded PNG - nothing else of SVG.
+fill and a stroke, a screen of dots (screentone), a screentone's one period as a small grey PNG repeated on its
+lattice (`TilePattern`), a linear gradient and an embedded PNG - nothing else of SVG.
 
 The output passes `profile.check` and is the same bytes for the same input: ids are numbered in the order of the
 items (g0, g1 ... for gradients, t0, t1 ... for screens), numbers are written with at most four decimals (trailing
@@ -49,10 +50,25 @@ class DotScreen:
 
 
 @dataclass(frozen=True)
+class TilePattern:
+    """A screentone as one period: *tile* (n x n grey levels, uint8) repeated on the lattice *v* (rows: the two
+    vectors, viewBox units) with the tile's corner at *origin* (viewBox units); the PNG carries `TILE_PAD` samples of
+    the tile wrapped round it, so that the renderer's interpolation wraps as the tone does (`render.tone`)."""
+
+    tile: np.ndarray
+    v: tuple
+    origin: tuple[float, float]
+
+
+TILE_PAD = 2
+
+
+@dataclass(frozen=True)
 class Outline:
     """Closed *contours*, each a start point (x, y) followed by points (a line to it) or cubic segments
-    ((c1x, c1y), (c2x, c2y), (x, y)); filled with *paint* (a colour "#rrggbb[aa]", a `LinearGradient`, a `DotScreen`
-    or None) by *rule*, stroked with *stroke* (a colour or None) *stroke_width* wide with *join*, at *opacity*."""
+    ((c1x, c1y), (c2x, c2y), (x, y)); filled with *paint* (a colour "#rrggbb[aa]", a `LinearGradient`, a `DotScreen`,
+    a `TilePattern` or None) by *rule*, stroked with *stroke* (a colour or None) *stroke_width* wide with *join*, at
+    *opacity*."""
 
     contours: tuple
     paint: object = "#000000"
@@ -133,7 +149,7 @@ def to_svg(width: float, height: float, items) -> bytes:
     if not (width > 0 and height > 0):
         raise ValueError("a layer needs a positive width and height")
     defs, body = [], []
-    gradients = screens = 0
+    gradients = screens = tiles = 0
     for item in items:
         if isinstance(item, Picture):
             if not item.png.startswith(PNG_SIGNATURE):
@@ -183,6 +199,26 @@ def to_svg(width: float, height: float, items) -> bytes:
             defs.append(f'<pattern id="{ident}" patternUnits="userSpaceOnUse" width="{_n(pitch)}" '
                         f'height="{_n(pitch)}" patternTransform="translate({_n(p.origin[0])} {_n(p.origin[1])}) '
                         f'rotate({_n(p.angle)})">{ground}{dot}</pattern>')
+            attrs += f' fill="url(#{ident})"'
+        elif isinstance(p, TilePattern):
+            ident = f"p{tiles}"
+            tiles += 1
+            tile = np.asarray(p.tile)
+            if tile.ndim != 2 or tile.shape[0] != tile.shape[1] or tile.shape[0] < 2 or tile.dtype != np.uint8:
+                raise ValueError("a tile is a square of grey levels")
+            (a, b), (c, d) = p.v
+            if not abs(a * d - b * c) > 0:
+                raise ValueError("a tile's lattice has no area")
+            ok, data = cv2.imencode(".png", np.pad(tile, TILE_PAD, mode="wrap"), [cv2.IMWRITE_PNG_COMPRESSION, 9])
+            if not ok:
+                raise ValueError("the tile could not be encoded")
+            n = tile.shape[0]
+            off, side = -TILE_PAD / n, (n + 2 * TILE_PAD) / n
+            png = base64.b64encode(data.tobytes()).decode("ascii")
+            defs.append(f'<pattern id="{ident}" patternUnits="userSpaceOnUse" width="1" height="1" '
+                        f'patternTransform="matrix({_n(a)} {_n(b)} {_n(c)} {_n(d)} {_n(p.origin[0])} '
+                        f'{_n(p.origin[1])})"><image x="{_n(off)}" y="{_n(off)}" width="{_n(side)}" '
+                        f'height="{_n(side)}" preserveAspectRatio="none" href="{PNG_PREFIX}{png}"/></pattern>')
             attrs += f' fill="url(#{ident})"'
         else:
             raise ValueError(f"a paint {p!r}")

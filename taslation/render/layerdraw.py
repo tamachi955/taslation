@@ -13,19 +13,31 @@ any size."""
 
 from __future__ import annotations
 
+import base64
 import math
+import re
+from dataclasses import dataclass
 from typing import Any, Sequence
 
 import cv2
 import numpy as np
 
-from .. import layers as line_layers
+from .. import layers as line_layers, svglayer
 from ..regions import TextRegion
-from . import own_erase, register, tone
+from ..svglayer import curves
+from . import own_erase, pagescale, register, tone
 
 UNIT = line_layers.UNIT
 MASK_TOL = 0.0004  # of the page's height: how far a mask's outline may lie from the hole's edge (0.47 px at 1170)
 LOCK_MARGIN = 8  # px round the hole in the template the writer registers (the search's own margin comes on top)
+CURVE_TOL = 0.25  # px of the writer's page: how far a lettering layer's curves may lie from the drawn outlines
+ERASE_PAD = 4  # px at 1170 px of page height: an erase layer covers the hole's bounds this much wider every way
+HOLE_LEVEL = 0.1  # the reader's hole: where the placed mask's coverage is above this
+HOLE_GROW = 3  # px at 1170: the reader's hole grown this much into the ground ...
+LINE_STOP = 1  # px: ... stopping this far before a line that leaves the hole
+LINE_DEPTH = 60  # grey levels darker than the ground's median: a line's pixel (on a light ground; lighter on a dark)
+FLAT_SPREAD = 6  # grey levels: the spread (between the 10th and 90th percentile) of a flat ground's ring
+FLAT_BAND = 6  # px at 1170: the ring a flat ground is judged on
 
 
 def _bounds(mask: np.ndarray) -> tuple[int, int, int, int] | None:
@@ -146,4 +158,308 @@ def placement(page_grey: np.ndarray, record: dict[str, Any] | None, nbox: Sequen
     return register.place(page_grey, cov, x0, y0, own, s, h), cov, crop
 
 
-__all__ = ["MASK_TOL", "grey", "lock_in_px", "mask_record", "placed_mask", "placement"]
+
+
+# ------------------------------------------------------------------ the writer's layers
+
+
+def _layer_frame(box_px: Sequence[float], content: Sequence[int]) -> tuple[list[int], float, float, float]:
+    """The file's box of a layer covering *box_px* (frame px; the page's content box *content*), and the viewBox's
+    width, height and px-to-unit factor (lengths of the page's height)."""
+    bx0, by0, bx1, by1 = content
+    pw, ph = bx1 - bx0, by1 - by0
+    x0, y0, x1, y1 = box_px
+    box = [int(math.floor((x0 - bx0) / pw * UNIT)), int(math.floor((y0 - by0) / ph * UNIT)),
+           int(math.ceil((x1 - bx0) / pw * UNIT)), int(math.ceil((y1 - by0) / ph * UNIT))]
+    box = [min(max(v, line_layers.COORD_RANGE[0]), line_layers.COORD_RANGE[1]) for v in box]
+    if box[2] <= box[0]:
+        box[2] = box[0] + 1
+    if box[3] <= box[1]:
+        box[3] = box[1] + 1
+    k = UNIT / ph
+    return box, (box[2] - box[0]) / UNIT * pw * k, (box[3] - box[1]) / UNIT * ph * k, k
+
+
+def _origin_px(box: Sequence[int], content: Sequence[int]) -> tuple[float, float]:
+    bx0, by0, bx1, by1 = content
+    return bx0 + box[0] / UNIT * (bx1 - bx0), by0 + box[1] / UNIT * (by1 - by0)
+
+
+def erase_item(found: tone.Tile, found_box: Sequence[int], content: Sequence[int]) -> dict[str, Any] | None:
+    """The erase layer of a tone the program's own erase redrew (`tone.fill`'s tile *found*, its lattice and origin in
+    the frame's px) over a hole whose bounds are *found_box* (frame px): one period's tile repeated on its lattice
+    (`svglayer.TilePattern`) over those bounds `ERASE_PAD` wider, the page's content box being *content*. Nothing of
+    the page but the program's own tile."""
+    ph = content[3] - content[1]
+    pad = pagescale.px(ERASE_PAD, ph / pagescale.TUNED_HEIGHT)
+    x0, y0, x1, y1 = found_box
+    box, width, height, k = _layer_frame((x0 - pad, y0 - pad, x1 + pad, y1 + pad), content)
+    ox, oy = _origin_px(box, content)
+    tile = np.clip(np.round(found.tile), 0, 255).astype(np.uint8)
+    v = tuple(tuple(float(c) * k for c in row) for row in found.v)
+    origin = ((float(found.c[0]) - ox) * k, (float(found.c[1]) - oy) * k)
+    square = ((0.0, 0.0), (width, 0.0), (width, height), (0.0, height))
+    svg = svglayer.to_svg(width, height, [svglayer.Outline(contours=(square,),
+                                                           paint=svglayer.TilePattern(tile, v, origin))])
+    svglayer.check(svg)
+    return {"role": "erase", "box": box, "svg": svg.decode("utf-8")}
+
+
+def _hex(colour: str, opacity: float) -> str:
+    a = int(round(min(max(opacity, 0.0), 1.0) * 255))
+    return colour if a >= 255 else f"{colour}{a:02x}"
+
+
+def lettering_item(drawn: Sequence[Any], content: Sequence[int], made: str
+                   ) -> tuple[dict[str, Any] | None, list[str]]:
+    """The lettering layer of the outlines *drawn* (`effects.compose.record`'s: each drawing of the region's lettering
+    as `effects.outline_polygons`, points as shares of the box it was drawn in, and the frame that box lies in, None for
+    the page itself: frame px), as cubic curves within `CURVE_TOL` px
+    (`curves.ring_curves`), each shape in its colour and opacity (a gradient fill as its gradient), from the bottom;
+    and the roles whose look only a picture carries (a glow, a blurred shadow, the shake's ghosts, a fill of tone,
+    lines or hatch: `Outlines.pictured`), drawn as their plain shapes in their colour. *made*: what it was drawn for
+    (`layers.made_for`). None where nothing was drawn."""
+    rings_px = []
+    approx: list[str] = []
+    for outlines, (rx0, ry0, rx1, ry1), frame in drawn:
+        rw, rh = max(1e-9, rx1 - rx0), max(1e-9, ry1 - ry0)
+        approx += [r for r in outlines.pictured if r not in approx]
+
+        def placed(share: np.ndarray) -> np.ndarray:
+            px = np.stack([rx0 + share[:, 0] * rw, ry0 + share[:, 1] * rh], axis=1)
+            return px if frame is None else register.apply(frame, px)
+
+        for shape in outlines.shapes:
+            polys = [[placed(np.array(ring, np.float64).reshape(-1, 2)) for ring in poly] for poly in shape.polygons]
+            gradient = None
+            if shape.gradient is not None:
+                angle, stops, (gx0, gy0, gx1, gy1) = shape.gradient
+                a = math.radians(angle)
+                centre = placed(np.array([[(gx0 + gx1) / 2, (gy0 + gy1) / 2]]))[0]
+                half = 0.5 * (abs(math.cos(a)) * (gx1 - gx0) * rw + abs(math.sin(a)) * (gy1 - gy0) * rh)
+                ends = np.array([[centre[0] - math.cos(a) * half, centre[1] + math.sin(a) * half],
+                                 [centre[0] + math.cos(a) * half, centre[1] - math.sin(a) * half]])
+                if frame is not None:  # (the direction turned with the frame round its centre)
+                    ends = register.apply(np.hstack([frame[:, :2], (centre - frame[:, :2] @ centre)[:, None]]), ends)
+                gradient = (ends, stops)
+            rings_px.append((shape, polys, gradient))
+    pts = [p for _s, polys, _g in rings_px for poly in polys for p in poly if len(p)]
+    if not pts:
+        return None, approx
+    allp = np.concatenate(pts)
+    box, width, height, k = _layer_frame((allp[:, 0].min() - 1, allp[:, 1].min() - 1, allp[:, 0].max() + 1,
+                                          allp[:, 1].max() + 1), content)
+    ox, oy = _origin_px(box, content)
+    items = []
+    for shape, polys, gradient in rings_px:
+        contours = []
+        for poly in polys:
+            for ring in poly:
+                fitted = curves.ring_curves(ring, CURVE_TOL)
+                if not fitted:
+                    continue
+                start = fitted[0][0]
+                segs = [tuple(((float(b[i][0]) - ox) * k, (float(b[i][1]) - oy) * k) for i in (1, 2, 3))
+                        for b in fitted]
+                contours.append((((float(start[0]) - ox) * k, (float(start[1]) - oy) * k), *segs))
+        if not contours:
+            continue
+        paint: Any = _hex(shape.colour, 1.0)
+        if gradient is not None:
+            (sx, sy), (ex, ey) = gradient[0]
+            paint = svglayer.LinearGradient(((sx - ox) * k, (sy - oy) * k), ((ex - ox) * k, (ey - oy) * k),
+                                            tuple((float(at), str(c)) for at, c in gradient[1]))
+        items.append(svglayer.Outline(contours=tuple(contours), paint=paint, rule="evenodd",
+                                      opacity=float(shape.opacity)))
+    if not items:
+        return None, approx
+    svg = svglayer.to_svg(width, height, items)
+    if len(svg) > line_layers.MAX_SVG:
+        return None, approx
+    svglayer.check(svg)
+    return {"role": "lettering", "box": box, "svg": svg.decode("utf-8"), "for": made}, approx
+
+
+# ------------------------------------------------------------------ the reader's side
+
+
+@dataclass
+class Placed:
+    """A line with layers from a translation file on the reader's page: its layers (*record*), whether the line is
+    still as the file had it (*intact*: its seal holds) and its *text*, the page's content box (*content*, frame px),
+    where its mask was placed (*place*, *crop*: content box px) and the hole the reader erases (*hole*: bool, of the
+    frame's px from *at*; None: no mask)."""
+
+    record: dict[str, Any]
+    intact: bool
+    text: str
+    content: tuple[int, int, int, int]
+    place: register.Placement
+    crop: tuple[int, int, int, int]
+    hole: np.ndarray | None = None
+    at: tuple[int, int] = (0, 0)
+
+    def frame_hole(self, shape: tuple[int, ...]) -> np.ndarray | None:
+        """The hole as a bool of the frame of *shape*."""
+        if self.hole is None:
+            return None
+        out = np.zeros(shape[:2], bool)
+        x, y = self.at
+        h, w = self.hole.shape
+        x0, y0, x1, y1 = max(0, x), max(0, y), min(shape[1], x + w), min(shape[0], y + h)
+        if x1 > x0 and y1 > y0:
+            out[y0:y1, x0:x1] = self.hole[y0 - y:y1 - y, x0 - x:x1 - x]
+        return out
+
+
+def placed(page_grey: np.ndarray, record: dict[str, Any], nbox: Sequence[float], content: Sequence[int],
+           intact: bool, text: str) -> Placed:
+    """A file's line with layers *record* placed on the reader's page (`placement`), *page_grey* the grey of the
+    content box *content* (frame px), *nbox* the line's box (page fractions)."""
+    place, cov, crop = placement(page_grey, record, nbox)
+    out = Placed(record, intact, text, tuple(int(v) for v in content), place, crop)  # type: ignore[arg-type]
+    if cov is not None:
+        out.hole = reader_hole(cov, place)
+        out.at = (int(content[0]) + crop[0], int(content[1]) + crop[1])
+    return out
+
+
+def box_px(box: Sequence[int], content: Sequence[int]) -> tuple[float, float, float, float]:
+    """A file's box (units of the content box *content*, frame px) in the frame's px."""
+    bx0, by0, bx1, by1 = content
+    pw, ph = bx1 - bx0, by1 - by0
+    return (bx0 + box[0] / UNIT * pw, by0 + box[1] / UNIT * ph, bx0 + box[2] / UNIT * pw, by0 + box[3] / UNIT * ph)
+
+
+def moved_box(box: Sequence[float], placed: register.Placement, crop: Sequence[int], content: Sequence[int]
+              ) -> tuple[float, float, float, float]:
+    """*box* (frame px) moved as the placement *placed* moves its region's crop (*crop*: content box px)."""
+    if not placed.used:
+        return tuple(float(v) for v in box)  # type: ignore[return-value]
+    ox, oy = content[0] + crop[0], content[1] + crop[1]
+    corners = np.array([[box[0] - ox, box[1] - oy], [box[2] - ox, box[3] - oy]], np.float64)
+    a, b = register.apply(placed.matrix, corners)
+    return float(a[0] + ox), float(a[1] + oy), float(b[0] + ox), float(b[1] + oy)
+
+
+def reader_hole(cov: np.ndarray, placed: register.Placement) -> np.ndarray:
+    """The reader's hole on the crop: the placed mask's coverage above `HOLE_LEVEL` (never feathered inward)."""
+    return register.warp(cov, placed.matrix) > HOLE_LEVEL
+
+
+def grown_hole(image: np.ndarray, hole: np.ndarray, scale: float) -> np.ndarray:
+    """*hole* (bool, the frame) grown `HOLE_GROW` px at the page's *scale* into the ground only: never onto a line's
+    pixels (`LINE_DEPTH` levels off the ground's median) nor within `LINE_STOP` px of them."""
+    r = pagescale.px(HOLE_GROW, scale)
+    if r <= 0 or not hole.any():
+        return hole
+    g = tone.luma(image)
+    band = tone.grow(hole, r) & ~hole
+    if not band.any():
+        return hole
+    ground = float(np.median(g[band]))
+    line = np.abs(g - ground) >= LINE_DEPTH
+    stop = cv2.dilate((line & band).astype(np.uint8), np.ones((2 * LINE_STOP + 1,) * 2, np.uint8)) > 0
+    return hole | (band & ~stop)
+
+
+def flat_colour(image: np.ndarray, hole: np.ndarray, scale: float) -> tuple[int, int, int] | None:
+    """The colour of a flat ground round *hole* (its ring's grey spread within `FLAT_SPREAD` levels), else None."""
+    r = max(2, pagescale.px(FLAT_BAND, scale))
+    ring = tone.grow(hole, r + 1) & ~tone.grow(hole, 1)
+    if int(ring.sum()) < 50:
+        return None
+    g = tone.luma(image)[ring]
+    lo, hi = np.percentile(g, (10, 90))
+    if hi - lo > FLAT_SPREAD:
+        return None
+    return tuple(int(v) for v in np.median(image[ring][:, :3], axis=0))  # type: ignore[return-value]
+
+
+_PATTERN = re.compile(r'<pattern id="p0" patternUnits="userSpaceOnUse" width="1" height="1" patternTransform="'
+                      r'matrix\(([-0-9. ]+)\)"><image x="([-0-9.]+)" y="([-0-9.]+)" width="([0-9.]+)" height="'
+                      r'([0-9.]+)" preserveAspectRatio="none" href="data:image/png;base64,([A-Za-z0-9+/=]+)"/>'
+                      r'</pattern>')
+_VIEWBOX = re.compile(r'viewBox="0 0 ([0-9.]+) ([0-9.]+)"')
+
+
+def stored_tile(item: dict[str, Any]) -> tuple[np.ndarray, np.ndarray, np.ndarray, float, float] | None:
+    """The tile of an erase layer TASlation wrote (`erase_item`'s pattern, found in its text: one written otherwise
+    gives None), its lattice and origin in viewBox units, and the viewBox's width and height."""
+    m, vb = _PATTERN.search(item["svg"]), _VIEWBOX.search(item["svg"])
+    if m is None or vb is None:
+        return None
+    try:
+        a, b, c, d, e, f = (float(x) for x in m.group(1).split())
+        raw = cv2.imdecode(np.frombuffer(base64.b64decode(m.group(6)), np.uint8), cv2.IMREAD_GRAYSCALE)
+    except (ValueError, cv2.error):
+        return None
+    if raw is None or raw.shape[0] != raw.shape[1] or raw.shape[0] <= 2 * svglayer.writer.TILE_PAD:
+        return None
+    pad = svglayer.writer.TILE_PAD
+    tile = raw[pad:-pad, pad:-pad].astype(np.float64)
+    return tile, np.array([[a, b], [c, d]]), np.array([e, f]), float(vb.group(1)), float(vb.group(2))
+
+
+def refit_tile(image: np.ndarray, hole: np.ndarray, item: dict[str, Any], box: Sequence[float], scale: float
+               ) -> bool:
+    """*hole* (bool, the frame) filled in place from a stored tile (`stored_tile`) placed at *box* (frame px) and
+    refitted to the reader's own ring (`tone.tile_refit`: phase, then pitch and angle a little, and levels); False
+    (nothing changed) where the layer holds no such tile or the ring is too small."""
+    got = stored_tile(item)
+    if got is None or not hole.any():
+        return False
+    tile, v_u, c_u, width, height = got
+    sx, sy = (box[2] - box[0]) / width, (box[3] - box[1]) / height
+    v = v_u * np.array([sx, sy])
+    c = np.array([box[0] + c_u[0] * sx, box[1] + c_u[1] * sy])
+    band = pagescale.px(tone.TONE_BAND, scale)
+    ys, xs = np.nonzero(hole)
+    h, w = hole.shape
+    reach = band + tone.TONE_GROW + 2
+    x0, y0 = max(0, int(xs.min()) - reach), max(0, int(ys.min()) - reach)
+    x1, y1 = min(w, int(xs.max()) + 1 + reach), min(h, int(ys.max()) + 1 + reach)
+    if (x1 - x0) * (y1 - y0) > tone.MOST_PX:
+        return False
+    part = image[y0:y1, x0:x1]
+    taken = hole[y0:y1, x0:x1]
+    ring = tone.grow(taken, band) & ~tone.grow(taken, 1)
+    if int(ring.sum()) < 300:
+        return False
+    off = np.array([x0, y0], np.float64)
+    tf, vf, cf, gain, level, _soft, _r2 = tone.tile_refit(tile, v, c - off, tone.luma(part), ring)
+    ty, tx = np.nonzero(taken)
+    pred = tone.tile_predict(gain * tf + level, vf, cf, tx, ty)
+    part[ty, tx, :3] = np.clip(np.round(pred), 0, 255).astype(np.uint8)[:, None]
+    return True
+
+
+def draw_item(image: np.ndarray, item: dict[str, Any], box: Sequence[float], clip: np.ndarray | None = None
+              ) -> bool:
+    """The layer *item* drawn over *image* (RGB uint8, the frame, in place) at *box* (frame px), checked against the
+    profile again first and, with *clip* (bool, the frame), only inside it; False (nothing changed) where it is
+    refused or lies off the frame."""
+    h, w = image.shape[:2]
+    left, top, right, bottom = (int(math.floor(v + 0.5)) for v in box)
+    if right - left < 1 or bottom - top < 1 or right <= 0 or bottom <= 0 or left >= w or top >= h:
+        return False
+    try:
+        layer = svglayer.check(item["svg"].encode("utf-8"))
+        cut = None
+        if clip is not None:
+            cut = np.zeros((bottom - top, right - left), np.float32)
+            cx0, cy0, cx1, cy1 = max(0, left), max(0, top), min(w, right), min(h, bottom)
+            cut[cy0 - top:cy1 - top, cx0 - left:cx1 - left] = clip[cy0:cy1, cx0:cx1]
+        rgba = svglayer.render(layer, right - left, bottom - top, clip_mask=cut)
+    except (svglayer.Refused, ValueError, MemoryError):
+        return False
+    frac = (left / w, top / h, right / w, bottom / h)
+    image[:] = svglayer.compose(image, rgba, frac)[..., :3]
+    return True
+
+
+__all__ = ["MASK_TOL", "Placed", "box_px", "draw_item", "erase_item", "flat_colour", "grey", "grown_hole",
+           "lettering_item",
+           "lock_in_px", "mask_record", "moved_box", "placed", "placed_mask", "placement", "reader_hole",
+           "refit_tile",
+           "stored_tile"]

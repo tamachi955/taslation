@@ -1240,6 +1240,14 @@ def _export_file(args: argparse.Namespace, settings: Settings, stores: Any) -> i
         if done.left_out:
             print(f"note: {done.left_out} region(s) lie further off their page than the format holds and are not in "
                   f"the file", file=sys.stderr)
+        if done.masks or done.layers:
+            print(f"note: {done.masks} lettering mask(s), {done.layers} SVG layer(s)", file=sys.stderr)
+        if done.layers_left_out:
+            print(f"note: {done.layers_left_out} SVG layer(s) past the file's limits are not in the file",
+                  file=sys.stderr)
+        if done.approximated:
+            print(f"note: {done.approximated} lettering layer(s) hold an effect an outline cannot carry (a glow, a "
+                  f"blurred shadow, ghosts, a fill of tone, lines or hatch) as its plain shape", file=sys.stderr)
     if done.fonts_left_out:
         print(f"note: {done.fonts_left_out} font name(s) left out (not a font's family name: a file or a path)",
               file=sys.stderr)
