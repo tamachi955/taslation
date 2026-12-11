@@ -16,7 +16,9 @@ code is `taslation/mangamod.py` (the format) and `taslation/packs.py` (TASlation
   order as the writer knew it.
 - A dictionary: `dictionary.json`.
 - Every JSON text is UTF-8 (RFC 8259): no `NaN`, no `Infinity`, no object with a key twice.
-- Any other entry (`layers/...`, a program's own) is ignored by this version: it is never opened.
+- `layers/0001/r1-lettering.svg`, ...: a region's SVG layers (below), one entry each, opened only where a region
+  names it.
+- Any other entry (a program's own) is ignored by this version: it is never opened.
 
 ## Units
 
@@ -122,7 +124,8 @@ to 20000. TASlation keeps its own positions as fractions of the same box with fo
 | `speaker`, `subject`, `context` | who speaks; the subject a line leaves out (`i`, `we`, `you`, `he`, `she`, `they`); a remark on the region |
 | `placed` | true: a region a person drew by hand |
 | `container.shape` | the outline of the space the text goes in, a list of points |
-| `erase` | `method` (`fill`, `inpaint`, `none`, ...), `color` (`fill`'s colour; none: the colour right round the lettering), `grow` (a length: the hole taken this much wider every way, below 0 narrower; `fill` and `inpaint`) and `mask.shapes`; `none`: the original lettering stays as drawn; no `method`: the reading program erases as it judges |
+| `erase` | `method` (`fill`, `inpaint`, `none`, ...), `color` (`fill`'s colour; none: the colour right round the lettering), `grow` (a length: the hole taken this much wider every way, below 0 narrower; `fill` and `inpaint`), `mask.shapes` and `mask.lock` (below); `none`: the original lettering stays as drawn; no `method`: the reading program erases as it judges |
+| `layers` | the region's SVG layers (below): each `role` (`erase`, `lettering`), `box` (where its viewBox goes) and `src` (its entry) |
 | `style` | `font` (a role of the manifest's `fonts`), `weight`, `italic`, `size` (a length: the font size), `tracking` (a length added between two letters), `line_height` (times the size), `color`, `strokes` (each `color`, `width`), `effects` (lettering effects: below) |
 | `placement` | `box` (where the text goes: required, else the bounds of the outline or of the mask), `writing_mode` (`horizontal-tb`, `vertical-rl`, `vertical-lr`, `sideways-rl`, `sideways-lr`), `orientation` (`upright`, `sideways`), `align` and `valign` (`start`, `center`, `end`, `justify`), `rotate` (degrees clockwise) |
 
@@ -157,6 +160,36 @@ lists are cut to their most. `v` is the version of this object (1).
 
 Colours are `black`, `white` or `#rrggbb`; none (`""`) is the lettering's own.
 
+### A region's mask and layers
+
+```json
+"erase": {"mask": {"shapes": [[[1210, 1130], [1388, 1127], [1392, 1460], [1205, 1466]]],
+                   "lock": {"shift": [2, -1], "scale": 1.0, "sure": true, "height": 1170}}},
+"layers": [{"role": "erase", "box": [1150, 1080, 1450, 1520], "src": "layers/0001/r1-erase.svg"},
+           {"role": "lettering", "box": [1000, 1000, 3000, 2000], "src": "layers/0001/r1-lettering.svg"}]
+```
+
+- `erase.mask.shapes`: the original lettering's hole, tight (the strokes with their soft edges, not the bubble), as
+  outer outlines in positions, filled together. A reader places it on its own page and erases inside it. At most
+  1,000 outlines; a mask of more than 20,000 points in all only bounds its region.
+- `erase.mask.lock`: where the writer's page itself puts the mask, which a reader needs to place it more exactly than
+  the page box does: `shift` (two lengths, x and y: where the mask's best match on the writer's own page lies from
+  where the box puts it), `scale` (that match's size, 0.9-1.1), `sure` (whether the match was clear: a row of like
+  strokes or lettering a dense drawing swamps is not) and `height` (the height in pixels of the writer's page). A
+  reader that registers the mask on its own page subtracts the writer's shift and uses its own match only where both
+  are sure; anywhere else the page box places it. A lock of another shape is ignored.
+- `layers`: at most one layer of each role. `erase`: a picture drawn only inside the erase hole, over the page
+  (a reader that does not trust where it lies erases on its own); `lettering`: the added lettering as outlines, sharp
+  at any size, on transparency. A layer's viewBox is stretched onto its `box`; its lengths are best kept in 1/10000 of
+  the page's height so that it keeps its proportions on a page of any size.
+- A layer is SVG in the mangamod profile (`taslation/svglayer`): UTF-8, at most 2 MiB, 20,000 elements nested 64
+  deep, 200 attributes an element, 500,000 numbers of path data in all (1 MiB in one `d`), references 16 deep;
+  shapes, groups, `use` within the file, gradients, patterns, clip paths and masks, and embedded PNG pictures
+  (`data:image/png;base64,` only, at most 4 MiB and 4096 px a side each, 2 x 4096 x 4096 pixels in all). Anything
+  that can run, load something, point outside the file or draw in a way the renderer does not follow is refused:
+  scripts, text (lettering comes as outlines), fonts, filters, animation, links, foreign content, events, a DOCTYPE or
+  entity, an external or non-PNG image. Editor metadata (Inkscape's, Illustrator's) is dropped unread.
+
 ## A dictionary
 
 ```json
@@ -187,6 +220,9 @@ TASlation reads and checks the whole file before anything is written, and refuse
 - more than 2,000 pages, 500 regions on a page, 10,000 characters in a text, 5,000 points in an outline, 10,000 items
   in any other list;
 - a field of another type than the table says, a position outside -10000 to 20000, a box of no size.
+
+A region's layer that is no entry of the file, or that the SVG profile refuses, is left out and counted, and the rest
+of the file is taken; so is a layer reference of another shape.
 
 Every string is cleaned as one from a file made elsewhere: no control character but a translation's tabs and line
 breaks, no format character but the joiners Hindi and Bengali need (ZWNJ, ZWJ), no half character. A font family that
@@ -226,6 +262,8 @@ them, and then the fields alone are read. What it holds:
   with none here is added. A line already as the file has it is left.
 - The person's facts about a region or page (speaker, kind, remark, formatting, a region drawn by hand, a place
   ignored, a skipped page, a reading order, the reading direction) are written only where the person has none there.
+- A region's mask, lock and layers go with its line, under the line's seal: taking the import back takes them away
+  with it.
 - Each store file the import changes is first kept beside it as `<file>.before-import.<date>.json`. Each line the
   import writes records the import's id (the first twelve hex digits of the file's SHA-256) and a seal; the book's
   cache lists the import; the book's annotations record each fact it wrote. An import of the same file again adds

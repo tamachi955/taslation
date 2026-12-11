@@ -1267,7 +1267,8 @@ def _pack_lines(info: Any) -> list[str]:
     if info.license_notice:
         lines.append(f"licence notice: {info.license_notice}")
     if "translation" in info.kinds:
-        lines.append(f"{info.pages} page(s), {info.regions} region(s), {info.lines} line(s)")
+        lines.append(f"{info.pages} page(s), {info.regions} region(s), {info.lines} line(s)"
+                     + (f", {info.layers} SVG layer(s)" if info.layers else ""))
     if info.cast or info.terms:
         lines.append(f"series sheet: {info.cast} person(s), {info.terms} term(s)")
     if info.fonts:
@@ -1276,7 +1277,8 @@ def _pack_lines(info: Any) -> list[str]:
     left = [f"{n} {what}" for n, what in (
         (info.pages_left_out, "page(s) with no fingerprint TASlation finds a page by"),
         (info.regions_left_out, "region(s) with no place on their page"),
-        (info.fonts_left_out, "font name(s) that are no family name")) if n]
+        (info.fonts_left_out, "font name(s) that are no family name"),
+        (info.layers_left_out, "SVG layer(s) missing or refused by the SVG profile")) if n]
     if left:
         lines.append(f"left out: {', '.join(left)}")
     return lines

@@ -77,8 +77,8 @@ def deviation(win: np.ndarray, tmpl: np.ndarray, r: int) -> np.ndarray:
     return np.clip(dev / max(top, 8.0), 0, 1).astype(np.float32)
 
 
-def register(ml: np.ndarray, tmpl: np.ndarray, mx0: int, my0: int, light_letters: bool, s: float
-             ) -> dict[str, float]:
+def register(ml: np.ndarray, tmpl: np.ndarray, mx0: int, my0: int, light_letters: bool, s: float,
+             page_height: int | None = None) -> dict[str, float]:
     """The reader's registration of a region: the placed tight mask's coverage *tmpl* (the crop at mx0, my0 of the
     master's grey *ml*) correlated (normalised, mean taken out) with the master's ink, over shifts of +-`REG_RANGE` of
     the page's height and scales +-`REG_SCALE` round the crop's centre. Both are blurred by 1.5 px of the file's
@@ -88,9 +88,11 @@ def register(ml: np.ndarray, tmpl: np.ndarray, mx0: int, my0: int, light_letters
     (dx, dy, k), the peak's correlation and its ratio to the best other local peak outside the main lobe (the
     connected pixels round the peak above halfway from the median to it): a repeated shape (two like lines of
     lettering) gives a second peak near the first, and a low ratio. *s* is the master's scale against the file's
-    page; *light_letters* is kept for the measurement's calls (the ink is taken either way)."""
+    page; *light_letters* is kept for the measurement's calls (the ink is taken either way). *page_height*: the
+    page's height where *ml* is a window of it (by default *ml*'s own; a window must hold every pixel of the page
+    within the search's reach of the crop, or the page's edge)."""
     th, tw = tmpl.shape
-    r = int(math.ceil(REG_RANGE * ml.shape[0])) + 2
+    r = int(math.ceil(REG_RANGE * (page_height or ml.shape[0]))) + 2
     sigma = max(1.0, 1.5 * s)
     # (the template is the mask's box and a little ground round it, not the whole crop: the drawing farther out
     # would only dilute the correlation)
@@ -150,14 +152,14 @@ def sure(reg: dict[str, float]) -> bool:
     return bool(reg["ratio"] >= REG_RATIO and reg["ncc"] >= REG_NCC and not reg.get("edge"))
 
 
-def self_register(page_l: np.ndarray, mask: np.ndarray, box: tuple[int, int, int, int], light_letters: bool
-                  ) -> dict[str, float]:
+def self_register(page_l: np.ndarray, mask: np.ndarray, box: tuple[int, int, int, int], light_letters: bool,
+                  page_height: int | None = None) -> dict[str, float]:
     """The writer's own registration of a region on its own page, where the answer is known to be none: what it
     finds is the estimator's bias for this region (the visible shape is not centred on the mask: a halo, an
     outline, a white ground round the glyphs), two numbers the file can hold, and whether the lock is sure at all.
     The reader subtracts the bias from its own result and registers only the regions the writer found sure. *mask*
     is the region's crop at *box*'s top left (its first two numbers) on the grey page *page_l*."""
-    reg = register(page_l, np.clip(mask.astype(np.float32), 0, 1), box[0], box[1], light_letters, 1.0)
+    reg = register(page_l, np.clip(mask.astype(np.float32), 0, 1), box[0], box[1], light_letters, 1.0, page_height)
     reg["sure"] = float(sure(reg))
     return reg
 
@@ -193,16 +195,16 @@ class Placement:
     move: float
 
 
-def place(page_l: np.ndarray, cov: np.ndarray, x0: int, y0: int, own: dict[str, float] | None, s: float
-          ) -> Placement:
+def place(page_l: np.ndarray, cov: np.ndarray, x0: int, y0: int, own: dict[str, float] | None, s: float,
+          page_height: int | None = None) -> Placement:
     """The reader's placement of a region whose tight mask, placed by the box, is *cov* (coverage 0-1, the crop at
     (*x0*, *y0*) of its grey page *page_l*): registered (`register`), less the writer's bias *own* (its lock: dx, dy
     in the file's page px, k, sure; None: no lock stored, no registration trusted), on a page *s* times the file's.
     Trusted where both locks are sure; used where trusted and it moves the mask's pixels by more than `REG_MOVE` px
-    of the file's page on average."""
+    of the file's page on average. *page_height* as for `register`."""
     if own is None or not own.get("sure") or not (cov > 0.5).any():
         return Placement(IDENTITY.copy(), False, False, 0.0, 0.0, 0.0)
-    raw = register(page_l, cov, x0, y0, False, s)
+    raw = register(page_l, cov, x0, y0, False, s, page_height)
     reg = corrected(raw, own, s)
     mat = reg_matrix(reg, cov.shape)
     trusted = sure(raw)

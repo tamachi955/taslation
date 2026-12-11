@@ -64,6 +64,7 @@ from typing import Any, Callable, Iterable, NamedTuple
 from . import protect
 from .atomic import write_atomic
 from .fingerprint import FINGERPRINT_BITS, FINGERPRINT_HEX_LEN, hamming
+from .layers import checked as layers_checked
 from .linememo import LineMemo
 from .locate_large import checked, follow
 from .names import (
@@ -183,6 +184,11 @@ class CachedBubble:
     # large lettering in a bubble's closed paper that the reading took for a bubble's (`TextRegion.hand`): set in the
     # sheet's hand lettering, else as a shout; written only when so, as ``"hand": true``. Versions before it ignore it
     hand: bool = False
+    # its layers (`taslation.layers`): its tight lettering mask and the writer's registration of it, and its SVG layers
+    # (an erase drawn inside the hole, the added lettering as outlines); recorded on the page it was read on, or taken
+    # from a translation file with the line; written only when set, as ``"layers": {...}``, and checked when read
+    # (`layers.checked`: one of another shape is dropped, the line kept). Versions before it ignore the key
+    layers: dict[str, Any] | None = None
     # where the line came from (`ORIGIN_RE`): "" made here (by the reading or a person), "import:<id>" taken from a
     # mangamod file (`packs`), "backup" from an earlier version's encrypted export (`backup.py`); written only when
     # set, as ``"origin": "import:0123456789ab"``. Versions before it ignore the key, and the two below
@@ -218,6 +224,8 @@ class CachedBubble:
             d["kept"] = self.kept
         if self.hand:
             d["hand"] = True
+        if self.layers:
+            d["layers"] = self.layers
         if self.origin:
             d["origin"] = self.origin
         if self.seal:
@@ -254,7 +262,7 @@ class CachedBubble:
                    reused=d.get("reused") is True, edited=d.get("edited") is True, large=large,
                    joined=d.get("joined") is True, sfx=d.get("sfx") is True,
                    kept=d["kept"] if d.get("kept") in KEPT_REASONS else "", hand=d.get("hand") is True,
-                   origin=origin_of(d.get("origin")),
+                   layers=layers_checked(d.get("layers")), origin=origin_of(d.get("origin")),
                    seal=seal if isinstance(seal, str) and re.fullmatch(r"[0-9a-f]{12}", seal) else "", was=was)
 
 

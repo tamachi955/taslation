@@ -126,7 +126,7 @@ from .ocr.charspot import (CharspotReading, OcrEngine, charspot_accepts, looks_j
                            usual_size)
 from .regions import (ERASED, NESTED, PAPER_TIER, apply_order_hints, region_meta, Box, PageResult, TextRegion, box_iou,
                       nested_share)
-from .render import artwork, own_erase, pagescale
+from .render import artwork, layerdraw, own_erase, pagescale
 from .render import (FontSpec, Lettering, balance_marks, erase_region, find_font, layout_text, make_lettering,
                      resolve_font, text_room)
 from .annotations import LetteringStyle, RegionStyle, effects_of, ink_of
@@ -3262,7 +3262,8 @@ class Pipeline:
                     if asks and n + 1 < len(plans) and plans[n + 1][0].index not in reused:
                         beside = self._read_beside(rgb, plans, n, fill, cancel)
                     if asks:
-                        err = self._translate_read(unit, unit_regions, page, report, fill, cancel, on_slow, reuse)
+                        err = self._translate_read(unit, unit_regions, page, report, fill, cancel, on_slow, reuse,
+                                                   rgb)
                         timer.lap("translate")
                         if err:
                             result.error = err
@@ -3317,13 +3318,13 @@ class Pipeline:
                             # the rest, `_keep_answered`; nothing with Stop, nor from a frame never kept: `Provisional`)
                             if (keeps_answered(cancel) and use_cache and self.cache is not None
                                     and self._cacheable(unit_regions)):
-                                self._store_regions(unit, unit_regions)
+                                self._store_regions(unit, unit_regions, rgb)
                             raise
                         timer.lap("translate")
                         if err:
                             result.error = err
                         if use_cache and self.cache is not None and self._cacheable(unit_regions):
-                            self._store_regions(unit, unit_regions)
+                            self._store_regions(unit, unit_regions, rgb)
                 all_regions.extend(unit_regions)
         finally:
             for stream in streams:  # (the unit stopped or failed before its request: nothing it sent lasts)
@@ -4397,7 +4398,7 @@ class Pipeline:
 
     def _translate_read(self, unit: fp.PageUnit, regions: list[TextRegion], page: CachedPage | None,
                         report: ProgressFn, fill: PageFill | None, cancel: threading.Event | None,
-                        on_slow: SlowFn | None, reuse: bool) -> str:
+                        on_slow: SlowFn | None, reuse: bool, rgb: np.ndarray | None = None) -> str:
         """(a page unit the backlog read, `PageWork.reuse`) What is still to translate of its *regions* asked for and
         stored as a page read on show stores it: added to the cached *page* (`_add_completed`), or the unit stored
         (`_store_regions`); the lines answered by then kept when the reader turns away. "" or what went wrong."""
@@ -4407,9 +4408,9 @@ class Pipeline:
             if self.cache is None:
                 return
             if page is not None:
-                self._add_completed(unit, page, todo)
+                self._add_completed(unit, page, todo, rgb)
             elif self._cacheable(regions):
-                self._store_regions(unit, regions)
+                self._store_regions(unit, regions, rgb)
 
         try:
             err = self._translate_regions(regions, report, fill, cancel, on_slow, unit.box, reuse=reuse)
@@ -4454,23 +4455,27 @@ class Pipeline:
         parts["ocr"] = signature(type(ocr).__name__ if ocr is not None else None, getattr(ocr, "name", None))
         return parts
 
-    def _add_completed(self, unit: fp.PageUnit, page: CachedPage, todo: list[TextRegion]) -> None:
+    def _add_completed(self, unit: fp.PageUnit, page: CachedPage, todo: list[TextRegion],
+                       rgb: np.ndarray | None = None) -> None:
         """`_complete_page`'s translations of *todo* added to the cached *page*, its mark set while one lacks a
         translation; nothing when nothing changes. The page job on show is told (`PageWork`): the unit among those it
-        stored, and the entry as it was, which a sharper picture of the page puts back."""
+        stored, and the entry as it was, which a sharper picture of the page puts back. With the frame *rgb* each new
+        line gets its lettering mask and lock (`_mask_record`)."""
         new = [r for r in todo if r.status == "translated"]
         lacking = any(r.status in ("untranslated", "ocr-unavailable") for r in todo)
         if self.cache is None or (not new and lacking == page.incomplete):
             return
         bubbles = list(page.bubbles)  # (the cached page itself is never changed: its entry is replaced, `_save_page`,
         # so that a page job whose frame is never confirmed leaves it as it was, `Provisional`)
+        grey_once: list[np.ndarray | None] = [None]
         for r in new:
             poly = [unit.normalize((int(x) + r.x0, int(y) + r.y0, int(x) + r.x0, int(y) + r.y0))[:2]
                     for x, y in mask_polygon(r.mask)]
             bubbles.append(CachedBubble(box=unit.normalize(r.bbox), text=r.translated_text, poly=poly, flags=list(r.flags),
                                         note=r.reader_note, angle=r.angle,
                                         large=locate_large.checked(r.translated_text, r.large), joined=r.joined,
-                                        sfx=r.tag == "sfx", kept=r.kept, hand=r.hand))
+                                        sfx=r.tag == "sfx", kept=r.kept, hand=r.hand,
+                                        layers=self._mask_record(rgb, unit, r, grey_once)))
             r.from_cache = not page.incomplete  # (a marked page's are new to the reader)
         work: PageWork | None = getattr(_ON_SHOW, "work", None)
         if work is not None:
@@ -6852,10 +6857,13 @@ class Pipeline:
         """
         return self.ocr is not None and any(r.status == "translated" for r in regions)
 
-    def _store_regions(self, unit: fp.PageUnit, regions: list[TextRegion]) -> None:
+    def _store_regions(self, unit: fp.PageUnit, regions: list[TextRegion], rgb: np.ndarray | None = None) -> None:
+        """*regions*' translations stored as the cached page of *unit*; with the frame *rgb* each line gets its
+        lettering mask and lock (`_mask_record`)."""
         if self.cache is None:
             return
         bubbles: list[CachedBubble] = []
+        grey_once: list[np.ndarray | None] = [None]
         for r in regions:
             if r.status != "translated":
                 continue
@@ -6864,7 +6872,8 @@ class Pipeline:
             bubbles.append(CachedBubble(box=unit.normalize(r.bbox), text=r.translated_text, poly=poly, flags=list(r.flags),
                                         note=r.reader_note, angle=r.angle, reused=r.reused,
                                         large=locate_large.checked(r.translated_text, r.large), joined=r.joined,
-                                        sfx=r.tag == "sfx", kept=r.kept, hand=r.hand))
+                                        sfx=r.tag == "sfx", kept=r.kept, hand=r.hand,
+                                        layers=self._mask_record(rgb, unit, r, grey_once)))
         page = CachedPage(fingerprint=unit.fingerprint, aspect=unit.aspect, bubbles=bubbles, seq=-1,
                           incomplete=any(r.status == "untranslated" for r in regions))
         page = self.cache.add(page)
@@ -6873,6 +6882,27 @@ class Pipeline:
         if work is not None:
             work.stored.append((unit.fingerprint, unit.aspect))  # (a page unit read anew and stored: `PageWork`)
         self._save_store("cache", self.cache)
+
+    def _mask_record(self, rgb: np.ndarray | None, unit: fp.PageUnit, region: TextRegion,
+                     grey_once: list[np.ndarray | None]) -> dict[str, Any] | None:
+        """The lettering mask and lock of *region* on the frame *rgb* (`render.layerdraw.mask_record`: what a
+        translation file made later holds of it, `taslation.layers`), *grey_once* holding the page's grey once made;
+        None without a frame, or where it cannot be made (the line is stored without it)."""
+        if rgb is None:
+            return None
+        h, w = rgb.shape[:2]
+        x0, y0, x1, y1 = unit.box
+        box = (max(0, x0), max(0, y0), min(w, x1), min(h, y1))
+        if box[2] - box[0] < 2 or box[3] - box[1] < 2:
+            return None
+        try:
+            if grey_once[0] is None:
+                grey_once[0] = layerdraw.grey(rgb[box[1]:box[3], box[0]:box[2]])
+            return layerdraw.mask_record(rgb, region, box, is_dark(region), self.settings.dark_threshold,
+                                         grey_once[0])
+        except Exception:  # (a line is stored all the same: the file made from it lacks the mask)
+            logging.getLogger(__name__).exception("the lettering mask of a region could not be recorded")
+            return None
 
     def _apply_cached(self, unit: fp.PageUnit, page: CachedPage, live: list[TextRegion],
                       rgb: np.ndarray, areas: Sequence[BookArea] = ()) -> list[TextRegion]:

@@ -52,9 +52,9 @@ import time
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Iterable, Sequence
+from typing import Any, Callable, Iterable, Sequence
 
-from . import backup
+from . import backup, layers as line_layers
 from .annotations import (
     ERASE_GROWS, ERASE_ONLY, LETTER_SPACINGS, LETTERING_KINDS, MAX_CHARACTERS, MAX_NOT_NAMES, MAX_TERMS, PAGE_HEIGHTS,
     STYLE_SIZES, CharacterSheet, Glossary, GlossaryEntry, HONORIFIC_POLICIES, LetteringStyle, RegionNote, RegionStyle,
@@ -541,6 +541,20 @@ def _neutral_of(region: Region, fonts: Fonts) -> dict[str, Any]:
         out["erase"] = _erase_out(style, region.box)
     elif bubble is not None and bubble.kept:
         out["erase"] = {"method": "none"}
+    record = bubble.layers if bubble is not None else None
+    if record:
+        if record.get("mask"):
+            mask: dict[str, Any] = {"shapes": [[list(p) for p in shape] for shape in record["mask"]]}
+            if record.get("lock"):
+                mask["lock"] = dict(record["lock"])
+            out.setdefault("erase", {})["mask"] = mask
+        made = line_layers.made_for(bubble.text, note.style if note is not None else None)  # type: ignore[union-attr]
+        own_erase = out.get("erase", {}).get("method") not in ("fill", "none")
+        drawn = [{"role": i["role"], "box": list(i["box"]), "svg": i["svg"]} for i in record.get("svg", [])
+                 if i.get("for") in (None, made) and (i["role"] != "erase" or own_erase)]
+        # (left out: a layer drawn for another text or formatting, an erase where the person chose a plain fill)
+        if drawn:
+            out["layers"] = drawn
     role = _role_of(region, fonts)
     fonts.use(role)
     lettering: dict[str, Any] = {"font": role}
@@ -637,12 +651,32 @@ def _region_of(content: dict[str, Any], fonts: Fonts) -> Region:
                               note=content.get("note", ""), angle=angle,
                               edited=content.get("by") in ("person", "machine-edited"), large=large,
                               sfx=kind == "sfx", kept="display" if erase_none else "",
-                              hand=role == "hand" and kind != "handwriting")
+                              hand=role == "hand" and kind != "handwriting",
+                              layers=_layers_in(content, line_layers.made_for(text, style)))
     return Region(box=box, bubble=bubble, note=None if note.is_empty else note,
                   added=box if content.get("placed") else None)
 
 
-# what a line's JSON has when a key is missing (`CachedBubble.to_json` writes only what is set)
+def _layers_in(content: dict[str, Any], made: str) -> dict[str, Any] | None:
+    """A line's layers (`taslation.layers`) from a region's fields (`_canon_region`'s shape): its ``erase.mask``
+    (outlines and lock) and its ``layers`` with their SVG read (`read_bytes`), a lettering layer marked as drawn for
+    the line's text and formatting as the file gives them (*made*, `layers.made_for`), so that an edit of either
+    leaves it out of a file made later."""
+    record: dict[str, Any] = {}
+    mask = content.get("erase", {}).get("mask")
+    if mask:
+        record["mask"] = mask["shapes"]
+        if mask.get("lock"):
+            record["lock"] = mask["lock"]
+    if content.get("layers"):
+        record["svg"] = [{"role": i["role"], "box": i["box"], "svg": i["svg"],
+                          **({"for": made} if i["role"] == "lettering" else {})}
+                         for i in content["layers"] if "svg" in i]
+    return line_layers.checked(record) if record else None
+
+
+# what a line's JSON has when a key is missing (`CachedBubble.to_json` writes only what is set); never its layers,
+# which travel in the format's own fields (``erase.mask``, ``layers``) and never in ``x-taslation``
 _BUBBLE_DEFAULTS: dict[str, Any] = {"text": "", "poly": [], "flags": [], "note": "", "angle": 0, "reused": False,
                                     "edited": False, "large": None, "joined": False, "sfx": False, "kept": "",
                                     "hand": False}
@@ -766,6 +800,11 @@ def region_in(content: dict[str, Any], x: Any, fonts: Fonts, fonts_left_out: lis
         exact = _apply(guess, x, fonts_left_out)
     except (ValueError, TypeError, KeyError, AttributeError, IndexError, OverflowError, RecursionError):
         return guess
+    if exact.bubble is not None and exact.bubble.layers:  # (its lettering layer drawn for the line as put back)
+        made = line_layers.made_for(exact.bubble.text, exact.note.style if exact.note is not None else None)
+        exact.bubble.layers = line_layers.checked(
+            {**exact.bubble.layers, "svg": [{**i, "for": made} if i["role"] == "lettering" else i
+                                            for i in exact.bubble.layers.get("svg", [])]})
     probe = Fonts(fonts.roles)
     if _neutral_of(exact, probe) != content:
         return guess
@@ -1119,9 +1158,11 @@ def sniff(path: Path | str) -> str:
     return ""
 
 
-def _entries(data: bytes) -> dict[str, bytes]:
+def _entries(data: bytes) -> tuple[dict[str, bytes], Callable[[Iterable[str]], dict[str, bytes]]]:
     """The entries of the archive *data* this version reads (`mimetype`, ``manifest.json``, ``dictionary.json``,
-    ``pages/NNNN.json``), each checked as the module's docstring says; the others are never opened."""
+    ``pages/NNNN.json``), each checked as the module's docstring says, and a reader of further entries by name (the
+    SVG layers a page names, `read_bytes`) checked alike and within the same budget of unpacked bytes (a name that is
+    no entry is not given); the others are never opened."""
     mime = MIMETYPE.encode("ascii")
     if not (data.startswith(b"PK\x03\x04") and data[8:10] == b"\x00\x00" and data[26:28] == b"\x08\x00"
             and data[30:38] == b"mimetype"):
@@ -1149,36 +1190,41 @@ def _entries(data: bytes) -> dict[str, bytes]:
     pages = sorted(i.filename for i in infos if _PAGE_ENTRY.fullmatch(i.filename))
     if len(pages) > MAX_PAGES:
         raise _too_large(f"more pages ({len(pages)}; at most {MAX_PAGES})")
-    wanted = {"mimetype", "manifest.json", "dictionary.json", *pages}
-    out: dict[str, bytes] = {}
-    budget = 0
-    for info in infos:
-        if info.filename not in wanted:
-            continue
-        if info.flag_bits & 0x1:
-            raise _damaged("an encrypted entry")
-        if info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
-            raise _damaged("an entry packed in a way the format does not use")
-        if info.file_size > MAX_ENTRY:
-            raise _too_large(f"an entry larger ({MAX_ENTRY >> 20} MiB at most)")
-        try:
-            with archive.open(info) as f:
-                raw = f.read(MAX_ENTRY + 1)
-        except (zipfile.BadZipFile, OSError, ValueError, EOFError, NotImplementedError, RuntimeError):
-            raise _damaged(f"the entry {info.filename} cannot be unpacked") from None
-        except MemoryError:
-            raise _too_large("more") from None
-        if len(raw) > MAX_ENTRY:
-            raise _too_large(f"an entry larger ({MAX_ENTRY >> 20} MiB at most)")
-        budget += len(raw)
-        if budget > MAX_INFLATED:
-            raise _too_large(f"more ({MAX_INFLATED >> 20} MiB unpacked at most)")
-        out[info.filename] = raw
+    budget = [0]
+
+    def read(wanted: Iterable[str]) -> dict[str, bytes]:
+        wanted = set(wanted)
+        out: dict[str, bytes] = {}
+        for info in infos:
+            if info.filename not in wanted:
+                continue
+            if info.flag_bits & 0x1:
+                raise _damaged("an encrypted entry")
+            if info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                raise _damaged("an entry packed in a way the format does not use")
+            if info.file_size > MAX_ENTRY:
+                raise _too_large(f"an entry larger ({MAX_ENTRY >> 20} MiB at most)")
+            try:
+                with archive.open(info) as f:
+                    raw = f.read(MAX_ENTRY + 1)
+            except (zipfile.BadZipFile, OSError, ValueError, EOFError, NotImplementedError, RuntimeError):
+                raise _damaged(f"the entry {info.filename} cannot be unpacked") from None
+            except MemoryError:
+                raise _too_large("more") from None
+            if len(raw) > MAX_ENTRY:
+                raise _too_large(f"an entry larger ({MAX_ENTRY >> 20} MiB at most)")
+            budget[0] += len(raw)
+            if budget[0] > MAX_INFLATED:
+                raise _too_large(f"more ({MAX_INFLATED >> 20} MiB unpacked at most)")
+            out[info.filename] = raw
+        return out
+
+    out = read({"mimetype", "manifest.json", "dictionary.json", *pages})
     if out.get("mimetype") != mime:
         raise PackError("not a mangamod file: its mimetype is another; nothing was imported")
     if "manifest.json" not in out:
         raise _damaged("no manifest")
-    return out
+    return out, read
 
 
 def _check_tree(value: Any, depth: int = 0) -> None:
@@ -1380,8 +1426,9 @@ def _canon_region(raw: Any, left_out: list[int]) -> tuple[str, int | None, dict[
         out["container"] = {"shape": shape}
     erase = _obj(region.get("erase"), "a region's erase")
     method = _str(erase.get("method"), "an erase method")
+    kept: dict[str, Any] = {}
     if method == "none" or method in OWN_ERASES:
-        kept: dict[str, Any] = {"method": method}
+        kept["method"] = method
         colour = _hex_colour(erase.get("color")) if method == "fill" else None
         if colour is not None:
             kept["color"] = colour
@@ -1389,9 +1436,31 @@ def _canon_region(raw: Any, left_out: list[int]) -> tuple[str, int | None, dict[
             grow = int(round(min(max(_num(erase["grow"], "an erase's growth"), -UNIT), UNIT)))
             if grow:
                 kept["grow"] = grow
-        out["erase"] = kept
     mask = _obj(erase.get("mask"), "an erase mask")
-    mask_points = [p for s in _lst(mask.get("shapes"), "an erase mask's shapes", 1000) for p in _points(s)]
+    shapes = [_points(s) for s in _lst(mask.get("shapes"), "an erase mask's shapes", line_layers.MAX_SHAPES)]
+    mask_points = [p for s in shapes for p in s]
+    shapes = [s for s in shapes if len(s) >= 3]
+    if shapes and len(mask_points) <= line_layers.MAX_MASK_POINTS:  # (a larger one only bounds the region)
+        kept["mask"] = {"shapes": shapes}
+        try:  # (TASlation's addition: the writer's registration; one of another shape is ignored)
+            if mask.get("lock") is not None:
+                kept["mask"]["lock"] = line_layers.lock_of(mask["lock"])
+        except (ValueError, TypeError, OverflowError):
+            pass
+    if kept:
+        out["erase"] = kept
+    refs = []
+    for item in _lst(region.get("layers"), "a region's layers", 2 * len(line_layers.ROLES)):
+        try:
+            src = item.get("src") if isinstance(item, dict) else None
+            if (item.get("role") not in line_layers.ROLES or not isinstance(src, str) or not src.endswith(".svg")
+                    or len(src) > 200 or _PATH_LIKE.search(src) or any(r["role"] == item["role"] for r in refs)):
+                raise ValueError("not a layer this version draws")
+            refs.append({"role": item["role"], "box": line_layers.box_of(item.get("box")), "src": src})
+        except (ValueError, TypeError, AttributeError, OverflowError):
+            left_out[1] += 1
+    if refs:
+        out["layers"] = refs
     out["style"] = _canon_style(region.get("style"))
     placement = _obj(region.get("placement"), "a region's placement")
     box = _box(placement["box"]) if placement.get("box") is not None else _bounds(shape) or _bounds(mask_points)
@@ -1601,6 +1670,13 @@ class Pack:
     pages_left_out: int = 0
     regions_left_out: int = 0
     fonts_left_out: int = 0
+    layers_left_out: int = 0  # SVG layers a page names that were not taken: no such entry, or refused by the profile
+
+    @property
+    def layers(self) -> int:
+        """The SVG layers taken, each checked against the profile (`svglayer.check`)."""
+        return sum(len((r.bubble.layers or {}).get("svg", [])) for p in self.pages for r in p.regions
+                   if r.bubble is not None)
 
     @property
     def kinds(self) -> list[str]:
@@ -1623,14 +1699,17 @@ class Pack:
         return sum(1 for p in self.pages for r in p.regions if r.bubble is not None)
 
 
-def read_bytes(data: bytes) -> Pack:
+def read_bytes(data: bytes, check_layers: bool = True) -> Pack:
     """The mangamod file *data*, read and checked whole (see the module's docstring); PackError (TooLarge,
-    NewerFormat) for one this version does not take, with a sentence that says why."""
+    NewerFormat) for one this version does not take, with a sentence that says why. The SVG layers its regions name
+    (``layers``) are read and each checked against the profile (`svglayer.check`): one that is no entry, or that the
+    profile refuses, is left out and counted (`Pack.layers_left_out`), the rest of the file taken; without
+    *check_layers* (a file this version has just written, `write_translation`) none is read."""
     if len(data) > MAX_FILE:
         raise TooLarge(f"the file is larger than a mangamod file TASlation reads ({MAX_FILE >> 20} MiB); nothing was "
                        f"imported")
-    entries = _entries(data)
-    left_out = [0]
+    entries, more = _entries(data)
+    left_out = [0, 0]
     raws: dict[str, Any] = {}
     for name, raw in entries.items():
         if name != "mimetype":
@@ -1641,19 +1720,62 @@ def read_bytes(data: bytes) -> Pack:
     pack = Pack(id=digest[:12], sha256=digest, manifest=manifest)
     if TRANSLATION in manifest.kinds:
         fonts = Fonts(manifest.fonts)
+        canons = []
         for ordinal, name in enumerate(sorted(n for n in raws if _PAGE_ENTRY.fullmatch(n)), 1):
             canon = _canon_page(raws[name], manifest.fingerprint_kind, left_out)
             if canon is None:
                 pack.pages_left_out += 1
                 continue
             pack.regions_left_out += canon["left_out"]
+            canons.append((ordinal, canon))
+        _read_layers([c for _o, c in canons], more if check_layers else None, left_out)
+        for ordinal, canon in canons:
             pack.pages.append(page_in(canon, ordinal, fonts, left_out))
     if DICTIONARY in manifest.kinds and "dictionary.json" in raws:
         canon_dict = _canon_dictionary(raws["dictionary.json"], left_out)
         series = manifest.work.get("series", "")
         pack.sheet = dictionary_in(canon_dict, manifest.fonts, series, manifest.language, left_out)
     pack.fonts_left_out = left_out[0]
+    pack.layers_left_out = left_out[1]
     return pack
+
+
+def _read_layers(canons: Sequence[dict[str, Any]], more: Callable[[Iterable[str]], dict[str, bytes]] | None,
+                 left_out: list[int]) -> None:
+    """The SVG layers the regions of the pages *canons* name read (*more*: `_entries`' reader) and each checked
+    against the profile (`svglayer.check`), in place: a region's ``layers`` then hold each layer's text (``svg``) in
+    place of its entry's name; one that is no entry, is not UTF-8 or that the profile refuses is left out and
+    counted in *left_out*[1], as is a layer of a region with no text (no line keeps it). *more* None: none is read
+    and every one left out uncounted (a file just written, read back to check it)."""
+    from . import svglayer
+
+    wanted = {i["src"] for c in canons for content, _x in c["regions"] for i in content.get("layers", ())}
+    got = more(sorted(wanted)) if more is not None and wanted else {}
+    seen: dict[str, str | None] = {}
+    for canon in canons:
+        for content, _x in canon["regions"]:
+            refs = content.pop("layers", [])
+            if more is None or not refs:
+                continue
+            taken = []
+            for ref in refs:
+                name = ref["src"]
+                if name not in seen:
+                    raw = got.get(name)
+                    try:
+                        if raw is None:
+                            raise ValueError("no such entry")
+                        svglayer.check(raw)
+                        seen[name] = raw.decode("utf-8")
+                    except (svglayer.Refused, ValueError, UnicodeDecodeError, MemoryError, RecursionError):
+                        seen[name] = None
+                text = seen[name]
+                if text is None or content.get("text") is None:
+                    left_out[1] += 1
+                    continue
+                taken.append({"role": ref["role"], "box": ref["box"], "svg": text})
+            if taken:
+                content["layers"] = taken
 
 
 def open_file(path: Path | str) -> Pack:
@@ -1689,9 +1811,9 @@ def _dumps(value: Any) -> bytes:
     return (_pretty(value) + "\n").encode("utf-8")
 
 
-def _archive(entries: Sequence[tuple[str, Any]], created: str) -> bytes:
-    """The archive of *entries* (name, JSON), after its mimetype; every entry dated *created* (YYYY-MM-DD), so that
-    the same content makes the same bytes."""
+def _archive(entries: Sequence[tuple[str, Any]], created: str, files: Sequence[tuple[str, bytes]] = ()) -> bytes:
+    """The archive of *entries* (name, JSON) and *files* (name, bytes as they are), after its mimetype; every entry
+    dated *created* (YYYY-MM-DD), so that the same content makes the same bytes."""
     try:
         stamp = time.strptime(created[:10], "%Y-%m-%d")
         date_time = (max(1980, stamp.tm_year), stamp.tm_mon, stamp.tm_mday, 0, 0, 0)
@@ -1703,11 +1825,11 @@ def _archive(entries: Sequence[tuple[str, Any]], created: str) -> bytes:
         info.compress_type = zipfile.ZIP_STORED
         info.external_attr = 0o644 << 16
         archive.writestr(info, MIMETYPE.encode("ascii"))
-        for name, value in entries:
+        for name, value in [(n, _dumps(v)) for n, v in entries] + list(files):
             info = zipfile.ZipInfo(name, date_time)
             info.compress_type = zipfile.ZIP_DEFLATED
             info.external_attr = 0o644 << 16
-            archive.writestr(info, _dumps(value))
+            archive.writestr(info, value)
     return buffer.getvalue()
 
 
@@ -1777,14 +1899,45 @@ def manifest_json(kind: str, *, created: str, work: dict[str, str], language: st
     return out
 
 
-def write_translation(manifest: dict[str, Any], pages: Sequence[dict[str, Any]]) -> bytes:
+def write_translation(manifest: dict[str, Any], pages: Sequence[dict[str, Any]],
+                      layers_left_out: list[int] | None = None) -> bytes:
     """The bytes of a translations' file: *manifest* (`manifest_json`) and the pages' entries (`page_out`), checked
-    by reading them back (`read_bytes`) before they are given."""
+    by reading them back (`read_bytes`) before they are given. A region's SVG layers (its ``layers``, each with its
+    text) become entries of their own, ``layers/NNNN/<region id>-<role>.svg`` beside the page's ``pages/NNNN.json``,
+    the region naming each by ``src``; past `MAX_ENTRIES` entries, or `MAX_INFLATED` bytes in all, the rest are left
+    out (counted in *layers_left_out*[0])."""
     if len(pages) > MAX_PAGES:
         raise TooLarge(f"the book has more pages than a mangamod file holds ({MAX_PAGES} at most); nothing was "
                        f"exported")
-    data = _archive([("manifest.json", manifest),
-                     *((f"pages/{i:04d}.json", page) for i, page in enumerate(pages, 1))], manifest["created"])
+    files: list[tuple[str, bytes]] = []
+    room = MAX_ENTRIES - 2 - len(pages)  # (the mimetype, the manifest, the pages)
+    size = len(_dumps(manifest)) + sum(len(_dumps(p)) for p in pages)
+    written = []
+    for i, page in enumerate(pages, 1):
+        regions = []
+        for region in page.get("regions", []):
+            drawn = region.get("layers")
+            if drawn:
+                region = dict(region)
+                refs = []
+                for item in drawn:
+                    raw = item["svg"].encode("utf-8")
+                    if len(files) >= room or size + len(raw) > MAX_INFLATED - MAX_ENTRY:
+                        if layers_left_out is not None:
+                            layers_left_out[0] += 1
+                        continue
+                    name = f"layers/{i:04d}/{region['id']}-{item['role']}.svg"
+                    files.append((name, raw))
+                    size += len(raw)
+                    refs.append({"role": item["role"], "box": item["box"], "src": name})
+                if refs:
+                    region["layers"] = refs
+                else:
+                    region.pop("layers")
+            regions.append(region)
+        written.append({**page, "regions": regions})
+    entries = [("manifest.json", manifest), *((f"pages/{i:04d}.json", page) for i, page in enumerate(written, 1))]
+    data = _archive(entries, manifest["created"], files)
     _check_written(data)
     return data
 
@@ -1798,7 +1951,7 @@ def write_dictionary(manifest: dict[str, Any], dictionary: dict[str, Any]) -> by
 
 def _check_written(data: bytes) -> None:
     try:
-        read_bytes(data)
+        read_bytes(data, check_layers=False)  # (its layers were checked when they were drawn)
     except TooLarge as e:
         raise TooLarge(str(e).replace("the file holds", "the book holds").replace("nothing was imported",
                                                                                  "nothing was exported")) from None

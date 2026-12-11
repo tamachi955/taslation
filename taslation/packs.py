@@ -112,7 +112,9 @@ def exportable(stores: Any, book: str) -> list[Exportable]:
 class Exported:
     """What an export wrote: the file, its *kind* and *id* (`mangamod.Pack.id`), its pages, regions and lines (a
     dictionary: its people and terms), the regions left out (a box the file cannot hold), whether the person's facts
-    could not be read here (*marks_left_out*: the file has the lines alone), and the font families it names."""
+    could not be read here (*marks_left_out*: the file has the lines alone), the font families it names, the lines
+    with their lettering mask (*masks*), the SVG layers written (*layers*) and those left out past the file's caps
+    (*layers_left_out*)."""
 
     path: Path
     kind: str
@@ -126,6 +128,9 @@ class Exported:
     cast: int = 0
     terms: int = 0
     fonts: list[str] = field(default_factory=list)
+    masks: int = 0
+    layers: int = 0
+    layers_left_out: int = 0
 
 
 def _today() -> str:
@@ -294,8 +299,12 @@ def export_translations(stores: Any, book: str, language: str, path: Path | str,
         translators=[n for n in (" ".join(str(t).split()) for t in translators) if n],
         engine=mangamod.engine_name(cache.model), notice=mangamod.license_notice(cache.model), fonts=roles,
         required=required, counts={"pages": done.pages, "regions": done.regions}, x=x)
-    data = mangamod.write_translation(manifest, entries)
-    done.id = mangamod.read_bytes(data).id
+    left = [0]
+    data = mangamod.write_translation(manifest, entries, left)
+    done.id = mangamod.read_bytes(data, check_layers=False).id
+    done.masks = sum(1 for e in entries for r in e["regions"] if "mask" in r.get("erase", {}))
+    done.layers_left_out = left[0]
+    done.layers = sum(len(r.get("layers", [])) for e in entries for r in e["regions"]) - left[0]
     done.fonts = [f.family for f in required]
     done.path = _write(path, data)
     return done
@@ -334,7 +343,8 @@ class Summary:
     """What a file holds, for the person to see before anything is imported: its id, kinds and version, what the
     manifest says of the book (*book*: the name its series and volume make, else its title) and of the translation,
     the counts, and the font families its lettering asks for (*fonts*), those not installed on this computer among
-    them (*fonts_missing*), and what reading it left out."""
+    them (*fonts_missing*), and what reading it left out; its SVG layers taken (*layers*, each checked against the
+    profile) and left out (*layers_left_out*: no such entry, or refused by the profile)."""
 
     id: str
     kinds: list[str]
@@ -360,6 +370,8 @@ class Summary:
     pages_left_out: int
     regions_left_out: int
     fonts_left_out: int
+    layers: int = 0
+    layers_left_out: int = 0
 
 
 def missing_fonts(families: Iterable[str], fonts_dir: Path | None = None) -> list[str]:
@@ -388,7 +400,7 @@ def summary(pack: Pack, fonts_dir: Path | None = None, check_fonts: bool = True)
                    terms=len(sheet.entries) if sheet is not None else 0, fonts=families,
                    fonts_missing=missing_fonts(families, fonts_dir) if check_fonts and families else [],
                    pages_left_out=pack.pages_left_out, regions_left_out=pack.regions_left_out,
-                   fonts_left_out=pack.fonts_left_out)
+                   fonts_left_out=pack.fonts_left_out, layers=pack.layers, layers_left_out=pack.layers_left_out)
 
 
 def open_pack(path: Path | str) -> Pack:
