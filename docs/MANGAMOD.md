@@ -152,7 +152,7 @@ lists are cut to their most. `v` is the version of this object (1).
 | `shadow` | `dx`, `dy` (em right and down, -1-1; 0.06), `blur` (em, 0-0.5), `colour`, `opacity` (0-1; 0.5) |
 | `extrude` | `depth` (em, 0-1; 0.12), `angle` (the way it goes back, -180-180; -45), `colour`, `opacity` |
 | `glow` | `size` (em, 0-0.5; 0.08), `blur` (em, 0-0.5; 0.08), `colour` (white), `opacity` (0-1; 0.9) |
-| `letters` | up to 256 letters moved alone: `index` (from 0), `dx`, `dy` (em, -2-2), `rotate` (-180-180), `sx`, `sy` (0.2-5; 1) |
+| `letters` | up to 256 letters moved alone: `index` (from 0, as the renderer numbers the letters it draws: spaces not counted; across, line by line as the text breaks, each line as it is drawn, a character with the marks that combine with it one letter, a hyphen the layout adds at a line's end a letter of its own; stacked, cell by cell in reading order), `dx`, `dy` (em, -2-2), `rotate` (-180-180), `sx`, `sy` (0.2-5; 1) |
 | `jitter` | each letter moved, turned and sized at random: `shift` (em, 0-0.5), `rotate` (degrees, 0-45), `scale` (a share, 0-0.5) |
 | `baseline`, `baseline_length` | a wave of the baseline: its height (em, -1-1; 0) and length (em, 0.5-20; 4) |
 | `ramp` | the last letter's size over the first's (0.25-4; 1) |

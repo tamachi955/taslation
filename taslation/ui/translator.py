@@ -1260,9 +1260,9 @@ class TranslatorMixin:
     def _line_origin(self, region: Any, result: Any) -> str:
         """The region editor's line on where *region*'s line came from (`pack_dialogs.origin_line`: a line of an
         imported file, as imported or changed here since): its line in the book's cache found as an edit of it is
-        stored (`pack_dialogs.cached_line`), and only while the region shows that very line; "" for none, for a line
-        of the program's own, and wherever it cannot be read."""
-        from .dialogs.pack_dialogs import cached_line, origin_line
+        stored (`Pipeline.cached_line`), and only while the region shows that very line; "" for none, for a line of
+        the program's own, and wherever it cannot be read."""
+        from .dialogs.pack_dialogs import origin_line
 
         pipeline = self.pipeline
         cache = getattr(pipeline, "cache", None)
@@ -1270,9 +1270,7 @@ class TranslatorMixin:
         if cache is None or not 0 <= getattr(region, "unit", -1) < len(units):
             return ""
         try:
-            unit, s = units[region.unit], pipeline.settings
-            line = cached_line(cache, unit.fingerprint, unit.aspect, unit.normalize(region.bbox),
-                               s.fingerprint_max_distance, s.match_min_iou)
+            line = pipeline.cached_line(result, region)
             if line is None or line.text.strip() != (region.translated_text or "").strip():
                 return ""
             return origin_line(line, list(getattr(cache, "imports", []) or []))

@@ -497,15 +497,16 @@ class TranslationPlan:
                                                        "facts_kept")}
 
 
-def _intact(bubble: CachedBubble) -> bool:
-    """Whether *bubble*, a line an import wrote, is as it wrote it (`cache.seal_of`)."""
+def intact(bubble: CachedBubble) -> bool:
+    """Whether *bubble*, a line an import wrote, is as it wrote it (`cache.seal_of`): False for a line with no seal
+    and for one changed since."""
     return bool(bubble.seal) and bubble.seal == seal_of(bubble)
 
 
 def _own(bubble: CachedBubble) -> bool:
     """Whether *bubble* is a line a person wrote here: marked edited, and not a line an import brought that nothing
     changed since."""
-    return bubble.edited and not (bubble.origin.startswith(ORIGIN) and _intact(bubble))
+    return bubble.edited and not (bubble.origin.startswith(ORIGIN) and intact(bubble))
 
 
 def _line(bubble: CachedBubble, origin: str) -> CachedBubble:
@@ -567,7 +568,7 @@ def _merge_lines(here: CachedPage, page: Page, origin: str, plan: TranslationPla
             continue
         taken.add(best)
         there = here.bubbles[best]
-        if (there.origin == origin and _intact(there)) or line_json(there) == line_json(line):
+        if (there.origin == origin and intact(there)) or line_json(there) == line_json(line):
             plan.lines_same += 1
         elif _own(there):
             plan.lines_kept += 1
@@ -906,7 +907,7 @@ def _unlinked(bubble: CachedBubble, origin: str) -> bool:
     link = bubble
     while link.was is not None:
         under = link.was
-        if under.origin == origin and _intact(under):
+        if under.origin == origin and intact(under):
             link.was = under.was
             changed = True
             continue
@@ -931,7 +932,7 @@ def take_back(stores: Any, book: str, language: str, import_id: str) -> TakenBac
         kept: list[CachedBubble] = []
         changed = removed = False
         for bubble in page.bubbles:
-            if bubble.origin == origin and _intact(bubble):
+            if bubble.origin == origin and intact(bubble):
                 changed = True
                 if bubble.was is not None:
                     kept.append(bubble.was)
@@ -1103,6 +1104,6 @@ def apply_dictionary(stores: Any, pack: Pack, series: str | None = None, languag
 __all__ = [
     "ASPECT_TOLERANCE", "DictionaryResult", "Exportable", "Exported", "ImportRecord", "MATCH_WITHIN", "Summary",
     "TakenBack", "TranslationPlan", "apply_dictionary", "apply_translations", "book_pages", "export_dictionary",
-    "export_translations", "exportable", "imports_of", "missing_fonts", "open_pack", "plan_dictionary",
+    "export_translations", "exportable", "imports_of", "intact", "missing_fonts", "open_pack", "plan_dictionary",
     "plan_translations", "summary", "take_back",
 ]

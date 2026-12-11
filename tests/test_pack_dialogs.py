@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import gc
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -15,6 +16,7 @@ from taslation.annotations import AnnotationStore, CharacterSheet, GlossaryStore
 from taslation.cache import CacheStore, CachedBubble, CachedPage, seal_of
 from taslation.i18n import CATALOGS, FEATURE_LANGUAGES, set_language
 from taslation.locales.features import store_protection, translation_files
+from taslation.pipeline import Pipeline
 from taslation.rename import Stores
 from taslation.translate.models import PLAMO
 from taslation.ui.dialogs import pack_dialogs as pd
@@ -214,16 +216,33 @@ def _imported(tmp_path: Path):
     return here.cache.open(BOOK, PLAMO.id, "English"), record
 
 
+class _Pipe(SimpleNamespace):
+    """A pipeline stood in for by its cache and settings, with its own `cached_line`."""
+
+    cached_line = Pipeline.cached_line
+
+
+def _pipe(cache) -> _Pipe:
+    return _Pipe(cache=cache, settings=SimpleNamespace(fingerprint_max_distance=6, match_min_iou=0.5))
+
+
+def _shown(fingerprint: str, box) -> tuple[SimpleNamespace, SimpleNamespace]:
+    """A page's result with one unit and a region on it whose box is *box* (normalised)."""
+    unit = SimpleNamespace(fingerprint=fingerprint, aspect=0.71, normalize=lambda _bbox: tuple(box))
+    return SimpleNamespace(units=[unit]), SimpleNamespace(unit=0, bbox=(1, 2, 3, 4))
+
+
 def test_a_line_of_an_imported_file_says_where_it_came_from_until_it_is_changed(tmp_path):
     cache, record = _imported(tmp_path)
-    line = pd.cached_line(cache, FP_A, 0.71, BOX_1, 6, 0.5)
-    assert line is not None and line.text == "Good morning."
+    line = _pipe(cache).cached_line(*_shown(FP_A, BOX_1))
+    assert line is not None and line.text == "Good morning." and packs.intact(line)
     said = f"From an imported file: {TRANSLATOR}, {record.date}"
     assert pd.origin_line(line, cache.imports) == said == pd.origin_line(line, [record])  # (the header's or listed)
-    assert pd.cached_line(cache, FP_A, 0.71, (0.7, 0.7, 0.9, 0.9), 6, 0.5) is None  # (no line there)
-    assert pd.cached_line(cache, "f" * 80, 0.71, BOX_1, 6, 0.5) is None  # (no such page)
+    assert _pipe(cache).cached_line(*_shown(FP_A, (0.7, 0.7, 0.9, 0.9))) is None  # (no line there)
+    assert _pipe(cache).cached_line(*_shown("f" * 80, BOX_1)) is None  # (no such page)
+    assert _pipe(None).cached_line(*_shown(FP_A, BOX_1)) is None  # (no cache)
     line.text = "Morning!"  # changed here: said so, without the names
-    assert pd.origin_line(line, cache.imports) == "From an imported file, changed here"
+    assert not packs.intact(line) and pd.origin_line(line, cache.imports) == "From an imported file, changed here"
     assert pd.origin_line(CachedBubble(box=BOX_1, text="Hm."), cache.imports) == ""  # (the program's own)
     assert pd.origin_line(CachedBubble(box=BOX_1, text="Hm.", origin="backup"), cache.imports) == ""
 
@@ -255,16 +274,12 @@ def test_where_a_line_came_from_names_what_its_import_names():
 
 
 def test_the_editor_is_told_where_the_line_of_its_region_came_from(tmp_path):
-    from types import SimpleNamespace
-
     from taslation.ui import translator
 
     cache, record = _imported(tmp_path)
-    unit = SimpleNamespace(fingerprint=FP_A, aspect=0.71, normalize=lambda box: BOX_1)
-    app = SimpleNamespace(pipeline=SimpleNamespace(cache=cache, settings=SimpleNamespace(fingerprint_max_distance=6,
-                                                                                         match_min_iou=0.5)))
-    region = SimpleNamespace(unit=0, bbox=(1, 2, 3, 4), translated_text="Good morning.")
-    result = SimpleNamespace(units=[unit])
+    app = SimpleNamespace(pipeline=_pipe(cache))
+    result, region = _shown(FP_A, BOX_1)
+    region.translated_text = "Good morning."
     origin = translator.TranslatorMixin._line_origin
     assert origin(app, region, result) == f"From an imported file: {TRANSLATOR}, {record.date}"
     region.translated_text = "Good evening."  # (the region shows another line than the cache's: nothing said)

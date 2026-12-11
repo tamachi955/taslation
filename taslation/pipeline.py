@@ -4548,17 +4548,27 @@ class Pipeline:
         self.rerender(result)
         return True
 
-    def corrected(self, result: PageResult, region: TextRegion) -> bool:
-        """Whether *region*'s translation on its cached page is the person's own (`CachedBubble.edited`), found as
-        `set_translation` finds the bubble; False without a cache or a bubble there."""
-        if self.cache is None or region.unit >= len(result.units):
-            return False
+    def cached_line(self, result: PageResult, region: TextRegion) -> CachedBubble | None:
+        """*region*'s line on its cached page, found as `set_translation` finds the one it stores: on the cached page
+        of its unit (`fingerprint_max_distance`), the line whose box overlaps the region's most, `match_min_iou` at
+        least; None without a cache, a cached page or a line there. Read only."""
+        if self.cache is None or not 0 <= region.unit < len(result.units):
+            return None
         unit = result.units[region.unit]
-        page = self._page_for(unit)
+        hit = self.cache.lookup(unit.fingerprint, unit.aspect, self.settings.fingerprint_max_distance, None)
+        if hit is None:
+            return None
         nbox = unit.normalize(region.bbox)
-        best = max(page.bubbles, key=lambda b: box_iou(b.box, nbox), default=None)  # type: ignore[arg-type]
-        return bool(best is not None and box_iou(best.box, nbox) >= self.settings.match_min_iou  # type: ignore[arg-type]
-                    and best.edited)
+        best = max(hit[0].bubbles, key=lambda b: box_iou(b.box, nbox), default=None)  # type: ignore[arg-type]
+        if best is None or box_iou(best.box, nbox) < self.settings.match_min_iou:  # type: ignore[arg-type]
+            return None
+        return best
+
+    def corrected(self, result: PageResult, region: TextRegion) -> bool:
+        """Whether *region*'s translation on its cached page is the person's own (`CachedBubble.edited`; the line as
+        `cached_line` finds it); False without a cache or a line there."""
+        line = self.cached_line(result, region)
+        return bool(line is not None and line.edited)
 
     def set_large(self, result: PageResult, region: TextRegion, large: Any) -> bool:
         """Store *large* as the part of *region*'s translation to set larger (the region editor's Larger and One

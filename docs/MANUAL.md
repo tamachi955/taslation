@@ -402,6 +402,7 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
 * **Editing a region**: a double click on its box opens the region editor beside it (a click selects the box). The formatting fields are folded into the "Formatting" button when the region has no formatting of its own. You can change the **speaker** (chosen from the series sheet's names, or "A woman", "A man" or "Genderless" for someone the line does not name: "A woman" and "A man" go to the model as who says the line, "Genderless" does not; whether this changes a translation was not measured, and it can matter in languages whose words change with the speaker's sex), the **kind** (Speech,
   Thought, Shout, Narration, Sound effect, Handwritten, Erase only), whether the **sentence continues in the next bubble**, the **hint for the model** (a pun, who is addressed),
   and the translation. Enter starts a new line (the lettering keeps that line break too), and Ctrl+Enter saves.
+  A line that came from an imported file says so under the header: the translators the file names and the date it was imported, or "From an imported file, changed here" once you have changed it.
   The **subject** (I, We, You, He, She or They; "(not set)" by default) is for a line whose Japanese leaves out who does what it says and whose translation got the person wrong
   (a question put to someone translated as one about "she"): choose it and press "Ask again", and the model is asked for the line with that subject written before it in Japanese
   (私は, 私たちは, あなたは, 彼は, 彼女は or 彼らは). On the sample pages this put right each such line tried, where telling the model who speaks to whom changed nothing
@@ -455,6 +456,9 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
   "Fill" (Solid, Gradient, Screentone, Ruled lines, Hatching), "Arc" (the word bent through that many degrees; below 0 it sags) and "Wave" (the word waved up and down),
   "Jitter" (each letter moved, turned and sized a little at random, in %), and "Filter" (one of Dry brush, Rough edge, Speed lines, Shake, Cracks and Thick and thin, with its strength in % and its direction in degrees, 0 to the right).
   A rim's width, the shadow's offset and the wave's height are in hundredths of the letters' size.
+  At the end of Adjust..., "Letter:" moves one letter alone. ◀ and ▶ choose the letter (its number, the count and the letter are shown between them); the arrows move it, ↺ and ↻ turn it, − and + make it smaller or larger.
+  Hold Shift to take five steps at once. "Reset this letter" sets the chosen letter back; "Reset all letters" sets every letter back.
+  The letters are counted on the text in the translation's box, without spaces; if you change the text, a letter that is no longer there loses its adjustment, and the others keep theirs.
   Once adjusted, the list shows "Custom", and what was not adjusted stays as the preset had it. "Another variation" draws the same effects with other random marks (not with "None").
   A translation on a backing gets no effects.
   As with the rest of the formatting, a change shows in the lettering over the viewer a moment later; "Save" keeps it and "Cancel" drops it, and after a Save, "Edit > Undo" takes it back.

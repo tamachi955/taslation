@@ -219,7 +219,6 @@ def test_the_window_tells_the_editor_where_a_line_of_an_imported_file_came_from(
 
     from taslation import packs
     from taslation.cache import seal_of
-    from taslation.ui.dialogs.pack_dialogs import cached_line
 
     pipeline, result = cached
     made = []
@@ -241,9 +240,7 @@ def test_the_window_tells_the_editor_where_a_line_of_an_imported_file_came_from(
             return ""
 
     w, region = Opener(), result.translated[0]
-    unit, s = result.units[region.unit], pipeline.settings
-    line = cached_line(pipeline.cache, unit.fingerprint, unit.aspect, unit.normalize(region.bbox),
-                       s.fingerprint_max_distance, s.match_min_iou)
+    line = pipeline.cached_line(result, region)
     assert line is not None and line.text == region.translated_text
     line.origin = packs.ORIGIN + "0123456789ab"  # (as an import writes it: its id and its seal, the header's entry)
     line.seal = seal_of(line)

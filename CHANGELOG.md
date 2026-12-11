@@ -26,6 +26,12 @@ What changed for someone who uses TASlation, newest first. The version is under 
   presets, Adjust... for the rims, shadow, fill, arc and wave, jitter and a filter, and Another variation for other
   random marks. Each change shows on the page a moment later; Save keeps it, Edit → "Undo" takes it back, and Copy
   format and Paste format carry it to other regions.
+- In the region editor, Adjust... for drawn lettering moves, turns or sizes one letter alone: ◀ ▶ choose the letter,
+  the arrows move it, ↺ ↻ turn it, − + make it smaller or larger (five steps at once with Shift); Reset this letter
+  and Reset all letters set them back. When the text changes, a letter that is no longer there loses its own
+  adjustment.
+- The region editor says under its header when a line came from an imported file: the translators the file names
+  and the date of the import, or that it was changed here since.
 - A fixed text size and letter spacing follow the page's size: when the viewer shows the page larger or smaller, the
   lettering is larger or smaller with it. Before, it kept its size in pixels and came out smaller against a page
   shown larger. A size set before this version is taken as set at the page's height when the region's formatting is

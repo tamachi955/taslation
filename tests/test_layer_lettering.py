@@ -1,6 +1,7 @@
 """A region's lettering kept as the calls that draw it (`render.recorder`) on every path that letters a region -
-across, stacked, slanted, a part set larger, with effects, an overflowing fit cut at the region's mask -, and the
-lettering layer the export makes of them (`render.layerdraw.lettering_layer`) drawn where the page has the lettering."""
+across, stacked, slanted, a part set larger, with effects, letters moved alone, an overflowing fit cut at the region's
+mask -, and the lettering layer the export makes of them (`render.layerdraw.lettering_layer`) drawn where the page has
+the lettering."""
 
 from __future__ import annotations
 
@@ -75,6 +76,20 @@ def test_the_layer_is_the_lettering_the_page_shows(settings, name, style, text):
     shown, layer, item = _lettered(settings, style, text)
     assert "<image" not in item["svg"]
     assert _overlap(shown, layer) > 0.95, name
+
+
+@pytest.mark.parametrize("direction", ["", "stacked"])
+def test_letters_moved_alone_are_moved_in_the_layer(settings, direction):
+    """The region editor's Letter row (`Effects.letters`: one letter moved, turned and sized alone) is in the calls
+    kept, and the layer made of them draws the letters where the page has them."""
+    moved = {"v": 1, "letters": [{"index": 0, "dx": 0.4, "dy": -0.3, "rotate": 25, "sx": 1.5, "sy": 1.5},
+                                 {"index": 2, "dy": 0.5}]}
+    text = "WAIT" if direction else "Over the hill"
+    shown, layer, _item = _lettered(settings, RegionStyle.make(erase="fill", effects=moved, direction=direction),
+                                    text)
+    plain, _layer, _plain_item = _lettered(settings, RegionStyle.make(erase="fill", direction=direction), text)
+    assert _overlap(shown, layer) > 0.95
+    assert _overlap(shown, plain) < 0.9  # (the letters did move)
 
 
 def test_a_part_set_larger_is_kept_at_its_size(settings):
