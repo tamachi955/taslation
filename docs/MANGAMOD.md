@@ -2,7 +2,8 @@
 
 A mangamod file holds the translations of one book's pages in one language, or one series' dictionary, as plain
 JSON in a ZIP archive. It is not encrypted. It holds no page image, no font file and no text of the book in its
-original language. TASlation writes it with `taslation cache export` and reads it with `taslation cache import`; the
+original language. For each line it may hold the outline of the place the original lettering took on the page (shapes,
+no pixels: `erase.mask`), used to put the line in the right place. TASlation writes it with `taslation cache export` and reads it with `taslation cache import`; the
 code is `taslation/mangamod.py` (the format) and `taslation/packs.py` (TASlation's stores).
 
 ## The container
@@ -193,11 +194,11 @@ Colours are `black`, `white` or `#rrggbb`; none (`""`) is the lettering's own.
 TASlation writes a region's mask and lock for each line it read on a page with this version (made when the page's
 lines are stored); an `erase` layer where its own erase drew the hole again from a screentone (one period as a 16 x
 16 grey picture repeated on the tone's lattice; where the person's inpainting drew it again, with the lines it drew
-inside the hole as outlines over the tone, nothing outside the hole); and a `lettering` layer where the person formatted the lettering as
-drawn (effects, or the erase chosen), as outlines of cubic curves within a quarter pixel of the lettering on the
-writer's page, each shape in its colour, opacity or gradient, cut at the region's edge where the page cut it. A glow, a
-blurred shadow, the shake's ghosts and a fill of tone, lines or hatch go in as their plain shape (the export counts the
-lettering layers that hold one). The lettering layer is made when the file is exported, from the lettering as it was
+inside the hole as outlines over the tone, nothing outside the hole); and a `lettering` layer where the person
+formatted the lettering as drawn (effects, or the erase chosen), as outlines of cubic curves within a quarter pixel of
+the lettering on the writer's page, each shape in its colour, opacity or gradient, cut at the region's edge where the
+page cut it. A glow, a blurred shadow, the shake's ghosts and a fill of tone, lines or hatch go in as their plain shape
+(the export counts the lettering layers that hold one). The lettering layer is made when the file is exported, from the lettering as it was
 drawn on the page (no page is needed for it); a line whose font is no longer on the computer goes without it, and the
 export says how many did.
 

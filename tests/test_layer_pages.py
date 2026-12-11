@@ -96,11 +96,9 @@ def test_a_tone_redrawn_and_drawn_lettering_are_kept_with_the_line_and_written_t
     assert CacheStore(settings.cache_dir).open("Book", "m", "English").pages[0].bubbles[0].layers == line.layers
 
 
-@pytest.mark.parametrize("which", layers.MASK_CHOICES)
-def test_the_lines_a_file_holds_a_mask_for(settings, monkeypatch, tmp_path, which):
-    """`layers.MASK_LINES`: "every" line read with this version gets its mask, lock and erase layer in the file;
-    "styled" only a line formatted as drawn lettering or framed by hand. The cache keeps them for every line."""
-    monkeypatch.setattr(layers, "MASK_LINES", which)
+def test_every_line_holds_its_mask_in_a_file(settings, monkeypatch, tmp_path):
+    """Every line read with this version gets its mask, lock and erase layer in the file, styled or not, framed by hand
+    or found; the cache keeps them."""
     cache, _result = _written(settings, monkeypatch, RegionStyle.make(erase="inpaint", effects=EFFECTS))
     (framed_styled,) = cache.pages[0].bubbles
     record = {**framed_styled.layers, "svg": [{k: v for k, v in i.items() if k != "for"}
@@ -123,11 +121,10 @@ def test_the_lines_a_file_holds_a_mask_for(settings, monkeypatch, tmp_path, whic
     masked = {text for text, lay in got.items() if "mask" in lay}
     with_lock = {text for text, lay in got.items() if "lock" in lay}
     with_erase = {text for text, lay in got.items() if layers.layer(lay, "erase") is not None}
-    expected = {"Hello there", "plain", "styled", "framed"} - ({"plain"} if which == "styled" else set())
+    expected = {"Hello there", "plain", "styled", "framed"}
     assert masked == with_lock == with_erase == expected and done.masks == len(expected)
     kept = CacheStore(settings.cache_dir).open("Book", "m", "English").pages[0].bubbles
     assert all("mask" in b.layers and layers.layer(b.layers, "erase") for b in kept)  # (the cache: every line)
-    assert layers.for_file(None, False, False) is None
 
 
 def test_the_render_and_an_edit_make_no_lettering_layer(settings, monkeypatch, tmp_path):

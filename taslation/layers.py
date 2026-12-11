@@ -25,10 +25,6 @@ the cache (`cache.CachedBubble.layers`) as one small JSON object, checked here w
   what they were drawn for (``for``). The export makes the ``lettering`` layer from them
   (`render.layerdraw.lettering_layer`); lettering a page only keeps them.
 
-Which lines a translation file holds a mask for is `MASK_LINES` (`for_file`): every line read with this version, or
-only a line the person formatted as drawn lettering (`drawn_style`) or framed by hand - the reader's own detector finds
-the others again; the cache keeps one for every line either way.
-
 Nothing of the page's pixels is kept: an outline of the lettering's hole, two numbers of its registration, and layers
 that hold the program's own drawing (a tile of one screentone period is the program's redraw of the ground, not a
 piece of the page)."""
@@ -45,9 +41,6 @@ UNIT = 10_000  # the file's units: this many to the page's content box (position
 COORD_RANGE = (-10_000, 20_000)  # a position may lie this far outside the page (as `mangamod.COORD_RANGE`)
 ROLES = ("erase", "lettering")
 DRAWN = "drawn"
-MASK_LINES = "every"  # the lines a translation file holds a mask for (`for_file`): "every" line read with this version,
-# or "styled": only a line formatted as drawn lettering or framed by hand (the reader's own detector finds the others)
-MASK_CHOICES = ("every", "styled")
 MAX_SHAPES = 1000  # outlines of one mask (as the format's reader takes them)
 MAX_MASK_POINTS = 20_000  # points of one mask in all
 SCALE_RANGE = (0.9, 1.1)  # a lock's scale
@@ -211,15 +204,6 @@ def drawn_style(style: Any) -> bool:
     return bool(getattr(style, "effects", None)) or getattr(style, "erase", "") in ("fill", "inpaint")
 
 
-def for_file(record: dict[str, Any] | None, styled: bool, framed: bool) -> dict[str, Any] | None:
-    """A line's layers as a translation file is to hold them under `MASK_LINES`: as they are; or, "styled", for a line
-    neither formatted as drawn lettering (*styled*, `drawn_style`) nor framed by hand (*framed*), without its mask, its
-    lock and its erase layer (which the reader places by the mask, and draws only where that placement was trusted)."""
-    if MASK_LINES != "styled" or styled or framed or not record:
-        return record
-    return with_layer({k: v for k, v in record.items() if k not in ("mask", "lock")}, None, "erase")
-
-
 def layer(record: dict[str, Any] | None, role: str) -> dict[str, Any] | None:
     """The layer of *role* in a line's layers (None: none)."""
     for item in (record or {}).get("svg", []):
@@ -242,5 +226,5 @@ def with_layer(record: dict[str, Any] | None, item: dict[str, Any] | None, role:
     return out or None
 
 
-__all__ = ["DRAWN", "MASK_CHOICES", "MASK_LINES", "MAX_MASK_POINTS", "MAX_SHAPES", "ROLES", "checked", "drawn_of",
-           "drawn_style", "for_file", "layer", "lock_of", "made_for", "mask_of", "svg_of", "with_drawn", "with_layer"]
+__all__ = ["DRAWN", "MAX_MASK_POINTS", "MAX_SHAPES", "ROLES", "checked", "drawn_of", "drawn_style", "layer",
+           "lock_of", "made_for", "mask_of", "svg_of", "with_drawn", "with_layer"]
