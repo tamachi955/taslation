@@ -4273,9 +4273,7 @@ class Pipeline:
                 nb = unit.normalize(r.bbox)
                 note = page.note_at(nb, s.match_min_iou) if page.notes else None
                 if note is not None:
-                    r.speaker, r.tag, r.continues, r.remark = note.speaker, note.kind, note.continues, note.note
-                    r.subject = note.subject
-                    r.style = None if note.style.is_empty else note.style
+                    _take_note(r, note)
                 if page.order:
                     best = max(range(len(page.order)), key=lambda i: box_iou(page.order[i], nb))  # type: ignore[arg-type]
                     if box_iou(page.order[best], nb) >= s.match_min_iou:  # type: ignore[arg-type]
@@ -7031,7 +7029,11 @@ class Pipeline:
         own erase drew; the calls that drew the lettering of a region the person formatted as drawn, `layers.DRAWN`,
         from which the export makes its layer) kept with each region's cached line (`CachedBubble.layers`, found as
         `set_translation` finds it), the page saved where one changed; never on a line a file brought that is still as
-        it came (its own layers stand). Nothing is traced or fitted here."""
+        it came (its own layers stand). Nothing is traced or fitted here. Every lettering of a line formatted as drawn
+        records its calls (`_set_text`: references, nothing drawn twice), whatever brought the page - read afresh, from
+        the cache, an edit, a paste -, so the calls kept are those of the lettering as last drawn, also after a change
+        the line's text and formatting do not show (the series sheet's lettering, the sizes); where they are as kept
+        nothing is saved (about 0.7 ms a line on the processor)."""
         made = [r for r in result.regions if r.made_layers]
         if self.cache is None or not made:
             return
@@ -7074,7 +7076,9 @@ class Pipeline:
 
     def _apply_cached(self, unit: fp.PageUnit, page: CachedPage, live: list[TextRegion],
                       rgb: np.ndarray, areas: Sequence[BookArea] = ()) -> list[TextRegion]:
-        """Attach cached translations to live bubbles (or rebuild bubbles from cached geometry); a cached bubble
+        """Attach cached translations to live bubbles (or rebuild bubbles from cached geometry - a paragraph the reading
+        joined, a line a translation file placed by its mask -, each given the reader's facts and formatting at its box
+        as `_annotate` gives a detection them: `_note_at`, `_take_note`); a cached bubble
         mostly inside one of *areas* (ignored on every page: `_areas_of`) is not drawn, its translation kept. A live
         region's spare (`TextRegion.spare`, the classical region of its bubble: `_one_region_each`) is matched as a
         region of its own, as before the two were one: the one of them that matches is drawn, the other goes; where
@@ -7088,6 +7092,7 @@ class Pipeline:
         regions: list[TextRegion] = []
         scores = bubble_scores([[unit.normalize(r.bbox)] for r in live], [cb.box for cb in page.bubbles], s.match_min_iou)
         grey_once: list[np.ndarray | None] = [None]  # (the page's grey, made once for the lines with layers)
+        notes: list[Any] = []  # (the reader's annotations of the unit, looked up once for the lines rebuilt)
         shown = [cb for cb in page.bubbles if not (areas and any(a.holds(cb.box) for a in areas))]
         for cb in shown:
             if cb.joined:  # a paragraph the reading made of pieces (`_prose`): the pieces the live page has are its own
@@ -7126,6 +7131,10 @@ class Pipeline:
                 else:
                     mask = np.full((y1 - y0, x1 - x0), 255, np.uint8)
                 r = TextRegion(x0=x0, y0=y0, x1=x1, y1=y1, mask=mask, text_box=box, kind="cached", joined=cb.joined)
+                # (no detection's: the reader's facts and formatting at its box, as a detection is given them)
+                note = self._note_at(unit, r, notes)
+                if note is not None:
+                    _take_note(r, note)
             take_shape(r)  # (a model's region: it was read when it was translated)
             # (large lettering read in a bubble's paper: that bubble again, as the page read found it)
             shell = self._shell_of(rgb, r) if cb.hand else None
@@ -7166,6 +7175,19 @@ class Pipeline:
         self._colour_kept(rgb, regions, unit.box, status="translated")
         self._order_read(rgb, unit.box, regions)  # (the translations among themselves, as a fresh page's)
         return regions
+
+    def _note_at(self, unit: fp.PageUnit, region: TextRegion, notes: list[Any]) -> Any:
+        """(`_apply_cached`) The reader's note (`annotations.RegionNote`) at the box of *region* in *unit*, matched as
+        `_annotate` matches a detection's (`PageAnnotations.note_at`); None without one. *notes*: the unit's annotations
+        looked up once (empty before the first call: looked up and kept there)."""
+        if self.annotations is None:
+            return None
+        if not notes:
+            notes.append(self.annotations.lookup(unit.fingerprint, unit.aspect, self.settings.fingerprint_max_distance))
+        page = notes[0]
+        if page is None or not page.notes:
+            return None
+        return page.note_at(unit.normalize(region.bbox), self.settings.match_min_iou)
 
     def _erase_or_plate(self, out: np.ndarray, region: TextRegion, quick: bool = False,
                         style: RegionStyle | None = None) -> tuple[int, int, int]:
@@ -8973,6 +8995,15 @@ def _read_on(rgb: np.ndarray | None) -> Iterator[None]:
         yield
     finally:
         _READ_FRAME.rgb = saved
+
+
+def _take_note(region: TextRegion, note: Any) -> None:
+    """The reader's facts about a region and its formatting (*note*: `annotations.RegionNote`) put on *region*: who says
+    it, its kind, whether its sentence goes on, the remark, the subject it leaves out, the region editor's formatting
+    (None where it formats nothing)."""
+    region.speaker, region.tag, region.continues, region.remark = note.speaker, note.kind, note.continues, note.note
+    region.subject = note.subject
+    region.style = None if note.style.is_empty else note.style
 
 
 def _placeable(cb: CachedBubble) -> bool:

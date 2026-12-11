@@ -676,6 +676,9 @@ What is imported is saved protected as well.
   ("Reusing short lines") and notes do not go in.
 * For a line read with this version, the file holds the outlines of the place the original lettering took on the page and of the area erased round it (shapes, no pixels), used to put the line in the right place and to erase there.
   Where you formatted the lettering as drawn (Erase or Effects in the region editor), it holds the lettering as outlines; a glow, a blurred shadow, the shake's ghosts and a fill of tone, lines or hatch go in as their plain shape, and `taslation cache export` says how many lines hold one.
+  The outlines are taken from the lettering as TASlation last drew it on the page, so a line whose formatting or
+  translation changed on a page not shown since ("Paste format on every region of this kind...", a formatting set with an
+  earlier version) goes in without them; the export says how many, and showing their pages once puts them in.
   Where TASlation's own erase drew a screentone again, it holds one period of the tone, 16 x 16 dots of grey, and the lines the inpainting drew through the erased part as outlines.
 * "Import..." reads both kinds of file, and files an earlier version exported encrypted (`.stcache`). A mangamod file is checked whole first;
   then what it holds (the book or series, the language, the numbers of pages and lines, the translators, the notice of the translation model's licence, fonts this computer does not have) and what the import would do are shown,

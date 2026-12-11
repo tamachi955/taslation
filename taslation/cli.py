@@ -1251,6 +1251,10 @@ def _export_file(args: argparse.Namespace, settings: Settings, stores: Any) -> i
         if done.lettering_fonts_missing:
             print(f"note: {done.lettering_fonts_missing} line(s) without their lettering as outlines: a font it was "
                   f"drawn with is no longer on this computer", file=sys.stderr)
+        if done.lettering_not_kept:
+            print(f"note: {done.lettering_not_kept} line(s) with lettering effects or an erase you chose went into the "
+                  f"file without their lettering as outlines: show their pages once, then export again",
+                  file=sys.stderr)
     if done.fonts_left_out:
         print(f"note: {done.fonts_left_out} font name(s) left out (not a font's family name: a file or a path)",
               file=sys.stderr)

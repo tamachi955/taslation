@@ -51,6 +51,8 @@ FONTS_LEFT_OUT = ("{n} font name(s) in the file were left out: only a font's fam
                   "path. The automatic font is used there.")  # (the earlier export's import says it too)
 LAYERS_LEFT_OUT = ("{n} part(s) of the file's erasing or lettering could not be read and were left out; TASlation "
                    "erases and letters those lines itself.")  # (`packs.Summary.layers_left_out`; said only when any)
+LETTERING_NOT_KEPT = ("{n} line(s) with lettering effects or an erase you chose went into the file without their "
+                      "lettering as outlines: show their pages once, then export again.")  # (`packs.Exported`'s)
 
 
 # ------------------------------------------------------------------ what is said (no window)
@@ -175,12 +177,15 @@ def dictionary_lines(result: packs.DictionaryResult, file: str) -> list[str]:
 
 def exported_lines(done: packs.Exported, book: str, language: str, file: str) -> list[str]:
     """What an export of a book's translations wrote (`packs.export_translations`): the file, its pages and lines,
-    and what it left out (regions the file cannot hold, the book's page information when it cannot be read here,
+    and what it left out (regions the file cannot hold, the lettering as outlines of lines formatted as drawn whose
+    pages were not lettered since - `LETTERING_NOT_KEPT` -, the book's page information when it cannot be read here,
     font names that are a file or a path)."""
     said = [_("Exported the translations of {book} in {language} to {file}: {pages} page(s), {lines} line(s).").format(
         book=book, language=language, file=file, pages=done.pages, lines=done.lines)]
     if done.left_out:
         said.append(_("{n} region(s) that the file cannot hold were left out.").format(n=done.left_out))
+    if done.lettering_not_kept:
+        said.append(_(LETTERING_NOT_KEPT).format(n=done.lettering_not_kept))
     if done.fonts_left_out:
         said.append(_("{n} font name(s) were left out: only a font's family name goes into the file, never a file or a path.").format(
             n=done.fonts_left_out))

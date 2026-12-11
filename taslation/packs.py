@@ -117,9 +117,11 @@ class Exported:
     could not be read here (*marks_left_out*: the file has the lines alone), the font families it names, the lines
     with their lettering mask (*masks*), the SVG layers written (*layers*) and those left out past the file's caps
     (*layers_left_out*), the lettering layers written with a part of the look an outline cannot carry drawn as its
-    plain shape (*approximated*: a glow, a blurred shadow, the shake's ghosts, a fill of tone, lines or hatch), and
-    the lettering layers not made because a font they were drawn with is no longer on this computer
-    (*lettering_fonts_missing*)."""
+    plain shape (*approximated*: a glow, a blurred shadow, the shake's ghosts, a fill of tone, lines or hatch), the
+    lettering layers not made because a font they were drawn with is no longer on this computer
+    (*lettering_fonts_missing*), and the lines formatted as drawn lettering that went without one because no calls
+    were kept for their text and formatting as they are now (*lettering_not_kept*: their pages not lettered since,
+    `Pipeline._keep_layers`)."""
 
     path: Path
     kind: str
@@ -138,6 +140,7 @@ class Exported:
     layers_left_out: int = 0
     approximated: int = 0
     lettering_fonts_missing: int = 0
+    lettering_not_kept: int = 0
 
 
 class Stopped(Exception):
@@ -195,9 +198,11 @@ def _plain_sheet(sheet: Glossary, left_out: list[int]) -> Glossary:
     return kept
 
 
-def _attach(regions: list[Region], marks: PageAnnotations, left_out: list[int]) -> None:
+def _attach(regions: list[Region], marks: PageAnnotations, left_out: list[int],
+            styles: dict[int, Any] | None = None) -> None:
     """The person's regions drawn by hand and facts of the page *marks* on the page's *regions*: each on the region its
-    box overlaps most (`backup.MATCH_IOU` at least, once each), else a region of its own."""
+    box overlaps most (`backup.MATCH_IOU` at least, once each), else a region of its own. *styles* gets each region's
+    formatting as the person has it, by the region's id (its note's copy names a font by its family alone)."""
     for box in marks.add:
         best = max((r for r in regions if r.added is None), key=lambda r: box_iou(r.box, box), default=None)
         if best is not None and box_iou(best.box, box) >= backup.MATCH_IOU:
@@ -206,17 +211,21 @@ def _attach(regions: list[Region], marks: PageAnnotations, left_out: list[int]) 
             regions.append(Region(box=box, added=box))
     for note in marks.notes:
         best = max((r for r in regions if r.note is None), key=lambda r: box_iou(r.box, note.box), default=None)
-        if best is not None and box_iou(best.box, note.box) >= backup.MATCH_IOU:
-            best.note = _plain_note(note, left_out)
-        else:
-            regions.append(Region(box=note.box, note=_plain_note(note, left_out)))
+        if best is None or box_iou(best.box, note.box) < backup.MATCH_IOU:
+            best = Region(box=note.box)
+            regions.append(best)
+        best.note = _plain_note(note, left_out)
+        if styles is not None:
+            styles[id(best)] = note.style
 
 
-def book_pages(cache: BookCache, marks: BookAnnotations | None, fonts_left_out: list[int] | None = None) -> list[Page]:
+def book_pages(cache: BookCache, marks: BookAnnotations | None, fonts_left_out: list[int] | None = None,
+               styles: dict[int, Any] | None = None) -> list[Page]:
     """The pages of a book as a file holds them: every cached page in the order they were first seen, its lines and
     the person's facts about it (the annotations' page within `cache.INDEXED_WITHIN` bits, nearest first, each once),
     then the pages the person's facts alone know (a skipped page, a page marked before it was translated). A font
-    that is no plain family name is left out (`_plain_note`), counted in *fonts_left_out*."""
+    that is no plain family name is left out (`_plain_note`), counted in *fonts_left_out*; *styles* gets each
+    region's formatting as the person has it (`_attach`)."""
     left_out = fonts_left_out if fonts_left_out is not None else [0]
     facts = [p for p in (marks.pages if marks is not None else []) if not p.is_empty]
     used: set[int] = set()
@@ -231,7 +240,7 @@ def book_pages(cache: BookCache, marks: BookAnnotations | None, fonts_left_out: 
             _d, i = min(near)
             used.add(i)
             found = facts[i]
-            _attach(regions, found, left_out)
+            _attach(regions, found, left_out, styles)
             page.skip, page.ignore, page.order = found.skip, list(found.ignore), list(found.order)
             if found.fingerprint != cached.fingerprint:
                 page.marks_fingerprint = found.fingerprint
@@ -242,7 +251,7 @@ def book_pages(cache: BookCache, marks: BookAnnotations | None, fonts_left_out: 
         if i in used:
             continue
         regions = []
-        _attach(regions, found, left_out)
+        _attach(regions, found, left_out, styles)
         out.append(Page(found.fingerprint, found.aspect, regions, skip=found.skip, ignore=list(found.ignore),
                         order=list(found.order), cached=False, seq=len(out)))
     return out
@@ -263,24 +272,39 @@ def _sheet_of(stores: Any, book: str, language: str) -> tuple[str, Glossary | No
     return series, sheet
 
 
-def _lettering_layers(pages: Sequence[Page], done: Exported, stop: Callable[[], bool] | None = None) -> None:
+def _style_of(region: Region, styles: Mapping[int, Any] | None) -> Any:
+    """*region*'s formatting as the person has it (*styles*, by the region's id: `book_pages`), else its note's."""
+    if styles is not None and id(region) in styles:
+        return styles[id(region)]
+    return region.note.style if region.note is not None else None
+
+
+def _lettering_layers(pages: Sequence[Page], done: Exported, stop: Callable[[], bool] | None = None,
+                      styles: Mapping[int, Any] | None = None) -> None:
     """The lettering layer of each line whose lettering the person formatted as drawn, made from the calls kept with
     it (`layers.DRAWN`, `render.layerdraw.lettering_layer`) where they were drawn for the line's text and formatting
-    as they are now, put into the line as the file is to hold it (the cache itself is not changed). A line whose
-    calls name a font no longer on this computer is counted (*done*.lettering_fonts_missing) and goes without one.
-    *stop*: asked before each layer (`Stopped`)."""
+    as they are now (*styles*: `book_pages`'), put into the line as the file is to hold it (the cache itself is not
+    changed). A line whose calls name a font no longer on this computer is counted (*done*.lettering_fonts_missing)
+    and goes without one; so does a line formatted as drawn with no calls kept for its text and formatting as they
+    are now (*done*.lettering_not_kept: its page not lettered since the formatting was set or the text changed - set
+    in an earlier version, pasted on pages not shown -), but for a line a file brought whose own lettering layer
+    still fits. *stop*: asked before each layer (`Stopped`)."""
     from .render import layerdraw
 
     for page in pages:
         for region in page.regions:
             line = region.bubble
-            drawn = (line.layers or {}).get(line_layers.DRAWN) if line is not None else None
-            if not drawn:
+            if line is None:
+                continue
+            style = _style_of(region, styles)
+            drawn = (line.layers or {}).get(line_layers.DRAWN)
+            made_for = line_layers.made_for(line.text, style) if drawn or line_layers.drawn_style(style) else ""
+            if not drawn or drawn["for"] != made_for:
+                own = line_layers.layer(line.layers, "lettering")
+                if line.text and line_layers.drawn_style(style) and not (own and own.get("for") == made_for):
+                    done.lettering_not_kept += 1
                 continue
             _stop_here(stop)
-            style = region.note.style if region.note is not None else None
-            if drawn["for"] != line_layers.made_for(line.text, style):
-                continue
             try:
                 item, approx = layerdraw.lettering_layer(drawn)
             except FileNotFoundError:
@@ -295,6 +319,24 @@ def _lettering_layers(pages: Sequence[Page], done: Exported, stop: Callable[[], 
                 item["approx"] = approx
             region.bubble = copy.copy(line)
             region.bubble.layers = line_layers.with_layer(line.layers, item, "lettering")
+    for page in pages:  # (a font named by a path: the layers of the formatting as the file gives it, `_plain_note`)
+        for region in page.regions:
+            _plain_for(region, _style_of(region, styles))
+
+
+def _plain_for(region: Region, style: Any) -> None:
+    """*region*'s layers drawn for its line's text and the formatting *style* as the person has it marked as drawn for
+    the formatting its note in the file has (`mangamod.page_out` writes a layer drawn for the text and formatting as
+    the file gives them), where the two differ: a font the person named by a file or a path, which the file names by
+    its family alone (`_plain_note`)."""
+    line = region.bubble
+    plain = region.note.style if region.note is not None else None
+    if line is None or not line.layers or not line.layers.get("svg") or style == plain:
+        return
+    was, now = line_layers.made_for(line.text, style), line_layers.made_for(line.text, plain)
+    region.bubble = copy.copy(line)
+    region.bubble.layers = {**line.layers, "svg": [{**i, "for": now} if i.get("for") == was else i
+                                                   for i in line.layers["svg"]]}
 
 
 def export_translations(stores: Any, book: str, language: str, path: Path | str,
@@ -321,8 +363,9 @@ def export_translations(stores: Any, book: str, language: str, path: Path | str,
         except _LeftOut:
             done.marks_left_out = True
     fonts_left_out = [0]
-    pages = book_pages(cache, marks, fonts_left_out)
-    _lettering_layers(pages, done, stop)
+    styles: dict[int, Any] = {}
+    pages = book_pages(cache, marks, fonts_left_out, styles)
+    _lettering_layers(pages, done, stop, styles)
     fonts = Fonts(growing=True)
     entries = []
     for ordinal, page in enumerate(pages, 1):

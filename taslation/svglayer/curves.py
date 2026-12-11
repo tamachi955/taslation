@@ -76,7 +76,8 @@ def fit_cubic(d: np.ndarray, t1: np.ndarray, t2: np.ndarray, tol: float, depth: 
             q1, q2 = _bez1(b, u), _bez2(b, u)
             num = (q_ * q1).sum(axis=1)
             den = (q1 * q1).sum(axis=1) + (q_ * q2).sum(axis=1)
-            u = np.clip(u - np.where(np.abs(den) > 1e-12, num / den, 0.0), 0.0, 1.0)
+            step = np.divide(num, den, out=np.zeros_like(num), where=np.abs(den) > 1e-12)  # (no 0/0 warned of)
+            u = np.clip(u - step, 0.0, 1.0)
             b = _generate(d, u, t1, t2)
             err2 = ((_bez(b, u) - d) ** 2).sum(axis=1)
             worst = int(np.argmax(err2[1:-1])) + 1
