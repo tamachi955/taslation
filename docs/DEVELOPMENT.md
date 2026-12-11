@@ -151,6 +151,21 @@ erase of its master and the page's own texture round the mask; and the bytes of 
 repository like `--report` and `--sheets`: the caches, the contact sheets and the report hold crops and numbers of the
 sample pages. The tool's docstring lists the steps and every measure.
 
+`python tools/layer_bench_r2.py --work DIR --out OUT squares|measure|sheets|report` is its second round, on the same
+work folder: each failure of the vector layers stated as a cause and put to one measurement (the screentone, the page
+box off, lines and grey in outlines, flat grounds under JPEG, gradients), and better candidates, every one written as
+an SVG layer and drawn by the program's own profile (`taslation.svglayer`): the screentone as one lattice cell's tile
+in a pattern, refitted or rebuilt by the reader; a registration of each region against the reader's page, less the
+bias the writer finds by registering the region on its own page; paths fitted within a finer tolerance; the flat
+ground's colour from farther out. Every candidate, raster and vector alike, is measured placed by the page box alone
+and placed by the reader's registration. Planted regions are scored against the page as it was before the lettering
+was planted; since every master is made from the one page the raster is cut from, a print drawn at three sizes shows
+which layer follows the reader's resolution, and the edges of lettering and lines drawn at three and four times the
+page are measured for their width. VTracer (the `vtracer` package), a ready-made tracer, is measured as one more
+candidate when it is installed: an optional measuring aid of this tool only, not a dependency of the project; without
+it the tool says so and leaves its candidates out. `squares` takes about twenty minutes, `measure` about thirty more;
+OUT must lie outside the repository like DIR.
+
 ## Whether a frame shows a page of a book
 
 A browser window picked in the viewer chooser is read only once a frame under its tab is judged a page of a book

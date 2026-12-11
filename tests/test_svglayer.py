@@ -166,6 +166,17 @@ def test_a_jpeg_under_a_png_address_is_refused():
     assert "broken" in refused(svg('<image href="data:image/png;base64,@@@@" width="5" height="5"/>'))
 
 
+def test_a_picture_may_begin_left_of_and_above_the_origin_but_not_be_negative_in_size():
+    red = np.zeros((4, 4, 4), np.uint8)
+    red[..., 0], red[..., 3] = 255, 255
+    href = data_png(png(red))
+    img = draw(f'<image href="{href}" x="-50" y="-50" width="100" height="100" preserveAspectRatio="none"/>')
+    assert img[10, 10, 0] == 255 and img[10, 10, 3] == 255  # (the picture's lower right quarter covers 0-50)
+    assert img[80, 80, 3] == 0
+    assert "negative width" in refused(svg(f'<image href="{href}" width="-5" height="5"/>'))
+    assert "negative height" in refused(svg(f'<image href="{href}" width="5" height="-5"/>'))
+
+
 def test_a_pattern_with_a_vanishing_tile_is_refused():
     reason = refused(svg('<pattern id="p" width="1e-9" height="1e-9" patternUnits="userSpaceOnUse">'
                          '<rect width="1e-9" height="1e-9"/></pattern><rect width="50" height="50" fill="url(#p)"/>'))

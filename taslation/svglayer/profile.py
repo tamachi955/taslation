@@ -1074,7 +1074,7 @@ class _Builder:
             if attr not in geom or geom[attr].strip() == "auto":
                 return default
             v = length(geom[attr], attr).resolve(ref)
-            if v < 0:
+            if v < 0 and attr in ("width", "height"):  # (a picture may begin left of or above the origin)
                 raise Refused(f"a negative {attr} on <image>")
             return v
 
