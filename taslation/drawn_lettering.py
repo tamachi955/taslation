@@ -6,17 +6,31 @@ picture, Leave as drawn; the hole made wider or narrower, `widened`) and the let
 shadow and its offset, the fill, the arc and the wave, the jitter, one filter with its strength and direction, and
 another variation of the same settings (`another_variation`, the seed). Each adjustment changes what it names and
 nothing else of the settings, so a preset adjusted keeps the rest of its look; the numbers the editor's boxes show
-are whole numbers (hundredths of an em, degrees, percent). The words are the editor's, translated in
-`locales.features.drawn_lettering`; the tests are tests/test_drawn_lettering.py."""
+are whole numbers (hundredths of an em, degrees, percent).
+
+Adjust... also moves one letter alone (`Effects.letters`, `render.effects.Letter`): the letters of the line as the
+effects count them (`line_letters`), one of them moved, turned or sized by a step (`nudged`), set back
+(`letter_reset`, `letters_reset`), and the adjustments following the letters when the text or its direction changes
+(`letters_followed`: a letter that is no longer there loses its own, the others keep theirs at their new place).
+
+The words are the editor's, translated in `locales.features.drawn_lettering`; the tests are
+tests/test_drawn_lettering.py."""
 
 from __future__ import annotations
 
+import difflib
+import re
+import unicodedata
 from dataclasses import replace
-from typing import Any
+from typing import Any, Sequence
 
 from .annotations import ERASE_GROWS, ERASE_METHODS, RegionStyle, effects_code, effects_of
-from .render.effects import PRESETS, Effects, Filter, Jitter, Shadow, Stroke
+from .render.effects import MAX_LETTERS, PRESETS, Effects, Filter, Jitter, Letter, Shadow, Stroke
 from .render.effects.settings import FILTERS, PAINTS, RANGES
+from .render.fonts import NO_SPACE_SCRIPTS, script_of
+from .render.lettering import clusters, split_runs
+from .render.typeset import display_form
+from .render.vertical import stack_cells
 
 # the editor's words (`locales.features.drawn_lettering`; "Automatic" is the window's own): the erase, its list by
 # `RegionStyle.erase` code, Wider / Narrower and Erase again, and their tips (the erase's colour shares the erase's)
@@ -65,6 +79,17 @@ KNOB_TIPS = {"rims": "Up to three rims round the letters, outermost first: a col
              "bend": "Arc: bend the word through this many degrees (below 0: sagging). Wave: make it wave up and down.",
              "jitter": "Move, turn and size each letter a little at random.",
              "filter": "Marks on the letters: their kind, strength (%) and direction (degrees, 0: right)."}
+
+# one letter moved alone (`Effects.letters`): its row of Adjust..., the buttons' marks (no words: ◀ ▶ choose the letter,
+# the arrows move it, ↺ ↻ turn it, − + size it) and the two buttons that set letters back
+LETTER_LABEL = "Letter:"
+LETTER_TIP = ("One letter moved, turned or sized alone: ◀ ▶ choose it, the arrows move it, ↺ ↻ turn it, − + make it "
+              "smaller or larger; with Shift, five steps at once.")
+RESET_LETTER, RESET_LETTERS = "Reset this letter", "Reset all letters"
+NUDGE = 0.02  # em an arrow moves the chosen letter (right or down)
+TURN = 2.0  # degrees ↺ or ↻ turns it (counter-clockwise or clockwise)
+GROW = 0.05  # what + or - adds to its size (5 % of the letter as drawn)
+SHIFT_STEPS = 5  # steps one click with Shift makes
 
 
 def _clamp(value: Any, bounds: tuple[float, float], default: float = 0.0) -> float:
@@ -234,3 +259,134 @@ def _filter(e: Effects, knob: str, value: Any) -> Effects:
             filters[0] = replace(filters[0], angle=_clamp(value, ANGLES))
     return replace(e, filters=tuple(filters))
 
+
+# ------------------------------------------------------------------ one letter moved alone
+def line_letters(text: str, stacked: bool = False, uppercase: bool = False) -> list[str]:
+    """The letters of the line *text* (a region's translation) in the order the effects number them
+    (`render.effects.Letter.index`, given in `render.effects.glyphs._pieces`), each as it is drawn alone - the
+    renderer's own steps on the text as the typesetter hands it over (`typeset.letter_text`): the text without the
+    spaces round it, in capitals with *uppercase* (the setting, for Latin, Greek and Cyrillic: `fonts.script_of`), then
+
+    * across (any direction but stacked): line by line as the text breaks them, each line as the layout joins its words
+      (`typeset._units`: one space between two words, none in Chinese and Japanese) and as it is drawn
+      (`typeset.display_form`: Hebrew and Arabic turned to run left to right, Arabic's letters joined), its stressed
+      words' markers left out (`lettering.split_runs`), cut into characters as letter spacing cuts them
+      (`lettering.clusters`: a character with the marks that combine with it, a zero-width joiner and what it joins, a
+      variation selector; a conjunct where the script is shaped) - so neither grapheme clusters nor code points -,
+      spaces not counted;
+    * stacked (*stacked*): cell by cell in reading order, a cell per code point (`vertical.stack_cells`: markers left
+      out, "..." one ellipsis, a combining mark or a joiner a cell of its own), spaces not counted;
+
+    a character that is no space counts wherever it stands alone (a zero-width non-joiner, a direction mark: the fonts
+    tried draw a sign or a box for one). What only the drawing knows is not here: a hyphen the layout adds where it
+    breaks a word at the end of a line (Latin, Greek and Cyrillic only, where a word does not fit) is a letter of the
+    drawing; a line of Hebrew or Arabic that the layout breaks in two is numbered as its two lines are drawn, each
+    left to right; a character the font has no glyph for is left out of the drawing (`fonts.drawable`), and one it
+    draws as nothing at all (a word joiner in some fonts) gets no number there. The text as typed, without those, has
+    the drawing's letters (tests/test_drawn_lettering.py compares the two through the typesetter)."""
+    text = text.strip()
+    if not text:
+        return []
+    script = script_of(text)
+    if uppercase and script == "lgc":
+        text = text.upper()
+    if stacked:
+        return [ch for column in stack_cells(text) for ch in column if not ch.isspace()]
+    out: list[str] = []
+    for para in text.replace("\r", "").split("\n"):
+        if script == "thai":  # (its words joined, a run of spaces one: `breaks.thai_words`)
+            line = re.sub(" +", " ", para).strip(" ")
+        elif script in NO_SPACE_SCRIPTS:
+            line = para.replace(" ", "")
+        else:
+            line = " ".join(para.split())
+        for run, _stressed in split_runs(display_form(line, script)):
+            out += [piece for _start, piece in clusters(run) if not piece.isspace()]
+    return out
+
+
+def shown_letter(letter: str) -> str:
+    """*letter* as the editor names it: a mark drawn alone on a dotted circle (U+25CC), as type specimens show one."""
+    if letter and unicodedata.category(letter[0]) in ("Mn", "Mc", "Me"):
+        return "◌" + letter
+    return letter
+
+
+def letter_of(code: str, index: int) -> Letter | None:
+    """The own adjustment of the letter *index* in the effects *code* (None: it has none)."""
+    return next((a for a in _effects(code).letters if a.index == index), None)
+
+
+def _with_letter(e: Effects, letter: Letter) -> str:
+    """The effects *e* with *letter* in place of the letter of its index (none where it changes nothing), as a code."""
+    kept = [a for a in e.letters if a.index != letter.index]
+    if letter != Letter(letter.index):
+        kept.append(letter)
+    return effects_code(replace(e, letters=tuple(sorted(kept, key=lambda a: a.index))).to_json())
+
+
+def nudged(code: str, index: int, dx: float = 0.0, dy: float = 0.0, rotate: float = 0.0, grow: float = 0.0) -> str:
+    """The effects *code* with the letter *index* moved *dx* em right and *dy* em down, turned *rotate* degrees
+    counter-clockwise and *grow* added to its size (its width's and its height's scale), on top of its own adjustment,
+    each within its bounds (`RANGES`, "Letter.*"); an adjustment that comes back to none is left out. A letter past the
+    most the settings keep (`MAX_LETTERS`) changes nothing."""
+    if not 0 <= index < MAX_LETTERS:
+        return effects_code(code) if code else ""
+    e = _effects(code)
+    a = letter_of(code, index) or Letter(index)
+
+    def step(value: float, by: float, name: str) -> float:
+        return round(_clamp(value + by, RANGES[f"Letter.{name}"]), 4)
+
+    return _with_letter(e, Letter(index, dx=step(a.dx, dx, "dx"), dy=step(a.dy, dy, "dy"),
+                                  rotate=step(a.rotate, rotate, "rotate"), sx=step(a.sx, grow, "sx"),
+                                  sy=step(a.sy, grow, "sy")))
+
+
+def letter_reset(code: str, index: int) -> str:
+    """The effects *code* without the letter *index*'s own adjustment."""
+    return _with_letter(_effects(code), Letter(index)) if code else ""
+
+
+def letters_reset(code: str) -> str:
+    """The effects *code* without any letter's own adjustment."""
+    return effects_code(replace(_effects(code), letters=()).to_json()) if code else ""
+
+
+def moved_letters(code: str) -> frozenset[int]:
+    """The numbers of the letters that have an own adjustment in the effects *code*."""
+    return frozenset(a.index for a in _effects(code).letters) if code else frozenset()
+
+
+def _found_again(before: Sequence[str], after: Sequence[str]) -> dict[int, int]:
+    """Each letter of *before* found among *after* (the longest runs the two have in common,
+    `difflib.SequenceMatcher`), by its number then and now."""
+    found: dict[int, int] = {}
+    for a, b, n in difflib.SequenceMatcher(None, list(before), list(after), autojunk=False).get_matching_blocks():
+        found.update((a + k, b + k) for k in range(n))
+    return found
+
+
+def letters_followed(code: str, before: Sequence[str], after: Sequence[str]) -> str:
+    """The effects *code*, whose letters' own adjustments were set on the letters *before* (`line_letters`), on the
+    letters *after* a change of the text or of its direction: each letter found again keeps its adjustment at its new
+    number (`_found_again`); one that is no longer there loses it, as does a number past *before*'s letters."""
+    e = _effects(code)
+    if not e.letters or list(before) == list(after):
+        return effects_code(code) if code else ""
+    found = _found_again(before, after)
+    kept = tuple(replace(x, index=found[x.index]) for x in e.letters
+                 if x.index in found and found[x.index] < MAX_LETTERS)
+    return effects_code(replace(e, letters=kept).to_json())
+
+
+def letter_followed(before: Sequence[str], after: Sequence[str], index: int) -> int:
+    """The number the letter *index* of *before* has among *after* (`_found_again`); where it is no longer there, the
+    number of the letter now in its place (the last one at most, 0 for none)."""
+    if list(before) == list(after):
+        return index
+    found = _found_again(before, after)
+    if index in found:
+        return found[index]
+    nearest = max((b for a, b in found.items() if a < index), default=-1) + 1
+    return min(nearest, max(len(after) - 1, 0))

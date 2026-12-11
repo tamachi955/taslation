@@ -1192,10 +1192,12 @@ class TranslatorMixin:
         region of a page gone by now (a review list left open) is refused. *at*: where on the screen it opens. How far
         the translation model in use follows a region's hint (`translate.base.hint_support`: PLaMo only sometimes) the
         editor says under it. A translation reused from an identical line before it (`linememo`) is said to be one
-        (`REUSED_NOTE`, under the header). In see-through mode it goes beside the region on the viewer
-        (`see_edit.editor_place`), Previous and Next's ones too, and its Show original, held, shows the viewer's
-        original under the region (`see_edit.set_bare`); one the reader asked for takes the keys. The same page taken
-        again while it is open - the viewer's window resized, the page completed - takes it over (`_carry_editor`).
+        (`REUSED_NOTE`, under the header); the uppercase setting goes to it for the letters its effects move one by
+        one. In
+        see-through mode it goes beside the region on the viewer (`see_edit.editor_place`), Previous and Next's ones
+        too, and its Show original, held, shows the viewer's original under the region (`see_edit.set_bare`); one the
+        reader asked for takes the keys. The same page taken again while it is open - the viewer's window resized,
+        the page completed - takes it over (`_carry_editor`).
         Its Copy a report of this region puts a report of the page with that region first on the clipboard
         (`_report_region`)."""
         result = result if result is not None else self.last_result
@@ -1251,7 +1253,8 @@ class TranslatorMixin:
                                         hint_support=hint_support(pipeline.translator) if can_ask else HINT_FOLLOWS,
                                         sizes=bool(getattr(self.settings, "size_emphasis", True)),
                                         on_original=original,
-                                        on_report=lambda with_text: self._report_region(held, with_text))
+                                        on_report=lambda with_text: self._report_region(held, with_text),
+                                        uppercase=bool(getattr(self.settings, "uppercase", False)))
 
     def _report_region(self, held: Any, with_text: bool) -> int:
         """The editor's Copy a report of this region: a report of the page the editor is on with its region first and

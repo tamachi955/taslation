@@ -1,7 +1,8 @@
 """The window's words for drawn lettering re-lettered as a text object, in the region editor's formatting bar
 (`taslation.drawn_lettering`): how the original lettering is erased (Automatic is the window's own word), Wider,
 Narrower and Erase again; the lettering effects, their presets by name, Adjust... with its rims, shadow, fill, arc,
-wave, jitter and filter, and Another variation; and their tips.
+wave, jitter and filter and one letter moved alone (Letter:, Reset this letter, Reset all letters), and Another
+variation; and their tips.
 
 Machine-translated; no native review."""
 
@@ -336,6 +337,53 @@ TEXTS: dict[str, dict[str, str]] = {
         "字母上的痕跡：種類、強度（%）和方向（度，0：向右）。",
         "글자에 넣는 자국: 종류, 세기(%), 방향(도, 0: 오른쪽).",
         "รอยบนตัวอักษร: ชนิด ความแรง (%) และทิศทาง (องศา 0: ขวา)"),
+    # one letter moved alone: its row of Adjust..., its tip (the marks ◀ ▶ ← → ↑ ↓ ↺ ↻ − + are the buttons' own) and
+    # the two buttons that set letters back (as Reset formatting words "reset")
+    "Letter:": _row("文字:", "Letra:", "Letra:", "Lettre :", "Buchstabe:", "Lettera:", "Letter:", "Litera:", "Буква:",
+                    "Harf:", "Huruf:", "Chữ:", "字母：", "字母：", "글자:", "ตัวอักษร:"),
+    "One letter moved, turned or sized alone: ◀ ▶ choose it, the arrows move it, ↺ ↻ turn it, − + make it smaller or "
+    "larger; with Shift, five steps at once.": _row(
+        "1文字だけをずらす・回す・大きさを変える: ◀ ▶ で文字を選び、矢印で動かし、↺ ↻ で回し、− + で小さく・大きく"
+        "します。Shift を押しながらだと5段階ずつ。",
+        "Una sola letra movida, girada o redimensionada: ◀ ▶ la eligen, las flechas la mueven, ↺ ↻ la giran, − + la "
+        "hacen más pequeña o más grande; con Mayús, cinco pasos a la vez.",
+        "Uma só letra movida, girada ou redimensionada: ◀ ▶ a escolhem, as setas a movem, ↺ ↻ a giram, − + a deixam "
+        "menor ou maior; com Shift, cinco passos de uma vez.",
+        "Une seule lettre déplacée, tournée ou redimensionnée : ◀ ▶ la choisissent, les flèches la déplacent, ↺ ↻ la "
+        "tournent, − + la rendent plus petite ou plus grande ; avec Maj, cinq pas à la fois.",
+        "Ein einzelner Buchstabe verschoben, gedreht oder skaliert: ◀ ▶ wählen ihn, die Pfeile verschieben ihn, ↺ ↻ "
+        "drehen ihn, − + machen ihn kleiner oder größer; mit Umschalt fünf Schritte auf einmal.",
+        "Una sola lettera spostata, ruotata o ridimensionata: ◀ ▶ la scelgono, le frecce la spostano, ↺ ↻ la ruotano, "
+        "− + la rimpiccioliscono o la ingrandiscono; con Maiusc, cinque passi alla volta.",
+        "Eén letter apart verschoven, gedraaid of geschaald: ◀ ▶ kiezen hem, de pijlen verschuiven hem, ↺ ↻ draaien "
+        "hem, − + maken hem kleiner of groter; met Shift vijf stappen tegelijk.",
+        "Jedna litera osobno przesuwana, obracana lub skalowana: ◀ ▶ ją wybierają, strzałki ją przesuwają, ↺ ↻ "
+        "obracają, − + zmniejszają lub powiększają; z Shift pięć kroków naraz.",
+        "Одна буква отдельно сдвигается, поворачивается или меняет размер: ◀ ▶ выбирают её, стрелки сдвигают, ↺ ↻ "
+        "поворачивают, − + уменьшают или увеличивают; с Shift — пять шагов сразу.",
+        "Tek bir harf ayrı olarak kaydırılır, döndürülür ya da boyutlandırılır: ◀ ▶ onu seçer, oklar kaydırır, ↺ ↻ "
+        "döndürür, − + küçültür ya da büyütür; Shift ile beş adım birden.",
+        "Satu huruf digeser, diputar, atau diubah ukurannya sendiri: ◀ ▶ memilihnya, panah menggesernya, ↺ ↻ "
+        "memutarnya, − + mengecilkan atau membesarkannya; dengan Shift, lima langkah sekaligus.",
+        "Một chữ được dịch, xoay hoặc đổi cỡ riêng: ◀ ▶ chọn chữ, các mũi tên dịch nó, ↺ ↻ xoay nó, − + làm nó nhỏ "
+        "hơn hoặc lớn hơn; giữ Shift thì năm bước một lần.",
+        "单独移动、旋转或缩放一个字母：◀ ▶ 选择它，箭头移动它，↺ ↻ 旋转它，− + 使它变小或变大；按住 Shift 一次五步。",
+        "單獨移動、旋轉或縮放一個字母：◀ ▶ 選擇它，箭頭移動它，↺ ↻ 旋轉它，− + 使它變小或變大；按住 Shift 一次五步。",
+        "글자 하나만 따로 옮기고 돌리고 크기를 바꿉니다: ◀ ▶로 고르고, 화살표로 옮기고, ↺ ↻로 돌리고, − +로 작게 또는 "
+        "크게 합니다. Shift를 누르면 다섯 단계씩.",
+        "เลื่อน หมุน หรือปรับขนาดตัวอักษรตัวเดียว: ◀ ▶ เลือกตัว ลูกศรเลื่อน ↺ ↻ หมุน − + ทำให้เล็กลงหรือใหญ่ขึ้น "
+        "กด Shift ค้างไว้เพื่อทีละห้าขั้น"),
+    "Reset this letter": _row("この文字をリセット", "Restablecer esta letra", "Redefinir esta letra",
+                              "Réinitialiser cette lettre", "Diesen Buchstaben zurücksetzen",
+                              "Reimposta questa lettera", "Deze letter herstellen", "Resetuj tę literę",
+                              "Сбросить эту букву", "Bu harfi sıfırla", "Atur ulang huruf ini", "Đặt lại chữ này",
+                              "重置此字母", "重設此字母", "이 글자 초기화", "รีเซ็ตตัวอักษรนี้"),
+    "Reset all letters": _row("すべての文字をリセット", "Restablecer todas las letras", "Redefinir todas as letras",
+                              "Réinitialiser toutes les lettres", "Alle Buchstaben zurücksetzen",
+                              "Reimposta tutte le lettere", "Alle letters herstellen", "Resetuj wszystkie litery",
+                              "Сбросить все буквы", "Tüm harfleri sıfırla", "Atur ulang semua huruf",
+                              "Đặt lại mọi chữ", "重置所有字母", "重設所有字母", "모든 글자 초기화",
+                              "รีเซ็ตตัวอักษรทั้งหมด"),
     # Help > How to use..., Editing (`ui.dialogs.help.TOPICS`)
     "For lettering drawn on the picture, as a sound effect or a sign, the region editor's Formatting also sets how the "
     "original is erased (Erase: Flat colour, Redraw the picture or Leave as drawn, then Wider or Narrower) and how the "

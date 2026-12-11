@@ -210,6 +210,7 @@ def test_the_window_tells_the_editor_how_far_the_model_in_use_follows_a_hint(cac
     pipeline.translator = None
     w._open_editor(region, result)
     assert made[-1]["hint_support"] == "follows" and made[-1]["on_ask"] is None  # no model to ask: nothing to say
+    assert made[-1]["uppercase"] is False  # (the setting, for the letters the effects move one by one)
 
 
 def test_the_editors_picture_is_a_crop_of_the_frame_in_memory():
