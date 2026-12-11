@@ -25,7 +25,10 @@ The order of the stages is fixed, each left out where the settings ask nothing o
 7. shadow, extrude and glow behind it all (`compose`), and the picture brought to the output's resolution.
 
 Every length is in em or in shares of the region's box, every noise in em space, so the same settings look the same
-at any page size. Every random choice comes from the seed through an integer hash (`noise`): the same settings and
+at any page size - down to the size where a part of them would be less than a pixel or would close the letters'
+counters: there they are drawn in a lighter form of the same look (`sizing.at_size`: a thin edge kept a pixel wide,
+a screen drawn as its grey, light letters that would vanish into their ground drawn in the dark of their edge). Every
+random choice comes from the seed through an integer hash (`noise`): the same settings and
 seed give the same picture on one machine and build of the libraries, and the same choices everywhere (OpenCV's vector
 code may round a pixel a level apart on another processor). `Effects()` - no effect - is never drawn here: the
 typesetter draws the lettering as it always has, pixel for pixel.

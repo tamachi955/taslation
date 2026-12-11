@@ -2,19 +2,21 @@
 
 The warps act on the supersampled coverage (the raster), not on the glyphs' outlines: each output pixel is traced
 back through the inverse of every warp (each has one in closed form: the arc's polar mapping, the wave's shift, the
-bulge's radial scale - which is defined by its inverse -, the shear, the perspective's homography) to the point of the
-coverage it shows, read with bilinear interpolation (``cv2.remap``; the inverse itself traced at every `MAP_STEP`-th
-working pixel and interpolated between). The cost in quality is that one resampling: an edge is softened by up to half
-a working pixel - a quarter of an output pixel for lettering under 32 pixels (drawn at twice the resolution or more),
-half an output pixel for lettering of 64 pixels or more (drawn at the output's) -, a stroke thinner than a working
-pixel loses contrast, and a part the warp enlarges (a bulge's middle, the near side of a perspective) is enlarged from
-the raster, its edge as soft as the enlargement. Warping the glyphs' outlines would be exact at any enlargement, but
-Pillow draws glyphs without giving their outlines (that would take reading the font's curves with another library);
-the strokes, the shadow and the filters come after the warp, so their widths stay exact, not bent with the letters.
+bulge's scale - which is defined by its inverse: along the lettering by the place along it alone, so that upright
+strokes stay upright, across it by the distance from the middle -, the shear, the perspective's homography) to the
+point of the coverage it shows, read with bilinear interpolation (``cv2.remap``; the inverse itself traced at every
+`MAP_STEP`-th working pixel and interpolated between). The cost in quality is that one resampling: an edge is
+softened by up to half a working pixel - a quarter of an output pixel for lettering under 32 pixels (drawn at twice
+the resolution or more), half an output pixel for lettering of 64 pixels or more (drawn at the output's) -, a stroke
+thinner than a working pixel loses contrast, and a part the warp enlarges (a bulge's middle, the near side of a
+perspective) is enlarged from the raster, its edge as soft as the enlargement. Warping the glyphs' outlines would be
+exact at any enlargement, but Pillow draws glyphs without giving their outlines (that would take reading the font's
+curves with another library); the strokes, the shadow and the filters come after the warp, so their widths stay
+exact, not bent with the letters.
 
 They act in this order, each measured on the lettering's box before the warp (its middle, its width along the line
 and its height across): arc, wave, bulge, shear, perspective. Stacked lettering (*vertical*) is bent along its columns:
-the arc and the wave in its frame turned a quarter clockwise (an arc bows the columns to the right), the bulge, the
+the arc, the wave and the bulge in its frame turned a quarter clockwise (an arc bows the columns to the right), the
 shear and the perspective as on the page. The arc is held to a circle no smaller than the lettering's height (a bend
 past that would fold the letters over themselves). Text on a path is not a warp of the picture: its letters are placed
 on the curve one by one (`glyphs`).
@@ -139,10 +141,15 @@ def back(warp: Warp, g: Geometry, em_px: float, x: np.ndarray, y: np.ndarray) ->
     if warp.shear:
         x = x + warp.shear * (y - g.cy)
     if warp.bulge:
-        nx, ny = (x - g.cx) / (g.w / 2.0), (y - g.cy) / (g.h / 2.0)
-        rho2 = nx * nx + ny * ny
-        f = np.where(rho2 < 1.0, 1.0 - BULGE * warp.bulge * (1.0 - np.minimum(rho2, 1.0)) ** 2, 1.0)
-        x, y = g.cx + (x - g.cx) * f, g.cy + (y - g.cy) * f
+        a, c = _frame(g, x, y)
+        na, nc = a / (g.along / 2.0), c / (g.across / 2.0)
+        k = BULGE * warp.bulge
+        along2 = np.minimum(na * na, 1.0)
+        rho2 = np.minimum(na * na + nc * nc, 1.0)
+        # along the lettering by the place along it alone (a letter's upright strokes stay upright: scaled by the
+        # distance from the middle in both ways, a long line's rows slid apart by up to half an em and its letters
+        # came out sheared into others), across it by the distance from the middle
+        x, y = _unframe(g, a * (1.0 - k * (1.0 - along2) ** 2), c * (1.0 - k * (1.0 - rho2) ** 2))
     if warp.wave or warp.arc:
         a, c = _frame(g, x, y)
         if warp.wave:

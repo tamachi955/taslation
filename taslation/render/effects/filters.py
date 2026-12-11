@@ -18,7 +18,8 @@ What each does (the em figures at strength 1):
 * rough: the outline moved by smooth noise of *scale* em (and a third of it), at most 0.7 of the scale; with *spatter*
   drops of ink of about a third of the scale beside it, out to half an em, thinning with the distance.
 * speed: tails dragged towards *angle* out to 2 em, in streaks *scale* em apart of lengths of their own, behind the
-  lettering only (none over a letter, in its counters or between two letters on its line); a tail keeps the thickness
+  lettering only (none over a letter, in its counters or between two letters or two words on its line: a row that
+  passes within `SPEED_CLEAR` em of a letter further on gets none); a tail keeps the thickness
   of what it leaves only near it and thins to a point (the letters' cross-section blurred a little and cut at half its
   height as it fades).
 * shake: two ghost outlines of the letters, 0.2 em either way along *angle* (the second at 0.6 of it, each moved a
@@ -44,6 +45,7 @@ from .canvas import Canvas, progress, sdf, shifted
 from .settings import Filter
 
 STREAMS = {"dry-brush": 201, "rough": 211, "speed": 221, "shake": 231, "cracks": 241, "contrast": 251}
+SPEED_CLEAR = 0.5  # em across a tail's row within which a letter further on stops it
 
 
 @dataclass
@@ -145,9 +147,15 @@ def speed(f: Filter, s: Shapes, c: Canvas, stream: int) -> None:
     fade = np.exp(reach)
     tails = np.clip((fade - 0.5) * 3.0 + 0.5, 0.0, 1.0)
     keep = np.clip((streak + 0.25) / 0.06, 0.0, 1.0)[:, None]  # rows between streaks get no tail
-    # a tail only behind the lettering: where no letter lies further on along its row (none over a letter, none in
-    # its counters or between two letters on one row)
-    ahead = np.maximum.accumulate(rot[:, ::-1] >= 0.5, axis=1)[:, ::-1]
+    # a tail only behind the lettering: where no letter lies further on along its row, nor within `SPEED_CLEAR` em
+    # across it (none over a letter, none in its counters or between two letters or two words on one line - a slanted
+    # tail let out between two words passes over the word before it, close to its letters, and reads as a stroke
+    # of it)
+    stop = (rot >= 0.5).astype(np.uint8)
+    clear = int(round(SPEED_CLEAR * c.px))
+    if clear > 0:
+        stop = cv2.dilate(stop, np.ones((2 * clear + 1, 1), np.uint8))
+    ahead = np.maximum.accumulate(stop[:, ::-1] > 0, axis=1)[:, ::-1]
     tails = (tails * keep * (1.0 - rot) * ~ahead).astype(np.float32)
     back = cv2.warpAffine(tails, inv, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
     s.silhouette = np.maximum(sil, back)

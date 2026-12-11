@@ -214,9 +214,9 @@ def test_the_letters_of_a_line_are_the_ones_the_typesetter_draws_one_by_one(monk
             drawn[-1].append(letter[1:-1] if len(letter) > 2 and letter[0] == letter[-1] == glyphs.MARK else letter)
         return got
 
-    def pieces_of(runs, effects, ss):
+    def pieces_of(runs, effects, ss, *more):
         drawn.append([])
-        return pieces(runs, effects, ss)
+        return pieces(runs, effects, ss, *more)
 
     monkeypatch.setattr(glyphs, "draw_patch", draw)
     monkeypatch.setattr(glyphs, "_pieces", pieces_of)

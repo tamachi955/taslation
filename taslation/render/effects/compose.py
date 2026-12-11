@@ -1,6 +1,11 @@
 """The stages put together: the strokes, the shadow, the extrude and the glow, the layers laid one over another into
 one picture of the region's lettering, and that picture laid on a page; and the same layers as polygons.
 
+Before anything is drawn the settings are taken to the size they are drawn at (`sizing.at_size`: what would be less
+than a pixel, or would close the letters' counters, is drawn in a lighter form of the same look) and the spaces
+between words widened by what the rims, the shadow and the extrude take of them on the ground the lettering stands on
+(`word_room`, `glyphs.source`).
+
 The strokes are rings round the silhouette, measured with an exact Euclidean distance transform of the silhouette at
 the working resolution (`canvas.sdf`: the shape cut at half coverage, and at the edge its coverage's own fraction of a
 pixel): a stroke covers the letters grown by its own width and the widths of every stroke inside it in the stack
@@ -30,7 +35,7 @@ import numpy as np
 from PIL import Image
 
 from .. import recorder
-from . import filters, glyphs, paint, warp
+from . import filters, glyphs, paint, sizing, warp
 from .canvas import Canvas, blurred, grown, sdf, shifted
 from .glyphs import Run
 from .settings import Effects, Stroke, colour_rgb
@@ -61,11 +66,13 @@ class Layer:
 
 @dataclass
 class Drawn:
-    """The effected lettering at the working resolution: its canvas and its layers from the bottom."""
+    """The effected lettering at the working resolution: its canvas, its layers from the bottom, and the letters'
+    own shape (*shape*: their coverage after the filters, before the paint, the rings and what lies behind)."""
 
     canvas: Canvas
     layers: list[Layer]
     timings: dict[str, float] = field(default_factory=dict)
+    shape: np.ndarray | None = None
 
 
 @dataclass
@@ -88,9 +95,48 @@ class Picture:
         return np.clip(np.floor(np.concatenate([straight, a], axis=2) * 255.0 + 0.5), 0, 255).astype(np.uint8)
 
 
-def opposite(colour: Colour) -> Colour:
-    """White round dark letters, black round light ones (`typeset.opposite_ink`)."""
-    return (255, 255, 255) if 0.299 * colour[0] + 0.587 * colour[1] + 0.114 * colour[2] < 128 else (0, 0, 0)
+opposite = sizing.opposite  # white round dark letters, black round light ones (`typeset.opposite_ink`)
+
+
+def word_room(effects: Effects, colour: Colour | None = None, contour: tuple[Colour, int] | None = None) -> float:
+    """How much wider (em) each space between two words of a line is drawn with *effects* (as `sizing.at_size` gives
+    them): what their own strokes take of it from the words on both sides, and their shadow, extrude or shake's
+    ghosts past the strokes from the side they go to, so that what shows of two words stands as far apart as the
+    plain lettering's. On the plain ground the lettering was set on (*colour* given, no *contour*: the opposite of the
+    text colour, the ground a bubble has) a ring of the ground's own colour does not show and takes nothing - nor a
+    shadow or an extrude of it; on a drawing (*contour*, the outline the lettering would have had there) or where the
+    ground is not known, all of them do. (The automatic outline the strokes stand in for where they set none is the
+    plain lettering's own and widens nothing.)"""
+    ground = sizing.lightness(opposite(colour)) if colour is not None and contour is None else None
+    rim = contour[0] if contour is not None else (opposite(colour) if colour is not None else (255, 255, 255))
+
+    def shows(rgb: Sequence[int]) -> bool:
+        return ground is None or abs(sizing.lightness(rgb) - ground) >= sizing.CONTRAST
+
+    reach = 0.0  # how far past the letters the rings that show reach, either way
+    total = 0.0
+    for s in reversed(effects.strokes):  # (innermost first)
+        total += s.width
+        if s.opacity > 0 and shows(colour_rgb(s.colour) or rim):
+            reach = total
+    right = left = reach
+    behind = []  # (how far it goes along the line, how far past the letters it starts)
+    for part, along in ((effects.shadow, effects.shadow.dx if effects.shadow is not None else 0.0),
+                        (effects.extrude, effects.extrude.depth * math.cos(math.radians(effects.extrude.angle))
+                         if effects.extrude is not None else 0.0)):
+        if part is not None and part.opacity > 0 and shows(colour_rgb(part.colour) or (0, 0, 0)):
+            behind.append((along, total))
+    if shows(paint.ink_of(effects.paint, colour or (0, 0, 0))):
+        for f in effects.filters:  # (`filters.shake`: two ghosts of the letters moved either way along its angle)
+            if f.kind == "shake" and f.strength > 0:
+                along = (0.04 + 0.16 * f.strength) * math.cos(math.radians(f.angle))
+                behind += [(along, 0.0), (-0.6 * along, 0.0)]
+    for along, start in behind:  # (past the rings on the side it goes to)
+        if along >= 0:
+            right = max(right, start + along)
+        if along <= 0:
+            left = max(left, start - along)
+    return right + left
 
 
 def _strokes(effects: Effects, em: float, contour: tuple[Colour, int] | None) -> tuple[Stroke, ...]:
@@ -235,11 +281,11 @@ def render(runs: Sequence[Run], effects: Effects, em: float, colour: Colour = (0
         timings[name] = timings.get(name, 0.0) + (now - clock) * 1000.0
         clock = now
 
-    eff = effects.checked()
     em = float(em) if isinstance(em, (int, float)) and math.isfinite(em) and em > 0 else 1.0
+    eff = sizing.at_size(effects.checked(), em, colour, contour[0] if contour is not None else None)
     ss = ss or glyphs.supersampling(em, SS_EM)
     strokes = _strokes(eff, em, contour)
-    src = glyphs.source(runs, eff, em, ss, vertical, box)
+    src = glyphs.source(runs, eff, em, ss, vertical, box, word_room(eff, colour, contour) * em)
     lap("shape")
     if src is None:
         return None
@@ -340,7 +386,7 @@ def render(runs: Sequence[Run], effects: Effects, em: float, colour: Colour = (0
         for layer in layers:
             layer.alpha = (layer.alpha * keep).astype(np.float32)
     lap("shadow")
-    return Drawn(canvas, layers, timings)
+    return Drawn(canvas, layers, timings, sil)
 
 
 def _composite(drawn: Drawn) -> tuple[np.ndarray, int, int]:

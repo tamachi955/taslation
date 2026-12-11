@@ -10,7 +10,8 @@ e` for settings that came from `from_json` or `checked`). `Effects()` is no effe
 drawn as without any.
 
 Every length is a fraction of the lettering's size (em: the font size the layout chose) or of the region's box (the
-text-on-a-path curve), never pixels, so that the same settings give the same look at any page size. Angles are degrees
+text-on-a-path curve), never pixels, so that the same settings give the same look at any page size (at small sizes
+in a lighter form of it: `sizing`). Angles are degrees
 counter-clockwise as seen (0 points right, 90 up), and a direction (a gradient's, a screentone's, the extrude's, a
 filter's, the shadow's offset) is the page's whatever way the lettering runs; the warp's arc and wave follow the
 lettering (a stacked lettering's down its columns), and a path's points are shares of the region's box, the letters

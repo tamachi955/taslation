@@ -9055,18 +9055,24 @@ EFFECTS_EXTRA_EMS = 0.2  # em past the effects' own reach: the automatic outline
 def _effects_reach(region: TextRegion, style: RegionStyle | None = None) -> int:
     """How far (px) past *region*'s box its lettering's effects may draw (`RegionStyle.effects`, in *style* or its own:
     `_style_of`): their strokes, shadow, extrude, glow and filters at the largest size it may be set at - its fixed size
-    at its page's height, else its box's longer side -, `EFFECTS_EXTRA_EMS` more, and its box's longer side again
+    at its page's height, else its box's longer side -, `EFFECTS_EXTRA_EMS` more, half of what the spaces of its text
+    widen by (`compose.word_room`: a line keeps its middle; at most the longer side), and its box's longer side again
     where the letters are moved one by one or the word is bent; 0 without effects. (`render.effects.Picture.bounds`
     holds what they drew; this is the room they are drawn in.)"""
     own = _style_of(region, style)
     effects = effects_of(own)
     if own is None or effects is None:
         return 0
-    from .render.effects import compose  # (the effects' own reach: `compose._margin`, what the drawing's canvas takes)
+    from .render.effects import compose, sizing  # (the effects' own reach: what the drawing's canvas takes)
 
     longer = max(region.width, region.height, 1)
     size = own.at_height(region.page_height).size or longer
     reach = (compose._margin(effects, effects.strokes) + EFFECTS_EXTRA_EMS) * size
+    widen = compose.word_room(effects)
+    if widen > 0:
+        spaces = sum(1 for ch in (region.translated_text or "").strip() if ch.isspace())
+        room = widen * size + 2.0 * sizing.EDGE_PX * len(effects.strokes)  # (each ring at least its floor)
+        reach += min(longer, room * spaces / 2.0)
     if effects.warp.active or effects.per_letter:
         reach += longer
     return int(math.ceil(reach))

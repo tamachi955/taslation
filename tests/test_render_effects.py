@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import math
 import time
+from dataclasses import replace
 
 import cv2
 import numpy as np
@@ -547,3 +548,304 @@ def test_draw_lines_lays_one_picture(font_path):
     assert changed is not None
     arr = np.asarray(image)
     assert (arr < 128).sum() > 500
+
+
+# ------------------------------------------------------------------ word spaces and small sizes
+
+SPACED = {"Latin": ("of balloons and dreams", "English"), "Cyrillic": ("из клуба и мечты", "Russian")}
+LUMA = np.array([0.299, 0.587, 0.114])
+
+
+def _spaced_font(script: str) -> str:
+    text, language = SPACED[script]
+    spec = find_font("", None, text, language)
+    if spec is None or not spec.path or not can_draw(spec.path, text):
+        pytest.skip("no font for this script on this computer")
+    return spec.path
+
+
+def _placed(a: np.ndarray, x0: int, y0: int, shape: tuple[int, int]) -> np.ndarray:
+    out = np.zeros(shape, a.dtype)
+    h, w = a.shape
+    ix0, iy0, ix1, iy1 = max(0, x0), max(0, y0), min(shape[1], x0 + w), min(shape[0], y0 + h)
+    out[iy0:iy1, ix0:ix1] = a[iy0 - y0:iy1 - y0, ix0 - x0:ix1 - x0]
+    return out
+
+
+def _down(a: np.ndarray, ss: int) -> np.ndarray:
+    h, w = a.shape[0] // ss, a.shape[1] // ss
+    return a[:h * ss, :w * ss].reshape(h, ss, w, ss).mean(axis=(1, 3))
+
+
+def _no_specks(ink: np.ndarray, em: float) -> np.ndarray:
+    """*ink* without the bits smaller than a fifth of an em square (a splash's drops)."""
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(ink.astype(np.uint8), connectivity=8)
+    keep = np.zeros(n, bool)
+    keep[1:] = stats[1:, cv2.CC_STAT_AREA] >= (0.2 * em) ** 2
+    return keep[lab]
+
+
+def _word_gaps(ink: np.ndarray, em: float, count: int) -> list[int]:
+    """The *count* widest gaps (pixels) along one line of *ink*: runs of columns with no ink within a fifth of an em
+    of the line's middle there (its running middle: an arc or a wave moves it), widest first."""
+    ys = np.arange(ink.shape[0])[:, None]
+    kernel = np.ones(2 * max(1, int(0.75 * em)) + 1)
+    weight = np.convolve(ink.sum(axis=0).astype(float), kernel, "same")
+    middle = np.where(weight > 0, np.convolve((ink * ys).sum(axis=0), kernel, "same") / np.maximum(weight, 1e-9), 0)
+    core = (ink & (np.abs(ys - middle[None, :]) <= 0.2 * em)).any(axis=0)
+    filled = np.flatnonzero(core)
+    gaps, run = [], 0
+    for c in core[filled[0]:filled[-1] + 1] if filled.size else []:
+        if not c:
+            run += 1
+        elif run:
+            gaps.append(run)
+            run = 0
+    return sorted(gaps, reverse=True)[:count]
+
+
+def _letters(runs, effects, em: float, shape: tuple[int, int]) -> np.ndarray:
+    """The letters alone (no rim, no shadow): the plain lettering's (*effects* None), else the fill's silhouette."""
+    if effects is None:
+        image = Image.new("L", (shape[1], shape[0]), 0)
+        for r in runs:
+            r.font.draw(image, r.x, r.y, r.text, 255)
+        return _no_specks(np.asarray(image) >= 128, em)
+    drawn = compose.render(runs, effects, em)
+    c = drawn.canvas
+    return _no_specks(_placed(_down(drawn.shape, c.ss) >= 0.5, c.left // c.ss, c.top // c.ss, shape), em)
+
+
+def _shown(runs, effects, em: float, shape: tuple[int, int]) -> np.ndarray:
+    """What of black lettering with *effects* shows on white: its pixels nearer its darkest than white."""
+    picture = apply(runs, effects, em, (0, 0, 0), None)
+    lum = (picture.premultiplied[..., :3] + (1.0 - picture.premultiplied[..., 3:4])) @ LUMA
+    return _no_specks(_placed(lum < (1.0 + lum.min()) / 2.0, picture.x0, picture.y0, shape), em)
+
+
+def _geometry(effects: Effects) -> Effects:
+    """*effects*' placing of the letters alone: where its letters go, with nothing drawn round them."""
+    return Effects(seed=effects.seed, letters=effects.letters, jitter=effects.jitter, baseline=effects.baseline,
+                   baseline_length=effects.baseline_length, ramp=effects.ramp, warp=effects.warp)
+
+
+@pytest.mark.parametrize("name", list(PRESETS))
+def test_every_preset_keeps_the_spaces_between_words(name):
+    """A line "To the Astronomy Club" came out "Tothe": the size ramp packed the letters back to back, and rims, a
+    shadow, an extrude grew the words into their spaces. What shows of the words on a white bubble stands at least
+    three quarters as far apart as the same letters placed the same way with no effect, in Latin and Cyrillic, small
+    and large (the speed tails kept out of the spaces too)."""
+    effects = PRESETS[name]
+    for script, (text, _language) in SPACED.items():
+        path = _spaced_font(script)
+        for em in (14, 20, 32):
+            runs = [Run(_font(path, em), text, 3 * em, 2.5 * em)]
+            shape = (int(6 * em), int(len(text) * em * 1.2 + 8 * em))
+            geometry = _geometry(effects)
+            want = [g for g in _word_gaps(_letters(runs, None if geometry.plain else geometry, em, shape), em,
+                                          text.count(" ")) if g >= 0.25 * em]
+            got = _word_gaps(_shown(runs, effects, em, shape), em, len(want))
+            assert want and len(got) == len(want), (name, script, em, got, want)
+            assert min(g / w for g, w in zip(got, want)) >= 0.75, (name, script, em, got, want)
+
+
+@pytest.mark.parametrize("name", list(PRESETS))
+def test_every_preset_keeps_the_spaces_between_words_on_a_drawing(name):
+    """On a drawing every ring shows, the white ones too: the words' hard-edged ink (a glow's halo and a shake's
+    ghosts left aside: soft by design) stands at least 0.7 times as far apart as the plain lettering's there - the
+    same letters with its automatic outline (a brush's thick and thin strokes move an edge by up to a tenth of an
+    em, its outline with it)."""
+    effects = PRESETS[name]
+    outline = ((255, 255, 255), 2)
+    for script, (text, _language) in SPACED.items():
+        path = _spaced_font(script)
+        for em in (20, 32):
+            runs = [Run(_font(path, em), text, 3 * em, 2.5 * em)]
+            shape = (int(6 * em), int(len(text) * em * 1.2 + 8 * em))
+            geometry = _geometry(effects)
+            letters = _word_gaps(_letters(runs, None if geometry.plain else geometry, em, shape), em, text.count(" "))
+            want = [g - 2 * outline[1] for g in letters if g - 2 * outline[1] >= 0.2 * em]
+            drawn = compose.render(runs, effects, em, (0, 0, 0), outline)
+            c = drawn.canvas
+            hard = np.zeros(drawn.shape.shape, np.float32)
+            for layer in drawn.layers:
+                if layer.role not in ("glow", "ghosts"):
+                    hard = np.maximum(hard, drawn.shape if layer.role == "fill" else layer.alpha)
+            ink = _no_specks(_placed(_down(hard, c.ss) >= 0.5, c.left // c.ss, c.top // c.ss, shape), em)
+            got = _word_gaps(ink, em, len(want))
+            assert want and len(got) == len(want), (name, script, em, got, want)
+            assert min(g / w for g, w in zip(got, want)) >= 0.7, (name, script, em, got, want)
+
+
+def test_a_wrapped_line_in_a_bubble_keeps_its_word_spaces():
+    """The line of the report, set in an oval bubble with the presets it was seen with (pop's arc left out: the
+    lines stay where the plain lettering has them, to be measured row by row): each lettered line's widest gaps are
+    at least three quarters of the plain lettering's in the same place."""
+    text = "To the Astronomy Club—full of balloons and dreams!"
+    case = {"text": text, "mask": (230, 200)}
+    _skip_without_glyphs(case)
+    plain, done = _lettered(case, None)
+    ink = (plain.astype(int) @ LUMA) < 128
+    rows = np.flatnonzero(ink.any(axis=1))
+    bands, start = [], rows[0]
+    for a, b in zip(rows, rows[1:]):
+        if b - a > 2:
+            bands.append((start, a + 1))
+            start = b
+    bands.append((start, rows[-1] + 1))
+    assert len(bands) >= 3
+    em = float(done.size)
+    space = _font(find_font("", None, text, "English").path, done.size).width(" ")  # (a gap as wide is a space)
+    for name in ("impact", "pop", "glow", "brush"):
+        effected, again = _lettered(case, replace(PRESETS[name], warp=Warp()))
+        assert again.size == done.size
+        lum = effected.astype(int) @ LUMA
+        dark = lum < (255 + lum.min()) / 2.0
+        for top, bottom in bands:
+            words = _word_gaps(_no_specks(ink[top:bottom], em), em, 4)
+            want = [g for g in words if g >= 0.8 * space]
+            got = _word_gaps(_no_specks(dark[max(0, top - 2):bottom + 2], em), em, len(want))
+            assert len(got) == len(want), (name, top, got, want)
+            assert all(g >= 0.75 * w for g, w in zip(got, want)), (name, top, got, want)
+
+
+def test_a_line_without_spaces_is_drawn_as_it_was():
+    """Japanese has no spaces between words: its lettering is the same whatever room the spaces would be given."""
+    from taslation.render.effects import glyphs
+
+    spec = find_font("", None, "ドドドドーン", "Japanese")
+    if spec is None or not spec.path or not can_draw(spec.path, "ドドドドーン"):
+        pytest.skip("no Japanese font on this computer")
+    for effects in (PRESETS["impact"], PRESETS["pop"], Effects(strokes=(Stroke(colour="white", width=0.1),))):
+        runs = [Run(_font(spec.path, 30), "ドドドドーン", 10.0, 10.0)]
+        ss = glyphs.supersampling(30, compose.SS_EM)
+        a = glyphs.source(runs, effects.checked(), 30, ss, False, None, 0.0)
+        b = glyphs.source(runs, effects.checked(), 30, ss, False, None, 12.0)
+        assert a.left == b.left and a.top == b.top and np.array_equal(a.image, b.image)
+
+
+def test_the_size_ramp_keeps_the_room_between_letters():
+    from taslation.render.effects.glyphs import ramp_shifts
+
+    # two letters 10 wide with 10 between them (a space), both grown twice: 20 wide, 20 between, the middle kept
+    shifts = ramp_shifts([(0, 5.0, 10.0), (1, 25.0, 10.0)], {0: 2.0, 1: 2.0})
+    left, right = 5.0 + shifts[0], 25.0 + shifts[1]
+    assert (right - 10.0) - (left + 10.0) == pytest.approx(20.0)
+    assert (left + right) / 2.0 == pytest.approx(15.0)
+    # unchanged sizes: nothing moves
+    assert all(v == pytest.approx(0.0) for v in ramp_shifts([(0, 5.0, 10.0), (1, 25.0, 10.0)], {}).values())
+
+
+def test_word_room_counts_what_shows_on_its_ground():
+    pop = PRESETS["pop"]  # a white rim 0.08 and a black shadow 0.07 to the right
+    assert compose.word_room(pop, (0, 0, 0)) == pytest.approx(0.15)  # on white: the shadow past the rim, one side
+    assert compose.word_room(pop, (0, 0, 0), ((255, 255, 255), 2)) == pytest.approx(0.23)  # on a drawing: the rim too
+    impact = PRESETS["impact"]  # black 0.04 round white 0.09: the black ring shows anywhere
+    assert compose.word_room(impact, (0, 0, 0)) == pytest.approx(0.26)
+    assert compose.word_room(Effects(strokes=(Stroke(colour="white", width=0.1),)), (0, 0, 0)) == 0.0
+    assert compose.word_room(Effects(seed=3, ramp=1.5), (0, 0, 0)) == 0.0
+
+
+def test_a_bulge_keeps_upright_strokes_upright(font_path):
+    """The bulge once scaled a letter across by its distance from the middle on both axes: a long line's letters
+    were sheared, "good" read "gopb". Each upright stem stays upright (its top over its foot)."""
+    em = 40
+    runs = [Run(_font(font_path, em), "llllllllllllll", 20.0, 30.0)]
+    drawn = compose.render(runs, Effects(seed=1, warp=Warp(bulge=0.7)), em)
+    sil = (_down(drawn.shape, drawn.canvas.ss) >= 0.5).astype(np.uint8)
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(sil, connectivity=8)
+    stems = [k for k in range(1, n) if stats[k, cv2.CC_STAT_HEIGHT] >= 0.5 * em]
+    assert len(stems) >= 10
+    for k in stems:
+        ys, xs = np.nonzero(lab == k)
+        top, bottom = ys.min(), ys.max()
+        third = (bottom - top) / 3.0
+        upper, lower = xs[ys <= top + third].mean(), xs[ys >= bottom - third].mean()
+        assert abs(upper - lower) <= 0.06 * em, (k, upper, lower)
+
+
+SMALL_TEXT = "Reading good books"
+
+
+def _counters(inside: np.ndarray) -> list[np.ndarray]:
+    """The holes of a silhouette (counters: not reached from its border)."""
+    holes = (~inside).astype(np.uint8)
+    n, lab = cv2.connectedComponents(holes, connectivity=4)
+    border = set(np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]])).tolist())
+    return [lab == k for k in range(1, n) if k not in border]
+
+
+def _legibility(path: str, em: int, effects: Effects) -> tuple[float, float, int]:
+    """Black lettering with *effects* on white: the lightness (0..1) of the letters' inside and of the pixel round
+    them, and how many counters stand apart from the letters' inside (not filled, not smeared shut)."""
+    runs = [Run(_font(path, em), SMALL_TEXT, 3.0 * em, 3.0 * em)]
+    drawn = compose.render(runs, effects, em)
+    c = drawn.canvas
+    sil = _down(drawn.shape, c.ss)
+    picture = apply(runs, effects, em)
+    seen = (picture.premultiplied[..., :3] + (1.0 - picture.premultiplied[..., 3:4])) @ LUMA
+    ox, oy = picture.x0 - c.left // c.ss, picture.y0 - c.top // c.ss
+    lum = _placed(seen.astype(np.float32) - 1.0, ox, oy, sil.shape) + 1.0  # (white where nothing is drawn)
+    inside = sil >= 0.5
+    ring = cv2.dilate(inside.astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool) & ~inside
+    interior = float(lum[sil >= 0.9].mean())
+    near = cv2.dilate(inside.astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool)
+    apart = sum(1 for h in _counters(inside) if abs(float(lum[h & near].mean()) - interior) >= 0.25)
+    return interior, float(lum[ring].mean()), apart
+
+
+@pytest.mark.parametrize("name", list(PRESETS))
+def test_every_preset_is_legible_small(font_path, name):
+    """At 10, 14, 20 and 32 px every preset's letters stand out from what is round them (no white on white, no halo
+    melting into them), keep most of their counters apart from their ink, and their rings stay thin next to the
+    x-height - where a preset cannot, `sizing.at_size` draws a lighter form of it."""
+    from taslation.render.effects import sizing
+
+    effects = PRESETS[name]
+    for em in (10, 14, 20, 32):
+        interior, around, apart = _legibility(font_path, em, effects)
+        assert abs(interior - around) >= 0.3, (name, em, interior, around)
+        base = _geometry(effects)  # (the same letters drawn the same way, black, with nothing round them)
+        *_, plain = _legibility(font_path, em, replace(base, paint=Paint(colour="#010101")) if base.plain else base)
+        assert apart >= 0.6 * plain, (name, em, apart, plain)
+        image = Image.new("L", (3 * em, 3 * em), 0)
+        _font(font_path, em).draw(image, em, em, "x", 255)
+        rows = np.flatnonzero(np.asarray(image).max(axis=1) >= 128)
+        x_height = rows[-1] - rows[0] + 1
+        rings = sum(s.width for s in sizing.at_size(effects.checked(), em).strokes) * em
+        assert rings <= 0.5 * x_height, (name, em, rings, x_height)
+
+
+def test_glow_in_a_small_white_bubble_has_dark_letters():
+    """The report's case: white glowing letters with a thin dark edge, at about 12 px in a narrow white bubble, were
+    white on white with a blur round them. Small, they are drawn dark (the edge's colour) and read as the plain
+    lettering does; large, they stay white with their edge."""
+    small = {"text": "Look at all the stars tonight!", "mask": (70, 110)}
+    _skip_without_glyphs(small)
+    for case, white in ((small, False), ({"text": "Stars!", "mask": (260, 150)}, True)):
+        plain, done = _lettered(case, None)
+        glowing, again = _lettered(case, PRESETS["glow"])
+        assert again.size == done.size
+        assert (done.size <= 14) != white, done.size
+        dark_plain = ((plain.astype(int) @ LUMA) < 100).sum()
+        dark = ((glowing.astype(int) @ LUMA) < 100).sum()
+        if white:
+            assert 0 < dark < 0.8 * dark_plain  # (the edge alone is dark)
+        else:
+            assert dark >= 0.6 * dark_plain
+
+
+def test_sizing_draws_what_is_too_small_in_a_lighter_form():
+    from taslation.render.effects import sizing
+
+    for name, effects in PRESETS.items():  # (large: as written)
+        assert sizing.at_size(effects.checked(), 64) == effects.checked(), name
+    assert sizing.at_size(PRESETS["tone"], 12).paint.kind == "solid"  # (a 1 px screen is mush: its grey)
+    assert sizing.at_size(PRESETS["tone"], 48).paint.kind == "tone"
+    assert not any(f.kind == "shake" for f in sizing.at_size(PRESETS["rumble"], 12).filters)
+    assert any(f.kind == "shake" for f in sizing.at_size(PRESETS["rumble"], 48).filters)
+    glow = sizing.at_size(PRESETS["glow"], 30)
+    assert glow.paint.colour == "white" and glow.strokes[0].width * 30 >= 1.0  # (the edge a pixel at least)
+    small = sizing.at_size(PRESETS["glow"], 12)
+    assert sizing.lightness(paint.ink_of(small.paint, (0, 0, 0))) < 0.3 and not small.strokes
+    assert sizing.at_size(Effects(), 8) == Effects()

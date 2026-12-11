@@ -8,9 +8,15 @@ With them (`Effects.per_letter`) each run is cut into its characters as letter s
 a character with the marks that combine with it), each drawn alone at its place in the run - the place the font's own
 ``draw`` gives it, kerning with the letter before it kept - and transformed about its middle: its own adjustment
 (`Letter`), the jitter made up from the seed, the baseline wave, the size ramp (a line's letters spaced out or
-closed up as they grow or shrink, so that they keep their gaps) and, for text on a path, its place on the curve and
-the turn of the curve there (each letter upright to the path: the letters are moved whole, never bent, as the
-"type on a path" of drawing programs sets them).
+closed up as they grow or shrink, so that they keep their gaps and the spaces between words: `ramp_shifts`) and, for
+text on a path, its place on the curve and the turn of the curve there (each letter upright to the path: the letters
+are moved whole, never bent, as the "type on a path" of drawing programs sets them).
+
+Word room: rims, a shadow and an extrude grow every letter outward, into the spaces between words, so that two words
+drawn with them would run together ("Tothe"). `source` is given how much wider each space is drawn (*room*,
+`compose.word_room`) and moves a line's words apart by it about the line's middle: a run with no per-letter change is
+then drawn word by word (each word as the font draws it, kerning within it kept), a run cut into letters moves each
+letter with its word. Lines without spaces (Japanese, a stacked column) are drawn as they were.
 
 Coordinates: *output* coordinates are those of the runs (the page's, Pillow's: pixel I covers [I, I + 1)); the working
 resolution is *ss* times finer, and a working pixel's index is its centre's working coordinate, so that output
@@ -52,7 +58,9 @@ class Run:
 class Piece:
     """A run or a letter drawn at the working resolution: its coverage (*patch*, float 0..1) with its top left at
     the working pixel (*left*, *top*); the point it turns and scales about (*pivot*, working coordinates) and its
-    advance along the lettering (working pixels); its letter index (-1: a whole run) and the run it came from."""
+    advance along the lettering (working pixels); its letter index (-1: a whole run) and the run it came from; and
+    how far along its line the spaces between words, widened, move it (*spread*, working pixels: after the size ramp,
+    which scales the letters and the room the font gave them, not the room the effects take)."""
 
     patch: np.ndarray
     left: int
@@ -62,6 +70,7 @@ class Piece:
     index: int
     line: int
     turn: float = 0.0
+    spread: float = 0.0
 
 
 @dataclass
@@ -180,6 +189,55 @@ def letters_of(font: Any, text: str) -> list[tuple[str, float, float]]:
     return out
 
 
+def _clusters_of(font: Any, text: str) -> list[tuple[str, bool]]:
+    """The characters of a run in the order `letters_of` goes through them, spaces included: (each with the marks
+    that combine with it, whether it is stressed)."""
+    if getattr(font, "lettering", None) is None:  # (a Pillow font: no stressed words)
+        return [(cluster, False) for _start, cluster in clusters(text)]
+    return [(cluster, stressed) for run, stressed in split_runs(text) for _start, cluster in clusters(run)]
+
+
+def words_of(font: Any, text: str) -> list[int]:
+    """Which word of the run each letter `letters_of` gives is in (0, 1, ...: a space, or several, between two
+    letters starts the next)."""
+    out: list[int] = []
+    word = 0
+    gap = False
+    for cluster, _stressed in _clusters_of(font, text):
+        if cluster.isspace():
+            gap = bool(out)
+            continue
+        if gap:
+            word += 1
+            gap = False
+        out.append(word)
+    return out
+
+
+def _word_texts(font: Any, text: str) -> list[str]:
+    """The words of a run as drawn alone (its stressed parts marked *so*), in order."""
+    words: list[list[tuple[str, bool]]] = []
+    gap = True
+    for cluster, stressed in _clusters_of(font, text):
+        if cluster.isspace():
+            gap = True
+            continue
+        if gap:
+            words.append([])
+            gap = False
+        words[-1].append((cluster, stressed))
+    out = []
+    for word in words:
+        parts: list[tuple[str, bool]] = []
+        for cluster, stressed in word:
+            if parts and parts[-1][1] == stressed:
+                parts[-1] = (parts[-1][0] + cluster, stressed)
+            else:
+                parts.append((cluster, stressed))
+        out.append("".join(MARK + part + MARK if stressed else part for part, stressed in parts))
+    return out
+
+
 def _turn(deg: float) -> np.ndarray:
     """The 2 x 2 matrix turning a vector *deg* degrees counter-clockwise as seen (y down)."""
     r = math.radians(deg)
@@ -225,8 +283,10 @@ class Bezier:
         return point, self._tangent(k if f < 0.5 else k + 1)
 
 
-def _pieces(runs: Sequence[Run], effects: Effects, ss: int) -> list[Piece]:
-    """The runs drawn at the working resolution: whole, or letter by letter where the settings move letters."""
+def _pieces(runs: Sequence[Run], effects: Effects, ss: int, room: float = 0.0) -> list[Piece]:
+    """The runs drawn at the working resolution: whole, or letter by letter where the settings move letters. With
+    *room* (output pixels), each space between two words of a run across (one not turned) is that much wider, the
+    run's middle where it was: a run of several words is then drawn word by word, each whole."""
     per_letter = effects.per_letter
     out: list[Piece] = []
     index = 0
@@ -235,7 +295,13 @@ def _pieces(runs: Sequence[Run], effects: Effects, ss: int) -> list[Piece]:
             continue
         ascent, descent = _metrics(run.font)
         mid_y = run.y + (ascent + descent) / 2.0
-        if not per_letter:
+        spread = room if room > 0 and not run.turn else 0.0
+        letters = letters_of(run.font, run.text) if per_letter or spread else []
+        words = words_of(run.font, run.text) if spread else []
+        gaps = max(words) if words else 0
+        if gaps == 0:
+            spread = 0.0
+        if not per_letter and not spread:
             drawn = draw_patch(run.font, run.text, run.x, run.y, ss)
             if drawn is None:
                 continue
@@ -243,13 +309,53 @@ def _pieces(runs: Sequence[Run], effects: Effects, ss: int) -> list[Piece]:
             out.append(Piece(drawn[0], drawn[1], drawn[2], ((run.x + wide / 2.0) * ss - 0.5, mid_y * ss - 0.5),
                              wide * ss, -1, line, run.turn))
             continue
-        for text, dx, adv in letters_of(run.font, run.text):
+        moved = [(w - gaps / 2.0) * spread for w in words] if spread else [0.0] * len(letters)
+        if not per_letter:  # (each word whole, from its first letter's place)
+            texts = _word_texts(run.font, run.text)
+            for w, text in enumerate(texts):
+                ks = [k for k, n in enumerate(words) if n == w]
+                if not ks:
+                    continue
+                dx = letters[ks[0]][1] + moved[ks[0]]
+                drawn = draw_patch(run.font, text, run.x + dx, run.y, ss)
+                if drawn is None:
+                    continue
+                wide = letters[ks[-1]][1] + letters[ks[-1]][2] - letters[ks[0]][1]
+                out.append(Piece(drawn[0], drawn[1], drawn[2], ((run.x + dx + wide / 2.0) * ss - 0.5,
+                                                                mid_y * ss - 0.5), wide * ss, -1, line, run.turn))
+            continue
+        for (text, dx, adv), shift in zip(letters, moved):
             drawn = draw_patch(run.font, text, run.x + dx, run.y, ss)
             if drawn is None:
                 continue
             pivot = ((run.x + dx + adv / 2.0) * ss - 0.5, mid_y * ss - 0.5)
-            out.append(Piece(drawn[0], drawn[1], drawn[2], pivot, adv * ss, index, line, run.turn))
+            out.append(Piece(drawn[0], drawn[1], drawn[2], pivot, adv * ss, index, line, run.turn, shift * ss))
             index += 1
+    return out
+
+
+def ramp_shifts(letters: Sequence[tuple[int, float, float]], scales: dict[int, float]) -> dict[int, float]:
+    """How far each letter of one line moves along it as the size ramp scales it (*letters*: its index, the middle
+    of its advance and the advance, working pixels; *scales*: each index's scale): the letters set side by side at
+    their scaled advances, the room between two of them - a space between words, a kerning pair's overlap, the letter
+    spacing - kept, scaled as the two letters round it are, and the line centred where it was. (The room was once
+    left out: a ramp's line lost the spaces between its words.)"""
+    mine = sorted(letters, key=lambda q: q[1])
+    if not mine:
+        return {}
+    first = mine[0][1] - mine[0][2] / 2.0
+    last = mine[-1][1] + mine[-1][2] / 2.0
+    rooms = [(b[1] - b[2] / 2.0) - (a[1] + a[2] / 2.0) for a, b in zip(mine, mine[1:])]
+    scale = [scales.get(q[0], 1.0) for q in mine]
+    steps = [scale[k] * mine[k][2] for k in range(len(mine))]
+    kept = [rooms[k] * (scale[k] + scale[k + 1]) / 2.0 for k in range(len(rooms))]
+    total = sum(steps) + sum(kept)
+    shift = (first + last) / 2.0 - (first + total / 2.0)
+    out = {}
+    x = first
+    for k, q in enumerate(mine):
+        out[q[0]] = x + steps[k] / 2.0 + shift - q[1]
+        x += steps[k] + (kept[k] if k < len(kept) else 0.0)
     return out
 
 
@@ -278,16 +384,7 @@ def _adjustments(pieces: list[Piece], effects: Effects, em: float, ss: int, vert
         for p in letters:
             by_line.setdefault(p.line, []).append(p)
         for mine in by_line.values():
-            mine.sort(key=lambda q: q.pivot[0])
-            first = mine[0].pivot[0] - mine[0].advance / 2.0
-            last = mine[-1].pivot[0] + mine[-1].advance / 2.0
-            total = sum(scales[q.index] * q.advance for q in mine)
-            shift = (first + last) / 2.0 - (first + total / 2.0)
-            x = first
-            for q in mine:
-                grown = scales[q.index] * q.advance
-                shift_along[q.index] = x + grown / 2.0 + shift - q.pivot[0]
-                x += grown
+            shift_along.update(ramp_shifts([(q.index, q.pivot[0], q.advance) for q in mine], scales))
     path = None
     if effects.warp.path and box is not None:
         bx0, by0, bx1, by1 = box
@@ -323,9 +420,9 @@ def _adjustments(pieces: list[Piece], effects: Effects, em: float, ss: int, vert
             sx *= scales.get(i, 1.0)
             sy *= scales.get(i, 1.0)
             if vertical:
-                dy += shift_along.get(i, 0.0)
+                dy += shift_along.get(i, 0.0) + p.spread
             else:
-                dx += shift_along.get(i, 0.0)
+                dx += shift_along.get(i, 0.0) + p.spread
             mine = own.get(i)
             if mine is not None:
                 dx += mine.dx * E
@@ -348,10 +445,11 @@ def _adjustments(pieces: list[Piece], effects: Effects, em: float, ss: int, vert
 
 
 def source(runs: Sequence[Run], effects: Effects, em: float, ss: int, vertical: bool = False,
-           box: tuple[float, float, float, float] | None = None) -> Source | None:
+           box: tuple[float, float, float, float] | None = None, room: float = 0.0) -> Source | None:
     """The lettering's coverage after the per-letter stage, at *ss* times the size (see the module); None where it
-    draws nothing. *box* is the region's box (output coordinates), the frame of a path's points."""
-    pieces = _pieces(runs, effects, ss)
+    draws nothing. *box* is the region's box (output coordinates), the frame of a path's points; *room* (output
+    pixels) widens every space between two words of a line (not in stacked lettering)."""
+    pieces = _pieces(runs, effects, ss, 0.0 if vertical else room)
     if not pieces:
         return None
     anchor = (min(r.x for r in runs), min(r.y for r in runs))
