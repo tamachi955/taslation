@@ -7022,12 +7022,13 @@ class Pipeline:
                     record = line_layers.with_layer(record, layerdraw.erase_item(found, found_box, content), "erase")
                 if "lettering" in got:
                     drawn, text, style = got["lettering"]
-                    if text != best.text:
-                        continue
-                    item, approx = layerdraw.lettering_item(drawn, content, line_layers.made_for(text, style))
-                    if item is not None and approx:
-                        item["approx"] = approx
-                    record = line_layers.with_layer(record, item, "lettering")
+                    made = line_layers.made_for(text, style)
+                    kept = line_layers.layer(record, "lettering")
+                    if text == best.text and (kept is None or kept.get("for") != made):  # (made once a change)
+                        item, approx = layerdraw.lettering_item(drawn, content, made)
+                        if item is not None and approx:
+                            item["approx"] = approx
+                        record = line_layers.with_layer(record, item, "lettering")
             except Exception:  # (the line is kept without the layer)
                 logging.getLogger(__name__).exception("a region's layer could not be made")
                 continue

@@ -30,7 +30,8 @@ from . import own_erase, pagescale, register, tone
 UNIT = line_layers.UNIT
 MASK_TOL = 0.0004  # of the page's height: how far a mask's outline may lie from the hole's edge (0.47 px at 1170)
 LOCK_MARGIN = 8  # px round the hole in the template the writer registers (the search's own margin comes on top)
-CURVE_TOL = 0.25  # px of the writer's page: how far a lettering layer's curves may lie from the drawn outlines
+CURVE_TOL = 0.35  # px of the writer's page: how far a lettering layer's curves may lie from the drawn outlines (their
+# own tracing is within 0.35 working px: `effects.vector.SIMPLIFY`)
 ERASE_PAD = 4  # px at 1170 px of page height: an erase layer covers the hole's bounds this much wider every way
 HOLE_LEVEL = 0.1  # the reader's hole: where the placed mask's coverage is above this
 HOLE_GROW = 3  # px at 1170: the reader's hole grown this much into the ground ...
@@ -98,7 +99,12 @@ def mask_record(rgb: np.ndarray, region: TextRegion, box: Sequence[int], dark: b
     cx0, cy0 = max(bx0, x0 - LOCK_MARGIN), max(by0, y0 - LOCK_MARGIN)
     cx1, cy1 = min(bx1, x1 + LOCK_MARGIN), min(by1, y1 + LOCK_MARGIN)
     tmpl = placed_mask(shapes, (bx0, by0, bx1, by1), (cx0, cy0, cx1, cy1))
-    own = register.self_register(page_l, tmpl, (cx0 - bx0, cy0 - by0), False, ph)
+    # (registered on a window of the page that holds every pixel the search reads - its reach and its blur's - so
+    # that the page is not padded whole for each region; where the window meets the page's edge it is the edge)
+    reach = int(math.ceil(register.REG_RANGE * ph)) + 2 + 8
+    wx0, wy0 = max(0, cx0 - bx0 - reach), max(0, cy0 - by0 - reach)
+    wx1, wy1 = min(pw, cx1 - bx0 + reach), min(ph, cy1 - by0 + reach)
+    own = register.self_register(page_l[wy0:wy1, wx0:wx1], tmpl, (cx0 - bx0 - wx0, cy0 - by0 - wy0), False, ph)
     record["lock"] = {"shift": [int(round(own["dx"] / ph * UNIT)), int(round(own["dy"] / ph * UNIT))],
                       "scale": round(float(own["k"]), 4), "sure": bool(own["sure"]), "height": int(ph)}
     return line_layers.checked(record)
@@ -258,10 +264,12 @@ def lettering_item(drawn: Sequence[Any], content: Sequence[int], made: str
                 fitted = curves.ring_curves(ring, CURVE_TOL)
                 if not fitted:
                     continue
+                # (whole units: 1/10000 of the page's height, a tenth of a pixel at 1170 px - well within the fit's
+                # tolerance -, and less than half the text of four decimals)
                 start = fitted[0][0]
-                segs = [tuple(((float(b[i][0]) - ox) * k, (float(b[i][1]) - oy) * k) for i in (1, 2, 3))
+                segs = [tuple((round((float(b[i][0]) - ox) * k), round((float(b[i][1]) - oy) * k)) for i in (1, 2, 3))
                         for b in fitted]
-                contours.append((((float(start[0]) - ox) * k, (float(start[1]) - oy) * k), *segs))
+                contours.append(((round((float(start[0]) - ox) * k), round((float(start[1]) - oy) * k)), *segs))
         if not contours:
             continue
         paint: Any = _hex(shape.colour, 1.0)
