@@ -1,8 +1,9 @@
 """A line's layers made on the writer's page and drawn on the reader's (`render.layerdraw`, `Pipeline._keep_layers`,
-`_layer_erase`, `_layer_lettering`): a tone the program's own erase redrew kept as its tile, the lettering of a region
-the person styled kept as outlines and written to a translation file; on the reader's page a line of such a file shown
-where its mask lies though the reading finds nothing there, erased by its mask and lettered from its layer; a line
-edited since lettered by the program; and nothing of it on a page without lines from a file."""
+`_layer_erase`, `_layer_lettering`): a tone the program's own erase redrew kept as its tile, the calls that drew the
+lettering of a region the person styled kept, and both written to a translation file (the lettering as outlines, made
+at the export); the page's render and an edit make no lettering layer; on the reader's page a line of such a file
+shown where its mask lies though the reading finds nothing there, erased by its mask and lettered from its layer; a
+line edited since lettered by the program; and nothing of it on a page without lines from a file."""
 
 from __future__ import annotations
 
@@ -18,7 +19,9 @@ from taslation.cache import CacheStore, CachedBubble, CachedPage, seal_of
 from taslation.fingerprint import PageUnit
 from taslation.pipeline import Pipeline
 from taslation.render import layerdraw
+from taslation.render.effects import vector
 from taslation.rename import Stores
+from taslation.svglayer import curves
 from taslation.translate import DictTranslator
 
 H, W = 500, 400
@@ -65,21 +68,54 @@ def test_a_tone_redrawn_and_drawn_lettering_are_kept_with_the_line_and_written_t
     style = RegionStyle.make(erase="inpaint", effects=EFFECTS)
     cache, _result = _written(settings, monkeypatch, style)
     (line,) = cache.pages[0].bubbles
-    assert line.text == "Hello there" and set(line.layers) == {"mask", "lock", "svg"}
-    erase, lettering = layers.layer(line.layers, "erase"), layers.layer(line.layers, "lettering")
+    assert line.text == "Hello there" and set(line.layers) == {"mask", "lock", "svg", layers.DRAWN}
+    erase = layers.layer(line.layers, "erase")
+    assert layers.layer(line.layers, "lettering") is None  # (made at the export, from the calls kept)
+    drawn = line.layers[layers.DRAWN]
+    assert drawn["for"] == layers.made_for("Hello there", style) and drawn["content"] == list(UNIT.box)
+    lettering, approx = layerdraw.lettering_layer(drawn)
     for item in (erase, lettering):
         svglayer.check(item["svg"].encode("utf-8"))  # (each through the profile)
     tile, v_u, _c, width, height = layerdraw.stored_tile(erase)
     assert tile.shape == (16, 16) and abs(np.linalg.norm(v_u, axis=1).min() / 10_000 * H - 6.0) < 0.15
     assert "<path" in lettering["svg"] and " C" in lettering["svg"] and "<image" not in lettering["svg"]
-    assert lettering["for"] == layers.made_for("Hello there", style) and lettering["approx"] == ["glow"]
+    assert lettering["for"] == layers.made_for("Hello there", style) and approx == ["glow"]
     # written to a file: the erase, the lettering (one plain glow counted), the mask
     stores = Stores(CacheStore(settings.cache_dir), AnnotationStore(settings.state_dir / "annotations"),
                     GlossaryStore(tmp_path / "glossary"))
     done = packs.export_translations(stores, "Book", "English", tmp_path / "book.mangamod")
-    assert (done.masks, done.layers, done.approximated) == (1, 2, 1)
+    assert (done.masks, done.layers, done.approximated, done.lettering_fonts_missing) == (1, 2, 1, 0)
     pack = mm.read_bytes(done.path.read_bytes())
     assert pack.layers == 2 and pack.layers_left_out == 0
+    (got,) = [r.bubble for p in pack.pages for r in p.regions]
+    assert layers.DRAWN not in got.layers and layers.layer(got.layers, "lettering")["svg"] == lettering["svg"]
+    assert CacheStore(settings.cache_dir).open("Book", "m", "English").pages[0].bubbles[0].layers == line.layers
+
+
+def test_the_render_and_an_edit_make_no_lettering_layer(settings, monkeypatch, tmp_path):
+    """Lettering a page and editing a line only keep the calls that draw it: nothing traced, fitted or written as a
+    layer until the export."""
+
+    def never(*_a, **_k):
+        raise AssertionError("a lettering layer was made on the page's path")
+
+    for module, name in ((layerdraw, "lettering_item"), (layerdraw, "lettering_layer"), (vector, "outline_polygons"),
+                         (curves, "ring_curves"), (curves, "fit_closed")):
+        monkeypatch.setattr(module, name, never)
+    style = RegionStyle.make(erase="inpaint", effects=EFFECTS)
+    cache, result = _written(settings, monkeypatch, style)
+    (line,) = cache.pages[0].bubbles
+    assert line.layers[layers.DRAWN]["for"] == layers.made_for("Hello there", style)
+    assert layers.layer(line.layers, "lettering") is None
+    p = _pipeline(settings, cache, BookAnnotations(settings.state_dir / "annotations" / "Book.json", "Book"))
+    (r,) = result.regions
+    assert p.set_translation(result, r, "Goodbye now")
+    (line,) = cache.pages[0].bubbles
+    assert line.text == "Goodbye now" and layers.layer(line.layers, "lettering") is None
+    assert line.layers[layers.DRAWN]["for"] == layers.made_for("Goodbye now", style)
+    monkeypatch.undo()
+    item, _approx = layerdraw.lettering_layer(line.layers[layers.DRAWN])  # (the export's, from the calls kept)
+    assert item is not None and item["for"] == layers.made_for("Goodbye now", style)
 
 
 def _reader(settings, monkeypatch, record: dict, text: str = "Hello there", intact: bool = True):
@@ -104,8 +140,8 @@ def test_a_line_of_a_file_is_shown_where_its_mask_lies_erased_and_lettered_from_
     mine = np.asarray(written.image)
     reader = tmp_path / "reader"
     settings.state_dir = reader
-    shown = _reader(settings, monkeypatch, {"mask": record["mask"], "lock": record["lock"],
-                                            "svg": [layers.layer(record, "lettering")]})
+    lettering, _approx = layerdraw.lettering_layer(record[layers.DRAWN])  # (as the export makes it)
+    shown = _reader(settings, monkeypatch, {"mask": record["mask"], "lock": record["lock"], "svg": [lettering]})
     (r,) = shown.regions
     assert r.kind == "cached" and r.translated_text == "Hello there" and r.layers is not None
     out = np.asarray(shown.image)
@@ -123,6 +159,8 @@ def test_a_line_edited_since_is_lettered_by_the_program(settings, monkeypatch, t
     style = RegionStyle.make(erase="inpaint", effects=EFFECTS)
     cache, _written_page = _written(settings, monkeypatch, style)
     record = cache.pages[0].bubbles[0].layers
+    lettering, _approx = layerdraw.lettering_layer(record[layers.DRAWN])
+    record = layers.with_layer(layers.with_drawn(record, None), lettering, "lettering")
     reader = tmp_path / "reader"
     settings.state_dir = reader
     calls = []
@@ -144,7 +182,7 @@ def test_nothing_of_the_layers_runs_on_a_page_without_lines_from_a_file(settings
         raise AssertionError("a layer's code ran")
 
     for name in ("placed", "placement", "draw_item", "refit_tile", "grown_hole", "flat_colour", "erase_item",
-                 "lettering_item"):
+                 "lettering_item", "lettering_layer"):
         monkeypatch.setattr(layerdraw, name, never)
     monkeypatch.setattr(Pipeline, "_layer_erase", never)
     monkeypatch.setattr(Pipeline, "_layer_lettering", never)

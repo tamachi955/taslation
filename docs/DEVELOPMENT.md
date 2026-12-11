@@ -188,7 +188,11 @@ it shows in their results: round 2's lattice and tile (`taslation/render/tone.py
 (`taslation/render/register.py`) and round 1's Bezier fitting (`taslation/svglayer/curves.py`). A line's layers are
 made and drawn in `taslation/render/layerdraw.py`; tests/test_tone.py, tests/test_register.py, tests/test_layers.py
 and tests/test_layer_pages.py pin them (the last end to end: a styled region on a dot tone written into a file and
-shown from it on a page where nothing is found, and no layer code run on a page without a line from a file).
+shown from it on a page where nothing is found, no layer code run on a page without a line from a file, and no
+lettering layer made on a page's way or an edit's); tests/test_layer_lettering.py draws the lettering layer made from
+the recorded calls (`taslation/render/recorder.py`) over the page's own lettering on every path that letters a region
+(across, stacked, slanted, with effects, stressed words, a region larger than its part, an edit's crop, an overflowing
+fit cut at the region).
 
 ## Whether a frame shows a page of a book
 

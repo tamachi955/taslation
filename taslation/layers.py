@@ -19,6 +19,11 @@ the cache (`cache.CachedBubble.layers`) as one small JSON object, checked here w
   only while they are still the same; and a lettering layer ``approx``: the parts of the lettering's look an outline
   cannot carry (a glow, a blurred shadow, the shake's ghosts, a fill of tone, lines or hatch), drawn as their plain
   shapes in it (never in a file: counted at the export).
+* ``drawn`` (`DRAWN`; the cache only, never a file): the calls that drew the line's lettering where the person
+  formatted it as drawn (`render.recorder`: runs with their fonts' files on this computer, the effects, the colours,
+  the frames, the cut of an overflowing fit), the page's content box they were drawn in (``content``, frame px) and
+  what they were drawn for (``for``). The export makes the ``lettering`` layer from them
+  (`render.layerdraw.lettering_layer`); lettering a page only keeps them.
 
 Nothing of the page's pixels is kept: an outline of the lettering's hole, two numbers of its registration, and layers
 that hold the program's own drawing (a tile of one screentone period is the program's redraw of the ground, not a
@@ -35,6 +40,7 @@ from typing import Any
 UNIT = 10_000  # the file's units: this many to the page's content box (positions) or to its height (lengths)
 COORD_RANGE = (-10_000, 20_000)  # a position may lie this far outside the page (as `mangamod.COORD_RANGE`)
 ROLES = ("erase", "lettering")
+DRAWN = "drawn"
 MAX_SHAPES = 1000  # outlines of one mask (as the format's reader takes them)
 MAX_MASK_POINTS = 20_000  # points of one mask in all
 SCALE_RANGE = (0.9, 1.1)  # a lock's scale
@@ -148,8 +154,36 @@ def checked(value: Any) -> dict[str, Any] | None:
             svg = svg_of(value["svg"])
             if svg:
                 out["svg"] = svg
-    except (ValueError, TypeError, OverflowError):
+        if value.get(DRAWN) is not None:
+            out[DRAWN] = drawn_of(value[DRAWN])
+    except (ValueError, TypeError, OverflowError, KeyError, IndexError):
         return None
+    return out or None
+
+
+def drawn_of(value: Any) -> dict[str, Any]:
+    """A line's kept lettering calls (`DRAWN`), checked; ValueError for any other shape."""
+    from .render import recorder
+
+    if not isinstance(value, dict) or not isinstance(value.get("for"), str) or not _FOR.fullmatch(value["for"]):
+        raise ValueError("drawn")
+    content = value.get("content")
+    if not isinstance(content, list) or len(content) != 4:
+        raise ValueError("a content box")
+    box = [_int(v, -MAX_HEIGHT, MAX_HEIGHT) for v in content]
+    if box[2] <= box[0] or box[3] <= box[1]:
+        raise ValueError("a content box")
+    recorder.checked(value)
+    return {"for": value["for"], "content": box, "fonts": value["fonts"], "calls": value["calls"]}
+
+
+def with_drawn(record: dict[str, Any] | None, drawn: dict[str, Any] | None) -> dict[str, Any] | None:
+    """A line's layers with its kept lettering calls put in (*drawn*) or taken out (None)."""
+    out = dict(record or {})
+    if drawn is not None:
+        out[DRAWN] = drawn
+    else:
+        out.pop(DRAWN, None)
     return out or None
 
 
@@ -184,5 +218,5 @@ def with_layer(record: dict[str, Any] | None, item: dict[str, Any] | None, role:
     return out or None
 
 
-__all__ = ["MAX_MASK_POINTS", "MAX_SHAPES", "ROLES", "checked", "layer", "lock_of", "made_for", "mask_of", "svg_of",
-           "with_layer"]
+__all__ = ["DRAWN", "MAX_MASK_POINTS", "MAX_SHAPES", "ROLES", "checked", "drawn_of", "layer", "lock_of", "made_for",
+           "mask_of", "svg_of", "with_drawn", "with_layer"]

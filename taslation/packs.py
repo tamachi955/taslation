@@ -48,6 +48,7 @@ beside is the way back.
 from __future__ import annotations
 
 import copy
+import logging
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -115,8 +116,10 @@ class Exported:
     dictionary: its people and terms), the regions left out (a box the file cannot hold), whether the person's facts
     could not be read here (*marks_left_out*: the file has the lines alone), the font families it names, the lines
     with their lettering mask (*masks*), the SVG layers written (*layers*) and those left out past the file's caps
-    (*layers_left_out*), and the lettering layers written with a part of the look an outline cannot carry drawn as its
-    plain shape (*approximated*: a glow, a blurred shadow, the shake's ghosts, a fill of tone, lines or hatch)."""
+    (*layers_left_out*), the lettering layers written with a part of the look an outline cannot carry drawn as its
+    plain shape (*approximated*: a glow, a blurred shadow, the shake's ghosts, a fill of tone, lines or hatch), and
+    the lettering layers not made because a font they were drawn with is no longer on this computer
+    (*lettering_fonts_missing*)."""
 
     path: Path
     kind: str
@@ -134,6 +137,7 @@ class Exported:
     layers: int = 0
     layers_left_out: int = 0
     approximated: int = 0
+    lettering_fonts_missing: int = 0
 
 
 def _today() -> str:
@@ -250,6 +254,38 @@ def _sheet_of(stores: Any, book: str, language: str) -> tuple[str, Glossary | No
     return series, sheet
 
 
+def _lettering_layers(pages: Sequence[Page], done: Exported) -> None:
+    """The lettering layer of each line whose lettering the person formatted as drawn, made from the calls kept with
+    it (`layers.DRAWN`, `render.layerdraw.lettering_layer`) where they were drawn for the line's text and formatting
+    as they are now, put into the line as the file is to hold it (the cache itself is not changed). A line whose
+    calls name a font no longer on this computer is counted (*done*.lettering_fonts_missing) and goes without one."""
+    from .render import layerdraw
+
+    for page in pages:
+        for region in page.regions:
+            line = region.bubble
+            drawn = (line.layers or {}).get(line_layers.DRAWN) if line is not None else None
+            if not drawn:
+                continue
+            style = region.note.style if region.note is not None else None
+            if drawn["for"] != line_layers.made_for(line.text, style):
+                continue
+            try:
+                item, approx = layerdraw.lettering_layer(drawn)
+            except FileNotFoundError:
+                done.lettering_fonts_missing += 1
+                continue
+            except Exception:  # (the line goes without it)
+                logging.getLogger(__name__).exception("a line's lettering layer could not be made")
+                continue
+            if item is None:
+                continue
+            if approx:
+                item["approx"] = approx
+            region.bubble = copy.copy(line)
+            region.bubble.layers = line_layers.with_layer(line.layers, item, "lettering")
+
+
 def export_translations(stores: Any, book: str, language: str, path: Path | str,
                         translators: Iterable[str] = ()) -> Exported:
     """Write the translations of *book* in *language* to *path* as a mangamod file (*stores*: `rename.Stores`, or a
@@ -273,6 +309,7 @@ def export_translations(stores: Any, book: str, language: str, path: Path | str,
             done.marks_left_out = True
     fonts_left_out = [0]
     pages = book_pages(cache, marks, fonts_left_out)
+    _lettering_layers(pages, done)
     fonts = Fonts(growing=True)
     entries = []
     for ordinal, page in enumerate(pages, 1):

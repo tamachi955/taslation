@@ -33,6 +33,7 @@ import numpy as np
 from PIL import Image
 
 from ..regions import Box, TextRegion
+from . import recorder
 from .fonts import covers
 from .lettering import Lettering, strip_marks, styled_font
 
@@ -356,6 +357,8 @@ def _draw_cell(image: Image.Image, font: Any, size: int, cell: Cell, x0: float, 
     if not cell.turned:
         font.draw(image, left + (size - wide) / 2.0, top + (size - tall) / 2.0, cell.shown, fill, outline)
         return
+    if recorder.recording(image):  # (drawn on a mask below: recorded here, as the effects draw a turned cell)
+        recorder.add([_cell_run(font, size, cell, x0, y0)], None, size, fill, outline, None)
     side = 3 * max(size, tall, wide)
     mid = side / 2.0
     layers = ([(outline[0], (255, outline[1]))] if outline is not None else []) + [(fill, None)]
@@ -398,16 +401,15 @@ def draw_stacked(image: Image.Image, region: TextRegion, stacked: Stacked, color
         target = image.crop((region.x0, region.y0, region.x1, region.y1)) if stacked.overflow else image
         x0, y0 = (0, 0) if stacked.overflow else (region.x0, region.y0)
         runs = [_cell_run(own(cell)[0], own(cell)[1], cell, x0, y0) for cell in stacked.cells]
-        from .effects import compose as fx_compose
-
+        mask = region.mask
+        if stacked.overflow and mask.shape != (target.height, target.width):
+            mask = cv2.resize(mask, (target.width, target.height), interpolation=cv2.INTER_NEAREST)
         shift = (region.x0, region.y0) if stacked.overflow else (0, 0)
-        with fx_compose.framed(np.array([[1.0, 0.0, shift[0]], [0.0, 1.0, shift[1]]])):
+        with recorder.framed(np.array([[1.0, 0.0, shift[0]], [0.0, 1.0, shift[1]]]), target,
+                             mask if stacked.overflow else None):
             fx.draw_lines(target, runs, effects, size, color, contour,
                           (x0, y0, x0 + region.x1 - region.x0, y0 + region.y1 - region.y0), vertical=True)
         if stacked.overflow:
-            mask = region.mask
-            if mask.shape != (target.height, target.width):
-                mask = cv2.resize(mask, (target.width, target.height), interpolation=cv2.INTER_NEAREST)
             image.paste(target, (region.x0, region.y0), Image.fromarray(np.where(mask > 0, 255, 0).astype(np.uint8)))
         return
     if not stacked.overflow:
@@ -416,12 +418,13 @@ def draw_stacked(image: Image.Image, region: TextRegion, stacked: Stacked, color
             _draw_cell(image, f, z, cell, region.x0, region.y0, color, c)
         return
     part = image.crop((region.x0, region.y0, region.x1, region.y1))
-    for cell in stacked.cells:
-        f, z, c = own(cell)
-        _draw_cell(part, f, z, cell, 0, 0, color, c)
     mask = region.mask
     if mask.shape != (part.height, part.width):
         mask = cv2.resize(mask, (part.width, part.height), interpolation=cv2.INTER_NEAREST)
+    with recorder.framed(np.array([[1.0, 0.0, region.x0], [0.0, 1.0, region.y0]]), part, mask):
+        for cell in stacked.cells:
+            f, z, c = own(cell)
+            _draw_cell(part, f, z, cell, 0, 0, color, c)
     image.paste(part, (region.x0, region.y0), Image.fromarray(np.where(mask > 0, 255, 0).astype(np.uint8)))
 
 

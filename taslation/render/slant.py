@@ -20,7 +20,7 @@ import numpy as np
 from PIL import Image
 
 from ..detect.tilt import Upright
-from .effects import compose as fx_compose
+from . import recorder
 from ..regions import TextRegion
 
 Letter = Callable[[Image.Image | None, TextRegion], Any]  # letters a region (upright) on an image, or sizes it on none
@@ -77,7 +77,7 @@ def letter_slanted(image: Image.Image | None, region: TextRegion, letter: Letter
     picture = Image.fromarray(upright)
     inv = turn.inverse.astype(np.float64)  # (upright -> crop, pixel centres; as continuous coordinates to the page's)
     frame = np.hstack([inv[:, :2], (inv[:, 2] + 0.5 - inv[:, :2] @ (0.5, 0.5) + (box[0], box[1]))[:, None]])
-    with fx_compose.framed(frame):  # (a translation file's outlines of it, where they are recorded)
+    with recorder.framed(frame, picture):  # (a translation file's outlines of it, where they are recorded)
         done = letter(picture, local)
     drawn = np.asarray(picture.convert("RGB"), dtype=np.uint8)
     changed = np.any(drawn != upright, axis=2)

@@ -127,8 +127,7 @@ from .ocr.charspot import (CharspotReading, OcrEngine, charspot_accepts, looks_j
                            usual_size)
 from .regions import (ERASED, NESTED, PAPER_TIER, apply_order_hints, region_meta, Box, PageResult, TextRegion, box_iou,
                       nested_share)
-from .render import artwork, layerdraw, own_erase, pagescale, tone
-from .render.effects import compose as fx_compose
+from .render import artwork, layerdraw, own_erase, pagescale, recorder, tone
 from .render import (FontSpec, Lettering, balance_marks, erase_region, find_font, layout_text, make_lettering,
                      resolve_font, text_room)
 from .annotations import LetteringStyle, RegionStyle, effects_of, ink_of
@@ -6998,9 +6997,10 @@ class Pipeline:
 
     def _keep_layers(self, result: PageResult) -> None:
         """The layers the render made for a translation file (`TextRegion.made_layers`: a tone's tile the program's
-        own erase drew, the lettering of a region the person styled as outlines) kept with each region's cached line
-        (`CachedBubble.layers`, found as `set_translation` finds it), the page saved where one changed; never on a
-        line a file brought that is still as it came (its own layers stand)."""
+        own erase drew; the calls that drew the lettering of a region the person formatted as drawn, `layers.DRAWN`,
+        from which the export makes its layer) kept with each region's cached line (`CachedBubble.layers`, found as
+        `set_translation` finds it), the page saved where one changed; never on a line a file brought that is still as
+        it came (its own layers stand). Nothing is traced or fitted here."""
         made = [r for r in result.regions if r.made_layers]
         if self.cache is None or not made:
             return
@@ -7024,14 +7024,12 @@ class Pipeline:
                     found, found_box = got["erase"]
                     record = line_layers.with_layer(record, layerdraw.erase_item(found, found_box, content), "erase")
                 if "lettering" in got:
-                    drawn, text, style = got["lettering"]
-                    made = line_layers.made_for(text, style)
-                    kept = line_layers.layer(record, "lettering")
-                    if text == best.text and (kept is None or kept.get("for") != made):  # (made once a change)
-                        item, approx = layerdraw.lettering_item(drawn, content, made)
-                        if item is not None and approx:
-                            item["approx"] = approx
-                        record = line_layers.with_layer(record, item, "lettering")
+                    calls, text, style = got["lettering"]
+                    kept = recorder.to_json(calls)
+                    if text == best.text:
+                        drawn = None if kept is None else {"for": line_layers.made_for(text, style),
+                                                           "content": [int(v) for v in content], **kept}
+                        record = line_layers.with_layer(line_layers.with_drawn(record, drawn), None, "lettering")
             except Exception:  # (the line is kept without the layer)
                 logging.getLogger(__name__).exception("a region's layer could not be made")
                 continue
@@ -7568,8 +7566,12 @@ class Pipeline:
             page, others = region.beside
             local.beside = (_shift(page, -x0, -y0), tuple(_shift(b, -x0, -y0) for b in others))
         around = Image.fromarray(out[y0:y1, x0:x1].copy())
+        local.made_layers = None
         done = self._set_text(around, local, text, bg, style, part=part)
         out[y0:y1, x0:x1] = np.asarray(around)
+        got = (local.made_layers or {}).get("lettering")
+        if got is not None:  # (the calls drawn on the part of the page, moved onto the page)
+            region.made_layers = {**(region.made_layers or {}), "lettering": (_moved_calls(got[0], x0, y0), *got[1:])}
         return done
 
     def letter_regions(self, out: np.ndarray, items: Sequence[tuple[TextRegion, str]],
@@ -7634,6 +7636,7 @@ class Pipeline:
         (`typeset.letter_text`'s *effects*; never on a plate, whose look is its own)."""
         s = self.settings
         own = region  # (the region as given: the fit taken is counted on it, `analysis.acted`)
+        given, said = style, text  # (what a kept lettering was drawn for: `_keep_layers`)
         if style is not None and region.page_height:
             style = style.at_height(region.page_height)
         look = self._look_of(region)
@@ -7669,10 +7672,16 @@ class Pipeline:
         direction = style.direction if style is not None else ""
         if scaled and (fmt is None or not fmt.size):  # (a size the reader set is kept as set)
             top = self._scaled_top(region, text, lettering, top, background, fmt, direction, part)
-        done = letter_text(image, region, text, lettering, s.min_font_size, top, s.line_spacing, s.uppercase,
-                           background, False, s.target_language, outline, fmt=fmt, direction=direction,
-                           color=ink_rgb(colour), outline_color=ink_rgb(outline_colour), large=part,
-                           floor=s.readable_font_size, tries=s.fit_tries, effects=effects_of(style))
+        keeps = image is not None and _styled_lettering(own, given)  # (kept as calls for a translation file)
+        with recorder.recorded(image) if keeps else nullcontext([]) as calls:
+            done = letter_text(image, region, text, lettering, s.min_font_size, top, s.line_spacing, s.uppercase,
+                               background, False, s.target_language, outline, fmt=fmt, direction=direction,
+                               color=ink_rgb(colour), outline_color=ink_rgb(outline_colour), large=part,
+                               floor=s.readable_font_size, tries=s.fit_tries, effects=effects_of(style))
+        if calls:
+            own.made_layers = {**(own.made_layers or {}), "lettering": (calls, said, given)}
+        elif image is not None and own.made_layers and "lettering" in own.made_layers:  # (a preview's, now plain)
+            own.made_layers = {k: v for k, v in own.made_layers.items() if k != "lettering"} or None
         if image is not None and analysis.on():  # (what the fit took: `typeset.letter_text`'s frame and layout)
             for name, took in (("fit_turned", done.frame == "turned"), ("fit_overrun", done.frame == "overrun"),
                                ("fit_condensed", "+condensed" in done.won), ("fit_hyphenated", "+hyphens" in done.won),
@@ -7951,15 +7960,7 @@ class Pipeline:
         for i, bg in backgrounds.items():
             check_cancel(cancel)
             r = regions[i]
-            keeps = record and _styled_lettering(r)  # (its lettering kept as outlines for a translation file)
-            fx_compose.RECORDER.got = [] if keeps else None
-            try:
-                done = self._set_text(pil, r, r.translated_text, bg, r.style)
-            finally:
-                drawn, fx_compose.RECORDER.got = fx_compose.RECORDER.got, None
-            if keeps and drawn and not r.plate:
-                r.made_layers = {**(r.made_layers or {}),
-                                 "lettering": (drawn, r.translated_text, r.style)}
+            done = self._set_text(pil, r, r.translated_text, bg, r.style)
             if record:
                 r.font_size, r.letter_flags, r.fitted = done.size, done.flags, done.frame
         out[:] = np.asarray(pil)
@@ -8927,15 +8928,27 @@ def _placeable(cb: CachedBubble) -> bool:
     return bool(cb.layers and cb.layers.get("mask") and cb.origin.startswith(IMPORT_ORIGIN))
 
 
-def _styled_lettering(region: TextRegion) -> bool:
-    """Whether *region*'s lettering is the person's drawn lettering - effects set, or the erase chosen
-    (`RegionStyle.effects`, `RegionStyle.erase` "fill" or "inpaint") -, which a translation file holds as outlines
-    (`Pipeline._keep_layers`); never a line a file brought that is still as it came."""
-    style = getattr(region, "style", None)
+def _styled_lettering(region: TextRegion, style: RegionStyle | None = None) -> bool:
+    """Whether *region*'s lettering formatted as *style* (None: its own, `TextRegion.style`) is the person's drawn
+    lettering - effects set, or the erase chosen (`RegionStyle.effects`, `RegionStyle.erase` "fill" or "inpaint") -,
+    which a translation file holds as outlines (`Pipeline._set_text` keeps the calls that draw it); never a line a file
+    brought that is still as it came."""
+    style = style if style is not None else getattr(region, "style", None)
     lay = getattr(region, "layers", None)
     if style is None or (lay is not None and lay.intact):
         return False
     return bool(style.effects) or style.erase in ("fill", "inpaint")
+
+
+def _moved_calls(calls: Sequence[recorder.Call], dx: int, dy: int) -> list[recorder.Call]:
+    """*calls* drawn on a part of the page whose corner is (*dx*, *dy*), as drawn on the page."""
+    shift = np.array([[1.0, 0.0, dx], [0.0, 1.0, dy]])
+    out = []
+    for c in calls:
+        frame = shift if c.frame is None else np.hstack([c.frame[:, :2], c.frame[:, 2:] + shift[:, 2:]])
+        clip = None if c.clip is None else tuple(np.asarray(ring) + (dx, dy) for ring in c.clip)
+        out.append(replace(c, frame=frame, clip=clip))
+    return out
 
 
 def _own_reach(page: np.ndarray, r: TextRegion) -> Box | None:

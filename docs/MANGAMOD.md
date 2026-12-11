@@ -194,8 +194,11 @@ TASlation writes a region's mask and lock for each line it read on a page with t
 lines are stored); an `erase` layer where its own erase drew the hole again from a screentone (one period as a 16 x
 16 grey picture repeated on the tone's lattice); and a `lettering` layer where the person formatted the lettering as
 drawn (effects, or the erase chosen), as outlines of cubic curves within a quarter pixel of the lettering on the
-writer's page, each shape in its colour, opacity or gradient. A glow, a blurred shadow, the shake's ghosts and a fill
-of tone, lines or hatch go in as their plain shape (the export counts the lettering layers that hold one).
+writer's page, each shape in its colour, opacity or gradient, cut at the region's edge where the page cut it. A glow, a
+blurred shadow, the shake's ghosts and a fill of tone, lines or hatch go in as their plain shape (the export counts the
+lettering layers that hold one). The lettering layer is made when the file is exported, from the lettering as it was
+drawn on the page (no page is needed for it); a line whose font is no longer on the computer goes without it, and the
+export says how many did.
 
 On import, a line with a mask is shown where its mask lies, also where the page's reading finds no region there. Its
 erase: the person's fill where one is set; a flat ground filled with its colour; a screentone drawn again from the

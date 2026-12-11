@@ -114,7 +114,7 @@ from PIL import Image
 from ..config import DEFAULT_FIT_TRIES, FIT_TRIES  # noqa: F401 - (FIT_TRIES' names: `fitted_frame`'s tries)
 from .. import analysis
 from ..regions import Box, TextRegion
-from . import breaks
+from . import breaks, recorder
 from .fonts import NO_SPACE_SCRIPTS, RTL_SCRIPTS, FontT, drawable, script_of
 from .lettering import Lettering, StyledFont, emphasis_marks, shaped_rows, strip_marks, styled_font
 
@@ -2744,14 +2744,7 @@ def draw_lines(image: Image.Image, font: Any, placed: Sequence[tuple[str, float,
     *contour*; with *effects* (`render.effects`, at the lettering's *size*, *box* the region's box), as one picture
     with those effects instead."""
     if effects is None:
-        from .effects import compose as fx_compose
-
-        if getattr(fx_compose.RECORDER, "got", None) is not None:  # (as outlines too: the plain lettering's)
-            from .effects import Run, settings as fx_settings
-
-            fx_compose.record([Run(font, shown, left, top) for shown, left, top in placed], fx_settings.Effects(),
-                              size or getattr(font, "size", 0), color, contour, box)
-        for shown, left, top in placed:
+        for shown, left, top in placed:  # (each run recorded where it is drawn: `lettering.StyledFont.draw`)
             font.draw(image, left, top, shown, color, contour)
         return
     from . import effects as fx
@@ -2788,13 +2781,11 @@ def _draw_fit(image: Image.Image, region: TextRegion, fit: Fit, script: str, col
                    contour, effects, size, region.bbox)
         return Lettered(size, (TIGHT,) if fit.whole else (), fit.won)
     part = image.crop((region.x0, region.y0, region.x1, region.y1))  # the region alone, cut at its mask below
-    from .effects import compose as fx_compose
-
-    with fx_compose.framed(np.array([[1.0, 0.0, region.x0], [0.0, 1.0, region.y0]])):
-        draw_lines(part, font, [(shown, left, top) for shown, left, top, _w in lines], color, contour, effects, size,
-                   (0, 0, part.width, part.height))
     mask = region.mask
     if mask.shape != (part.height, part.width):
         mask = cv2.resize(mask, (part.width, part.height), interpolation=cv2.INTER_NEAREST)
+    with recorder.framed(np.array([[1.0, 0.0, region.x0], [0.0, 1.0, region.y0]]), part, mask):
+        draw_lines(part, font, [(shown, left, top) for shown, left, top, _w in lines], color, contour, effects, size,
+                   (0, 0, part.width, part.height))
     image.paste(part, (region.x0, region.y0), Image.fromarray(np.where(mask > 0, 255, 0).astype(np.uint8)))
     return Lettered(size, (NO_FIT,), fit.won)

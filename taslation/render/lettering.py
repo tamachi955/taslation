@@ -22,7 +22,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-from . import shaping
+from . import recorder, shaping
 from .fonts import FontSpec, FontT, _key, face_of, font_faces, load_font
 
 ITALIC_SHEAR = 0.21  # tangent of the lean of a synthetic italic
@@ -290,7 +290,12 @@ class StyledFont:
         """Draw *text* with its top left at (x, y), the stressed runs in the emphasis face, no markers; with
         *outline* (a colour and a width in pixels), a contour of that colour around every glyph, for text set on a
         drawing. With letter spacing, each character (with its combining marks) is set at its place in the run plus
-        the room before it; condensed, the line is as narrow as `width` says (`_draw_condensed`)."""
+        the room before it; condensed, the line is as narrow as `width` says (`_draw_condensed`). Where the lettering
+        drawn on *image* is recorded (`recorder`), the run is kept as a call."""
+        if recorder.recording(image):
+            from .effects import Run
+
+            recorder.add([Run(self, text, x, y)], None, self.size, fill, outline, None)
         if self.lettering.condense != 1.0:
             self._draw_condensed(image, x, y, text, fill, outline)
             return

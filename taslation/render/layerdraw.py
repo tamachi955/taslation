@@ -2,10 +2,12 @@
 pattern layer of a screentone the program redrew and the lettering layer of a region whose lettering the person
 styled; on the reader's page, the mask placed (registered where that is sure) and the layers drawn.
 
-The writer's side runs on the page it was read on, so that a translation file made later from the stores holds them
-(`packs.export_translations` has no page): the mask and its lock when a page's lines are stored
-(`Pipeline._store_regions`), a layer when a region the person styled is drawn (`Pipeline._record_layers`). The
-reader's side runs only for lines that came with layers from a file; a page with none never comes here.
+The writer's side: what needs the page runs on the page it was read on, so that a translation file made later from
+the stores holds it (`packs.export_translations` has no page): the mask and its lock when a page's lines are stored
+(`Pipeline._store_regions`), a tone's tile when the program's own erase redrew one (`Pipeline._keep_layers`). The
+lettering needs nothing of the page: the calls that drew it are kept with the line (`render.recorder`,
+`layers.DRAWN`), and the export makes its layer from them (`lettering_layer`), so that lettering a page costs nothing
+more. The reader's side runs only for lines that came with layers from a file; a page with none never comes here.
 
 Units are the file's (`layers.UNIT`): positions in 1/10000 of the page's content box, lengths in 1/10000 of its
 height; a layer's viewBox has lengths in 1/10000 of the page's height too, so that it keeps its proportions on a page of
@@ -25,7 +27,7 @@ import numpy as np
 from .. import layers as line_layers, svglayer
 from ..regions import TextRegion
 from ..svglayer import curves
-from . import own_erase, pagescale, register, tone
+from . import own_erase, pagescale, recorder, register, tone
 
 UNIT = line_layers.UNIT
 MASK_TOL = 0.0004  # of the page's height: how far a mask's outline may lie from the hole's edge (0.47 px at 1170)
@@ -216,18 +218,36 @@ def _hex(colour: str, opacity: float) -> str:
     return colour if a >= 255 else f"{colour}{a:02x}"
 
 
+def lettering_layer(drawn: dict[str, Any]) -> tuple[dict[str, Any] | None, list[str]]:
+    """The lettering layer of a line's kept calls *drawn* (`layers.DRAWN`: `render.recorder`'s calls, the page's
+    content box they were drawn in and what they were drawn for): each call's lettering as outlines
+    (`effects.outline_polygons`, the plain lettering with no effect) made into the layer by `lettering_item`. Nothing
+    of the page is read. FileNotFoundError where a font the calls name is no longer on this computer."""
+    from .effects import outline_polygons
+    from .effects.settings import Effects
+
+    got = []
+    for call in recorder.from_json(drawn):
+        outlines = outline_polygons(call.runs, call.effects if call.effects is not None else Effects(), call.em,
+                                    call.colour, call.contour, call.box, call.vertical)
+        got.append((outlines, call.box, call.frame, call.clip))
+    return lettering_item(got, drawn["content"], drawn["for"])
+
+
 def lettering_item(drawn: Sequence[Any], content: Sequence[int], made: str
                    ) -> tuple[dict[str, Any] | None, list[str]]:
-    """The lettering layer of the outlines *drawn* (`effects.compose.record`'s: each drawing of the region's lettering
-    as `effects.outline_polygons`, points as shares of the box it was drawn in, and the frame that box lies in, None for
-    the page itself: frame px), as cubic curves within `CURVE_TOL` px
-    (`curves.ring_curves`), each shape in its colour and opacity (a gradient fill as its gradient), from the bottom;
-    and the roles whose look only a picture carries (a glow, a blurred shadow, the shake's ghosts, a fill of tone,
-    lines or hatch: `Outlines.pictured`), drawn as their plain shapes in their colour. *made*: what it was drawn for
-    (`layers.made_for`). None where nothing was drawn."""
+    """The lettering layer of the outlines *drawn* (each drawing of the region's lettering as
+    `effects.outline_polygons`, points as shares of the box it was drawn in - None: frame px -, the frame that box lies
+    in - None for the page itself: frame px -, and optionally the polygons (frame px) the page keeps of it), as cubic
+    curves within `CURVE_TOL` px (`curves.ring_curves`), each shape in its colour and opacity (a gradient fill as its
+    gradient), from the bottom, cut where the page cuts it; and the roles whose look only a picture carries (a glow,
+    a blurred shadow, the shake's ghosts, a fill of tone, lines or hatch: `Outlines.pictured`), drawn as their plain
+    shapes in their colour. *made*: what it was drawn for (`layers.made_for`). None where nothing was drawn."""
     rings_px = []
     approx: list[str] = []
-    for outlines, (rx0, ry0, rx1, ry1), frame in drawn:
+    for outlines, region_box, frame, *rest in drawn:
+        rx0, ry0, rx1, ry1 = region_box if region_box is not None else (0.0, 0.0, 1.0, 1.0)
+        clip = rest[0] if rest else None
         rw, rh = max(1e-9, rx1 - rx0), max(1e-9, ry1 - ry0)
         approx += [r for r in outlines.pictured if r not in approx]
 
@@ -248,8 +268,8 @@ def lettering_item(drawn: Sequence[Any], content: Sequence[int], made: str
                 if frame is not None:  # (the direction turned with the frame round its centre)
                     ends = register.apply(np.hstack([frame[:, :2], (centre - frame[:, :2] @ centre)[:, None]]), ends)
                 gradient = (ends, stops)
-            rings_px.append((shape, polys, gradient))
-    pts = [p for _s, polys, _g in rings_px for poly in polys for p in poly if len(p)]
+            rings_px.append((shape, polys, gradient, clip))
+    pts = [p for _s, polys, _g, _c in rings_px for poly in polys for p in poly if len(p)]
     if not pts:
         return None, approx
     allp = np.concatenate(pts)
@@ -257,7 +277,11 @@ def lettering_item(drawn: Sequence[Any], content: Sequence[int], made: str
                                           allp[:, 1].max() + 1), content)
     ox, oy = _origin_px(box, content)
     items = []
-    for shape, polys, gradient in rings_px:
+
+    def unit(p: Any) -> tuple[int, int]:
+        return round((float(p[0]) - ox) * k), round((float(p[1]) - oy) * k)
+
+    for shape, polys, gradient, clip in rings_px:
         contours = []
         for poly in polys:
             for ring in poly:
@@ -266,10 +290,7 @@ def lettering_item(drawn: Sequence[Any], content: Sequence[int], made: str
                     continue
                 # (whole units: 1/10000 of the page's height, a tenth of a pixel at 1170 px - well within the fit's
                 # tolerance -, and less than half the text of four decimals)
-                start = fitted[0][0]
-                segs = [tuple((round((float(b[i][0]) - ox) * k), round((float(b[i][1]) - oy) * k)) for i in (1, 2, 3))
-                        for b in fitted]
-                contours.append(((round((float(start[0]) - ox) * k), round((float(start[1]) - oy) * k)), *segs))
+                contours.append((unit(fitted[0][0]), *(tuple(unit(b[i]) for i in (1, 2, 3)) for b in fitted)))
         if not contours:
             continue
         paint: Any = _hex(shape.colour, 1.0)
@@ -277,8 +298,9 @@ def lettering_item(drawn: Sequence[Any], content: Sequence[int], made: str
             (sx, sy), (ex, ey) = gradient[0]
             paint = svglayer.LinearGradient(((sx - ox) * k, (sy - oy) * k), ((ex - ox) * k, (ey - oy) * k),
                                             tuple((float(at), str(c)) for at, c in gradient[1]))
+        cut = None if clip is None else tuple(tuple(unit(p) for p in ring) for ring in clip if len(ring) >= 3)
         items.append(svglayer.Outline(contours=tuple(contours), paint=paint, rule="evenodd",
-                                      opacity=float(shape.opacity)))
+                                      opacity=float(shape.opacity), clip=cut or None))
     if not items:
         return None, approx
     svg = svglayer.to_svg(width, height, items)
@@ -467,7 +489,5 @@ def draw_item(image: np.ndarray, item: dict[str, Any], box: Sequence[float], cli
 
 
 __all__ = ["MASK_TOL", "Placed", "box_px", "draw_item", "erase_item", "flat_colour", "grey", "grown_hole",
-           "lettering_item",
-           "lock_in_px", "mask_record", "moved_box", "placed", "placed_mask", "placement", "reader_hole",
-           "refit_tile",
-           "stored_tile"]
+           "lettering_item", "lettering_layer", "lock_in_px", "mask_record", "moved_box", "placed", "placed_mask",
+           "placement", "reader_hole", "refit_tile", "stored_tile"]

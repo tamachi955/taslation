@@ -68,7 +68,8 @@ class Outline:
     """Closed *contours*, each a start point (x, y) followed by points (a line to it) or cubic segments
     ((c1x, c1y), (c2x, c2y), (x, y)); filled with *paint* (a colour "#rrggbb[aa]", a `LinearGradient`, a `DotScreen`,
     a `TilePattern` or None) by *rule*, stroked with *stroke* (a colour or None) *stroke_width* wide with *join*, at
-    *opacity*."""
+    *opacity*; drawn only within *clip* (closed polygons, each a sequence of points, filled nonzero; None: all of it).
+    """
 
     contours: tuple
     paint: object = "#000000"
@@ -77,6 +78,7 @@ class Outline:
     stroke_width: float = 0.0
     join: str = "round"
     opacity: float = 1.0
+    clip: tuple | None = None
 
 
 @dataclass(frozen=True)
@@ -150,6 +152,7 @@ def to_svg(width: float, height: float, items) -> bytes:
         raise ValueError("a layer needs a positive width and height")
     defs, body = [], []
     gradients = screens = tiles = 0
+    clips: dict[str, str] = {}  # a clip's path data -> its id (one clipPath for the outlines a clip cuts alike)
     for item in items:
         if isinstance(item, Picture):
             if not item.png.startswith(PNG_SIGNATURE):
@@ -231,6 +234,12 @@ def to_svg(width: float, height: float, items) -> bytes:
             attrs += f' stroke-width="{_n(item.stroke_width)}" stroke-linejoin="{item.join}"'
         if item.opacity < 1:
             attrs += f' opacity="{_n(max(0.0, item.opacity))}"'
+        if item.clip is not None:
+            d = _d(tuple((ring[0], *ring[1:]) for ring in item.clip if len(ring) >= 3))
+            if d not in clips:
+                clips[d] = f"c{len(clips)}"
+                defs.append(f'<clipPath id="{clips[d]}"><path d="{d}"/></clipPath>')
+            attrs += f' clip-path="url(#{clips[d]})"'
         body.append(f"<path{attrs}/>")
     head = (f'<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" '
             f'viewBox="0 0 {_n(width)} {_n(height)}" width="{_n(width)}" height="{_n(height)}">\n')
