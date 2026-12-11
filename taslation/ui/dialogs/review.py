@@ -30,12 +30,13 @@ from ...subjects import stored as stored_subject
 from ...textclean import clean_reading
 from ...translate.base import accepts
 from .. import shortcuts, theme
-from ..layout import FlowBar, fit_combobox, place_window, wrap_label
+from ..layout import FlowBar, dialog_area, fit_combobox, frame_extents, frame_rect, place_window, work_area, wrap_label
 from ..font_memory import StarButton, font_choices
 from ..progress import status_word
 from ..tooltip import tip
 from . import caches
 from .drawn import DrawnLettering
+from .fitting import FittedBar, ScrolledPage, wheel_scrolls
 from .help import explain_button
 
 # The kinds of text a region holds, as the editor's Kind list names them (the annotations keep the codes).
@@ -129,6 +130,25 @@ LARGER_TIPS = {"set": "Letter the words selected in the translation larger than 
 LARGER_SELECT = "Select the words to set larger in the translation first (not all of it)."
 LARGER_RATIO = 1.5  # how many times larger a part the person sets is, where the original's lettering gives no ratio
 LARGER_SHOWN = 1.4  # how many times larger the box shows it
+# the editor on the screen: the room round its content (px), what is kept free of the work area's height besides its
+# title bar and border (px), and how tall its middle part, which scrolls on a low screen, is at least (`body_room`)
+EDITOR_PAD = 10
+EDITOR_MARGIN = 24
+BODY_LEAST = 160
+
+
+def body_room(screen_height: int, others: int, frame: int, margin: int = EDITOR_MARGIN, least: int = BODY_LEAST) -> int:
+    """How tall the region editor's middle part (from the region's picture to the translation's box and the
+    formatting bar) may be: the height of the screen's work area (*screen_height*) less the window's frame (*frame*:
+    its title bar and border), *margin*, and the rest of the editor (*others*: the header, the buttons under the
+    middle part and the room round them); *least* at least, however low the screen. What is taller scrolls."""
+    return max(int(least), int(screen_height) - int(frame) - int(margin) - int(others))
+
+
+def top_within(top: int, height: int, area_top: int, area_bottom: int) -> int:
+    """Where a window *height* tall whose frame's top is at *top* goes so that its bottom stays on the work area from
+    *area_top* to *area_bottom*: moved up as far as needed, never above *area_top*."""
+    return max(int(area_top), min(int(top), int(area_bottom) - int(height)))
 
 
 def kind_words() -> list[str]:
@@ -465,6 +485,14 @@ class EditBubbleDialog(tk.Toplevel):
     While the model is asked, a line says so and the buttons wait (Cancel closes all the same); the line says when
     the answer came.
 
+    On the screen it stays whole: the header's lines and the buttons under the middle part (`foot`: the line of the
+    model, Drop, Ask again, Save, Cancel, Previous and Next, the report) always show, and the middle part (`body`: the
+    region's picture, the fields, the translation and the formatting bar) scrolls - the mouse wheel over the editor,
+    and a field the keyboard goes to scrolled into sight - where the whole editor would be taller than the work area of
+    its monitor (`fit_height`, `body_room`); grown at the screen's bottom (Formatting or Adjust... opened), it moves
+    up (`_keep_on_screen`). The formatting bar is never narrower than its widest group (`fitting.FittedBar`): its
+    groups flow into rows within the editor's width, and one wider than that widens the editor.
+
     The formatting bar above the translation (`style`, `set_style`), folded away behind one button unless the region
     has a formatting of its own: bold and italic, each forced on or off or as the
     series sheet says ("Auto"; *faces*: whether the region's automatic lettering is bold, italic), the font family
@@ -564,8 +592,13 @@ class EditBubbleDialog(tk.Toplevel):
         self._auto_slant = float(getattr(region, "angle", 0.0) or 0.0)  # the slant measured on its lettering
         number, total = place if place is not None else (region.order + 1, region.order + 1)
         self._place = (number, total)
-        frm = ttk.Frame(self, padding=10)
+        self._screen: tuple[int, int] | None = None  # the work area's height and the window frame's (`fit_height`)
+        self._keep_job: str | None = None
+        self._height = 0  # the editor's height when last laid out (`_grown`)
+        frm = self._outer = ttk.Frame(self, padding=EDITOR_PAD)
         frm.pack(fill="both", expand=True)
+        # the header's lines; under them the part that scrolls on a low screen (`body`, `fit_height`); the buttons
+        # below it, always shown (`foot`)
         ttk.Label(frm, text=_("Bubble {n} of {total} · {state}").format(
             n=number, total=total, state=status_word(region.status))).pack(anchor="w")
         self.note_label: ttk.Label | None = None
@@ -579,6 +612,8 @@ class EditBubbleDialog(tk.Toplevel):
                                           wraplength=480)
             self.origin_label.pack(anchor="w", fill="x", pady=(2, 0))
             self.origin_label.bind("<Configure>", lambda e: wrap_label(self.origin_label, e.width))
+        self.body = ScrolledPage(frm, stretch=True)  # (made larger by hand: the translation's box takes the room)
+        frm = self.content = ttk.Frame(self.body.canvas)
         self._build_original(frm, crop)
         grid = ttk.Frame(frm)
         grid.pack(fill="x", pady=(8, 0))
@@ -655,6 +690,10 @@ class EditBubbleDialog(tk.Toplevel):
         self.text.bind("<<Modified>>", self._text_changed)
         self.text.bind("<Control-Return>", lambda _e: (self._save(), "break")[1])
         ttk.Label(frm, text=_("Enter starts a new line; Ctrl+Enter saves."), foreground=theme.colour("hint")).pack(anchor="w")
+        self.body.hold(frm)
+        frm = self.foot = ttk.Frame(self._outer)
+        self.foot.pack(side="bottom", fill="x")  # (packed before the middle: a window made lower keeps the buttons)
+        self.body.pack(fill="both", expand=True)
         line = ttk.Frame(frm)  # while the model is asked: a running bar and a line; then what came
         line.pack(fill="x", pady=(6, 0))
         self.busy_bar = ttk.Progressbar(line, mode="indeterminate", length=80)
@@ -705,6 +744,14 @@ class EditBubbleDialog(tk.Toplevel):
         self.bind("<Escape>", lambda _e: self.close_asked())
         self.protocol("WM_DELETE_WINDOW", self.close_asked)
         self.bind("<Control-Return>", lambda _e: self._save())
+        # the middle part on a low screen: the wheel scrolls it, a field the keyboard goes to is scrolled into sight,
+        # and the editor grown at the screen's bottom moves up (`fit_height`, `_keep_on_screen`)
+        self.bind("<MouseWheel>", lambda e: wheel_scrolls(self.body, e), add="+")
+        self.bind("<FocusIn>", self._focus_shown, add="+")
+        self.bind("<Configure>", self._grown, add="+")
+        for part in (self.note_label, self.origin_label, self.foot):  # (the lines that wrap, the buttons' rows)
+            if part is not None:
+                part.bind("<Configure>", lambda _e: self._fit_body(), add="+")
         # Previous and Next, and Copy format and Paste format on their keys, as the keymap has them (`shortcuts`; the
         # steps on the translation's box too, ahead of its own arrow keys; the formats' anywhere but where a box edits
         # with the key)
@@ -716,8 +763,8 @@ class EditBubbleDialog(tk.Toplevel):
         self._ready = True
         self._initial = self._data()  # what `changed` compares with
         self.text.focus_set()
-        self.update_idletasks()
-        self.bar.relayout(max(self.bar.winfo_width(), frm.winfo_reqwidth() - 20))
+        self._lay_bar()
+        self.fit_height()
         if callable(at):  # (its place from its size: beside a region over the viewer, see-through mode)
             self.update_idletasks()
             at = at(self.winfo_reqwidth(), self.winfo_reqheight())
@@ -726,6 +773,96 @@ class EditBubbleDialog(tk.Toplevel):
         else:
             place_window(self, master)
         self.grab_set()
+
+    # ------------------------------------------------------------------ the editor on the screen
+    def _lay_bar(self) -> None:
+        """The formatting bar's groups laid out for the width the editor has (its content's, before it is on the
+        screen); twice, as the bar asks for its widest group and the content may widen with it (`FittedBar`)."""
+        for _round in range(2):
+            try:
+                self.update_idletasks()
+                self.bar.relayout(max(self.bar.winfo_width(), self.content.winfo_reqwidth()))
+            except tk.TclError:
+                return
+
+    def fit_height(self, height: int | None = None) -> int:
+        """The editor kept within the screen's height: its middle part (`body`, from the region's picture to the
+        formatting bar) as tall as `body_room` leaves for it on the work area of the monitor it goes on - or on a
+        screen *height* tall, as a test tells it -, the rest scrolled (`ScrolledPage`), so that the header and the
+        buttons under it, Save and Cancel, always show. Kept for every later change of its content. The middle part's
+        greatest height."""
+        try:
+            centre = None
+            if height is None:  # (the monitor `place_window` puts it on: under the window, or where it says)
+                master = self.master
+                says = master is not None and callable(getattr(master.winfo_toplevel(), "dialog_centre", None))
+                parent = master if master is not None and (master.winfo_viewable() or says) else None
+                (_left, top, _right, bottom), centre = dialog_area(self, parent)
+                height = bottom - top
+            border, caption = frame_extents(centre)
+        except (tk.TclError, TypeError, ValueError):
+            return 0
+        self._screen = (int(height), int(caption) + int(border))
+        try:
+            self.update_idletasks()
+        except tk.TclError:
+            return 0
+        return self._fit_body()
+
+    def _fit_body(self) -> int:
+        """The middle part's limit for the screen `fit_height` was given, from the height of the rest of the editor
+        (the header's lines, the buttons' rows, the room round them) as it is now."""
+        if self._screen is None:
+            return 0
+        try:
+            others = self._outer.winfo_reqheight() - self.body.winfo_reqheight()
+        except tk.TclError:
+            return 0
+        limit = body_room(self._screen[0], others, self._screen[1])
+        if limit != self.body.limit:
+            self.body.limit = limit
+            self.body.fit()
+        return limit
+
+    def _focus_shown(self, event: tk.Event) -> None:
+        """A field of the middle part the keyboard goes to is scrolled into sight."""
+        if self.body.holds(event.widget):
+            self.body.show(event.widget)
+
+    def _grown(self, event: tk.Event) -> None:
+        """The editor laid out again: grown taller (Formatting or Adjust... opened, the reading shown; first on the
+        screen), it is kept on the screen; moved by the person, or made lower, it is left where it is put."""
+        if event.widget is not self:
+            return
+        grown = int(event.height) > self._height
+        self._height = int(event.height)
+        if grown:
+            self._keep_later()
+
+    def _keep_later(self) -> None:
+        if self._keep_job is None and not self._closed:
+            try:
+                self._keep_job = self.after_idle(self._keep_on_screen)
+            except tk.TclError:
+                pass
+
+    def _keep_on_screen(self) -> None:
+        """The editor grown at the bottom of the screen (Formatting or Adjust... opened, the reading shown, or opened
+        where an editor of another size was) moved up so that the whole of it, Save and Cancel too, stays on the work
+        area there (`top_within`); left where it is otherwise, and while it is not on the screen."""
+        self._keep_job = None
+        try:
+            if self._closed or self.state() != "normal":
+                return
+            rect = frame_rect(self)
+            if rect is None:
+                return
+            area = work_area(self, (rect[0] + rect[2]) // 2, (rect[1] + rect[3]) // 2)
+            top = top_within(rect[1], rect[3] - rect[1], area[1], area[3])
+            if top != rect[1]:
+                self.geometry(f"+{rect[0]}+{top}")
+        except tk.TclError:
+            pass
 
     def _report(self) -> None:
         """Copy a report of this region: *on_report* (with the region's text only while With this region's text is
@@ -926,7 +1063,7 @@ class EditBubbleDialog(tk.Toplevel):
         theme.style(self, "FormatItalic.TCheckbutton", font=self._italic_font)
         self.format_btn = ttk.Button(parent, style="Toolbutton", command=self._toggle_bar)
         self.format_btn.pack(anchor="w")
-        self.bar = bar = FlowBar(parent, padding=(0, 4), gap=(12, 4))
+        self.bar = bar = FittedBar(parent, padding=(0, 4), gap=(12, 4))
         self._show_bar(style != RegionStyle())
         g = bar.group()
         self.face_vars: dict[str, tk.BooleanVar] = {}
@@ -1040,13 +1177,15 @@ class EditBubbleDialog(tk.Toplevel):
         g = bar.group()
         self.reset_btn = ttk.Button(g, text=_("Reset formatting"), command=lambda: self.set_style(RegionStyle()))
         self.reset_btn.pack(side="left")
-        if self.clip is not None:
+        if self.clip is not None:  # (a group of their own: the bar may put them on the next row)
+            g = bar.group()
             self.copy_btn = ttk.Button(g, text=_("Copy format"), command=self.copy_format)
             self.paste_btn = ttk.Button(g, text=_("Paste format"), command=self.paste_format)
-            for button, which in ((self.copy_btn, "copy"), (self.paste_btn, "paste")):
-                button.pack(side="left", padx=(6, 0))
+            for i, (button, which) in enumerate(((self.copy_btn, "copy"), (self.paste_btn, "paste"))):
+                button.pack(side="left", padx=(6 if i else 0, 0))
                 tip(_(FORMAT_TIPS[which]), button)
             self._sync_paste()
+        self.drawn.put_last()  # (Adjust... opens under these: Reset formatting stays beside Another variation)
         self._size_mode(quiet=True)
         self._slant_mode(quiet=True)
         for var in (self.font_var, self.size_var, self.align_var, self.valign_var, self.line_var, self.letter_var,
@@ -1109,8 +1248,7 @@ class EditBubbleDialog(tk.Toplevel):
 
     def _toggle_bar(self) -> None:
         self._show_bar(not self.bar.winfo_manager())
-        self.update_idletasks()
-        self.bar.relayout(max(self.bar.winfo_width(), self.format_btn.master.winfo_width() - 20))
+        self._lay_bar()
 
     @staticmethod
     def _spacing_word(value: float) -> str:
@@ -1466,7 +1604,7 @@ class EditBubbleDialog(tk.Toplevel):
         if not getattr(self, "_closed", True):
             self._hand_back()
         self._show_original(False)
-        for job in ("_flash_job", "_preview_job"):
+        for job in ("_flash_job", "_preview_job", "_keep_job"):
             if getattr(self, job, None) is not None:
                 try:
                     self.after_cancel(getattr(self, job))

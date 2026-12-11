@@ -70,6 +70,7 @@ from ..layout import dialog_area, frame_extents, place_window, work_area
 from ..scaling import UI_SCALES, clamp_scale
 from ..tooltip import tip
 from .caches import box_chars, in_lines
+from .fitting import ScrolledPage, wheel_scrolls
 from .system_page import SystemPage
 
 
@@ -310,66 +311,6 @@ def open_in_editor(path: Path) -> None:
     subprocess.Popen([opener, str(path)])
 
 
-class ScrolledPage(ttk.Frame):
-    """A page of the dialog's notebook: its content (`hold`, made with ``canvas`` as its master so that the canvas
-    cuts it off) as tall as it is, or as tall as ``limit`` with a bar at the side for the rest (`fit`, again whenever
-    the content's size changes). `SettingsDialog._fit` sets the limit from the screen's height."""
-
-    def __init__(self, master: tk.Misc):
-        super().__init__(master)
-        background = ttk.Style(self).lookup("TFrame", "background") or self.winfo_toplevel().cget("background")
-        self.canvas = tk.Canvas(self, highlightthickness=0, borderwidth=0, background=background,
-                                yscrollincrement=tkfont.nametofont("TkDefaultFont").metrics("linespace"))
-        self.bar = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
-        self.canvas.configure(yscrollcommand=self.bar.set)
-        self.canvas.pack(side="left", fill="both", expand=True)
-        self.limit: int | None = None
-        self.content: tk.Misc | None = None
-
-    def hold(self, content: tk.Misc) -> None:
-        self.content = content
-        self.canvas.create_window(0, 0, window=content, anchor="nw")
-        content.bind("<Configure>", lambda _e: self.fit(), add="+")
-        self.fit()
-
-    def scrolls(self) -> bool:
-        """Whether part of the content is out of sight (the bar shows)."""
-        return bool(self.bar.winfo_manager())
-
-    def fit(self) -> None:
-        if self.content is None:
-            return
-        try:
-            width, height = self.content.winfo_reqwidth(), self.content.winfo_reqheight()
-            shown = height if self.limit is None else min(height, self.limit)
-            self.canvas.configure(width=width, height=shown, scrollregion=(0, 0, width, height))
-            if shown < height:
-                if not self.scrolls():
-                    self.bar.pack(side="right", fill="y")
-            elif self.scrolls():
-                self.bar.pack_forget()
-                self.canvas.yview_moveto(0)
-        except tk.TclError:
-            pass
-
-    def show(self, widget: tk.Misc) -> None:
-        """*widget* (in the content, on the screen) scrolled into sight with a line of room around it, as when the
-        keyboard goes to it."""
-        if self.content is None or not self.scrolls():
-            return
-        try:
-            room = int(self.canvas.winfo_fpixels(self.canvas.cget("yscrollincrement")))
-            top = widget.winfo_rooty() - self.content.winfo_rooty() - room
-            bottom = top + widget.winfo_height() + 2 * room
-            seen, height = int(self.canvas.canvasy(0)), max(1, self.content.winfo_reqheight())
-            if top < seen:
-                self.canvas.yview_moveto(max(0, top) / height)
-            elif bottom > seen + self.canvas.winfo_height():
-                self.canvas.yview_moveto((bottom - self.canvas.winfo_height()) / height)
-        except tk.TclError:
-            pass
-
-
 class SettingsDialog(tk.Toplevel):
     """The settings of *part* (`PARTS`; None: all of them, General and System in a notebook) for *settings* (the
     window's own object: what is saved is set on it by *on_saved*, the changed settings by name): the lettering's, the
@@ -576,26 +517,19 @@ class SettingsDialog(tk.Toplevel):
     def _wheel(self, event: tk.Event) -> None:
         """The mouse wheel anywhere over the dialog scrolls the page in front where it scrolls; not over a box, a list
         or a bar, which take the wheel themselves."""
-        widget = event.widget
         try:
-            if isinstance(widget, tk.Misc) and widget.bind_class(widget.winfo_class(), "<MouseWheel>"):
-                return
             page = (self.nametowidget(self.pages.select()) if self.pages is not None  # (a part: its one page)
                     else self.scrolled_pages()[0])
         except (tk.TclError, KeyError, IndexError):
             return
-        if isinstance(page, ScrolledPage) and page.scrolls() and event.delta:
-            steps = max(1, abs(int(event.delta)) // 40)  # (three lines a notch, as Windows has it)
-            page.canvas.yview_scroll(-steps if event.delta > 0 else steps, "units")
+        if isinstance(page, ScrolledPage):
+            wheel_scrolls(page, event)
 
     def _focus_shown(self, event: tk.Event) -> None:
         """A field the keyboard goes to on a page that scrolls is scrolled into sight."""
-        widget = event.widget
-        if not isinstance(widget, tk.Misc):
-            return
         for page in self.scrolled_pages():
-            if page.content is not None and str(widget).startswith(str(page.content) + "."):
-                page.show(widget)
+            if page.holds(event.widget):
+                page.show(event.widget)
 
     # ------------------------------------------------------------------ the fields
     def _page_shown(self, _event: Any = None) -> None:

@@ -1,18 +1,19 @@
-"""The region editor's controls for drawn lettering re-lettered as a text object (`taslation.drawn_lettering`), three
-groups of its formatting bar (`review.EditBubbleDialog._build_bar`): how the original lettering is erased (Erase:
-Automatic, Flat colour with its colour, Redraw the picture, Leave as drawn; Wider and Narrower; Erase again), the
-lettering effects (Effects: None or a preset by name, Custom once adjusted; Adjust...; Another variation) and, folded
-until Adjust... is pressed, the adjustments: up to three rims (a colour and a width each), a shadow and its offset,
-the fill, the arc and the wave, the jitter, one filter with its strength and direction, and one letter of the line
-moved, turned or sized alone (`render.effects.Letter`): ◀ and ▶ choose it among the letters as the effects count them
-(`drawn_lettering.line_letters`, shown as its number, the count and the letter), the arrows move it `NUDGE` em, ↺ and
-↻ turn it `TURN` degrees, − and + size it by `GROW`, each five steps at once with Shift held on the click or the key
-(`SHIFT_STEPS`); Reset this letter and Reset all letters set it or every letter back. The letters follow the line as
-the translation's box and the text direction have it (`set_line`): a letter that is no longer there loses its own
-adjustment without a question, the others keep theirs (`drawn_lettering.letters_followed`). Each change is the
-editor's (`on_change`: the page behind it shows it a moment later, Save keeps it, Cancel takes it back); what they
-set is the style's `effects`, `erase`, `erase_colour` and `erase_grow` (`get`, `set`). No window of its own; every
-control is reached with Tab and pressed with Space."""
+"""The region editor's controls for drawn lettering re-lettered as a text object (`taslation.drawn_lettering`), groups
+of its formatting bar (`review.EditBubbleDialog._build_bar`), each small enough for the bar to move it to the next row
+where a row is full: how the original lettering is erased (Erase: Automatic, Flat colour with its colour, Redraw the
+picture, Leave as drawn | Wider and Narrower | Erase again), the lettering effects (Effects: None or a preset by name,
+Custom once adjusted | Adjust... and Another variation) and, the bar's last group (`put_last`), folded until Adjust...
+is pressed, the adjustments: up to three rims (a colour and a width each), a shadow and its offset, the fill, the arc
+and the wave, the jitter, one filter with its strength and direction, and one letter of the line moved, turned or
+sized alone (`render.effects.Letter`): ◀ and ▶ choose it among the letters as the effects count them
+(`drawn_lettering.line_letters`, shown as its number, the count and the letter), and on the row under them the arrows
+move it `NUDGE` em, ↺ and ↻ turn it `TURN` degrees, − and + size it by `GROW`, each five steps at once with Shift held
+on the click or the key (`SHIFT_STEPS`); Reset this letter and Reset all letters set it or every letter back. The
+letters follow the line as the translation's box and the text direction have it (`set_line`): a letter that is no
+longer there loses its own adjustment without a question, the others keep theirs (`drawn_lettering.letters_followed`).
+Each change is the editor's (`on_change`: the page behind it shows it a moment later, Save keeps it, Cancel takes it
+back); what they set is the style's `effects`, `erase`, `erase_colour` and `erase_grow` (`get`, `set`). No window of
+its own; every control is reached with Tab and pressed with Space."""
 
 from __future__ import annotations
 
@@ -26,6 +27,7 @@ from ...i18n import _
 from ...render.effects import MAX_LETTERS
 from ..layout import FlowBar, fit_combobox
 from ..tooltip import tip
+from .fitting import FittedBar
 
 PRESET_KEYS = tuple(dl.PRESET_WORDS)  # the presets' order in the effects' list, after None
 SHIFT = 0x0001  # the Shift key in a Tk event's state
@@ -67,15 +69,18 @@ class DrawnLettering:
         self.erase_box.bind("<<ComboboxSelected>>", lambda _e: self._erase_picked())
         self.colour = ink(g, style.erase_colour, self._changed)  # (shown with Flat colour only)
         tip(_(dl.ERASE_TIP), label, self.erase_box, self.colour.box)
+        # (each button group a group of the bar's own, so that the bar puts it on the next row where the row is full)
+        g = bar.group()
         self.grow_btns = [ttk.Button(g, text=_(word), command=lambda s=steps: self._grow(s))
                           for word, steps in ((dl.WIDER, 1), (dl.NARROWER, -1))]
-        for button in self.grow_btns:
-            button.pack(side="left", padx=(6, 0))
+        for i, button in enumerate(self.grow_btns):
+            button.pack(side="left", padx=(6 if i else 0, 0))
             tip(_(dl.GROW_TIP), button)
         self.again_btn: ttk.Button | None = None
         if on_erase_again is not None:
+            g = bar.group()
             self.again_btn = ttk.Button(g, text=_(dl.ERASE_AGAIN), command=on_erase_again)
-            self.again_btn.pack(side="left", padx=(6, 0))
+            self.again_btn.pack(side="left")
             tip(_(dl.AGAIN_TIP), self.again_btn)
         g = bar.group()
         label = ttk.Label(g, text=_(dl.EFFECTS_LABEL))
@@ -86,19 +91,29 @@ class DrawnLettering:
         fit_combobox(self.preset_box, [*words, _(dl.CUSTOM_EFFECTS)], min_chars=8)
         self.preset_box.pack(side="left", padx=(4, 0))
         self.preset_box.bind("<<ComboboxSelected>>", lambda _e: self._preset_picked())
+        g = bar.group()
         self.adjust_var = tk.BooleanVar(g, value=False)
         self.adjust_btn = ttk.Checkbutton(g, text=_(dl.ADJUST), variable=self.adjust_var, style="Toolbutton",
                                           command=self._show_adjust)
-        self.adjust_btn.pack(side="left", padx=(6, 0))
+        self.adjust_btn.pack(side="left")
         self.another_btn = ttk.Button(g, text=_(dl.ANOTHER), command=self._another)
         self.another_btn.pack(side="left", padx=(6, 0))
         tip(_(dl.EFFECTS_TIP), label, self.preset_box, self.adjust_btn)
         tip(_(dl.ANOTHER_TIP), self.another_btn)
-        self.adjust_group = bar.group()  # (empty, a pixel, while Adjust... is not pressed)
+        self.bar = bar
+        self.adjust_group = bar.group()  # (empty, a pixel, while Adjust... is not pressed; the bar's last: `put_last`)
         self.adjust = ttk.Frame(self.adjust_group)
         self._build_adjust(ink)
         self._show()
         self._ready = True
+
+    def put_last(self) -> None:
+        """Adjust...'s panel after every group of the bar made since (Reset formatting, Copy format and Paste format),
+        so that it opens on rows of its own under them and they keep their place."""
+        groups = self.bar.groups
+        if self.adjust_group in groups:
+            groups.remove(self.adjust_group)
+            groups.append(self.adjust_group)
 
     # ------------------------------------------------------------------ Adjust...
     def _build_adjust(self, ink: Callable[..., Any]) -> None:
@@ -154,33 +169,40 @@ class DrawnLettering:
         self._build_letter(r + 5)
 
     def _build_letter(self, r: int) -> None:
-        """Adjust...'s rows for one letter moved alone, from grid row *r*: Letter: ◀, the chosen letter, ▶, the
-        arrows, ↺ ↻, − +; under them Reset this letter and Reset all letters."""
+        """Adjust...'s rows for one letter moved alone, from grid row *r*: Letter: ◀, the chosen letter, ▶; under it
+        the arrows, ↺ ↻, − +; under them Reset this letter and Reset all letters, side by side where the panel is
+        wide enough, else one under the other (a `fitting.FittedBar` of their own)."""
         a = self.adjust
         label = ttk.Label(a, text=_(dl.LETTER_LABEL))
         label.grid(row=r, column=0, sticky="w", pady=(4, 0))
-        row = ttk.Frame(a)
-        row.grid(row=r, column=1, columnspan=5, sticky="w", padx=(4, 0), pady=(4, 0))
+        rows = []
+        for k in range(2):  # (choose | move, turn, size)
+            row = ttk.Frame(a)
+            row.grid(row=r + k, column=1, columnspan=5, sticky="w", padx=(4, 0), pady=(4 if k == 0 else 2, 0))
+            rows.append(row)
         self.chosen_var = tk.StringVar(a, value="")
         self.letter_btns: dict[str, ttk.Button] = {}
         for key, mark in LETTER_MARKS.items():
+            row = rows[0] if key in ("previous", "next") else rows[1]
             if key == "next":  # (the chosen letter between ◀ and ▶; ten characters wide at least)
                 self.chosen_label = ttk.Label(row, textvariable=self.chosen_var, width=-10, anchor="center")
                 self.chosen_label.pack(side="left", padx=(2, 2))
             command = (lambda d=(-1 if key == "previous" else 1): self._choose(d)) if key in ("previous", "next") \
                 else (lambda k=key: self._nudge(k))
             button = ttk.Button(row, text=mark, width=3, command=command)
-            button.pack(side="left", padx=(6 if key in ("left", "ccw", "smaller") else 0, 0))
+            button.pack(side="left", padx=(6 if key in ("ccw", "smaller") else 0, 0))
             for sequence in ("<ButtonPress-1>", "<KeyPress-space>"):  # (Shift as it is pressed: five steps)
                 button.bind(sequence, self._held, add="+")
             self.letter_btns[key] = button
         tip(_(dl.LETTER_TIP), label, self.chosen_label, *self.letter_btns.values())
-        resets = ttk.Frame(a)
-        resets.grid(row=r + 1, column=1, columnspan=5, sticky="w", padx=(4, 0), pady=(2, 0))
-        self.reset_letter_btn = ttk.Button(resets, text=_(dl.RESET_LETTER), command=self._reset_letter)
+        self.letter_resets = FittedBar(a, padding=(0, 0), gap=(6, 2))
+        self.letter_resets.grid(row=r + 2, column=1, columnspan=5, sticky="we", padx=(4, 0), pady=(2, 0))
+        self.reset_letter_btn = ttk.Button(self.letter_resets.group(), text=_(dl.RESET_LETTER),
+                                           command=self._reset_letter)
         self.reset_letter_btn.pack(side="left")
-        self.reset_letters_btn = ttk.Button(resets, text=_(dl.RESET_LETTERS), command=self._reset_letters)
-        self.reset_letters_btn.pack(side="left", padx=(6, 0))
+        self.reset_letters_btn = ttk.Button(self.letter_resets.group(), text=_(dl.RESET_LETTERS),
+                                            command=self._reset_letters)
+        self.reset_letters_btn.pack(side="left")
 
     def _spin(self, parent: tk.Misc, name: str, bounds: tuple[int, int], step: int) -> ttk.Spinbox:
         var = self.vars[name] = tk.StringVar(parent, value="0")
@@ -217,10 +239,14 @@ class DrawnLettering:
             self.on_change()
 
     def _show_adjust(self) -> None:
+        """Adjust... pressed: its panel unfolded on the bar, or folded away to a pixel (a frame whose one slave goes
+        keeps its size unless it is given one, hence the size set either way)."""
         if self.adjust_var.get():
+            self.adjust_group.configure(width=0, height=0)
             self.adjust.pack(anchor="w")
         else:
             self.adjust.pack_forget()
+            self.adjust_group.configure(width=1, height=1)
 
     # ------------------------------------------------------------------ one letter moved alone
     def _held(self, event: tk.Event) -> None:
