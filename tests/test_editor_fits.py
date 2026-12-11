@@ -1,7 +1,8 @@
 """The region editor on the screen: with Formatting and Adjust... open, no control of its formatting bar beyond the
-editor's right edge in any interface language at 100 % and 150 %, the editor never taller than the screen it is
-told, Save on it, and Reset formatting where it was before Adjust... opened (window tests: GitHub's runners). The
-arithmetic that keeps it on the screen needs no window."""
+editor's right edge in any interface language at 100 % and 150 %, nor the region as TASlation draws it and as the page
+has it (side by side; one above the other for a wide region), the editor never taller than the screen it is told, Save
+on it, and Reset formatting where it was before Adjust... opened (window tests: GitHub's runners). The arithmetic that
+keeps it on the screen needs no window."""
 
 from __future__ import annotations
 
@@ -50,10 +51,11 @@ def scaled_root(hidden_root, monkeypatch):
     set_language("en")
 
 
-def _full_editor(root):
-    """An editor with everything it can show: a note and a line on where the line came from, Ask again, Previous and
-    Next, Copy and Paste format, the report."""
+def _full_editor(root, size=(190, 191)):
+    """An editor with everything it can show: the region as TASlation draws it beside the page's (pictures of *size*),
+    a note and a line on where the line came from, Ask again, Previous and Next, Copy and Paste format, the report."""
     import numpy as np
+    from PIL import Image
 
     from taslation.pipeline import manual_region
     from taslation.ui import formats
@@ -66,7 +68,17 @@ def _full_editor(root):
                                    on_preview=lambda *a, **k: None, on_step=lambda *a: None,
                                    clip=formats.FormatClip(), on_report=lambda with_text: None,
                                    note="A line the window says once, long enough to wrap in the editor's width.",
-                                   came_from="From an imported file: Someone, 2026-12-11")
+                                   came_from="From an imported file: Someone, 2026-12-11",
+                                   crop=Image.new("RGB", size, "white"), lettered=Image.new("RGB", size, "gray"))
+
+
+def _within(d, widgets, code, scale) -> None:
+    """*widgets* lie within the editor's width and the part of the middle that shows."""
+    left, right = d.winfo_rootx(), d.winfo_rootx() + d.winfo_width()
+    seen = d.body.canvas.winfo_rootx() + d.body.canvas.winfo_width()
+    for w in widgets:
+        assert left <= w.winfo_rootx() and w.winfo_rootx() + w.winfo_width() <= min(right, seen), \
+            (code, scale, _words(w), w.winfo_rootx() + w.winfo_width(), right, seen)
 
 
 def _on_screen(d) -> None:
@@ -124,10 +136,10 @@ def _every_language(scaled_root, scale) -> None:
             d.update()
             assert d.drawn.adjust.winfo_ismapped() and d.drawn.letter_btns["larger"].winfo_ismapped(), code
             left, right = d.winfo_rootx(), d.winfo_rootx() + d.winfo_width()
-            seen = d.body.canvas.winfo_rootx() + d.body.canvas.winfo_width()  # (the middle part cuts off the rest)
-            for w in _shown(d.bar):
-                assert left <= w.winfo_rootx() and w.winfo_rootx() + w.winfo_width() <= min(right, seen), \
-                    (code, scale, _words(w), w.winfo_rootx() + w.winfo_width(), right, seen)
+            _within(d, _shown(d.bar), code, scale)  # (the middle part cuts off the rest)
+            # the region as TASlation draws it on the left of the page's, both in the editor's width
+            assert not d.stacked and d.lettered_label.winfo_rootx() < d.crop_label.winfo_rootx(), (code, scale)
+            _within(d, (d.lettered_label, d.crop_label), code, scale)
             # never taller than the screen it is told; the middle part scrolls, Save and Cancel stay on it
             assert d.winfo_reqheight() <= SCREEN and d.winfo_height() <= SCREEN, (code, scale, d.winfo_reqheight())
             assert d.body.scrolls(), (code, scale)
@@ -154,3 +166,14 @@ def _every_language(scaled_root, scale) -> None:
             assert d.drawn.adjust_group.winfo_reqheight() <= 1, code
         finally:
             d.destroy()
+    # a wide region: as drawn above the page's, both in the editor's width, no taller than the page's alone was
+    d = _full_editor(scaled_root, size=(900, 90))
+    try:
+        d.fit_height(SCREEN)
+        _on_screen(d)
+        assert d.stacked and d.lettered_label.winfo_rooty() < d.crop_label.winfo_rooty(), scale
+        _within(d, (d.lettered_label, d.crop_label), "wide", scale)
+        assert d.pictures.winfo_height() <= review.CROP_ROOM[1] + 2 * review.PICTURE_FRAME + review.PICTURE_GAP
+        assert d.save_btn.winfo_ismapped(), scale
+    finally:
+        d.destroy()

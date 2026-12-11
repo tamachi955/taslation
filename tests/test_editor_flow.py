@@ -265,6 +265,156 @@ def test_the_editors_picture_is_a_crop_of_the_frame_in_memory():
     assert review.fitted_crop(Image.new("RGB", (2000, 100))).size == (460, 23)
 
 
+# ------------------------------------------------------------------ the region as TASlation draws it, beside the page's
+def test_the_two_pictures_share_the_width_the_rest_of_the_editor_takes():
+    """Side by side in the width the rest of the editor takes (at 100 % about 470 px, at 150 % about 700), never wider
+    than it, each at most as large as the page's picture alone; a wide region one above the other, larger so, both
+    together no taller than the page's picture alone was."""
+    gap, frame, (most, high) = review.PICTURE_GAP, review.PICTURE_FRAME, review.CROP_ROOM
+    for across in (380, 470, 700, 1100):
+        stacked, (w, h) = review.picture_room((190, 191), across)
+        assert not stacked and h == high and w <= most and 2 * (w + frame) + gap <= across, across
+        stacked, (w, h) = review.picture_room((80, 400), across)  # (a tall one: side by side too)
+        assert not stacked and 2 * (w + frame) + gap <= across, across
+    assert review.picture_room((190, 191), 2 * most + gap + 2 * frame) == (False, (most, high))  # (room for both)
+    wide = Image.new("RGB", (600, 80))
+    stacked, room = review.picture_room(wide.size, 470)
+    assert stacked and room[0] + frame <= 470 and 2 * room[1] + gap <= high
+    side = (470 - gap) // 2 - frame, high
+    assert review.fitted_crop(wide, room).width > review.fitted_crop(wide, side).width  # (larger so)
+
+
+def test_the_window_hands_the_editor_the_region_as_its_page_draws_it(cached, monkeypatch):
+    pipeline, result = cached
+    made = []
+    monkeypatch.setattr(translator, "EditBubbleDialog", lambda *a, **k: (made.append(k), SimpleNamespace())[1])
+
+    class Opener:
+        _open_editor = app_mod.App._open_editor
+        _editor_note = app_mod.App._editor_note
+        _line_origin = app_mod.App._line_origin
+
+        def __init__(self):
+            self.pipeline, self.last_result, self.settings = pipeline, result, pipeline.settings
+
+        def _speaker_names(self):
+            return []
+
+        def _spelling_note(self):
+            return ""
+
+    w, region = Opener(), result.translated[0]
+    w._open_editor(region, result)
+    lettered, crop = made[-1]["lettered"], made[-1]["crop"]
+    assert lettered.size == crop.size and lettered.tobytes() == editor_crop(result.image, region.bbox).tobytes()
+    assert lettered.tobytes() != crop.tobytes()  # (erased and lettered: not the page's own)
+    result.image = None  # nothing drawn to cut out: the page's picture alone
+    w._open_editor(region, result)
+    assert made[-1]["lettered"] is None and made[-1]["crop"] is not None
+
+
+class Drawing:
+    """A stand-in for the pipeline's preview: the page with the region's box in a grey that the text sets; its
+    letterings counted."""
+
+    def __init__(self):
+        self.letterings = 0
+
+    def page_without(self, result, region):
+        return np.asarray(result.original).copy()
+
+    def preview_region(self, page, region, text, style, **part):
+        self.letterings += 1
+        out = page.copy()
+        x0, y0, x1, y1 = region.bbox
+        out[y0:y1, x0:x1] = (len(text) * 37) % 256
+        return out, SimpleNamespace(flags=(), size=20)
+
+
+class Previewing:
+    """The window's side of the editor's preview: jobs and timers run at once."""
+
+    _preview_region = app_mod.App._preview_region
+    _show_preview = app_mod.App._show_preview
+
+    def __init__(self, pipeline, result):
+        self.pipeline, self.last_result, self._jobs = pipeline, result, Jobs()
+        self._editor = None
+        self.shown = 0
+
+    def after(self, _ms, callback):
+        callback()
+
+    def _redisplay(self):
+        self.shown += 1
+
+
+class DrawnEditor:
+    def __init__(self, region):
+        self.region, self.pictures, self.fits = region, [], []
+
+    def winfo_exists(self):
+        return True
+
+    def show_lettered(self, picture):
+        self.pictures.append(picture)
+
+    def show_fit(self, flags, size=None):
+        self.fits.append(flags)
+
+
+def test_the_editor_s_picture_as_drawn_is_cut_out_of_the_page_s_preview_and_follows_the_text(cached):
+    _pipeline, result = cached
+    region = result.translated[0]
+    drawing = Drawing()
+    w = Previewing(drawing, result)
+    w._editor = editor = DrawnEditor(region)
+    preview = LivePreview(result, region)
+    w._preview_region(preview, "Hi.", RegionStyle())
+    w._preview_region(preview, "Hello there.", RegionStyle())
+    assert drawing.letterings == 2 and len(editor.pictures) == 2 and w.shown == 2  # one lettering each, cut out
+    first, second = editor.pictures
+    assert first.size == second.size == editor_crop(result.original, region.bbox).size
+    assert first.tobytes() != second.tobytes()  # the text changed: so did the picture
+    assert second.tobytes() == editor_crop(result.image, region.bbox).tobytes()  # what the page shows there
+    editor.region = result.translated[1]  # (an editor of another region by now: it takes none of this one's)
+    w._preview_region(preview, "Bye.", RegionStyle())
+    assert len(editor.pictures) == 2 and drawing.letterings == 3 and len(editor.fits) == 3
+
+
+def test_the_editor_shows_the_region_as_drawn_left_of_the_page_s_and_follows_it(hidden_root):
+    def editor(crop, lettered=None):
+        return review.EditBubbleDialog(hidden_root, _region(), [], on_save=lambda data: None, on_drop=lambda: None,
+                                       crop=crop, lettered=lettered)
+
+    d = editor(Image.new("RGB", (190, 191), "white"), Image.new("RGB", (190, 191), "gray"))
+    assert d.lettered_label is not None and not d.stacked
+    assert (d._lettered_photo.width(), d._lettered_photo.height()) == (d._crop_photo.width(), d._crop_photo.height())
+    assert int(d.lettered_label.grid_info()["column"]) == 0 and int(d.crop_label.grid_info()["column"]) == 1
+    d.update_idletasks()
+    assert d.pictures.winfo_reqwidth() <= d._across  # (never wider than the rest of the editor)
+    photo, page_photo = d._lettered_photo, d._crop_photo
+    d.show_lettered(Image.new("RGB", (190, 191), "black"))  # the window's next preview
+    assert d._lettered_photo is not photo and d._crop_photo is page_photo
+    photo = d._lettered_photo
+    d.show_lettered(None)  # (a preview that failed: what is shown stays)
+    assert d._lettered_photo is photo
+    d.destroy()
+    d = editor(Image.new("RGB", (900, 90)), Image.new("RGB", (900, 90)))  # a wide region: as drawn on top
+    assert d.stacked and int(d.lettered_label.grid_info()["row"]) == 0 and int(d.crop_label.grid_info()["row"]) == 1
+    d.destroy()
+    d = editor(Image.new("RGB", (60, 150)))  # nothing drawn: the page's alone, as large as before
+    assert d.lettered_label is None and (d._crop_photo.width(), d._crop_photo.height()) == (80, 200)
+    d.show_lettered(Image.new("RGB", (60, 150), "black"))  # (a preview: then both)
+    assert d.lettered_label is not None and d._lettered_photo.height() == d._crop_photo.height()
+    d.destroy()
+    d = editor(None, Image.new("RGB", (60, 150)))  # no picture of the page: none
+    assert d.crop_label is None and d.lettered_label is None
+    d.show_lettered(Image.new("RGB", (60, 150)))
+    assert d.lettered_label is None
+    d.destroy()
+
+
 # ------------------------------------------------------------------ Previous and Next, and closing with changes
 def test_previous_and_next_hand_on_what_changed_and_stop_at_the_ends(hidden_root):
     stepped = []
@@ -473,7 +623,7 @@ def test_the_open_editor_follows_its_page_taken_again_and_goes_beside_its_region
 
 def test_every_new_line_of_the_editor_is_in_every_language():
     keys = [*review.NOT_READ.values(), review.READING, review.DISCARD, *review.STEP_WORDS.values(),
-            *review.STEP_TIPS.values()]
+            *review.STEP_TIPS.values(), review.LETTERED_TIP]
     for code, catalog in CATALOGS.items():
         if code != "en":
             assert all(k in catalog for k in keys), (code, [k for k in keys if k not in catalog])

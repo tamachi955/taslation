@@ -1243,6 +1243,7 @@ class TranslatorMixin:
                                         on_cancel=lambda: self._end_preview(held.preview),
                                         families=lambda: font_families(fonts_dir), faces=faces,
                                         crop=editor_crop(getattr(result, "original", None), region.bbox),
+                                        lettered=editor_crop(getattr(result, "image", None), region.bbox),
                                         on_read=(lambda done: self._read_source(held.region, held.result, done))
                                         if pipeline is not None else None,
                                         on_step=lambda delta, data, place: self._step_editor(
@@ -1448,8 +1449,10 @@ class TranslatorMixin:
             self.after(PREVIEW_POLL_MS, lambda: self._show_preview(preview))
 
     def _show_preview(self, preview: LivePreview) -> None:
-        """The newest preview that is there goes on the page (while the page on show is the editor's), and the
-        editor says what the lettering could not do as formatted; looked for again while one is still to come."""
+        """The newest preview that is there goes on the page (while the page on show is the editor's), its region cut
+        out of it to the editor's picture of the region as TASlation draws it (`editor_crop`, the box of the page's
+        picture beside it: no second lettering), and the editor says what the lettering could not do as formatted;
+        looked for again while one is still to come."""
         preview.polling = False
         if not preview.open:
             return
@@ -1462,7 +1465,11 @@ class TranslatorMixin:
                 preview.result.image = preview.mine = made[1]
                 self._redisplay()
             editor = self._editor
-            if made[2] is not None and editor is not None and editor.winfo_exists():
+            alive = editor is not None and editor.winfo_exists()
+            show = getattr(editor, "show_lettered", None) if alive else None
+            if made[1] is not None and show is not None and getattr(editor, "region", None) is preview.region:
+                show(editor_crop(made[1], preview.region.bbox))
+            if made[2] is not None and alive:
                 editor.show_fit(made[2].flags, made[2].size)
         if preview.asked is not None and preview.shown < preview.asked[0]:
             preview.polling = True

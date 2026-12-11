@@ -8,6 +8,7 @@ goes to the region before or after it in reading order, and asks before it drops
 
 from __future__ import annotations
 
+import re
 import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import colorchooser, ttk
@@ -107,6 +108,11 @@ FIT_REASONS = {"no-fit": "text does not fit", "font-missing": "font not installe
 FIT_COLOUR = theme.LIGHT["warning"]  # what the lettering could not do as formatted (light: `theme.colour("warning")`)
 # the region as the page has it, at the top of the editor: at most this many pixels across and down, enlarged at most so
 CROP_ROOM, CROP_ENLARGE = (460, 200), 2.0
+# ... and to the left of it the region as TASlation draws it (erased and lettered: `EditBubbleDialog.show_lettered`), at
+# the same size, both within the width the rest of the editor takes: this far apart, each in a frame this much wider
+# than its picture (px); one above the other for a region so wide that they show larger so (`picture_room`)
+PICTURE_GAP, PICTURE_FRAME = 8, 4
+LETTERED_TIP = "The region as TASlation draws it."
 READING = "Reading the Japanese..."
 # the tip of "Read as:", the reading a person may correct (`ReadingField`; `locales.features.corrections`)
 READING_TIP = ("What was read here. Correct it where it was misread: Ask again then translates your reading, and so "
@@ -192,6 +198,24 @@ def fitted_crop(crop: Image.Image, room: tuple[int, int] = CROP_ROOM, enlarge: f
     scale = min(room[0] / w, room[1] / h, enlarge)
     size = (max(1, round(w * scale)), max(1, round(h * scale)))
     return crop if size == crop.size else crop.resize(size, Image.LANCZOS)
+
+
+def picture_room(size: tuple[int, int], across: int, room: tuple[int, int] = CROP_ROOM, gap: int = PICTURE_GAP,
+                 frame: int = PICTURE_FRAME, enlarge: float = CROP_ENLARGE) -> tuple[bool, tuple[int, int]]:
+    """How the region editor's two pictures of a region (its crop *size*: width, height) go in *across* pixels, the
+    width the rest of the editor takes: (one above the other, the room each is fitted in: `fitted_crop`). Side by side
+    each has half of it less the gap and its frame, and *room*'s height; one above the other each has the whole of it
+    less its frame and half of *room*'s height less the gap, so that both take no more height than the page's picture
+    alone did; neither is given more than *room*'s width. One above the other where they show larger so (a wide
+    region)."""
+    w, h = max(1, int(size[0])), max(1, int(size[1]))
+    side = (max(1, min(room[0], (int(across) - gap) // 2 - frame)), room[1])
+    above = (max(1, min(room[0], int(across) - frame)), max(1, (room[1] - gap) // 2))
+
+    def scale(r: tuple[int, int]) -> float:
+        return min(r[0] / w, r[1] / h, enlarge)
+
+    return (True, above) if scale(above) > scale(side) else (False, side)
 
 
 class SelectableLine(tk.Text):
@@ -518,9 +542,13 @@ class EditBubbleDialog(tk.Toplevel):
     way than Save (Cancel, Esc, the window's close button, Drop) calls *on_cancel*: the page as it was; Esc and the
     close button ask first when something was changed (`changed`, `close_asked`).
 
-    At the top, *crop* (the region as the page has it, a picture in memory) and the Japanese read there ("Read as:",
-    a field the person may correct a misreading in: `ReadingField`; Ask again hands the model the reading as it stands
-    there, in *on_ask*'s answer as "source", and Save hands it on as the data's "source": memory only, never stored);
+    At the top, *crop* (the region as the page has it, a picture in memory) - with *lettered* to the left of it (the
+    region as TASlation draws it: the page's lettering there, cut out the same way, a picture in memory; one above the
+    other for a wide region, `picture_room`), which the window replaces with the region as each preview draws it
+    (`show_lettered`); without *lettered* the page's picture alone, as large as before - and the Japanese read there
+    ("Read as:", a field the person may correct a misreading in: `ReadingField`; Ask again hands the model the reading
+    as it stands there, in *on_ask*'s answer as "source", and Save hands it on as the data's "source": memory only,
+    never stored);
     where there is none (a page shown from the cache, which keeps no Japanese), "Read the Japanese" asks *on_read*
     (called with `show_reading`, which it calls once the reading is done; False: it cannot read now) and Ask again reads
     it first; once a reading came to nothing, the field is there to type it in. Previous and Next (Alt+Up, Alt+Down, or the keys the reader gave `shortcuts`' editor_previous and
@@ -558,7 +586,8 @@ class EditBubbleDialog(tk.Toplevel):
                  at: Any = None, note: str = "", clip: Any = None, font_memory: Any = None,
                  hint_support: str = "follows", sizes: bool = True,
                  on_original: Callable[[bool], None] | None = None,
-                 on_report: Callable[[bool], Any] | None = None, came_from: str = "", uppercase: bool = False):
+                 on_report: Callable[[bool], Any] | None = None, came_from: str = "", uppercase: bool = False,
+                 lettered: Image.Image | None = None):
         super().__init__(master)
         self.on_original = on_original
         self.on_report = on_report
@@ -615,7 +644,7 @@ class EditBubbleDialog(tk.Toplevel):
             self.origin_label.bind("<Configure>", lambda e: wrap_label(self.origin_label, e.width))
         self.body = ScrolledPage(frm, stretch=True)  # (made larger by hand: the translation's box takes the room)
         frm = self.content = ttk.Frame(self.body.canvas)
-        self._build_original(frm, crop)
+        self._build_original(frm, crop, lettered)
         grid = ttk.Frame(frm)
         grid.pack(fill="x", pady=(8, 0))
         label = ttk.Label(grid, text=_("Speaker:"))
@@ -765,6 +794,7 @@ class EditBubbleDialog(tk.Toplevel):
         self._initial = self._data()  # what `changed` compares with
         self.text.focus_set()
         self._lay_bar()
+        self._lay_pictures()  # (in the width the rest takes, the bar laid out)
         self.fit_height()
         if callable(at):  # (its place from its size: beside a region over the viewer, see-through mode)
             self.update_idletasks()
@@ -878,19 +908,32 @@ class EditBubbleDialog(tk.Toplevel):
             pass
 
     # ------------------------------------------------------------------ the region as the page has it
-    def _build_original(self, parent: tk.Misc, crop: Image.Image | None) -> None:
-        """The region's picture (*crop*, fitted: `fitted_crop`), the Japanese read there ("Read as:") and, while there
-        is none and it can be read, "Read the Japanese"."""
+    def _build_original(self, parent: tk.Misc, crop: Image.Image | None, lettered: Image.Image | None = None) -> None:
+        """The region's pictures - as TASlation draws it (*lettered*) to the left of the page's (*crop*), laid out once
+        the rest of the editor is (`_lay_pictures`); the page's alone at once, fitted as it always was
+        (`fitted_crop`) -, the Japanese read there ("Read as:") and, while there is none and it can be read, "Read the
+        Japanese"."""
         box = ttk.Frame(parent)
         box.pack(anchor="w", fill="x", pady=(4, 0))
         self._crop_photo: ImageTk.PhotoImage | None = None
+        self._lettered_photo: ImageTk.PhotoImage | None = None
         self.crop_label: ttk.Label | None = None
-        if crop is not None and crop.width > 1 and crop.height > 1:
-            shown = fitted_crop(crop.convert("RGB"))
-            self._crop_photo = ImageTk.PhotoImage(shown, master=self)
-            self.crop_label = ttk.Label(box, image=self._crop_photo, relief="solid", borderwidth=1)
-            self.crop_label.pack(anchor="w")
+        self.lettered_label: ttk.Label | None = None
+        self.pictures = ttk.Frame(box)  # (the two side by side, or one above the other)
+        self.pictures.pack(anchor="w")
+        whole = lambda p: p is not None and p.width > 1 and p.height > 1  # noqa: E731
+        self._crop = crop.convert("RGB") if whole(crop) else None
+        self._lettered = lettered.convert("RGB") if whole(lettered) and self._crop is not None else None
+        self._across: int | None = None  # the width the rest of the editor takes (`_lay_pictures`)
+        self._picture_size: tuple[int, int] | None = None  # the size both are shown at, once both are laid out
+        self.stacked = False  # one above the other
+        if self._crop is not None:
+            self.crop_label = ttk.Label(self.pictures, relief="solid", borderwidth=1)
             tip(_("The region as it is on the page."), self.crop_label)
+            if self._lettered is None:  # (alone: as large as it always was)
+                self._crop_photo = ImageTk.PhotoImage(fitted_crop(self._crop), master=self)
+                self.crop_label.configure(image=self._crop_photo)
+                self.crop_label.grid(row=0, column=0, sticky="nw")
         self.original_btn: ttk.Button | None = None
         if self.on_original is not None:  # held, the page shows the original under the region (see-through mode)
             self.original_btn = ttk.Button(box, text=_("Show original"))
@@ -912,6 +955,64 @@ class EditBubbleDialog(tk.Toplevel):
         tip(_("Read the Japanese of this region from the page again, to see it here and to ask the model again. Nothing of it is kept."),
             self.read_btn)
         self._show_source()
+
+    def show_lettered(self, picture: Image.Image | None) -> None:
+        """The region as TASlation draws it now (the window's cut of the page's preview: `translator.editor_crop`),
+        shown to the left of the page's picture - above it for a wide region - at the same size (`_lay_pictures`).
+        Nothing changes for None or a picture of nothing, nor in an editor closed or without the page's picture."""
+        if self._closed or self._crop is None or picture is None or picture.width < 2 or picture.height < 2:
+            return
+        self._lettered = picture.convert("RGB")
+        try:
+            self._lay_pictures()
+        except tk.TclError:  # (closed meanwhile)
+            pass
+
+    def _lay_pictures(self) -> None:
+        """Both pictures at the top, fitted alike in the room `picture_room` gives them in the width the rest of the
+        editor takes (measured once, with neither shown: the editor never grows wider for them), side by side - as
+        TASlation draws the region on the left - or one above the other, that one on top; the page's alone when there
+        is nothing drawn to show (as `_build_original` laid it out)."""
+        crop, lettered, label = self._crop, self._lettered, self.crop_label
+        if crop is None or lettered is None or label is None:
+            return
+        if self._picture_size is None:  # (first: the room, the layout and the page's picture at its size)
+            probe = ImageTk.PhotoImage(Image.new("RGB", (1, 1)), master=self)
+            label.configure(image=probe)  # (what the label's frame takes round a picture, as the theme draws it)
+            self.update_idletasks()
+            if self._across is None:
+                self._across = self._width_besides_pictures()
+            frame = max(PICTURE_FRAME, int(label.winfo_reqwidth()) - 1)
+            self.stacked, room = picture_room(crop.size, self._across, frame=frame)
+            shown = fitted_crop(crop, room)
+            self._picture_size = shown.size
+            self._crop_photo = ImageTk.PhotoImage(shown, master=self)
+            label.configure(image=self._crop_photo)
+            self.lettered_label = ttk.Label(self.pictures, relief="solid", borderwidth=1)
+            tip(_(LETTERED_TIP), self.lettered_label)
+            if self.stacked:  # (the region as drawn on top)
+                self.lettered_label.grid(row=0, column=0, sticky="nw", pady=(0, PICTURE_GAP))
+                label.grid(row=1, column=0, sticky="nw")
+            else:  # (the region as drawn on the left)
+                self.lettered_label.grid(row=0, column=0, sticky="nw", padx=(0, PICTURE_GAP))
+                label.grid(row=0, column=1, sticky="nw")
+        size = self._picture_size
+        shown = lettered if lettered.size == size else lettered.resize(size, Image.LANCZOS)
+        self._lettered_photo = ImageTk.PhotoImage(shown, master=self)
+        if self.lettered_label is not None:
+            self.lettered_label.configure(image=self._lettered_photo)
+
+    def _width_besides_pictures(self) -> int:
+        """The width the editor's content asks for but for the pictures: its widest row, and the widest of the rows
+        that share the pictures' part (the reading, Show original), with what they are packed apart by."""
+        box = self.pictures.master
+        rows = [w for w in self.content.pack_slaves() if w is not box]
+        rows += [w for w in box.pack_slaves() if w is not self.pictures]
+        widths = [0]
+        for w in rows:
+            pads = [int(float(p)) for p in re.findall(r"\d+(?:\.\d+)?", str(w.pack_info().get("padx", 0)))]
+            widths.append(int(w.winfo_reqwidth()) + (pads[0] + pads[-1] if pads else 0))  # (one: both sides)
+        return max(widths)
 
     def _show_original(self, shown: bool) -> None:
         """Show original held (*shown*) or let go: the window shows the original under the region, or its lettering

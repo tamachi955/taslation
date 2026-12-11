@@ -41,6 +41,8 @@ What changed for someone who uses TASlation, newest first. The version is under 
   adjustment.
 - The region editor says under its header when a line came from an imported file: the translators the file names
   and the date of the import, or that it was changed here since.
+- At the top of the region editor, the region as TASlation draws it, erased and lettered, is shown to the left of the
+  region as the page has it (above it for a wide region), and follows each change a moment later.
 - A fixed text size and letter spacing follow the page's size: when the viewer shows the page larger or smaller, the
   lettering is larger or smaller with it. Before, it kept its size in pixels and came out smaller against a page
   shown larger. A size set before this version is taken as set at the page's height when the region's formatting is

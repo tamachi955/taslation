@@ -17,6 +17,17 @@ TEXTS: dict[str, dict[str, str]] = {
         "id": "Wilayah ini seperti di halaman.", "vi": "Vùng này như trên trang.", "zh": "该区域在页面上的原样。",
         "zh-tw": "此區域在頁面上的原樣。", "ko": "페이지에 있는 그대로의 이 영역입니다.", "th": "บริเวณนี้ตามที่อยู่บนหน้า",
     },
+    # ... and, to the left of it, the region as TASlation draws it (erased and lettered)
+    "The region as TASlation draws it.": {
+        "ja": "TASlation が描き直したこの領域の姿です。", "es": "La región tal como la dibuja TASlation.",
+        "pt": "A região como o TASlation a desenha.", "fr": "La zone telle que TASlation la dessine.",
+        "de": "Der Bereich, wie TASlation ihn zeichnet.", "it": "La regione come la disegna TASlation.",
+        "nl": "Het gebied zoals TASlation het tekent.", "pl": "Obszar taki, jak rysuje go TASlation.",
+        "ru": "Область в том виде, как её рисует TASlation.", "tr": "Bölgenin TASlation'ın çizdiği hâli.",
+        "id": "Wilayah ini seperti yang digambar TASlation.", "vi": "Vùng này như TASlation vẽ lại.",
+        "zh": "该区域经 TASlation 重新绘制后的样子。", "zh-tw": "此區域經 TASlation 重新繪製後的樣子。",
+        "ko": "TASlation이 다시 그린 이 영역입니다.", "th": "บริเวณนี้ตามที่ TASlation วาดใหม่",
+    },
     "Read the Japanese": {
         "ja": "日本語を読み取る", "es": "Leer el japonés", "pt": "Ler o japonês", "fr": "Lire le japonais",
         "de": "Japanisch lesen", "it": "Leggi il giapponese", "nl": "Japans lezen", "pl": "Odczytaj japoński",

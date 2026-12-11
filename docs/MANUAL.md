@@ -421,7 +421,9 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
   Where the original letters part of the bubble larger than the rest and that part was found in the translation ("Format > Lettering settings...", `size_emphasis`), those words show larger in the translation's box.
   They follow your typing; an edit that touches them letters the bubble at one size again. "Set larger" and "One size" on the formatting bar set and clear them.
   "Ask again" looks for the part in the new answer too.
-  At the top of the editor, the region as it originally looks is shown, cut out of the captured screen (an image in memory only, saved nowhere); "Show original", held down,
+  At the top of the editor, the region as it originally looks is shown, cut out of the captured screen, and to its left the region as TASlation draws it, erased and lettered
+  (for a wide region, the two are one above the other, the one TASlation draws on top).
+  The one TASlation draws follows what you change in the editor a moment later (both are images in memory only, saved nowhere); "Show original", held down,
   shows the viewer's original in place of the region's lettering.
   A page shown from the cache has no Japanese (the cache keeps only translations), so "Read the Japanese" reads it again there and then;
   "Read as:" then appears, and "Ask again" can be used too (if you press "Ask again" without having read it, it reads first).
