@@ -44,6 +44,8 @@ from .conflicts import ConflictRows, conflict_texts
 REPLAN_MS = 300  # what an import would do is counted again so long after the book's name last changed
 FONTS_LEFT_OUT = ("{n} font name(s) in the file were left out: only a font's family name is taken, never a file or a "
                   "path. The automatic font is used there.")  # (the earlier export's import says it too)
+LAYERS_LEFT_OUT = ("{n} part(s) of the file's erasing or lettering could not be read and were left out; TASlation "
+                   "erases and letters those lines itself.")  # (`packs.Summary.layers_left_out`; said only when any)
 
 
 # ------------------------------------------------------------------ what is said (no window)
@@ -72,7 +74,8 @@ def missing_fonts_line(families: Sequence[str]) -> str:
 def summary_lines(info: packs.Summary, file: str) -> list[str]:
     """What the file *file* holds (`packs.summary`), a sentence each: its translations (book, language, pages and
     lines) and its dictionary (series, language, characters and terms), who translated it when it says, what reading
-    it left out, and the fonts it asks for that are not installed here. (The licence's sentence is shown apart.)"""
+    it left out (regions, and layers of a region's erasing or lettering: TASlation erases and letters those lines
+    itself), and the fonts it asks for that are not installed here. (The licence's sentence is shown apart.)"""
     said = []
     if TRANSLATION in info.kinds:
         said.append(_("Translations of {book} in {language}: {pages} page(s), {lines} line(s).").format(
@@ -85,6 +88,8 @@ def summary_lines(info: packs.Summary, file: str) -> list[str]:
     if info.regions_left_out:
         said.append(_("{n} region(s) of the file that TASlation cannot read were left out.").format(
             n=info.regions_left_out))
+    if info.layers_left_out:
+        said.append(_(LAYERS_LEFT_OUT).format(n=info.layers_left_out))
     if info.fonts_left_out:
         said.append(_(FONTS_LEFT_OUT).format(n=info.fonts_left_out))
     if info.fonts_missing:

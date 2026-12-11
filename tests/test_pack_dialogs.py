@@ -76,6 +76,16 @@ def test_what_a_file_holds_is_said_from_the_file(tmp_path):
     assert pd.summary_lines(info, "book.mangamod") == [
         f"Translations of {BOOK} in English: 2 page(s), 3 line(s).", f"Translated by {TRANSLATOR}."]
     assert info.license_notice == mm.license_notice(PLAMO.id) != ""  # (shown apart, as the file's own sentence)
+    info.layers_left_out = 2  # (layers the file names that it does not hold, or that the SVG profile refuses)
+    assert pd.summary_lines(info, "book.mangamod")[-1] == (
+        "2 part(s) of the file's erasing or lettering could not be read and were left out; TASlation erases and "
+        "letters those lines itself.")
+    set_language("ja")
+    try:
+        assert pd.summary_lines(info, "book.mangamod")[-1] == (
+            "このファイルの消去や描き文字のうち、読めなかった 2 個を除きました。その行の消去と文字入れは TASlation が行います。")
+    finally:
+        set_language("en")
     info = _info(sheet)
     assert pd.summary_lines(info, "sheet.mangamod") == [
         f"The dictionary of the series {SERIES} in English: {info.cast} character(s), {info.terms} term(s)."]
