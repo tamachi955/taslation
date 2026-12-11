@@ -1192,8 +1192,8 @@ class TranslatorMixin:
         region of a page gone by now (a review list left open) is refused. *at*: where on the screen it opens. How far
         the translation model in use follows a region's hint (`translate.base.hint_support`: PLaMo only sometimes) the
         editor says under it. A translation reused from an identical line before it (`linememo`) is said to be one
-        (`REUSED_NOTE`, under the header); the uppercase setting goes to it for the letters its effects move one by
-        one. In
+        (`REUSED_NOTE`, under the header), and a line that came from an imported file says so there too
+        (`_line_origin`); the uppercase setting goes to it for the letters its effects move one by one. In
         see-through mode it goes beside the region on the viewer (`see_edit.editor_place`), Previous and Next's ones
         too, and its Show original, held, shows the viewer's original under the region (`see_edit.set_bare`); one the
         reader asked for takes the keys. The same page taken again while it is open - the viewer's window resized,
@@ -1254,7 +1254,30 @@ class TranslatorMixin:
                                         sizes=bool(getattr(self.settings, "size_emphasis", True)),
                                         on_original=original,
                                         on_report=lambda with_text: self._report_region(held, with_text),
+                                        came_from=self._line_origin(region, result),
                                         uppercase=bool(getattr(self.settings, "uppercase", False)))
+
+    def _line_origin(self, region: Any, result: Any) -> str:
+        """The region editor's line on where *region*'s line came from (`pack_dialogs.origin_line`: a line of an
+        imported file, as imported or changed here since): its line in the book's cache found as an edit of it is
+        stored (`pack_dialogs.cached_line`), and only while the region shows that very line; "" for none, for a line
+        of the program's own, and wherever it cannot be read."""
+        from .dialogs.pack_dialogs import cached_line, origin_line
+
+        pipeline = self.pipeline
+        cache = getattr(pipeline, "cache", None)
+        units = getattr(result, "units", None) or []
+        if cache is None or not 0 <= getattr(region, "unit", -1) < len(units):
+            return ""
+        try:
+            unit, s = units[region.unit], pipeline.settings
+            line = cached_line(cache, unit.fingerprint, unit.aspect, unit.normalize(region.bbox),
+                               s.fingerprint_max_distance, s.match_min_iou)
+            if line is None or line.text.strip() != (region.translated_text or "").strip():
+                return ""
+            return origin_line(line, list(getattr(cache, "imports", []) or []))
+        except Exception:  # noqa: BLE001 - (the editor opens all the same, without the line)
+            return ""
 
     def _report_region(self, held: Any, with_text: bool) -> int:
         """The editor's Copy a report of this region: a report of the page the editor is on with its region first and

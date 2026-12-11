@@ -504,9 +504,10 @@ class EditBubbleDialog(tk.Toplevel):
     window shows the original under the region) and let go with False. *on_report*: Copy a report of this region,
     with the box With this region's text (unchecked when the editor opens) beside it, calls it with whether that box
     is checked (the window puts the report on the clipboard: `ui.report`), and the button says Copied. *note*: a line the
-    window has to say once (the spellcheck that cannot run), under the header. *hint_support*: how far the translation
-    model in use follows the hint for the model (`translate.base.hint_support`); when only sometimes, a line under the
-    hint says so (`HINT_SOMETIMES`); for a model that follows it, nothing is said.
+    window has to say once (the spellcheck that cannot run), under the header. *came_from*: a quiet line under it on
+    where the line came from (`pack_dialogs.origin_line`: a line of an imported file; "" none). *hint_support*: how
+    far the translation model in use follows the hint for the model (`translate.base.hint_support`); when only
+    sometimes, a line under the hint says so (`HINT_SOMETIMES`); for a model that follows it, nothing is said.
 
     The part of the translation set larger (`TextRegion.large`: where the original lettering set a part of the
     bubble larger, found in the translation, or set here) shows larger in the translation's box and follows the
@@ -528,7 +529,7 @@ class EditBubbleDialog(tk.Toplevel):
                  at: Any = None, note: str = "", clip: Any = None, font_memory: Any = None,
                  hint_support: str = "follows", sizes: bool = True,
                  on_original: Callable[[bool], None] | None = None,
-                 on_report: Callable[[bool], Any] | None = None, uppercase: bool = False):
+                 on_report: Callable[[bool], Any] | None = None, came_from: str = "", uppercase: bool = False):
         super().__init__(master)
         self.on_original = on_original
         self.on_report = on_report
@@ -572,6 +573,12 @@ class EditBubbleDialog(tk.Toplevel):
             self.note_label = ttk.Label(frm, text=note, foreground=theme.colour("hint"), justify="left", wraplength=480)
             self.note_label.pack(anchor="w", fill="x", pady=(2, 0))
             self.note_label.bind("<Configure>", lambda e: wrap_label(self.note_label, e.width))
+        self.origin_label: ttk.Label | None = None  # where the line came from (`pack_dialogs.origin_line`)
+        if came_from:
+            self.origin_label = ttk.Label(frm, text=came_from, foreground=theme.colour("hint"), justify="left",
+                                          wraplength=480)
+            self.origin_label.pack(anchor="w", fill="x", pady=(2, 0))
+            self.origin_label.bind("<Configure>", lambda e: wrap_label(self.origin_label, e.width))
         self._build_original(frm, crop)
         grid = ttk.Frame(frm)
         grid.pack(fill="x", pady=(8, 0))

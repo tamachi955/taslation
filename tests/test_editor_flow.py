@@ -185,6 +185,7 @@ def test_the_window_tells_the_editor_how_far_the_model_in_use_follows_a_hint(cac
     class Opener:
         _open_editor = app_mod.App._open_editor
         _editor_note = app_mod.App._editor_note
+        _line_origin = app_mod.App._line_origin
 
         def __init__(self):
             self.pipeline, self.last_result, self.settings = pipeline, result, pipeline.settings
@@ -210,7 +211,52 @@ def test_the_window_tells_the_editor_how_far_the_model_in_use_follows_a_hint(cac
     pipeline.translator = None
     w._open_editor(region, result)
     assert made[-1]["hint_support"] == "follows" and made[-1]["on_ask"] is None  # no model to ask: nothing to say
-    assert made[-1]["uppercase"] is False  # (the setting, for the letters the effects move one by one)
+    assert made[-1]["came_from"] == "" and made[-1]["uppercase"] is False  # (a line of the program's own)
+
+
+def test_the_window_tells_the_editor_where_a_line_of_an_imported_file_came_from(cached, monkeypatch):
+    from dataclasses import replace
+
+    from taslation import packs
+    from taslation.cache import seal_of
+    from taslation.ui.dialogs.pack_dialogs import cached_line
+
+    pipeline, result = cached
+    made = []
+    monkeypatch.setattr(translator, "EditBubbleDialog", lambda *a, **k: (made.append(k), SimpleNamespace())[1])
+
+    class Opener:
+        _open_editor = app_mod.App._open_editor
+        _editor_note = app_mod.App._editor_note
+        _line_origin = app_mod.App._line_origin
+
+        def __init__(self):
+            self.pipeline, self.last_result = pipeline, result
+            self.settings = replace(pipeline.settings, uppercase=True)
+
+        def _speaker_names(self):
+            return []
+
+        def _spelling_note(self):
+            return ""
+
+    w, region = Opener(), result.translated[0]
+    unit, s = result.units[region.unit], pipeline.settings
+    line = cached_line(pipeline.cache, unit.fingerprint, unit.aspect, unit.normalize(region.bbox),
+                       s.fingerprint_max_distance, s.match_min_iou)
+    assert line is not None and line.text == region.translated_text
+    line.origin = packs.ORIGIN + "0123456789ab"  # (as an import writes it: its id and its seal, the header's entry)
+    line.seal = seal_of(line)
+    pipeline.cache.imports.append({"id": "0123456789ab", "date": "2026-12-01", "translators": ["Kei Aoki"]})
+    w._open_editor(region, result)
+    assert made[-1]["came_from"] == "From an imported file: Kei Aoki, 2026-12-01" and made[-1]["uppercase"] is True
+    line.text += " Changed."  # changed here since
+    region.translated_text = line.text
+    w._open_editor(region, result)
+    assert made[-1]["came_from"] == "From an imported file, changed here"
+    region.translated_text = "Another line."  # (the region shows another line than the cache's: nothing said)
+    w._open_editor(region, result)
+    assert made[-1]["came_from"] == ""
 
 
 def test_the_editors_picture_is_a_crop_of_the_frame_in_memory():
