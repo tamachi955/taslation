@@ -228,7 +228,7 @@ def _para(body: Any, text: str, script: str, font: Any, size: int, line_spacing:
     first = [float(ts._display_width(font, ts._lead(p, script), script)) for p in pieces]
     width = [float(ts._display_width(font, p, script)) for p in pieces]
     gap = float(ts._display_width(font, "a a", script) - ts._display_width(font, "aa", script)) if glue else 0.0
-    margin = max(float(ts.MARGIN_PX), ts.MARGIN_EM * size)
+    margin = ts.fit_margin(font, size)  # (drawn lettering: its effects' reach too)
     left, right = body.extent(margin)
     ink_top, ink_bottom = ts._ink_rows(font, text, script)
     tall = max(1, ink_bottom - ink_top)
@@ -413,7 +413,7 @@ def _place(body: Any, parts: list[tuple[str, bool]], base: int, big: int, font_p
             return None
         paras.append(para)
     h = body.depth.shape[0]
-    left, right = body.extent(max(float(ts.MARGIN_PX), ts.MARGIN_EM * base))
+    left, right = body.extent(ts.fit_margin(fonts[base], base))
     wide = np.flatnonzero(right - left >= base)
     if wide.size == 0:
         return None
@@ -652,7 +652,8 @@ def letter_large(image: Image.Image | None, region: TextRegion, parts: list[tupl
     if direction == "stacked":
         from . import vertical
 
-        size = vertical.letter_stacked_large(image, region, parts, ratio, font_path, min_size, fixed or max_size,
+        plain = ts.unlooked(font_path)  # (stacked lettering is fitted as without its effects)
+        size = vertical.letter_stacked_large(image, region, parts, ratio, plain, min_size, fixed or max_size,
                                              spacing, color, bold_variation, outline,
                                              ts._text_centre(on_page, anchor), fixed, valign, ts.busy_under,
                                              outline_color, floor, effects)
@@ -697,7 +698,8 @@ def draw_large(image: Image.Image, region: TextRegion, fit: LargeFit, script: st
 
         fx.draw_lines(image, [fx.Run(fit.fonts[z], s, region.x0 + x - w / 2.0, region.y0 + top)
                               for (s, x, top, z), w in zip(shown, widths)], effects, fit.base, color,
-                      ts._contour(color, outline_color, fit.base, outline), region.bbox)
+                      ts._contour(color, outline_color, fit.base, outline), region.bbox,
+                      shape=None if on_page else ts.bubble_shape(region.mask, region.x0, region.y0))
     else:
         for (s, x, top, z), w in zip(shown, widths):
             contour = ts._contour(color, outline_color, z, outline)

@@ -92,6 +92,57 @@ def test_letters_moved_alone_are_moved_in_the_layer(settings, direction):
     assert _overlap(shown, plain) < 0.9  # (the letters did move)
 
 
+def _preset(name: str, **more) -> dict:
+    from taslation.render.effects import PRESETS
+
+    return {**PRESETS[name].to_json(), **more}
+
+
+@pytest.mark.parametrize("name, effects", [
+    ("impact: tails cut at the bubble", _preset("impact")),
+    ("zoom: tails cut at the bubble", _preset("zoom")),
+    ("arch: lines on concentric curves", _preset("arch", shadow=None)),
+    ("pop: an arc of several lines", _preset("pop")),
+    ("arch, a letter moved alone", _preset("arch", shadow=None, letters=[{"index": 1, "dy": -0.3, "rotate": 20}])),
+])
+def test_the_layer_of_a_fitted_effected_lettering_is_the_page_s(settings, name, effects):
+    """Drawn lettering fitted as its effects draw it, its lines on their own curves and its tails kept inside the
+    bubble: the layer made from the calls (the bubble's shape among them, `recorder.Call.shape`) draws what the page
+    shows, tails cut as the page cuts them. (The arch's soft shadow left out: a layer draws a blur as its plain
+    shape, `vector.Outlines.pictured`, darker than the page's.)"""
+    text = "Over the hill and far away we go tonight"
+    shown, layer, item = _lettered(settings, RegionStyle.make(erase="fill", effects=effects), text,
+                                   box=(100, 120, 280, 260))
+    assert _overlap(shown, layer) > 0.95, name
+    outside = np.ones((H, W), bool)
+    outside[120:260, 100:280] = False
+    assert not (shown.min(axis=2) < 250)[outside].any(), name  # (nothing of it past the bubble, tails and all)
+    assert not (layer.min(axis=2) < 128)[outside].any(), name
+
+
+def test_a_call_keeps_the_bubble_s_shape_and_reads_it_back(settings):
+    page = np.full((H, W, 3), 255, np.uint8)
+    region = manual_region(page, (100, 120, 300, 300))
+    style = RegionStyle.make(erase="fill", effects=_preset("impact"))
+    p = Pipeline(settings, ocr=FakeOcr(), translator=DictTranslator({}, default=""))
+    p._set_text(Image.fromarray(page), region, "Over the hill", (255, 255, 255), style)
+    calls = region.made_layers["lettering"][0]
+    assert calls and calls[0].shape is not None
+    x0, y0, x1, y1 = np.concatenate(calls[0].shape).min(axis=0).tolist() + np.concatenate(calls[0].shape).max(
+        axis=0).tolist()
+    assert 100 < x0 < 110 and 120 < y0 < 130 and 290 < x1 < 300 and 290 < y1 < 300  # (the mask, 3 px in)
+    kept = recorder.to_json(calls)
+    back = recorder.from_json(recorder.checked(kept))
+    assert all(np.allclose(a, b, atol=1e-3) for a, b in zip(back[0].shape, calls[0].shape))
+    moved = _moved_calls(calls, 30, 40)
+    assert all(np.array_equal(a, b) for a, b in zip(moved[0].shape, calls[0].shape))  # (the runs' coordinates)
+    with pytest.raises(ValueError):
+        recorder.checked({**kept, "calls": [{**kept["calls"][0], "shape": [[[0, 0], [1]]]}]})
+    plain = manual_region(page, (100, 120, 300, 300))
+    p._set_text(Image.fromarray(page), plain, "Over the hill", (255, 255, 255), RegionStyle.make(erase="fill"))
+    assert all(c.shape is None for c in plain.made_layers["lettering"][0])  # (plain lettering: no decorations)
+
+
 def test_a_part_set_larger_is_kept_at_its_size(settings):
     text = "Look out! It is falling"
     shown, layer, _item = _lettered(settings, RegionStyle.make(erase="fill"), text, part=(0, 9, 1.8))

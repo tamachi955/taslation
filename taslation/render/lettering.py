@@ -19,6 +19,7 @@ import math
 import unicodedata
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Any
 
 from PIL import Image, ImageDraw
 
@@ -53,6 +54,10 @@ class Lettering:
     emphasis: bool = True  # *stressed words* are set in bold italic
     tracking: int = 0  # pixels added between two characters (letter spacing; 0 = none, below 0 = tighter)
     condense: float = 1.0  # the width the glyphs are set at, of their own (0.92: 8 % narrower; 1.0: as drawn)
+    # drawn lettering's effects as the typesetter's fit measures them (`effects.measure.Look`): a line measured as it
+    # will be drawn - its spaces widened, its ramp - and kept as far off the outline as they reach; the letters are
+    # drawn as without it (`StyledFont.plain`). None: plain lettering
+    effects: Any = None
 
     def formatted(self, italic: bool | None = None, bold: bool | None = None, tracking: int | None = None,
                   condense: float | None = None) -> "Lettering":
@@ -256,7 +261,20 @@ class StyledFont:
             return Face(lt.path, lt.bold_variation, stroke=stroke)
         return Face(lt.path, lt.bold_variation)
 
+    @property
+    def plain(self) -> "StyledFont":
+        """This lettering as it draws: without the effects its fit measures with (`Lettering.effects`)."""
+        if self.lettering.effects is None:
+            return self
+        return _styled(replace(self.lettering, effects=None), self.size)
+
     def width(self, text: str) -> int:
+        """*text*'s width as set (condensed, letter-spaced); with the effects the fit measures with, as they draw it
+        where its place in the text is not known (`effects.measure.Look.width`)."""
+        look = self.lettering.effects
+        if look is not None:
+            words = strip_marks(text).split()
+            return int(math.ceil(look.width(float(self.plain.width(text)), max(0, len(words) - 1), self.size)))
         if self.lettering.condense != 1.0:  # as wide as uncondensed, times the factor
             plain = _styled(replace(self.lettering, condense=1.0), self.size)
             return int(round(plain._natural(text) * self.lettering.condense))
@@ -291,7 +309,12 @@ class StyledFont:
         *outline* (a colour and a width in pixels), a contour of that colour around every glyph, for text set on a
         drawing. With letter spacing, each character (with its combining marks) is set at its place in the run plus
         the room before it; condensed, the line is as narrow as `width` says (`_draw_condensed`). Where the lettering
-        drawn on *image* is recorded (`recorder`), the run is kept as a call."""
+        drawn on *image* is recorded (`recorder`), the run is kept as a call. A lettering with the effects its fit
+        measures with draws as without them (`plain`), centred in the width it measures (*x* where that starts)."""
+        if self.lettering.effects is not None:
+            plain = self.plain
+            plain.draw(image, x + (self.width(text) - plain.width(text)) / 2.0, y, text, fill, outline)
+            return
         if recorder.recording(image):
             from .effects import Run
 

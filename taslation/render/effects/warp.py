@@ -18,8 +18,10 @@ They act in this order, each measured on the lettering's box before the warp (it
 and its height across): arc, wave, bulge, shear, perspective. Stacked lettering (*vertical*) is bent along its columns:
 the arc, the wave and the bulge in its frame turned a quarter clockwise (an arc bows the columns to the right), the
 shear and the perspective as on the page. The arc is held to a circle no smaller than the lettering's height (a bend
-past that would fold the letters over themselves). Text on a path is not a warp of the picture: its letters are placed
-on the curve one by one (`glyphs`).
+past that would fold the letters over themselves), and with several lines to one large enough that its innermost line
+keeps `ARC_KEEP` of its length (a tighter arc crowded the inner lines into a blob: the whole block is flattened
+instead). Text on a path is not a warp of the picture: its letters are placed on the curve one by one, each line on
+its own curve the path's offset by the line's distance from it (`glyphs`).
 """
 
 from __future__ import annotations
@@ -32,14 +34,17 @@ import numpy as np
 from .settings import Warp
 
 BULGE = 0.4  # the most a bulge of 1 scales the middle back (the middle shown 1 / (1 - BULGE) as large)
+ARC_KEEP = 0.8  # an arc's line on its inner side keeps at least this share of its length (`_arc_radius`)
 MAP_STEP = 2  # the inverse is traced at every this many working pixels and interpolated between (`warped`)
 EDGE_SAMPLES = 96  # points along each side of the box traced forward for the warped lettering's bounds
 
 
 class Geometry:
-    """The lettering's box before the warp, as the warps measure it (working coordinates)."""
+    """The lettering's box before the warp, as the warps measure it (working coordinates), and the middles of its
+    lines (`glyphs.Source.lines`)."""
 
-    def __init__(self, ink: tuple[float, float, float, float], vertical: bool):
+    def __init__(self, ink: tuple[float, float, float, float], vertical: bool,
+                 lines: tuple[tuple[float, float], ...] = ()):
         x0, y0, x1, y1 = ink
         self.x0, self.y0, self.x1, self.y1 = x0, y0, x1, y1
         self.cx, self.cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
@@ -47,6 +52,7 @@ class Geometry:
         self.vertical = vertical
         self.along = self.h if vertical else self.w  # the length the lettering runs
         self.across = self.w if vertical else self.h
+        self.lines = lines
 
 
 def _frame(g: Geometry, x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -65,11 +71,17 @@ def _unframe(g: Geometry, a: np.ndarray, c: np.ndarray) -> tuple[np.ndarray, np.
 
 def _arc_radius(warp: Warp, g: Geometry) -> tuple[float, float] | None:
     """The arc's radius and its rise (the height of the arc over the lettering's length), signed as the bend; None
-    for a bend too slight to draw."""
+    for a bend too slight to draw. The circle is no smaller than the lettering's height, and with several lines no
+    smaller than keeps the innermost line's middle at `ARC_KEEP` of its length (the polar mapping shortens a line
+    by its distance towards the centre: the arc flattened, rather than its inner lines crowded into a blob)."""
     theta = math.radians(abs(warp.arc))
     if theta < math.radians(0.5):
         return None
     radius = max(g.along / theta, g.across)
+    if len(g.lines) > 1:
+        sign = 1.0 if warp.arc > 0 else -1.0
+        inner = max(0.0, max(float(_frame(g, np.float64(x), np.float64(y))[1]) * sign for x, y in g.lines))
+        radius = max(radius, inner / (1.0 - ARC_KEEP))
     theta = g.along / radius
     sag = radius * (1.0 - math.cos(theta / 2.0))
     sign = 1.0 if warp.arc > 0 else -1.0

@@ -22,6 +22,11 @@ What each does (the em figures at strength 1):
   passes within `SPEED_CLEAR` em of a letter further on gets none); a tail keeps the thickness
   of what it leaves only near it and thins to a point (the letters' cross-section blurred a little and cut at half its
   height as it fades).
+
+The speed tails and the spatter's drops are decorations: where the canvas has a *room* (`Canvas.room`: the bubble's
+interior the lettering was fitted to) they lie inside it - a tail fades faster so that it ends before the room does
+(`_quickened`), then anything past it is cut -, so that they never cross the bubble's outline; the letters give way
+to nothing for them (the fit leaves them out). Lettering on a drawing has no room: they keep their length.
 * shake: two ghost outlines of the letters, 0.2 em either way along *angle* (the second at 0.6 of it, each moved a
   little across by the seed), lines a third of *scale* em wide.
 * cracks: cracks of three to six segments of about *scale* em, 0.07 em wide tapering to nothing, roughly along *angle*
@@ -109,6 +114,8 @@ def rough(f: Filter, s: Shapes, c: Canvas, stream: int) -> None:
         level = 1.02 - 0.3 * f.spatter * fall ** 2
         band = 1.0 / (f.scale * 0.3 * c.px)
         drops = (1.0 - _soft(d, level, band)) * (fall > 0) * (dist > 0.03)
+        if c.room is not None:  # (drops only inside the room the lettering was fitted to)
+            drops = drops * c.room
         s.add("ink", drops.astype(np.float32))
 
 
@@ -141,6 +148,11 @@ def speed(f: Filter, s: Shapes, c: Canvas, stream: int) -> None:
     tail = (0.3 + 1.7 * f.strength) * (0.55 + 0.45 * np.clip(length, -1.0, 1.0)) * c.px  # pixels, per row
     tail = np.maximum(tail, 1.0)
     lnd = (math.log(0.5) / tail).astype(np.float32)[:, None]  # the fade per pixel along each row
+    room = None
+    if c.room is not None:  # (a tail ends inside the room the lettering was fitted to: its fade quickened to)
+        room = cv2.warpAffine(c.room.astype(np.uint8), turn, (rw, rh), flags=cv2.INTER_NEAREST,
+                              borderMode=cv2.BORDER_CONSTANT, borderValue=0) > 0
+        lnd = lnd * _quickened(lnd, soft, room)[:, None]
     idx = np.arange(rw, dtype=np.float32)[None, :]
     logs = np.log(np.maximum(soft, 1e-4)) - idx * lnd
     reach = np.maximum.accumulate(logs, axis=1) + idx * lnd
@@ -157,8 +169,25 @@ def speed(f: Filter, s: Shapes, c: Canvas, stream: int) -> None:
         stop = cv2.dilate(stop, np.ones((2 * clear + 1, 1), np.uint8))
     ahead = np.maximum.accumulate(stop[:, ::-1] > 0, axis=1)[:, ::-1]
     tails = (tails * keep * (1.0 - rot) * ~ahead).astype(np.float32)
+    if room is not None:
+        tails = (tails * room).astype(np.float32)
     back = cv2.warpAffine(tails, inv, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
     s.silhouette = np.maximum(sil, back)
+
+
+def _quickened(lnd: np.ndarray, soft: np.ndarray, room: np.ndarray) -> np.ndarray:
+    """For each row of `speed`'s turned canvas (its tails running to +x): how many times faster its tail fades
+    (1: as it was) so that it is gone - under a third, where `speed` cuts it - before the room ahead of where the row's
+    lettering ends does (*room*: the same canvas, turned; *lnd*: each row's fade per pixel; *soft*: the lettering)."""
+    rh, rw = soft.shape
+    cols = np.arange(rw)[None, :]
+    lettered = soft > 1e-3
+    last = np.where(lettered.any(axis=1), rw - 1 - np.argmax(lettered[:, ::-1], axis=1), rw)  # where each row's ends
+    out_ahead = (~room) & (cols > last[:, None])
+    edge = np.where(out_ahead.any(axis=1), np.argmax(out_ahead, axis=1), np.inf)  # where the room ahead ends
+    room_len = np.maximum(edge - last - 1, 0).astype(np.float64)  # (none ahead: as far as it goes)
+    natural = math.log(3.0) / np.maximum(-lnd[:, 0].astype(np.float64), 1e-9)  # (fade = exp(lnd d) = 1 / 3)
+    return np.where(natural > room_len, natural / np.maximum(room_len, 0.5), 1.0).astype(np.float32)
 
 
 def shake(f: Filter, s: Shapes, c: Canvas, stream: int) -> None:

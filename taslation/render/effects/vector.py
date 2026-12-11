@@ -61,10 +61,10 @@ def _hex(colour: np.ndarray) -> str:
 
 def outline_polygons(runs: Sequence[Run], effects: Effects, em: float, colour: Colour = (0, 0, 0),
                      contour: tuple[Colour, int] | None = None, box: tuple[float, float, float, float] | None = None,
-                     vertical: bool = False) -> Outlines:
-    """The effected lettering of *runs* (as `compose.apply` draws it) as polygons in shares of *box* (the region's
-    box, output coordinates; None: the runs' own coordinates in output pixels). See the module."""
-    drawn = render(runs, effects, em, colour, contour, box, vertical)
+                     vertical: bool = False, shape: Sequence[np.ndarray] | None = None) -> Outlines:
+    """The effected lettering of *runs* (as `compose.apply` draws it, *shape* as there) as polygons in shares of *box*
+    (the region's box, output coordinates; None: the runs' own coordinates in output pixels). See the module."""
+    drawn = render(runs, effects, em, colour, contour, box, vertical, shape=shape)
     if drawn is None:
         return Outlines((), True, ())
     c = drawn.canvas

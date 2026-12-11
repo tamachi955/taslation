@@ -313,7 +313,7 @@ def lettering_layer(drawn: dict[str, Any]) -> tuple[dict[str, Any] | None, list[
     got = []
     for call in recorder.from_json(drawn):
         outlines = outline_polygons(call.runs, call.effects if call.effects is not None else Effects(), call.em,
-                                    call.colour, call.contour, call.box, call.vertical)
+                                    call.colour, call.contour, call.box, call.vertical, call.shape)
         got.append((outlines, call.box, call.frame, call.clip))
     return lettering_item(got, drawn["content"], drawn["for"])
 

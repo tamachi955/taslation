@@ -407,8 +407,12 @@ def draw_stacked(image: Image.Image, region: TextRegion, stacked: Stacked, color
         shift = (region.x0, region.y0) if stacked.overflow else (0, 0)
         with recorder.framed(np.array([[1.0, 0.0, shift[0]], [0.0, 1.0, shift[1]]]), target,
                              mask if stacked.overflow else None):
+            from .typeset import bubble_shape
+
+            bubble = region.kind not in ("text", "text-dark")  # (its speed tails and drops kept inside it)
             fx.draw_lines(target, runs, effects, size, color, contour,
-                          (x0, y0, x0 + region.x1 - region.x0, y0 + region.y1 - region.y0), vertical=True)
+                          (x0, y0, x0 + region.x1 - region.x0, y0 + region.y1 - region.y0), vertical=True,
+                          shape=bubble_shape(region.mask, x0, y0) if bubble else None)
         if stacked.overflow:
             image.paste(target, (region.x0, region.y0), Image.fromarray(np.where(mask > 0, 255, 0).astype(np.uint8)))
         return

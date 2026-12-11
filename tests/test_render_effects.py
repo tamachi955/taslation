@@ -488,6 +488,33 @@ def _lettered(case: dict, effects) -> tuple[np.ndarray, object]:
     return np.asarray(image).copy(), done
 
 
+def _recorded(case: dict, effects) -> tuple[np.ndarray, object, list]:
+    """`_lettered`, and the calls its drawing made (`render.recorder`)."""
+    from taslation.render import recorder
+
+    w, h = case["mask"]
+    region = _region(w, h, angle=case.get("angle", 0.0))
+    if case.get("kind"):
+        region.kind = case["kind"]
+    language = case.get("language", "English")
+    font = case.get("font") or find_font("", None, case["text"], language).path
+    image = Image.new("RGB", (w + 60, h + 80), (255, 255, 255))
+    with recorder.recorded(image) as calls:
+        done = letter_text(image, region, case["text"], font, 9, case.get("top", 64), 1.12, False, (255, 255, 255),
+                           False, language, None, None, effects=effects)
+    return np.asarray(image).copy(), done, calls
+
+
+def _drawn_plain(calls: list, shape: tuple[int, ...]) -> np.ndarray:
+    """The runs of *calls* drawn plain, black, on a white image of *shape*: the plain letters where the drawn
+    lettering has its lines."""
+    image = Image.new("RGB", (shape[1], shape[0]), (255, 255, 255))
+    for call in calls:
+        for r in call.runs:
+            r.font.draw(image, r.x, r.y, r.text, (0, 0, 0))
+    return np.asarray(image).copy()
+
+
 HOOK_CASES = {
     "horizontal": {"text": "What are you doing here at this hour?", "mask": (220, 200)},
     "stressed": {"text": "Don't you *dare* touch that.", "mask": (200, 160)},
@@ -516,12 +543,17 @@ def test_no_effect_is_the_lettering_as_it_always_was(name):
 
 
 @pytest.mark.parametrize("name", list(HOOK_CASES))
-def test_effects_letter_at_the_same_size_and_change_the_picture(name):
+def test_effects_letter_near_the_plain_size_and_change_the_picture(name):
+    """Drawn lettering is fitted as its effects draw it: about as large as the plain lettering (pop bends the block
+    and its rings reach past the letters; its size ramp sets the first letters smaller); stacked lettering is fitted
+    as without them."""
     case = HOOK_CASES[name]
     _skip_without_glyphs(case)
     plain, done = _lettered(case, None)
     effected, again = _lettered(case, PRESETS["pop"])
-    assert (again.size, again.flags, again.won) == (done.size, done.flags, done.won)
+    assert 0.7 * done.size <= again.size <= 1.15 * done.size, (name, again.size, done.size)
+    if name == "stacked":
+        assert (again.size, again.flags, again.won) == (done.size, done.flags, done.won)
     assert not np.array_equal(plain, effected)
     dark = (effected.sum(axis=2) < 200).sum()
     assert dark > 0.5 * (plain.sum(axis=2) < 200).sum()  # (the letters are there, not lost)
@@ -679,26 +711,25 @@ def test_every_preset_keeps_the_spaces_between_words_on_a_drawing(name):
 
 def test_a_wrapped_line_in_a_bubble_keeps_its_word_spaces():
     """The line of the report, set in an oval bubble with the presets it was seen with (pop's arc left out: the
-    lines stay where the plain lettering has them, to be measured row by row): each lettered line's widest gaps are
-    at least three quarters of the plain lettering's in the same place."""
+    lines stay straight, to be measured row by row): each lettered line's widest gaps are at least three quarters of
+    the plain letters' of the same lines in the same place (the calls drawn, `render.recorder`, drawn plain)."""
     text = "To the Astronomy Club—full of balloons and dreams!"
     case = {"text": text, "mask": (230, 200)}
     _skip_without_glyphs(case)
-    plain, done = _lettered(case, None)
-    ink = (plain.astype(int) @ LUMA) < 128
-    rows = np.flatnonzero(ink.any(axis=1))
-    bands, start = [], rows[0]
-    for a, b in zip(rows, rows[1:]):
-        if b - a > 2:
-            bands.append((start, a + 1))
-            start = b
-    bands.append((start, rows[-1] + 1))
-    assert len(bands) >= 3
-    em = float(done.size)
-    space = _font(find_font("", None, text, "English").path, done.size).width(" ")  # (a gap as wide is a space)
     for name in ("impact", "pop", "glow", "brush"):
-        effected, again = _lettered(case, replace(PRESETS[name], warp=Warp()))
-        assert again.size == done.size
+        effected, again, calls = _recorded(case, replace(PRESETS[name], warp=Warp()))
+        plain = _drawn_plain(calls, effected.shape)
+        ink = (plain.astype(int) @ LUMA) < 128
+        rows = np.flatnonzero(ink.any(axis=1))
+        bands, start = [], rows[0]
+        for a, b in zip(rows, rows[1:]):
+            if b - a > 2:
+                bands.append((start, a + 1))
+                start = b
+        bands.append((start, rows[-1] + 1))
+        assert len(bands) >= 3
+        em = float(again.size)
+        space = _font(find_font("", None, text, "English").path, again.size).width(" ")  # (as wide: a space)
         lum = effected.astype(int) @ LUMA
         dark = lum < (255 + lum.min()) / 2.0
         for top, bottom in bands:
@@ -823,10 +854,9 @@ def test_glow_in_a_small_white_bubble_has_dark_letters():
     small = {"text": "Look at all the stars tonight!", "mask": (70, 110)}
     _skip_without_glyphs(small)
     for case, white in ((small, False), ({"text": "Stars!", "mask": (260, 150)}, True)):
-        plain, done = _lettered(case, None)
-        glowing, again = _lettered(case, PRESETS["glow"])
-        assert again.size == done.size
-        assert (done.size <= 14) != white, done.size
+        glowing, again, calls = _recorded(case, PRESETS["glow"])
+        plain = _drawn_plain(calls, glowing.shape)  # (the same lines drawn plain)
+        assert (again.size <= 14) != white, again.size
         dark_plain = ((plain.astype(int) @ LUMA) < 100).sum()
         dark = ((glowing.astype(int) @ LUMA) < 100).sum()
         if white:
@@ -849,3 +879,247 @@ def test_sizing_draws_what_is_too_small_in_a_lighter_form():
     small = sizing.at_size(PRESETS["glow"], 12)
     assert sizing.lightness(paint.ink_of(small.paint, (0, 0, 0))) < 0.3 and not small.strokes
     assert sizing.at_size(Effects(), 8) == Effects()
+
+
+# --- drawn lettering fitted as its effects draw it; lines on a curve; decorations kept in the bubble ---------------
+
+FIT_CASES = {  # text, the region's width and height, an oval (else a box), the size cap
+    "24 oval": ("I am not so sure it is a good idea to go out in the rain at all.", (190, 150), True, 24),
+    "24 box": ("I am not so sure it is a good idea to go out in the rain at all.", (200, 120), False, 24),
+    "30 oval": ("So, are we going or not? Make up your mind now.", (150, 160), True, 30),
+    "13 oval": ("Look at all the stars tonight!", (66, 100), True, 13),
+    "13 box": ("Look at all the stars tonight!", (76, 64), False, 13),
+    "13 wide oval": ("Look at all the stars tonight!", (90, 60), True, 13),
+}
+DECORATIONS = ("speed",)
+TIGHT_FLAG = "tight"  # the filters that only decorate (the tails); a splash's drops are its spatter
+
+
+def _bubble(w: int, h: int, oval: bool, x0: int = 30, y0: int = 40, kind: str = "bubble") -> TextRegion:
+    region = _region(w, h, x0, y0)
+    if not oval:
+        region.mask = np.full((h, w), 255, np.uint8)
+    region.kind = kind
+    return region
+
+
+def _undecorated(effects: Effects) -> Effects:
+    """*effects* without what only decorates them: speed tails, a splash's drops, a glow."""
+    return replace(effects, glow=None, filters=tuple(replace(f, spatter=0.0) for f in effects.filters
+                                                     if f.kind not in DECORATIONS))
+
+
+def _bubble_page(region: TextRegion) -> tuple[Image.Image, np.ndarray, np.ndarray]:
+    """A white page with the region's outline drawn round it in black, 2 px wide, just outside its mask: the page,
+    the mask on the page and the outline's pixels."""
+    page = np.full((region.y1 + 60, region.x1 + 60, 3), 255, np.uint8)
+    inside = np.zeros(page.shape[:2], bool)
+    inside[region.y0:region.y1, region.x0:region.x1] = region.mask > 0
+    ring = (cv2.dilate(inside.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0) & ~inside
+    page[ring] = 0
+    return Image.fromarray(page), inside, ring
+
+
+def _ink_depth(page: np.ndarray, inside: np.ndarray, ring: np.ndarray) -> float:
+    """How near the lettering's ink on *page* (darker than a fifth of the way to black, the outline aside) comes to
+    the outline: the least depth inside the mask of any inked pixel (0 for one outside it)."""
+    lum = page.astype(int) @ LUMA
+    ink = (lum < 204) & ~ring
+    depth = cv2.distanceTransform(np.pad(inside.astype(np.uint8), 1), cv2.DIST_L2, 5)[1:-1, 1:-1]
+    return float(depth[ink].min()) if ink.any() else float("inf")
+
+
+def _fitted(case: str, effects, font: str, kind: str = "bubble") -> tuple[np.ndarray, object, np.ndarray,
+                                                                            np.ndarray]:
+    text, (w, h), oval, top = FIT_CASES[case]
+    region = _bubble(w, h, oval, kind=kind)
+    region.translated_text = text
+    image, inside, ring = _bubble_page(region)
+    done = letter_text(image, region, text, font, 9, top, 1.12, False, (255, 255, 255), False, "English", None,
+                       None, effects=effects)
+    return np.asarray(image).copy(), done, inside, ring
+
+
+@pytest.mark.parametrize("name", list(PRESETS))
+def test_every_preset_keeps_the_margin_plain_lettering_keeps(font_path, name):
+    """The typesetter measures a line as its effects draw it (the widened spaces, the size ramp, what the rims, a
+    shadow, an extrude, a letter's move reach past the letters, `effects.measure`) and checks the drawing for what it
+    cannot measure (a warp's bend, a path's curve): in an oval and in a box, small and large, the drawn ink keeps the
+    margin the plain lettering keeps (`MARGIN_EM`, `MARGIN_PX` at least, or the plain letters' own where they come
+    nearer), it never touches the bubble's outline, and the size is never larger than what fits so - nor than the
+    plain one, but with a size ramp, which sets the first letters smaller -, a probe without a picture giving the
+    size the drawing has. The tails and drops are left out here: they give way
+    (`test_speed_tails_and_drops_stay_in_their_bubble`)."""
+    from taslation.render import typeset
+
+    effects = _undecorated(PRESETS[name])
+    for case in FIT_CASES:
+        plain, done, inside, ring = _fitted(case, None, font_path)
+        page, again, _inside, _ring = _fitted(case, effects, font_path)
+        assert again.size <= done.size or effects.ramp != 1.0, (name, case, again.size, done.size)
+        assert TIGHT_FLAG not in again.flags, (name, case)
+        text, (w, h), oval, top = FIT_CASES[case]
+        probe = letter_text(None, _bubble(w, h, oval), text, font_path, 9, top, 1.12, False, (255, 255, 255), False,
+                            "English", None, None, effects=effects)
+        assert probe.size == again.size, (name, case)
+        assert (page[ring] == 0).all(), (name, case)  # (the outline as it was: nothing over it)
+        kept = min(_ink_depth(plain, inside, ring), max(float(typeset.MARGIN_PX), typeset.MARGIN_EM * again.size))
+        got = _ink_depth(page, inside, ring)
+        assert got >= kept - typeset.EFFECTS_SLACK - 0.5, (name, case, again.size, got, kept)
+
+
+def test_the_size_ramp_and_the_word_room_are_measured_as_drawn(font_path):
+    """One measure for the fit and the drawing: a line's width as the fit measures it with the effects
+    (`typeset._measure`, `StyledFont.width`) is the width of the ink the drawing gives it (its rims aside), within a
+    pixel or two, and never less than it."""
+    from taslation.render import typeset
+    from taslation.render.effects import glyphs
+
+    text = "Look at all the stars"
+    for name in ("impact", "pop", "slam", "crack"):
+        effects = replace(PRESETS[name], warp=Warp(), strokes=(), shadow=None, extrude=None, glow=None, filters=(),
+                          jitter=replace(PRESETS[name].jitter, shift=0.0, rotate=0.0, scale=0.0))
+        look = typeset._looked(font_path, False, effects, (0, 0, 0), None, False)
+        font = styled_font(look, 30)
+        pieces = typeset._cut(typeset._words(text, "lgc", False), "lgc", "", 0, lambda _t: False)
+        typeset._measure(pieces, font, "lgc")
+        measured = pieces.cum[-1]
+        ss = glyphs.supersampling(30, compose.SS_EM)
+        room = compose.word_room(effects.checked(), (0, 0, 0)) * 30
+        src = glyphs.source(glyphs.plain_runs([Run(font, text, 10.0, 10.0)]), effects.checked(), 30, ss, False, None,
+                            room)
+        drawn = (src.ink[2] - src.ink[0]) / ss  # (the ink: the advances less the first and last side bearings)
+        assert measured >= drawn - 2.0, (name, measured, drawn)
+        assert measured <= drawn + 0.12 * 30, (name, measured, drawn)
+        assert font.width(text) >= measured - 1.0  # (where its place is not known: the ramp's largest scale)
+
+
+def _line_inks(runs, effects: Effects, em: float, box) -> list[np.ndarray]:
+    """Each run's ink (working pixels, one frame for all) as the effects place it among all of them: the per-letter
+    stage (a path followed) and the warp (an arc, a wave)."""
+    from taslation.render.effects import glyphs, warp
+
+    eff = effects.checked()
+    ss = glyphs.supersampling(em, compose.SS_EM)
+    full = glyphs.source(runs, eff, em, ss, False, box)
+    geom = warp.Geometry(full.ink, False, full.lines)
+    px = em * ss
+    bent = warp.active(eff.warp)
+    x0, y0, x1, y1 = warp.bounds(eff.warp, geom, px) if bent else full.ink
+    left, top = int(math.floor(x0)) - 8, int(math.floor(y0)) - 8
+    shape = (int(math.ceil(y1)) - top + 8, int(math.ceil(x1)) - left + 8)
+    out = []
+    for k in range(len(runs)):
+        mine = glyphs.source(runs, eff, em, ss, False, box, line=k)
+        if bent:
+            image = warp.warped(mine.image, mine.left, mine.top, eff.warp, geom, px, left, top, shape)
+        else:
+            image = np.zeros(shape, np.float32)
+            h, w = mine.image.shape
+            image[mine.top - top:mine.top - top + h, mine.left - left:mine.left - left + w] = mine.image
+        out.append(image > 0.5)
+    return out
+
+
+CURVED = {
+    "arch": PRESETS["arch"],
+    "arch, tighter": replace(PRESETS["arch"], warp=Warp(path=(0.1, 0.95, 0.2, -0.3, 0.8, -0.3, 0.9, 0.95))),
+    "a bowl": replace(PRESETS["arch"], warp=Warp(path=(0.05, 0.15, 0.3, 0.95, 0.7, 0.95, 0.95, 0.15))),
+    "pop": PRESETS["pop"],
+    "an arc of 160": Effects(warp=Warp(arc=160.0)),
+    "an arc of -120": Effects(warp=Warp(arc=-120.0)),
+    "wave": Effects(warp=Warp(wave=0.3)),
+    "wobble": PRESETS["wobble"],
+}
+
+
+@pytest.mark.parametrize("name", list(CURVED))
+def test_lines_on_a_curve_keep_apart_and_keep_their_letters(font_path, name):
+    """Several lines on a path or an arc: each line on its own curve, the path's offset by the line's distance from
+    it, so that its letters keep their spacing (the inner lines were set by the path's own length and crowded into a
+    blob), and where a curve is too tight for a line the whole block is flattened; an arc's inner line keeps
+    `warp.ARC_KEEP` of its length. Measured: no line's ink meets the next one's, a gap of a twentieth of an em at
+    least between them, and each line keeps at least three quarters of the ink it has set straight (its letters not
+    piled on one another)."""
+    from taslation.render.effects import glyphs
+
+    em = 24
+    ss = glyphs.supersampling(em, compose.SS_EM)
+    font = _font(font_path, em)
+    texts = ["Look at all", "the stars", "tonight!"]
+    runs = [Run(font, t, 130.0 - font.width(t) / 2.0, 40.0 + k * em * 1.12) for k, t in enumerate(texts)]
+    box = (40.0, 20.0, 220.0, 150.0)
+    inks = _line_inks(runs, CURVED[name], em, box)
+    straight = _line_inks(runs, Effects(), em, box)
+    for a, b in zip(inks, inks[1:]):
+        assert not (a & b).any(), name
+        apart = cv2.distanceTransform((~a).astype(np.uint8), cv2.DIST_L2, 5)
+        assert float(apart[b].min()) >= 0.05 * em * ss, (name, float(apart[b].min()) / ss)
+    for k, (got, flat) in enumerate(zip(inks, straight)):
+        assert got.sum() >= 0.75 * flat.sum(), (name, k, got.sum() / flat.sum())
+
+
+def test_one_line_on_a_path_is_drawn_as_before(font_path):
+    """A single line follows the path as it always did: no flattening, its own curve the path itself."""
+    from taslation.render.effects import glyphs
+
+    font = _font(font_path, 30)
+    runs = [Run(font, "Over the hill", 40.0, 60.0)]
+    eff = PRESETS["arch"].checked()
+    ss = glyphs.supersampling(30, compose.SS_EM)
+    pieces = glyphs._pieces(runs, eff, ss)
+    box = (20.0, 20.0, 260.0, 140.0)
+    moved = glyphs._adjustments(pieces, eff, 30, ss, False, box)
+    pts = eff.warp.path
+    path = glyphs.Bezier([((box[0] + pts[2 * k] * (box[2] - box[0])) * ss - 0.5,
+                           (box[1] + pts[2 * k + 1] * (box[3] - box[1])) * ss - 0.5) for k in range(4)])
+    mid = (min(p.pivot[0] - p.advance / 2 for p in pieces) + max(p.pivot[0] + p.advance / 2 for p in pieces)) / 2
+    for p, (_matrix, target) in zip(pieces, moved):
+        want, _tan = path.at(path.length / 2.0 + p.pivot[0] - mid)
+        assert np.allclose(target, want, atol=1e-6)
+
+
+def test_speed_tails_and_drops_stay_in_their_bubble(font_path):
+    """Impact's and zoom's tails and a splash's drops are cut at the bubble the lettering was fitted to (its mask,
+    `typeset.MARGIN_PX` in) - a tail fades faster so that it ends inside -, in an oval and in a box, small and large:
+    no ink of theirs outside the mask, the outline untouched. On a drawing (lettering on the page: no closed shape)
+    they keep their length, as drawn without a bubble."""
+    for name in ("impact", "zoom", "splash"):
+        for case in FIT_CASES:
+            page, done, inside, ring = _fitted(case, PRESETS[name], font_path)
+            lum = page.astype(int) @ LUMA
+            assert not ((lum < 250) & ~inside & ~ring).any(), (name, case)
+            assert (page[ring] == 0).all(), (name, case)
+    # on the page: the tails as long as without a shape, leaving the region
+    text, (w, h), oval, top = "Go, go, go!", (150, 70), True, 24
+    region = _bubble(w, h, oval, kind="text")
+    from taslation.render import recorder
+
+    image = Image.new("RGB", (w + 120, h + 80), (255, 255, 255))
+    with recorder.recorded(image) as calls:
+        letter_text(image, region, text, font_path, 9, top, 1.12, False, (255, 255, 255), False, "English", None,
+                    None, effects=PRESETS["impact"])
+    assert calls and all(c.shape is None for c in calls)
+    again = Image.new("RGB", image.size, (255, 255, 255))
+    c = calls[0]
+    draw_lines(again, list(c.runs), c.effects, c.em, c.colour, c.contour, c.box)
+    assert np.array_equal(np.asarray(again), np.asarray(image))
+    lum = np.asarray(image).astype(int) @ LUMA
+    outside = np.ones(lum.shape, bool)
+    outside[region.y0:region.y1, region.x0:region.x1] = region.mask == 0
+    assert ((lum < 250) & outside).sum() > 20  # (they run on past the region, as long as they are)
+
+
+def test_tails_ending_inside_their_room_fade_faster():
+    """`filters._quickened`: a row whose tail would run past the room ahead of its lettering fades so much faster
+    that it is gone before the room ends; a row with room enough keeps its fade."""
+    from taslation.render.effects import filters
+
+    soft = np.zeros((2, 100), np.float32)
+    soft[:, 60:70] = 1.0  # (turned: the tails run to +x from column 69)
+    room = np.ones((2, 100), bool)
+    room[0, 80:] = False  # row 0: ten pixels of room ahead; row 1: all of it
+    lnd = np.full((2, 1), math.log(0.5) / 20.0, np.float32)  # (halved every 20 px: under a third after ~32)
+    got = filters._quickened(lnd, soft, room)
+    assert got[1] == 1.0
+    assert got[0] > 3.0 and math.log(3.0) / (-lnd[0, 0] * got[0]) <= 10.5

@@ -4,7 +4,8 @@ as outlines later (`render.layerdraw.lettering_layer`, at the export): the calls
 While this thread records (`RECORDER.got` a list: `Pipeline._set_text` for a region whose lettering is formatted as
 drawn, `pipeline._styled_lettering`), each drawing of the region's lettering on the picture being lettered
 (`RECORDER.target`) adds a `Call`: the runs (font, text, place, turn), the effects (None: the plain lettering), the
-size the effects are measured by, the colour, the outline, the region's box, whether the lettering is stacked; the
+size the effects are measured by, the colour, the outline, the region's box, whether the lettering is stacked, the
+closed shape of the bubble it was fitted to (where the effects' speed tails and drops stay); the
 frame its picture lies in on the page (`framed`: an upright picture of a slanted region, a region's own copy) and the
 outlines of what the page keeps of it (an overflowing fit is cut at the region's mask). Making a call is keeping
 references: nothing is drawn, traced or fitted here, so lettering a page costs what it did. Where the lettering is
@@ -38,7 +39,8 @@ class Call:
     """One drawing of a region's lettering: *runs* (`effects.Run`) drawn with *effects* (None: plain) at the size
     *em*, in *colour* with the outline *contour*, *box* the region's box, *vertical* for stacked lettering; *frame*
     (2 x 3, the picture's continuous coordinates to the page's; None: the page) and *clip* (polygons on the page the
-    lettering is kept within; None: all of it)."""
+    lettering is kept within; None: all of it); *shape* (polygons in the runs' coordinates: the bubble's interior the
+    lettering was fitted to, which the effects' decorations stay inside, `effects.apply`; None: none)."""
 
     runs: tuple
     effects: Any
@@ -49,6 +51,7 @@ class Call:
     vertical: bool
     frame: np.ndarray | None
     clip: tuple | None
+    shape: tuple | None = None
 
 
 def recording(image: Any) -> bool:
@@ -59,7 +62,7 @@ def recording(image: Any) -> bool:
 
 
 def add(runs: Sequence[Any], effects: Any, em: float, colour: Any, contour: Any, box: Any,
-        vertical: bool = False) -> None:
+        vertical: bool = False, shape: Any = None) -> None:
     """A call added to this thread's recording (the caller checked `recording`)."""
     got = RECORDER.got
     frame = getattr(RECORDER, "frame", None)
@@ -67,7 +70,8 @@ def add(runs: Sequence[Any], effects: Any, em: float, colour: Any, contour: Any,
     got.append(Call(tuple(runs), effects, float(em), tuple(int(c) for c in colour),
                     None if contour is None else (tuple(int(c) for c in contour[0]), int(contour[1])),
                     None if box is None else tuple(float(v) for v in box), bool(vertical),
-                    None if frame is None else frame.copy(), clip))
+                    None if frame is None else frame.copy(), clip,
+                    None if shape is None else tuple(np.asarray(ring, np.float64).reshape(-1, 2) for ring in shape)))
 
 
 @contextlib.contextmanager
@@ -170,6 +174,8 @@ def to_json(calls: Sequence[Call]) -> dict[str, Any] | None:
             item["frame"] = [_r(v) for v in np.asarray(c.frame, np.float64).ravel()]
         if c.clip is not None:
             item["clip"] = [[[_r(x), _r(y)] for x, y in ring] for ring in c.clip]
+        if c.shape is not None:
+            item["shape"] = [[[_r(x), _r(y)] for x, y in ring] for ring in c.shape]
         out.append(item)
     if len(fonts) > MAX_FONTS:
         return None
@@ -234,12 +240,17 @@ def checked(value: Any) -> dict[str, Any]:
             raise ValueError("a frame")
         for v in c.get("frame") or ():
             _num(v)
-        if c.get("clip") is not None:
-            if not isinstance(c["clip"], list) or sum(len(ring) for ring in c["clip"]) > MAX_CLIP_POINTS:
-                raise ValueError("a clip")
-            for ring in c["clip"]:
-                for p in ring:
-                    _num(p[0]), _num(p[1])
+        for name in ("clip", "shape"):
+            if c.get(name) is not None:
+                if not isinstance(c[name], list) or sum(len(ring) for ring in c[name]) > MAX_CLIP_POINTS:
+                    raise ValueError("a " + name)
+                for ring in c[name]:
+                    if not isinstance(ring, list):
+                        raise ValueError("a " + name)
+                    for p in ring:
+                        if not isinstance(p, list) or len(p) != 2:
+                            raise ValueError("a " + name)
+                        _num(p[0]), _num(p[1])
     if runs > MAX_RUNS:
         raise ValueError("calls")
     return value
@@ -271,12 +282,15 @@ def from_json(value: dict[str, Any]) -> list[Call]:
         contour = c.get("contour")
         frame = c.get("frame")
         clip = c.get("clip")
+        shape = c.get("shape")
         out.append(Call(runs, None if fx is None else Effects.from_json(fx), float(c["em"]), _colour(c["colour"]),
                         None if contour is None else (_colour(contour[0]), int(contour[1])),
                         None if c.get("box") is None else tuple(float(v) for v in c["box"]),
                         bool(c.get("vertical")),
                         None if frame is None else np.asarray(frame, np.float64).reshape(2, 3),
-                        None if clip is None else tuple(np.asarray(ring, np.float64) for ring in clip)))
+                        None if clip is None else tuple(np.asarray(ring, np.float64) for ring in clip),
+                        None if shape is None else tuple(np.asarray(ring, np.float64).reshape(-1, 2)
+                                                         for ring in shape)))
     return out
 
 

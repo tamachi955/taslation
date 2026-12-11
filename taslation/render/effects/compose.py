@@ -21,6 +21,11 @@ moved by 1, 2, 4 ... steps of at most three quarters of a working pixel, each ov
 ghost outlines, the strokes, the fill. The cracks' cuts take out of every layer. The picture is made at the working
 resolution, premultiplied, and brought to the output's by averaging (area): its colours are exact on the output pixel
 grid, its edges anti-aliased by the supersampling.
+
+The decorations - the speed tails and a splash's drops - stay inside the bubble the lettering was fitted to where the
+caller gives its shape (`render`'s *shape*: rings in the runs' coordinates, `typeset.bubble_shape`): `_room` fills it
+and takes off what the rings round the letters reach, `Canvas.room`, and the filters keep their marks within it (the
+letters never give way). Without a shape, on the art, they are drawn as long as they are.
 """
 
 from __future__ import annotations
@@ -42,6 +47,7 @@ from .settings import Effects, Stroke, colour_rgb
 
 Colour = tuple[int, int, int]
 Box = tuple[int, int, int, int]
+Shape = Sequence[np.ndarray]  # a closed shape as rings of points (n x 2, the runs' coordinates)
 
 SS_EM = 64  # the working resolution has at least this many pixels to the em (at most 4 to an output pixel)
 MITER_LIMIT = 4.0  # a mitred corner reaches at most this many times its stroke's reach (SVG's default limit)
@@ -168,6 +174,25 @@ def _margin(effects: Effects, strokes: Sequence[Stroke], after_filters: bool = F
     return total + behind + sum(filters.margin(f) for f in effects.filters) + 0.05
 
 
+def _room(shape: Shape, canvas: Canvas, reach: float) -> np.ndarray:
+    """Where on *canvas* a decoration may lie: inside the rings of *shape* (the runs' coordinates) and *reach*
+    working pixels off their edge (the rings drawn round a tail stay inside too)."""
+    h, w = canvas.shape
+    inside = np.zeros((h, w), np.uint8)
+    rings = []
+    for ring in shape:
+        pts = np.asarray(ring, np.float64).reshape(-1, 2)
+        if len(pts) >= 3 and np.isfinite(pts).all():
+            at = (pts * canvas.ss - 0.5 - (canvas.left, canvas.top)) * 16.0
+            rings.append(np.round(at).astype(np.int32).reshape(-1, 1, 2))
+    if rings:
+        cv2.fillPoly(inside, rings, 1, lineType=cv2.LINE_8, shift=4)
+    if reach > 0 and inside.any():
+        depth = cv2.distanceTransform(inside, cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
+        return depth > reach
+    return inside > 0
+
+
 def _tightened(canvas: Canvas, shapes: filters.Shapes, reach: float) -> tuple[Canvas | None, filters.Shapes]:
     """The canvas cut down to what the filters left (the silhouette, the ink, the ghosts) and *reach* output pixels
     round it, on whole output pixels; None where nothing is left."""
@@ -270,8 +295,9 @@ def _extruded(alpha: np.ndarray, depth: float, angle: float) -> np.ndarray:
 def render(runs: Sequence[Run], effects: Effects, em: float, colour: Colour = (0, 0, 0),
            contour: tuple[Colour, int] | None = None, box: tuple[float, float, float, float] | None = None,
            vertical: bool = False, clip: tuple[int, int, int, int] | None = None,
-           ss: int | None = None) -> Drawn | None:
-    """The layers of the effected lettering (see the module and `apply`); None where it draws nothing."""
+           ss: int | None = None, shape: Shape | None = None, decorations: bool = True) -> Drawn | None:
+    """The layers of the effected lettering (see the module and `apply`); None where it draws nothing. Without
+    *decorations* the speed tails and the splash's drops are left out (what the typesetter's fit measures)."""
     clock = time.perf_counter()
     timings: dict[str, float] = {}
 
@@ -282,6 +308,7 @@ def render(runs: Sequence[Run], effects: Effects, em: float, colour: Colour = (0
         clock = now
 
     em = float(em) if isinstance(em, (int, float)) and math.isfinite(em) and em > 0 else 1.0
+    runs = glyphs.plain_runs(runs)
     eff = sizing.at_size(effects.checked(), em, colour, contour[0] if contour is not None else None)
     ss = ss or glyphs.supersampling(em, SS_EM)
     strokes = _strokes(eff, em, contour)
@@ -290,7 +317,7 @@ def render(runs: Sequence[Run], effects: Effects, em: float, colour: Colour = (0
     if src is None:
         return None
     px = em * ss
-    geom = warp.Geometry(src.ink, vertical)
+    geom = warp.Geometry(src.ink, vertical, src.lines)
     bent = warp.active(eff.warp)
     wx0, wy0, wx1, wy1 = warp.bounds(eff.warp, geom, px) if bent else src.ink
     reach = _margin(eff, strokes) * em + 2.0  # output pixels
@@ -303,10 +330,14 @@ def render(runs: Sequence[Run], effects: Effects, em: float, colour: Colour = (0
         return None
     if (ox1 - ox0) * (oy1 - oy0) * ss * ss > MAX_PIXELS:
         if ss > 1:
-            return render(runs, effects, em, colour, contour, box, vertical, clip, ss - 1)
+            return render(runs, effects, em, colour, contour, box, vertical, clip, ss - 1, shape, decorations)
         return None
     canvas = Canvas(((oy1 - oy0) * ss, (ox1 - ox0) * ss), ox0 * ss, oy0 * ss, ss, em, src.anchor, eff.seed)
     h, w = canvas.shape
+    if not decorations:
+        canvas.room = np.zeros((h, w), bool)
+    elif shape is not None:
+        canvas.room = _room(shape, canvas, sum(s.width for s in strokes) * px)
     if bent:
         sil = warp.warped(src.image, src.left, src.top, eff.warp, geom, px, canvas.left, canvas.top, (h, w))
     else:
@@ -423,7 +454,7 @@ def _composite(drawn: Drawn) -> tuple[np.ndarray, int, int]:
 def apply(runs: Sequence[Run], effects: Effects, em: float, colour: Colour = (0, 0, 0),
           contour: tuple[Colour, int] | None = None, box: tuple[float, float, float, float] | None = None,
           vertical: bool = False, clip: tuple[int, int, int, int] | None = None,
-          timings: dict[str, float] | None = None) -> Picture | None:
+          timings: dict[str, float] | None = None, shape: Shape | None = None) -> Picture | None:
     """The laid-out text of one region (*runs*, as its typesetter draws them, at the lettering's size *em* in
     pixels) as a picture with *effects*: in order, the shape (the runs drawn, `glyphs`), the per-letter adjustments,
     the warp (`warp`), the filters (`filters`), the paint (`paint`), the strokes, the shadow, extrude and glow, laid
@@ -431,9 +462,11 @@ def apply(runs: Sequence[Run], effects: Effects, em: float, colour: Colour = (0,
     colour (the paint's where it names none), *contour* the automatic outline the lettering would have had (its colour
     and its width in pixels, or None: a stroke's automatic colour is then the opposite of the text's), *box* the
     region's box (a path's frame), *vertical* for stacked lettering, *clip* the part of the output wanted (x0, y0, x1,
-    y1; None: all of it). None where nothing is drawn. *timings*, where given, gets each stage's milliseconds."""
+    y1; None: all of it), *shape* the closed shape of the bubble the lettering was fitted to (rings, the runs'
+    coordinates: the speed tails and a splash's drops stay inside it; None: lettering on a drawing, they keep their
+    length). None where nothing is drawn. *timings*, where given, gets each stage's milliseconds."""
     clock = time.perf_counter()
-    drawn = render(runs, effects, em, colour, contour, box, vertical, clip)
+    drawn = render(runs, effects, em, colour, contour, box, vertical, clip, shape=shape)
     if drawn is None:
         return None
     prem, px0, py0 = _composite(drawn)
@@ -496,22 +529,23 @@ def lay(image: Image.Image, picture: Picture) -> Box | None:
 
 def record(image: Image.Image, runs: Sequence[Run], effects: Effects | None, em: float, colour: Colour,
            contour: tuple[Colour, int] | None, box: tuple[float, float, float, float] | None,
-           vertical: bool = False) -> None:
+           vertical: bool = False, shape: Shape | None = None) -> None:
     """While this thread records the lettering drawn on *image* (`render.recorder`: `Pipeline._set_text` for a region
     whose lettering a translation file is to hold as outlines), the drawing about to be made kept as a call (*effects*
     None: the plain lettering); nothing otherwise, and nothing drawn or traced here."""
     if recorder.recording(image):
-        recorder.add(runs, effects, em, colour, contour, box, vertical)
+        recorder.add(glyphs.plain_runs(runs), effects, em, colour, contour, box, vertical, shape)
 
 
 def draw_lines(image: Image.Image, runs: Sequence[Run], effects: Effects, em: float, colour: Colour = (0, 0, 0),
                contour: tuple[Colour, int] | None = None, box: tuple[float, float, float, float] | None = None,
-               vertical: bool = False) -> Box | None:
+               vertical: bool = False, shape: Shape | None = None) -> Box | None:
     """The typesetter's hook (`typeset.letter_text`'s *effects*): *runs* - the lines (or the cells) it would have
     drawn on *image* with their font's ``draw`` in *colour*, with the outline *contour* - drawn with *effects* as one
-    picture (`apply`) laid over *image*; the part of the image changed (None: none). Recorded as outlines while this
-    thread records (`record`)."""
-    record(image, runs, effects, em, colour, contour, box, vertical)
+    picture (`apply`, *shape* the bubble's interior they were fitted to) laid over *image*; the part of the image
+    changed (None: none). Recorded as outlines while this thread records (`record`)."""
+    record(image, runs, effects, em, colour, contour, box, vertical, shape)
     with recorder.inside():  # (what it draws is this call)
-        picture = apply(runs, effects, em, colour, contour, box, vertical, clip=(0, 0, image.width, image.height))
+        picture = apply(runs, effects, em, colour, contour, box, vertical, clip=(0, 0, image.width, image.height),
+                        shape=shape)
     return lay(image, picture) if picture is not None else None
