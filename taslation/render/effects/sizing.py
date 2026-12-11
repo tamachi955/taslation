@@ -8,9 +8,11 @@ picture and a file's outlines all agree), each rule acting only where the size m
 
 * a screentone, lines or a hatch whose pitch is under `SCREEN_PX` is drawn as the one colour it shows from afar: its
   ink at the share of the area it covers (over its own ground where it has one);
-* a dry brush's streaks fade out as they come under a pixel wide, cracks whose width is under `DETAIL_PX` are left
-  out, and a tremble moves the outline by no more than leaves a pixel of the narrowest stem (`STEM_EM`) were both
-  its sides moved towards each other;
+* a treatment whose detail would come to a pixel or so is drawn coarser, never left out - a treatment chosen has to be
+  seen at the sizes speech is lettered at: the tremble's noise no finer than `WOBBLE_PX` and its depth with it (no
+  deeper than `SHAKE_EM` at full strength; it keeps the strokes and counters itself, `filters.tremble`), the dry
+  brush's streaks no narrower than `STREAK_PX`, taking as many times less of the fill as they were made wider, the
+  cracks starting no narrower than `CRACK_PX` (wider and longer, and fewer);
 * the letters are set off from what is round them by their fill (where it stands out from the ground - taken as the
   opposite of the region's text colour, which the lettering chose for it - and no less than their edge does) or else
   by their *edge*, the innermost ring whose colour stands out from the fill's (`CONTRAST`). The edge is drawn at
@@ -31,19 +33,19 @@ import math
 from dataclasses import replace
 from typing import Sequence
 
+from .filters import TREMBLE, crack_width
 from .settings import Effects, Filter, Paint, Stroke, colour_rgb
-
-TREMBLE = 0.7  # (`filters.TREMBLE`: the tremble's reach over its scale at strength 1)
 
 Colour = tuple[int, int, int]
 
 EDGE_PX = 1.0  # the edge that sets the letters off is drawn at least this wide (output pixels)
 FAINT_PX = 0.6  # another ring or a shadow's offset under this (output pixels) is left out
 SCREEN_PX = 2.5  # a screentone, lines or a hatch finer than this pitch (output pixels) is drawn as one colour
-DETAIL_PX = 1.0  # cracks narrower than this (output pixels) are left out
-STREAK_PX = (0.4, 1.0)  # a dry brush's streaks fade out from the second width down to the first (output pixels)
+WOBBLE_PX = 3.0  # a tremble's detail (its scale) is drawn no finer than this (output pixels) ...
+SHAKE_EM = 0.15  # ... its depth growing with it to no more than this at full strength (em)
+STREAK_PX = 1.5  # a dry brush's streaks (its scale) are drawn no narrower than this (output pixels)
+CRACK_PX = 1.2  # cracks start no narrower than this (output pixels)
 COUNTER_EM = 0.2  # the counters kept open: an o, an a, a d of a lettering face (em across)
-STEM_EM = 0.1  # the narrowest stem of a lettering face (em)
 LABEL_EM = 0.08  # an edge this wide or wider is a rim by design (it may fill the counters at any size)
 CONTRAST = 0.35  # the least difference of lightness (0 black .. 1 white) at which two colours tell apart
 
@@ -84,16 +86,20 @@ def _fill_colours(paint: Paint, colour: Colour) -> list[Colour]:
 
 
 def _filters(filters: Sequence[Filter], em: float) -> tuple[Filter, ...]:
+    """The treatments at *em* output pixels: a detail finer than its floor drawn coarser (see the module)."""
     out = []
     for f in filters:
-        if f.kind == "dry-brush":
-            low, high = STREAK_PX
-            f = replace(f, strength=f.strength * min(1.0, max(0.0, (f.scale * em - low) / (high - low))))
-        elif f.kind == "cracks" and (0.02 + 0.05 * f.strength) * em < DETAIL_PX:
-            continue
-        elif f.kind == "tremble":  # (its reach: strength * scale * TREMBLE em)
-            most = max(0.0, (STEM_EM * em - 1.0) / 2.0) / (f.scale * TREMBLE * em)
-            f = replace(f, strength=min(f.strength, most))
+        if f.kind == "dry-brush":  # (streaks *scale* wide: k times wider, taking a k-th of the share of the fill)
+            k = max(1.0, STREAK_PX / max(f.scale * em, 1e-9))
+            f = replace(f, scale=f.scale * k, strength=f.strength / k)
+        elif f.kind == "cracks":  # (their width and length go with the scale, their number against its square)
+            width = crack_width(f) * em
+            if 0 < width < CRACK_PX:
+                f = replace(f, scale=f.scale * CRACK_PX / width)
+        elif f.kind == "tremble":  # (its depth: strength * scale * TREMBLE em)
+            deepest = f.strength * max(f.scale * TREMBLE, SHAKE_EM)
+            f = replace(f, scale=max(f.scale, WOBBLE_PX / em))
+            f = replace(f, strength=min(f.strength, deepest / (f.scale * TREMBLE)))
         if f.strength > 0:
             out.append(f)
     return tuple(out)

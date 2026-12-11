@@ -286,9 +286,12 @@ TEXTS = ("foreground", "insertbackground")
 
 def _light_left(root, top) -> list[tuple[str, str, str, str]]:
     """What is still light under *top* (by Tcl path: the comboboxes' lists too): a classic widget's ground or a
-    dark text, a ttk widget whose style draws on a light ground or with dark text."""
+    dark text, a ttk widget whose style draws on a light ground or with dark text. A colour's swatch shows the colour
+    chosen (`theme.SWATCH`)."""
     style, call, left = ttk.Style(root), root.tk.call, []
     for path in theme._walk(top):
+        if path.rsplit(".", 1)[-1] == theme.SWATCH:
+            continue
         cls = str(call("winfo", "class", path))
         specs = {str(s[0]).lstrip("-"): str(s[4]) for s in map(root.tk.splitlist, root.tk.splitlist(call(path, "configure")))
                  if len(s) == 5}
@@ -355,6 +358,9 @@ def test_switched_while_open_the_window_and_its_dialogs_follow_and_come_back(hid
     for top in (w, *dialogs):
         assert _light_left(hidden_root, top) == [], top
     assert str(hidden_root.cget("background")) == theme.DARK["ground"]
+    swatches = [str(hidden_root.tk.call(p, "cget", "-background")) for p in theme._walk(editor)
+                if p.rsplit(".", 1)[-1] == theme.SWATCH]
+    assert "#808080" in swatches  # (a gradient's grey end, as drawn lettering's Adjust... shows it: the colour chosen)
     # and back: Windows' own look as it was, the window's own colours as they were
     assert theme.apply(hidden_root, "light", contrast=False) == theme.LIGHT_MODE
     assert str(w.band.labels[0].cget("foreground")) == "#ffffff"  # white text that is no selection's stays

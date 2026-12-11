@@ -124,6 +124,9 @@ COLOUR_OPTIONS = ("background", "foreground", "activebackground", "activeforegro
 # colours in the option database while the window is dark
 CLASSIC = {"Toplevel": "toplevel", "Frame": "frame", "Label": "label", "Text": "text", "Listbox": "listbox",
            "Menu": "menu", "Canvas": "canvas", "Entry": "entry"}
+# a widget of this name shows a colour the person chose (the swatch of a colour choice, `review.InkChoice`): the
+# colour is what it shows, in every theme, so a change of theme leaves its colours as they are
+SWATCH = "swatch"
 
 _mode = LIGHT_MODE  # what the window shows now
 _native: dict[str, str] = {}  # the interpreter's ttk theme before the dark one (Tk's own: "vista" on Windows)
@@ -451,8 +454,9 @@ def _walk(root: tk.Misc) -> list[str]:
 
 def _recolour(root: tk.Misc, old: dict[str, str], new: dict[str, str], light: bool) -> int:
     """The widgets already made, given *new*'s colours where they have *old*'s: a classic widget's grounds and texts,
-    a label's colour the window set (a hint, an error), the colours of a tree's tags. A role of `DEFAULTED_ROLES`
-    goes back to the widget's own default in the light modes. How many options changed."""
+    a label's colour the window set (a hint, an error), the colours of a tree's tags - not a colour's swatch
+    (`SWATCH`). A role of `DEFAULTED_ROLES` goes back to the widget's own default in the light modes. How many
+    options changed."""
     reverse = _reverse(old, light=old is not DARK)
     call, changed = root.tk.call, 0
 
@@ -463,6 +467,8 @@ def _recolour(root: tk.Misc, old: dict[str, str], new: dict[str, str], light: bo
         return default if classic and not value else value
 
     for path in _walk(root):
+        if path.rsplit(".", 1)[-1] == SWATCH:
+            continue
         try:
             cls = str(call("winfo", "class", path))
             specs = [root.tk.splitlist(spec) for spec in root.tk.splitlist(call(path, "configure"))]

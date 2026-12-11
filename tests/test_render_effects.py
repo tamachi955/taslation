@@ -850,10 +850,10 @@ def _counters(inside: np.ndarray) -> list[np.ndarray]:
     return [lab == k for k in range(1, n) if k not in border]
 
 
-def _legibility(path: str, em: int, effects: Effects) -> tuple[float, float, int]:
-    """Black lettering with *effects* on white: the lightness (0..1) of the letters' inside and of the pixel round
-    them, and how many counters stand apart from the letters' inside (not filled, not smeared shut)."""
-    runs = [Run(_font(path, em), SMALL_TEXT, 3.0 * em, 3.0 * em)]
+def _legibility(path: str, em: int, effects: Effects, text: str = SMALL_TEXT) -> tuple[float, float, int]:
+    """Black lettering of *text* with *effects* on white: the lightness (0..1) of the letters' inside and of the pixel
+    round them, and how many counters stand apart from the letters' inside (not filled, not smeared shut)."""
+    runs = [Run(_font(path, em), text, 3.0 * em, 3.0 * em)]
     drawn = compose.render(runs, effects, em)
     c = drawn.canvas
     sil = _down(drawn.shape, c.ss)
@@ -917,14 +917,93 @@ def test_sizing_draws_what_is_too_small_in_a_lighter_form():
         assert sizing.at_size(effects.checked(), 64) == effects.checked(), name
     assert sizing.at_size(PRESETS["tone"], 12).paint.kind == "solid"  # (a 1 px screen is mush: its grey)
     assert sizing.at_size(PRESETS["tone"], 48).paint.kind == "tone"
-    small = sizing.at_size(PRESETS["tremble"], 13).filters  # (no deeper than keeps a pixel of the narrowest stem)
-    assert small and small[0].strength < PRESETS["tremble"].filters[0].strength
-    assert not sizing.at_size(PRESETS["tremble"], 10).filters
     hollow = sizing.at_size(PRESETS["hollow"], 30)
     assert hollow.paint.colour == "white" and hollow.strokes[0].width * 30 >= 1.0  # (the edge a pixel at least)
     small = sizing.at_size(PRESETS["hollow"], 12)
     assert sizing.lightness(paint.ink_of(small.paint, (0, 0, 0))) < 0.3 and not small.strokes
     assert sizing.at_size(Effects(), 8) == Effects()
+
+
+def test_a_treatment_too_fine_for_its_size_is_drawn_coarser_never_left_out():
+    """Small, a treatment's detail is drawn no finer than its floor: the tremble's noise no finer than
+    `sizing.WOBBLE_PX` and its depth grown with it (no deeper than `SHAKE_EM` at full strength), the dry brush's
+    streaks no narrower than `STREAK_PX`, taking as many times less of the fill as they were made wider, the cracks
+    starting no narrower than `CRACK_PX` (wider and longer, and fewer: `filters.cracks`); none is left out at any
+    size."""
+    from taslation.render.effects import filters as treatments
+    from taslation.render.effects import sizing
+
+    for em in (8, 10, 14, 18, 24, 32):
+        for name in ("brush", "tremble", "cracked"):
+            (asked,) = PRESETS[name].filters
+            (drawn,) = sizing.at_size(PRESETS[name], em).filters
+            assert (drawn.kind, drawn.angle) == (asked.kind, asked.angle), (name, em)
+            if asked.kind == "tremble":
+                assert drawn.scale * em >= sizing.WOBBLE_PX - 1e-9, em
+                depth = [f.strength * f.scale * treatments.TREMBLE for f in (asked, drawn)]
+                assert depth[0] - 1e-12 <= depth[1] <= max(depth[0], asked.strength * sizing.SHAKE_EM) + 1e-12, em
+            elif asked.kind == "dry-brush":
+                assert drawn.scale * em >= sizing.STREAK_PX - 1e-9, em
+                assert drawn.strength * drawn.scale == pytest.approx(asked.strength * asked.scale), em
+            else:
+                assert treatments.crack_width(drawn) * em >= sizing.CRACK_PX - 1e-9, em
+                assert drawn.strength == asked.strength, em
+
+
+TREATED = {  # a word to see a treatment on, and a line whose letters have counters to keep
+    "Latin": ("Run away now!", "Reading good books", "English"),
+    "Cyrillic": ("Беги отсюда!", "Добро пожаловать домой, собака", "Russian"),
+    "Thai": ("วิ่งหนีไปเร็ว", "ขอบคุณมากครับ วิ่งหนีไปเร็ว", "Thai"),
+    "Devanagari": ("यहाँ से भागो", "बहुत बड़ा मकान फिर मिलेंगे दोस्त", "Hindi"),
+}
+
+
+def _darkness(path: str, em: int, text: str, effects: Effects) -> np.ndarray:
+    """Black lettering of *text* with *effects* on white: each pixel's darkness, 0 (white) to 1 (black). Each word
+    is a run of its own, an em after the one before, at the same place whatever the effects."""
+    font = _font(path, em)
+    runs, x = [], 3.0 * em
+    for word in text.split():
+        runs.append(Run(font, word, x, 2.0 * em))
+        x += font.width(word) + em
+    picture = apply(runs, effects, em)
+    return 1.0 - (_on_white(picture, (int(x + 3 * em), 5 * em)) @ LUMA) / 255.0
+
+
+def _outline_length(ink: np.ndarray) -> float:
+    contours, _tree = cv2.findContours(ink.astype(np.uint8), cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)
+    return float(sum(cv2.arcLength(c, True) for c in contours))
+
+
+@pytest.mark.parametrize("script", list(TREATED))
+@pytest.mark.parametrize("name", ["brush", "tremble", "cracked"])
+def test_a_treatment_shows_from_14_px_and_the_letters_stay_legible(name, script):
+    """Lettering on a page is mostly 14 to 22 px (speech) and 24 to 60 px (sound words): at 14, 18, 24 and 32 px the
+    brush, the tremble and the cracks plainly change the preset's drawing without them - pixels at least 60 % dark
+    that the treatment leaves at most 30 % dark, or the other way round, are at least 5 % as many as its ink pixels (a
+    grey haze is no streak), the ink's symmetric difference is at least 8 % of it, and the tremble makes the outline at
+    least 3 % longer (its jagged edge) - and the letters stay legible: their inside stands out from what is round
+    them, and their counters stay apart from their ink as untreated (`_legibility`)."""
+    word, line, language = TREATED[script]
+    spec = find_font("", None, line, language)
+    if spec is None or not spec.path or not can_draw(spec.path, word + line):
+        pytest.skip("no font for this script on this computer")
+    effects = PRESETS[name]
+    bare = replace(effects, filters=())
+    for em in (14, 18, 24, 32):
+        drawn, untreated = _darkness(spec.path, em, word, effects), _darkness(spec.path, em, word, bare)
+        ink = untreated >= 0.6
+        turned = (ink & (drawn <= 0.3)) | ((untreated <= 0.3) & (drawn >= 0.6))
+        assert turned.sum() >= 0.05 * ink.sum(), (em, turned.sum() / ink.sum())
+        both = (drawn >= 0.5) ^ (untreated >= 0.5)
+        assert both.sum() >= 0.08 * (untreated >= 0.5).sum(), (em, both.sum() / (untreated >= 0.5).sum())
+        if name == "tremble":
+            longer = _outline_length(drawn >= 0.5) / _outline_length(untreated >= 0.5)
+            assert longer >= 1.03, (em, longer)
+        interior, around, apart = _legibility(spec.path, em, effects, line)
+        *_, kept = _legibility(spec.path, em, bare, line)
+        assert abs(interior - around) >= 0.3, (em, interior, around)
+        assert apart >= 0.6 * kept, (em, apart, kept)
 
 
 # --- drawn lettering fitted as its effects draw it; lines on a curve ---------------------------------------------

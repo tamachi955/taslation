@@ -360,7 +360,8 @@ class InkChoice:
         fit_combobox(self.box, words, min_chars=6)
         self.box.pack(side="left")
         self.box.bind("<<ComboboxSelected>>", lambda _e: self._picked())
-        self.swatch = tk.Label(self.frame, width=8, relief="solid", borderwidth=1, cursor="hand2")
+        # (named `theme.SWATCH`: it shows the colour chosen in every theme)
+        self.swatch = tk.Label(self.frame, name=theme.SWATCH, width=8, relief="solid", borderwidth=1, cursor="hand2")
         self.swatch.bind("<Button-1>", lambda _e: self.choose())
         self._show()
 

@@ -107,7 +107,8 @@ opposite = sizing.opposite  # white round dark letters, black round light ones (
 def word_room(effects: Effects, colour: Colour | None = None, contour: tuple[Colour, int] | None = None) -> float:
     """How much wider (em) each space between two words of a line is drawn with *effects* (as `sizing.at_size` gives
     them): what their own strokes take of it from the words on both sides, and their shadow past the strokes from the
-    side it goes to, so that what shows of two words stands as far apart as the plain lettering's. On the plain ground
+    side it goes to, each past what a tremble moves the letters' outline out (`filters.reach`), so that what shows of
+    two words stands as far apart as the plain lettering's. On the plain ground
     the lettering was set on (*colour* given, no *contour*: the opposite of the text colour, the ground a bubble has) a
     ring of the ground's own colour does not show and takes nothing - nor a shadow of it; on a drawing (*contour*, the
     outline the lettering would have had there) or where the ground is not known, all of them do. (The automatic
@@ -118,19 +119,20 @@ def word_room(effects: Effects, colour: Colour | None = None, contour: tuple[Col
     def shows(rgb: Sequence[int]) -> bool:
         return ground is None or abs(sizing.lightness(rgb) - ground) >= sizing.CONTRAST
 
+    grown = sum(filters.reach(f) for f in effects.filters)  # (the tremble moves the letters' outline out)
     reach = 0.0  # how far past the letters the rings that show reach, either way
     total = 0.0
     for s in reversed(effects.strokes):  # (innermost first)
         total += s.width
         if s.opacity > 0 and shows(colour_rgb(s.colour) or rim):
             reach = total
-    right = left = reach
+    right = left = grown + reach
     sh = effects.shadow  # (past the rings on the side it goes to; with depth, the same: from the letters to it)
     if sh is not None and sh.opacity > 0 and shows(colour_rgb(sh.colour) or (0, 0, 0)):
         if sh.dx >= 0:
-            right = max(right, total + sh.dx)
+            right = max(right, grown + total + sh.dx)
         if sh.dx <= 0:
-            left = max(left, total - sh.dx)
+            left = max(left, grown + total - sh.dx)
     return right + left
 
 
