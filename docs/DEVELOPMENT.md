@@ -183,6 +183,13 @@ feathered clip for the vector layers; and busy drawing with stubs on a flat grou
 n-th region from the i-th, so that parts can run side by side; `plant` takes about two minutes, `measure` about an hour
 on one process. OUT must lie outside the repository like DIR.
 
+What the program took of these rounds lives in the package, and the tools import it from there, so that a change to
+it shows in their results: round 2's lattice and tile (`taslation/render/tone.py`), round 2's registration
+(`taslation/render/register.py`) and round 1's Bezier fitting (`taslation/svglayer/curves.py`). A line's layers are
+made and drawn in `taslation/render/layerdraw.py`; tests/test_tone.py, tests/test_register.py, tests/test_layers.py
+and tests/test_layer_pages.py pin them (the last end to end: a styled region on a dot tone written into a file and
+shown from it on a page where nothing is found, and no layer code run on a page without a line from a file).
+
 ## Whether a frame shows a page of a book
 
 A browser window picked in the viewer chooser is read only once a frame under its tab is judged a page of a book

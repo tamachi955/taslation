@@ -12,7 +12,10 @@ What changed for someone who uses TASlation, newest first. The version is under 
   would do and the fonts it asks for that this computer does not have. Lines you wrote and page information of your
   own stay; a line the import replaces is kept under the new one. "Imports of this book..." lists a book's imports,
   and "Take back..." undoes one. On the command line: `taslation cache export`, `taslation cache import`,
-  `taslation cache imports` and `taslation cache undo`.
+  `taslation cache imports` and `taslation cache undo`. For a line read with this version, the file also holds the
+  outline of what is erased there; lettering formatted as drawn goes in as outlines, and a screentone TASlation's own
+  erase drew again as one period of the tone. An imported line with that outline is shown where the outline lies on
+  the page, also where TASlation finds no bubble there, and keeps the file's lettering until it is edited.
 - Files of the earlier encrypted export still import, with the passphrase they were made with. They are no longer
   written, and the export of several books in one file is gone.
 - The region editor's Formatting has **Erase** and **Effects**, for lettering drawn on the picture such as a sound

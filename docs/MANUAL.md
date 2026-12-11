@@ -669,11 +669,16 @@ What is imported is saved protected as well.
 * "Export dictionary..." writes the dictionary of the chosen book's series (the series sheet's characters, terms, style guide and lettering in that language). When the series has no dictionary in that language yet, this is said.
 * Fonts go in by their family names only, never a font file or a path. The book's detection settings, the reading areas, the series' defaults, the short lines kept for reuse
   ("Reusing short lines") and notes do not go in.
+* For a line read with this version, the file also holds the outline of what is erased there. Where you formatted the lettering as drawn (Erase or Effects in the region editor),
+  it holds the lettering as outlines; a glow, a blurred shadow, the shake's ghosts and a fill of tone, lines or hatch go in as their plain shape, and `taslation cache export` says how many lines hold one.
+  Where TASlation's own erase drew a screentone again, it holds one period of the tone, 16 x 16 dots of grey.
 * "Import..." reads both kinds of file, and files an earlier version exported encrypted (`.stcache`). A mangamod file is checked whole first;
   then what it holds (the book or series, the language, the numbers of pages and lines, the translators, the notice of the translation model's licence, fonts this computer does not have) and what the import would do are shown,
   and nothing is written until you press "Import". The translations go into the book in "Import into:" (by default the series and volume the file names; a name not on your bookshelf makes a new book).
   Each page of the file is matched with the page of the book whose fingerprint is nearest, and a page that matches none is added. A line you wrote stays. Any other line is replaced by the file's,
   and the replaced line is kept under the new one. Page information such as speakers goes in only where you have none.
+  A line that has the outline of what is erased is shown where that outline lies on your page, also where TASlation finds no bubble there. Its lettering is the file's
+  until you edit the line; then TASlation letters it. An outline or lettering the file holds in a form the format does not allow is left out (`taslation cache import --list` says how many).
   A dictionary joins the series sheet of the "Series:" field: what the file adds is added, and for each place where the two differ you choose "Keep yours" (the default) or "Take the file's".
 * Each import keeps every file it changes (cache, page information, series sheet) beside it as `<name>.before-import.<date>.json`.
   An import that would change nothing (the same file again, for example) writes nothing. A broken file, a file too large, a file in a newer version of the format,
