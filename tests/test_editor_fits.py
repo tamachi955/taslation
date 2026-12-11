@@ -97,6 +97,18 @@ def _words(widget) -> str:
 @pytest.mark.parametrize("scale", [1.0, 1.5])
 def test_the_editor_keeps_within_its_width_and_the_screen_in_every_language(scaled_root, scale):
     scaling.apply_scale(scaled_root, scale, dpi=96)
+    # Windows never maps a window made while its root is hidden (it stays 1 x 1): the root is shown, tiny, for the
+    # time of this test, and hidden again.
+    scaled_root.geometry("1x1+0+0")
+    scaled_root.deiconify()
+    scaled_root.update()
+    try:
+        _every_language(scaled_root, scale)
+    finally:
+        scaled_root.withdraw()
+
+
+def _every_language(scaled_root, scale) -> None:
     for code in UI_LANGUAGES:
         set_language(code)
         d = _full_editor(scaled_root)
