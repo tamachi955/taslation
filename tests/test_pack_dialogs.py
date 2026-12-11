@@ -12,7 +12,7 @@ import pytest
 
 from taslation import backup, mangamod as mm, packs
 from taslation.annotations import AnnotationStore, CharacterSheet, GlossaryStore
-from taslation.cache import CacheStore, CachedBubble, CachedPage
+from taslation.cache import CacheStore, CachedBubble, CachedPage, seal_of
 from taslation.i18n import CATALOGS, FEATURE_LANGUAGES, set_language
 from taslation.locales.features import store_protection, translation_files
 from taslation.rename import Stores
@@ -203,6 +203,78 @@ def test_the_words_of_export_and_import_name_the_feature_and_nothing_else():
     assert not [w for w in NOT_SAID if w in mm.license_notice(PLAMO.id).lower()]  # (the model's own sentence too)
 
 
+# ------------------------------------------------------------------ where a line came from (the region editor)
+def _imported(tmp_path: Path):
+    """The book's translations imported into a bookshelf of their own: that bookshelf's cache of the book, and the
+    import as `packs.imports_of` lists it."""
+    _home_stores, book, _sheet = _files(tmp_path)
+    here = _stores(tmp_path / "here")
+    packs.apply_translations(here, packs.open_pack(book), BOOK)
+    (record,) = packs.imports_of(here, BOOK, "English")
+    return here.cache.open(BOOK, PLAMO.id, "English"), record
+
+
+def test_a_line_of_an_imported_file_says_where_it_came_from_until_it_is_changed(tmp_path):
+    cache, record = _imported(tmp_path)
+    line = pd.cached_line(cache, FP_A, 0.71, BOX_1, 6, 0.5)
+    assert line is not None and line.text == "Good morning."
+    said = f"From an imported file: {TRANSLATOR}, {record.date}"
+    assert pd.origin_line(line, cache.imports) == said == pd.origin_line(line, [record])  # (the header's or listed)
+    assert pd.cached_line(cache, FP_A, 0.71, (0.7, 0.7, 0.9, 0.9), 6, 0.5) is None  # (no line there)
+    assert pd.cached_line(cache, "f" * 80, 0.71, BOX_1, 6, 0.5) is None  # (no such page)
+    line.text = "Morning!"  # changed here: said so, without the names
+    assert pd.origin_line(line, cache.imports) == "From an imported file, changed here"
+    assert pd.origin_line(CachedBubble(box=BOX_1, text="Hm."), cache.imports) == ""  # (the program's own)
+    assert pd.origin_line(CachedBubble(box=BOX_1, text="Hm.", origin="backup"), cache.imports) == ""
+
+
+def test_where_a_line_came_from_names_what_its_import_names():
+    line = CachedBubble(box=BOX_1, text="Ahoy.", origin=packs.ORIGIN + "0123456789ab")
+    line.seal = seal_of(line)
+    entry = {"id": "0123456789ab", "date": "2026-12-01"}
+    assert pd.origin_line(line, [entry]) == "From an imported file: 2026-12-01"
+    assert pd.origin_line(line, [{**entry, "title": "Lantern Quay"}]) == (
+        "From an imported file: Lantern Quay, 2026-12-01")
+    assert pd.origin_line(line, [{**entry, "series": SERIES, "volume": "1"}]) == (
+        f"From an imported file: {BOOK}, 2026-12-01")
+    assert pd.origin_line(line, [{**entry, "translators": ["Kei Aoki", "Rin Sato"], "title": "T"}]) == (
+        "From an imported file: Kei Aoki, Rin Sato, 2026-12-01")
+    long = pd.origin_line(line, [{**entry, "translators": ["x" * 60, "y" * 60]}])
+    assert long.endswith("..., 2026-12-01")  # (the names cut to the most the line shows)
+    assert len(long) == len("From an imported file: , 2026-12-01") + pd.ORIGIN_NAMES
+    assert pd.origin_line(line, [{**entry, "translators": ["Kei Aoki"], "date": ""}]) == "From an imported file"
+    assert pd.origin_line(line, []) == "From an imported file"  # (its entry no longer in the header's list)
+    line.seal = ""
+    assert pd.origin_line(line, [entry]) == "From an imported file, changed here"
+    set_language("ja")
+    try:
+        line.seal = seal_of(line)
+        assert pd.origin_line(line, [{**entry, "translators": ["Kei Aoki"]}]) == "取り込んだファイルから: Kei Aoki、2026-12-01"
+    finally:
+        set_language("en")
+
+
+def test_the_editor_is_told_where_the_line_of_its_region_came_from(tmp_path):
+    from types import SimpleNamespace
+
+    from taslation.ui import translator
+
+    cache, record = _imported(tmp_path)
+    unit = SimpleNamespace(fingerprint=FP_A, aspect=0.71, normalize=lambda box: BOX_1)
+    app = SimpleNamespace(pipeline=SimpleNamespace(cache=cache, settings=SimpleNamespace(fingerprint_max_distance=6,
+                                                                                         match_min_iou=0.5)))
+    region = SimpleNamespace(unit=0, bbox=(1, 2, 3, 4), translated_text="Good morning.")
+    result = SimpleNamespace(units=[unit])
+    origin = translator.TranslatorMixin._line_origin
+    assert origin(app, region, result) == f"From an imported file: {TRANSLATOR}, {record.date}"
+    region.translated_text = "Good evening."  # (the region shows another line than the cache's: nothing said)
+    assert origin(app, region, result) == ""
+    region.translated_text, region.unit = "Good morning.", 1
+    assert origin(app, region, result) == "" and origin(app, region, None) == ""
+    app.pipeline.cache = None
+    assert origin(app, region, result) == ""
+
+
 # ------------------------------------------------------------------ Export translations
 def test_the_export_dialog_shows_what_the_file_holds_and_asks_for_a_translator_only(hidden_root):
     notice = mm.license_notice(PLAMO.id)
@@ -331,3 +403,24 @@ def test_the_imports_of_a_book_are_listed_and_one_is_taken_back_after_a_question
     assert d.result_var.get().startswith("Taken back: 3 line(s) removed") and len(done) == 1
     assert packs.imports_of(here, BOOK, "English") == []
     d.destroy()
+
+
+# ------------------------------------------------------------------ the region editor's line on where it came from
+def test_the_region_editor_says_quietly_where_its_line_came_from(hidden_root):
+    import numpy as np
+
+    from taslation.pipeline import manual_region
+    from taslation.ui.dialogs import review
+
+    region = manual_region(np.full((300, 400, 3), 255, np.uint8), (20, 20, 198, 199))
+    region.status, region.translated_text = "translated", "Good morning."
+    said = f"From an imported file: {TRANSLATOR}, 2026-12-01"
+    for came_from in (said, ""):
+        d = review.EditBubbleDialog(region=region, master=hidden_root, speakers=[], on_save=lambda data: None,
+                                    on_drop=lambda: None, on_preview=lambda text, s: None, came_from=came_from)
+        d.withdraw()
+        if came_from:
+            assert d.origin_label is not None and d.origin_label.cget("text") == said
+        else:
+            assert d.origin_label is None
+        d.destroy()

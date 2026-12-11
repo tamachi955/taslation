@@ -478,8 +478,10 @@ class EditBubbleDialog(tk.Toplevel):
     ``fit_tries`` says, `render.typeset.fitted_frame`; `DIRECTION_WORDS`), the text colour, the
     outline and its colour (`InkChoice`, the system's colour chooser for a colour of the reader's; Auto: as the series
     sheet says for the region's kind, else the automatic ink), for drawn lettering re-lettered how its original is
-    erased and the lettering effects (`drawn.DrawnLettering`: Erase, Wider, Narrower, Erase again; Effects, Adjust...,
-    Another variation), Reset formatting, and Copy format and Paste format
+    erased and the lettering effects (`drawn.DrawnLettering`: Erase, Wider, Narrower, Erase again; Effects, Adjust...
+    with one letter of the line moved, turned or sized alone - the letters as the translation's box and the text
+    direction have them, counted in capitals with *uppercase*, the setting -, Another variation), Reset formatting,
+    and Copy format and Paste format
     (Ctrl+Shift+C, Ctrl+Shift+V; *clip*: what the window copied, `formats.FormatClip`). Enter in the translation
     starts a new line, which the lettering keeps; Ctrl+Enter saves. A moment (`PREVIEW_MS`) after the last change of
     the text or of the formatting, *on_preview*(text, style) is called: the window letters the region again on the
@@ -502,9 +504,10 @@ class EditBubbleDialog(tk.Toplevel):
     window shows the original under the region) and let go with False. *on_report*: Copy a report of this region,
     with the box With this region's text (unchecked when the editor opens) beside it, calls it with whether that box
     is checked (the window puts the report on the clipboard: `ui.report`), and the button says Copied. *note*: a line the
-    window has to say once (the spellcheck that cannot run), under the header. *hint_support*: how far the translation
-    model in use follows the hint for the model (`translate.base.hint_support`); when only sometimes, a line under the
-    hint says so (`HINT_SOMETIMES`); for a model that follows it, nothing is said.
+    window has to say once (the spellcheck that cannot run), under the header. *came_from*: a quiet line under it on
+    where the line came from (`pack_dialogs.origin_line`: a line of an imported file; "" none). *hint_support*: how
+    far the translation model in use follows the hint for the model (`translate.base.hint_support`); when only
+    sometimes, a line under the hint says so (`HINT_SOMETIMES`); for a model that follows it, nothing is said.
 
     The part of the translation set larger (`TextRegion.large`: where the original lettering set a part of the
     bubble larger, found in the translation, or set here) shows larger in the translation's box and follows the
@@ -526,10 +529,11 @@ class EditBubbleDialog(tk.Toplevel):
                  at: Any = None, note: str = "", clip: Any = None, font_memory: Any = None,
                  hint_support: str = "follows", sizes: bool = True,
                  on_original: Callable[[bool], None] | None = None,
-                 on_report: Callable[[bool], Any] | None = None):
+                 on_report: Callable[[bool], Any] | None = None, came_from: str = "", uppercase: bool = False):
         super().__init__(master)
         self.on_original = on_original
         self.on_report = on_report
+        self._uppercase = bool(uppercase)  # the setting that letters Latin, Greek and Cyrillic in capitals
         self.title(_("Edit region"))
         self.transient(master)
         self.region = region
@@ -569,6 +573,12 @@ class EditBubbleDialog(tk.Toplevel):
             self.note_label = ttk.Label(frm, text=note, foreground=theme.colour("hint"), justify="left", wraplength=480)
             self.note_label.pack(anchor="w", fill="x", pady=(2, 0))
             self.note_label.bind("<Configure>", lambda e: wrap_label(self.note_label, e.width))
+        self.origin_label: ttk.Label | None = None  # where the line came from (`pack_dialogs.origin_line`)
+        if came_from:
+            self.origin_label = ttk.Label(frm, text=came_from, foreground=theme.colour("hint"), justify="left",
+                                          wraplength=480)
+            self.origin_label.pack(anchor="w", fill="x", pady=(2, 0))
+            self.origin_label.bind("<Configure>", lambda e: wrap_label(self.origin_label, e.width))
         self._build_original(frm, crop)
         grid = ttk.Frame(frm)
         grid.pack(fill="x", pady=(8, 0))
@@ -1023,8 +1033,10 @@ class EditBubbleDialog(tk.Toplevel):
         self.direction_box.pack(side="left", padx=(4, 0))
         tip(_(DIRECTION_TIP), label, self.direction_box)
         self._build_ink(bar, style)
-        # drawn lettering re-lettered: how its original is erased, and the lettering effects (`drawn.DrawnLettering`)
-        self.drawn = DrawnLettering(bar, style, InkChoice, self._changed, self._erase_again)
+        # drawn lettering re-lettered: how its original is erased, and the lettering effects (`drawn.DrawnLettering`),
+        # one letter of the line moved alone among them (the letters as the box's text has them: `_follow_text`)
+        self.drawn = DrawnLettering(bar, style, InkChoice, self._changed, self._erase_again, text=self._raw,
+                                    uppercase=self._uppercase)
         g = bar.group()
         self.reset_btn = ttk.Button(g, text=_("Reset formatting"), command=lambda: self.set_style(RegionStyle()))
         self.reset_btn.pack(side="left")
@@ -1040,6 +1052,7 @@ class EditBubbleDialog(tk.Toplevel):
         for var in (self.font_var, self.size_var, self.align_var, self.valign_var, self.line_var, self.letter_var,
                     self.slant_var, self.direction_var, self.outline_var):
             var.trace_add("write", lambda *_a: self._changed())
+        self.direction_var.trace_add("write", lambda *_a: self._direction_changed())
 
     def _build_ink(self, bar: FlowBar, style: RegionStyle) -> None:
         """The bar's ink: the text colour, the outline (Auto, On, Off) and the outline's colour (`InkChoice`); Auto
@@ -1255,12 +1268,25 @@ class EditBubbleDialog(tk.Toplevel):
     # ------------------------------------------------------------------ the part set larger
     def _follow_text(self) -> None:
         """The part set larger after a change of the text in the box: moved with it, or gone where the change touched
-        it (`locate_large.follow`)."""
+        it (`locate_large.follow`); and the letters moved alone with it (`_follow_letters`)."""
         now = self.text.get("1.0", "end-1c")
         if now != self._raw:
             self._large = follow(self._raw, now, self._large)
             self._raw = now
             self._show_large()
+            self._follow_letters()
+
+    def _follow_letters(self) -> None:
+        """The letters moved alone (`drawn.DrawnLettering.set_line`) after a change of the text or of its direction:
+        counted again on the box's text as it is (stacked: a cell per character), an adjustment of a letter no longer
+        there dropped."""
+        if hasattr(self, "drawn"):
+            self.drawn.set_line(self._raw, self._direction() == "stacked")
+
+    def _direction_changed(self) -> None:
+        if hasattr(self, "text"):  # (the box's text as it is now, then the letters in the new direction)
+            self._follow_text()
+            self._follow_letters()
 
     def _show_large(self) -> None:
         """The part set larger shown larger in the box (with *sizes*)."""
@@ -1464,6 +1490,7 @@ class EditBubbleDialog(tk.Toplevel):
         if self._large is not None:
             self._ratio = self._large[2]
         self._show_large()
+        self._follow_letters()  # (the letters moved alone: those found in the new text keep their own)
 
     def _subject(self) -> str:
         """The subject the field shows, as the region keeps it: a key of `subjects.KEYS`, "" for none."""

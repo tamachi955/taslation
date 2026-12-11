@@ -28,11 +28,12 @@ import tkinter.font as tkfont
 from dataclasses import dataclass, field
 from pathlib import Path
 from tkinter import ttk
-from typing import Any, Callable, Sequence
+from typing import Any, Callable, Iterable, Sequence
 
 from ... import packs
 from ...backup import BackupError, NameClash, TooLarge
 from ...bookname import clean_series
+from ...cache import seal_of
 from ...i18n import _
 from ...mangamod import DICTIONARY, TRANSLATION, NewerFormat
 from .. import theme
@@ -207,6 +208,66 @@ def import_row(record: packs.ImportRecord) -> tuple[str, str, str, int, str]:
     lines = _("{added} added, {replaced} replaced").format(added=int(counts.get("lines_added", 0) or 0),
                                                          replaced=int(counts.get("lines_replaced", 0) or 0))
     return record.date, kind, ", ".join(record.translators), pages, lines
+
+
+# where a line came from, as the region editor says it under its header (`origin_line`)
+ORIGIN_NAMED = "From an imported file: {names}, {date}"
+ORIGIN_DATED = "From an imported file: {date}"
+ORIGIN_PLAIN = "From an imported file"
+ORIGIN_CHANGED = "From an imported file, changed here"
+ORIGIN_NAMES = 80  # characters of the names the line shows at most (more: cut, "...")
+
+
+def _field(record: Any, name: str) -> Any:
+    """A field of an import as `packs.imports_of` gives it (`packs.ImportRecord`) or the cache's header keeps it (a
+    dict of `BookCache.imports`)."""
+    return record.get(name) if isinstance(record, dict) else getattr(record, name, None)
+
+
+def origin_line(line: Any, imports: Iterable[Any] = ()) -> str:
+    """Where a cached line (`cache.CachedBubble`) came from, as the region editor says it: for a line an import
+    brought (`CachedBubble.origin` "import:<id>") that nothing changed since (its seal, `cache.seal_of`), the file's
+    translators as the import's entry among *imports* names them (else the work's title, else its series and
+    volume) and the import's date; once it changed here, only that it came from an imported file and changed. ""
+    for the program's own lines and for an earlier version's export of the person's own ("backup")."""
+    origin = str(getattr(line, "origin", "") or "")
+    if not origin.startswith(packs.ORIGIN):
+        return ""
+    seal = str(getattr(line, "seal", "") or "")
+    if not seal or seal != seal_of(line):
+        return _(ORIGIN_CHANGED)
+    found = origin[len(packs.ORIGIN):]
+    record = next((r for r in imports if _field(r, "id") == found), None)
+    if record is None:  # (no longer in the header's list: the line says no more than where it came from)
+        return _(ORIGIN_PLAIN)
+    translators = [str(n) for n in (_field(record, "translators") or []) if str(n).strip()]
+    names = ", ".join(translators) or str(_field(record, "title") or "").strip()
+    if not names:
+        series, volume = str(_field(record, "series") or ""), str(_field(record, "volume") or "")
+        names = f"{series} {volume}".strip()
+    if len(names) > ORIGIN_NAMES:
+        names = names[:ORIGIN_NAMES - 3].rstrip() + "..."
+    date = str(_field(record, "date") or "").strip()
+    if names and date:
+        return _(ORIGIN_NAMED).format(names=names, date=date)
+    return _(ORIGIN_DATED).format(date=date) if date else _(ORIGIN_PLAIN)
+
+
+def cached_line(cache: Any, fingerprint: str, aspect: float, box: Sequence[float], max_distance: int,
+                min_iou: float) -> Any:
+    """The line of a book's *cache* (`cache.BookCache`) a region shows, found as an edit of it is stored
+    (`Pipeline.set_translation`): on the cached page within *max_distance* bits of *fingerprint* (*aspect*), the line
+    whose box overlaps the region's (*box*, normalised to its page unit) most, *min_iou* at least; None for none.
+    Read only."""
+    from ...regions import box_iou
+
+    hit = cache.lookup(fingerprint, aspect, max_distance, None)
+    if hit is None:
+        return None
+    best = max(hit[0].bubbles, key=lambda b: box_iou(b.box, tuple(box)), default=None)
+    if best is None or box_iou(best.box, tuple(box)) < min_iou:
+        return None
+    return best
 
 
 def pack_error_text(error: BaseException) -> str:

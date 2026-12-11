@@ -3,10 +3,16 @@ groups of its formatting bar (`review.EditBubbleDialog._build_bar`): how the ori
 Automatic, Flat colour with its colour, Redraw the picture, Leave as drawn; Wider and Narrower; Erase again), the
 lettering effects (Effects: None or a preset by name, Custom once adjusted; Adjust...; Another variation) and, folded
 until Adjust... is pressed, the adjustments: up to three rims (a colour and a width each), a shadow and its offset,
-the fill, the arc and the wave, the jitter, and one filter with its strength and direction. Each change is the
+the fill, the arc and the wave, the jitter, one filter with its strength and direction, and one letter of the line
+moved, turned or sized alone (`render.effects.Letter`): ◀ and ▶ choose it among the letters as the effects count them
+(`drawn_lettering.line_letters`, shown as its number, the count and the letter), the arrows move it `NUDGE` em, ↺ and
+↻ turn it `TURN` degrees, − and + size it by `GROW`, each five steps at once with Shift held on the click or the key
+(`SHIFT_STEPS`); Reset this letter and Reset all letters set it or every letter back. The letters follow the line as
+the translation's box and the text direction have it (`set_line`): a letter that is no longer there loses its own
+adjustment without a question, the others keep theirs (`drawn_lettering.letters_followed`). Each change is the
 editor's (`on_change`: the page behind it shows it a moment later, Save keeps it, Cancel takes it back); what they
-set is the style's `effects`, `erase`, `erase_colour` and `erase_grow` (`get`, `set`). No window of its own; per-letter
-nudging is not offered here (the settings keep it, `render.effects.Letter`, a file may carry it)."""
+set is the style's `effects`, `erase`, `erase_colour` and `erase_grow` (`get`, `set`). No window of its own; every
+control is reached with Tab and pressed with Space."""
 
 from __future__ import annotations
 
@@ -17,22 +23,39 @@ from typing import Any, Callable
 from ... import drawn_lettering as dl
 from ...annotations import RegionStyle
 from ...i18n import _
+from ...render.effects import MAX_LETTERS
 from ..layout import FlowBar, fit_combobox
 from ..tooltip import tip
 
 PRESET_KEYS = tuple(dl.PRESET_WORDS)  # the presets' order in the effects' list, after None
+SHIFT = 0x0001  # the Shift key in a Tk event's state
+# the letter row's buttons: their marks (no words) and what each does - choose the letter before or after, move the
+# letter (em, right and down), turn it (degrees counter-clockwise), size it
+LETTER_MARKS = {"previous": "◀", "next": "▶", "left": "←", "right": "→", "up": "↑", "down": "↓", "ccw": "↺", "cw": "↻",
+                "smaller": "−", "larger": "+"}
+LETTER_STEPS: dict[str, dict[str, float]] = {
+    "left": {"dx": -dl.NUDGE}, "right": {"dx": dl.NUDGE}, "up": {"dy": -dl.NUDGE}, "down": {"dy": dl.NUDGE},
+    "ccw": {"rotate": dl.TURN}, "cw": {"rotate": -dl.TURN}, "smaller": {"grow": -dl.GROW}, "larger": {"grow": dl.GROW}}
 
 
 class DrawnLettering:
     """The erase's and the effects' controls on *bar*, showing *style*'s; *ink* makes a colour chooser
     (`review.InkChoice`: parent, code, on_change); *on_change* is called for each change the person makes (not for
-    `set`); *on_erase_again* (None: no Erase again) when Erase again is pressed."""
+    `set`); *on_erase_again* (None: no Erase again) when Erase again is pressed. *text* is the line the letters are
+    of (`set_line` afterwards), *uppercase* the setting that letters it in capitals (`drawn_lettering.line_letters`)."""
 
     def __init__(self, bar: FlowBar, style: RegionStyle, ink: Callable[..., Any], on_change: Callable[[], None],
-                 on_erase_again: Callable[[], None] | None = None):
+                 on_erase_again: Callable[[], None] | None = None, text: str = "", uppercase: bool = False):
         self.on_change = on_change
         self._ready = False
         self.erase, self.erase_grow, self.effects = style.erase, style.erase_grow, style.effects
+        self.uppercase = bool(uppercase)
+        # the line and whether it is stacked, its letters as the effects count them, the one chosen, and whether Shift
+        # was held as a button of the letter row was pressed (five steps at once)
+        self._line = (str(text or ""), style.direction == "stacked")
+        self.letters = dl.line_letters(*self._line, self.uppercase)
+        self.letter = 0
+        self._shift = False
         g = bar.group()
         label = ttk.Label(g, text=_(dl.ERASE_LABEL))
         label.pack(side="left")
@@ -128,6 +151,36 @@ class DrawnLettering:
             ttk.Label(row, text=unit).pack(side="left")
             parts.append(spin)
         tip(_(dl.KNOB_TIPS["filter"]), *parts)
+        self._build_letter(r + 5)
+
+    def _build_letter(self, r: int) -> None:
+        """Adjust...'s rows for one letter moved alone, from grid row *r*: Letter: ◀, the chosen letter, ▶, the
+        arrows, ↺ ↻, − +; under them Reset this letter and Reset all letters."""
+        a = self.adjust
+        label = ttk.Label(a, text=_(dl.LETTER_LABEL))
+        label.grid(row=r, column=0, sticky="w", pady=(4, 0))
+        row = ttk.Frame(a)
+        row.grid(row=r, column=1, columnspan=5, sticky="w", padx=(4, 0), pady=(4, 0))
+        self.chosen_var = tk.StringVar(a, value="")
+        self.letter_btns: dict[str, ttk.Button] = {}
+        for key, mark in LETTER_MARKS.items():
+            if key == "next":  # (the chosen letter between ◀ and ▶; ten characters wide at least)
+                self.chosen_label = ttk.Label(row, textvariable=self.chosen_var, width=-10, anchor="center")
+                self.chosen_label.pack(side="left", padx=(2, 2))
+            command = (lambda d=(-1 if key == "previous" else 1): self._choose(d)) if key in ("previous", "next") \
+                else (lambda k=key: self._nudge(k))
+            button = ttk.Button(row, text=mark, width=3, command=command)
+            button.pack(side="left", padx=(6 if key in ("left", "ccw", "smaller") else 0, 0))
+            for sequence in ("<ButtonPress-1>", "<KeyPress-space>"):  # (Shift as it is pressed: five steps)
+                button.bind(sequence, self._held, add="+")
+            self.letter_btns[key] = button
+        tip(_(dl.LETTER_TIP), label, self.chosen_label, *self.letter_btns.values())
+        resets = ttk.Frame(a)
+        resets.grid(row=r + 1, column=1, columnspan=5, sticky="w", padx=(4, 0), pady=(2, 0))
+        self.reset_letter_btn = ttk.Button(resets, text=_(dl.RESET_LETTER), command=self._reset_letter)
+        self.reset_letter_btn.pack(side="left")
+        self.reset_letters_btn = ttk.Button(resets, text=_(dl.RESET_LETTERS), command=self._reset_letters)
+        self.reset_letters_btn.pack(side="left", padx=(6, 0))
 
     def _spin(self, parent: tk.Misc, name: str, bounds: tuple[int, int], step: int) -> ttk.Spinbox:
         var = self.vars[name] = tk.StringVar(parent, value="0")
@@ -168,6 +221,62 @@ class DrawnLettering:
             self.adjust.pack(anchor="w")
         else:
             self.adjust.pack_forget()
+
+    # ------------------------------------------------------------------ one letter moved alone
+    def _held(self, event: tk.Event) -> None:
+        """A button of the letter row pressed (the mouse, or Space): whether Shift is held, for its command."""
+        self._shift = bool(int(getattr(event, "state", 0) or 0) & SHIFT)
+
+    def _steps(self) -> int:
+        steps, self._shift = (dl.SHIFT_STEPS if self._shift else 1), False
+        return steps
+
+    def _choose(self, delta: int) -> None:
+        """◀ or ▶: the letter before or after the chosen one (five with Shift), within the line's letters and the
+        most the settings keep (`MAX_LETTERS`)."""
+        last = min(len(self.letters), MAX_LETTERS) - 1
+        chosen = min(max(self.letter + delta * self._steps(), 0), max(last, 0))
+        if chosen != self.letter:
+            self.letter = chosen
+            self._show()
+
+    def _nudge(self, key: str) -> None:
+        """An arrow, ↺ ↻, − or +: the chosen letter moved, turned or sized by its step (`LETTER_STEPS`; five with
+        Shift)."""
+        steps = self._steps()
+        if not self.letters:
+            return
+        self._set_effects(dl.nudged(self.effects, self.letter,
+                                    **{name: by * steps for name, by in LETTER_STEPS[key].items()}))
+
+    def _reset_letter(self) -> None:
+        self._set_effects(dl.letter_reset(self.effects, self.letter))
+
+    def _reset_letters(self) -> None:
+        self._set_effects(dl.letters_reset(self.effects))
+
+    def _set_effects(self, code: str) -> None:
+        if code != self.effects:
+            self.effects = code
+            self._show()
+            self._changed()
+
+    def set_line(self, text: str, stacked: bool) -> None:
+        """The line the letters are of, as the translation's box (*text*) and the text direction (*stacked*) have it
+        now: its letters counted again (`drawn_lettering.line_letters`) and the letters' own adjustments following
+        them (`drawn_lettering.letters_followed`: one of a letter no longer there goes, without a question), the
+        chosen letter with them; a change of the effects is the editor's as any other."""
+        line = (str(text or ""), bool(stacked))
+        if line == self._line:
+            return
+        before, self._line = self.letters, line
+        self.letters = dl.line_letters(*line, self.uppercase)
+        self.letter = dl.letter_followed(before, self.letters, self.letter)
+        code = dl.letters_followed(self.effects, before, self.letters)
+        if code != self.effects:
+            self._set_effects(code)
+        else:
+            self._show()
 
     # ------------------------------------------------------------------ the lists and buttons
     def _erase_picked(self) -> None:
@@ -234,8 +343,25 @@ class DrawnLettering:
                 self.vars[name].set(str(k[name]))
             self.vars["fill"].set(_(dl.FILL_WORDS.get(k["fill"], "Solid")))
             self.vars["filter"].set(_(dl.FILTER_WORDS.get(k["filter"], dl.NO_EFFECTS)))
+            self._show_letter()
         finally:
             self._ready = ready
+
+    def _show_letter(self) -> None:
+        """The letter row as the line and the effects are now: the chosen letter's number, the count and the letter
+        (none: 0/0), ◀ and ▶ where there is a letter that way, the others where there is a letter; Reset this letter
+        where the chosen letter has its own adjustment, Reset all letters where any has."""
+        count = len(self.letters)
+        last = min(count, MAX_LETTERS) - 1
+        self.letter = min(max(self.letter, 0), max(last, 0))
+        self.chosen_var.set(f"{self.letter + 1}/{count}  {dl.shown_letter(self.letters[self.letter])}" if count
+                            else "0/0")
+        for key, button in self.letter_btns.items():
+            on = (self.letter > 0 if key == "previous" else self.letter < last if key == "next" else count > 0)
+            button.state(["!disabled"] if on else ["disabled"])
+        moved = dl.moved_letters(self.effects)
+        self.reset_letter_btn.state(["!disabled"] if count and self.letter in moved else ["disabled"])
+        self.reset_letters_btn.state(["!disabled"] if moved else ["disabled"])
 
     # ------------------------------------------------------------------ the style
     def get(self) -> dict[str, Any]:
@@ -244,7 +370,10 @@ class DrawnLettering:
                 "erase_grow": self.erase_grow}
 
     def set(self, style: RegionStyle) -> None:
-        """Show *style*'s erase and effects (Reset formatting, Paste format); not reported as a change."""
+        """Show *style*'s erase and effects (Reset formatting, Paste format); not reported as a change. Its letters'
+        own adjustments are taken as they are, counted in its text direction (`set_line` follows from there)."""
         self.erase, self.erase_grow, self.effects = style.erase, style.erase_grow, style.effects
+        self._line = (self._line[0], style.direction == "stacked")
+        self.letters = dl.line_letters(*self._line, self.uppercase)
         self.colour.set(style.erase_colour)
         self._show()
