@@ -146,31 +146,37 @@ def build_parser() -> argparse.ArgumentParser:
                     help="list the translations you corrected yourself instead "
                          "(the window's \"Corrected translations\")")
     c = sub.add_parser("cache", help="list, delete, export or import translation caches (text only, never images); "
+                                     "imports, undo: the imports made into a book and taking one back; "
                                      "protect: protect the saved files still in plain text, and count them")
-    c.add_argument("action", choices=["list", "delete", "path", "export", "import", "protect"])
-    c.add_argument("target", nargs="?", metavar="BOOK|FILE", help="delete, export: the book; import: the file")
+    c.add_argument("action", choices=["list", "delete", "path", "export", "import", "imports", "undo", "protect"])
+    c.add_argument("target", nargs="?", metavar="BOOK|FILE",
+                   help="delete, export, imports, undo: the book; import: the file")
     c.add_argument("--out", type=Path,
-                   help="export: the file to write, encrypted with a passphrase (asked for, or TASLATION_PASSPHRASE); "
-                        "it holds the translations with the book's page information, series sheet and series "
-                        "defaults")
-    c.add_argument("--series", help="export: every cached volume of this series in the target language (--language), "
-                                    "in one file, in place of BOOK")
-    c.add_argument("--all", action="store_true", dest="every",
-                   help="export: every cached book in every language, in one file, in place of BOOK")
+                   help="export: the file to write, an open mangamod file (docs/MANGAMOD.md), not encrypted")
+    c.add_argument("--kind", choices=["translation", "dictionary"], default="translation",
+                   help="export: the book's translations in the target language (--language) with its page "
+                        "information (default), or the series sheet it reads in that language")
+    c.add_argument("--translator", action="append", dest="translators", metavar="NAME", default=[],
+                   help="export: a translator's name to write in the file (again for several; default: none)")
+    c.add_argument("--series", help="export --kind dictionary: this series' sheet, in place of BOOK's; import: the "
+                                    "series sheet a dictionary joins (default: the series the file names)")
     c.add_argument("--force", action="store_true", help="export: write over the --out file when it exists")
     c.add_argument("--replace", action="store_true",
-                   help="import: replace the book's cache instead of merging the file's pages into it")
+                   help="import of a file of the earlier encrypted export: replace the book's cache instead of "
+                        "merging the file's pages into it")
     c.add_argument("--list", action="store_true", dest="list_only",
-                   help="import: list the books the file holds, and import nothing")
+                   help="import: say what the file holds, and import nothing")
     c.add_argument("--book", action="append", dest="books", metavar="NAME",
-                   help="import: only this book of the file (again for several; default: all it holds)")
+                   help="import: the book a mangamod file's translations go into (default: the one its series and "
+                        "volume name); of a file of the earlier export, only this book (again for several)")
     c.add_argument("--take-file", action="store_true",
-                   help="import: take the file as it is - its lines where you corrected the translation here, its "
-                        "page information and series defaults in place of yours, its values where the series sheets "
-                        "say otherwise (default: yours stay; what the file adds is added)")
+                   help="import: where the series sheets say otherwise, take the file's values (default: yours stay; "
+                        "what the file adds is added); of a file of the earlier export, also its lines where you "
+                        "corrected the translation here and its page information and series defaults")
+    c.add_argument("--id", dest="import_id", metavar="ID", help="undo: the import to take back (see `cache imports`)")
     c.add_argument("--confirm", action="store_true",
-                   help="export, import: after the note on what the file is for, ask \"Continue? [y/N]\" before the "
-                        "passphrase (without it the note is printed and nothing is asked: scripts)")
+                   help="export, import, undo: after the note on what the command does, ask \"Continue? [y/N]\" "
+                        "(without it the note is printed and nothing is asked: scripts)")
 
     an = sub.add_parser("annotations", help="list the books with local annotations (rectangles, notes, skipped pages, "
                                              "reading orders): counts and files, never page text")
@@ -992,6 +998,8 @@ def cmd_cache(args: argparse.Namespace, settings: Settings) -> int:
         return 0
     if args.action in ("export", "import"):
         return _cache_backup(args, settings, store)
+    if args.action in ("imports", "undo"):
+        return _cache_imports(args, settings, store)
     if not args.target:
         raise SystemExit("error: cache delete needs a book name (see `taslation cache list`)")
     print("deleted" if store.delete(args.target) else "no such cache")
@@ -1067,19 +1075,23 @@ def _protect_at_start(args: argparse.Namespace, settings: Settings) -> None:
         print(f"note: {Message('store.not_protected', files=tally.plain + tally.unreadable)}", file=sys.stderr)
 
 
-# What `cache export` and `cache import` say before the passphrase, as the Caches dialog's warnings do.
-EXPORT_NOTE = ("Note: This file will contain the translated text of the book and what TASlation keeps with it, "
-               "encrypted with the passphrase you choose next. A forgotten passphrase cannot be recovered.")
-IMPORT_NOTE = ("Note: This imports a file made by TASlation's export into the books here. Each file the import "
-               "changes is first kept beside it as a copy.")
+# What `cache export` and `cache import` say before they go ahead.
+EXPORT_NOTE = ("Note: This file will contain the translated text of the book and what TASlation keeps with it, not "
+               "encrypted, in the open mangamod format (docs/MANGAMOD.md).")
+DICTIONARY_NOTE = ("Note: This file will contain the series sheet (its names, terms, style guide and lettering), not "
+                   "encrypted, in the open mangamod format (docs/MANGAMOD.md).")
+IMPORT_NOTE = ("Note: This imports a mangamod file, or a file of TASlation's earlier encrypted export, into the books "
+               "here. Each file the import changes is first kept beside it as a copy.")
+UNDO_NOTE = ("Note: This takes the import back: its lines go, the lines they replaced come back, and what was changed "
+             "since stays. Each file it changes is first kept beside it as a copy.")
 NOTE_WIDTH = 78
 
 
 def _before_backup(note: str, confirm: bool) -> bool:
-    """*note* on stderr as a paragraph, before the passphrase is asked for (or read from the environment); with
-    *confirm* (`--confirm`) then "Continue? [y/N]" there too, and whether the answer was yes: anything else, an empty
-    line or no input at all is no. Without *confirm* nothing is asked (scripts) and it is True. The question goes to
-    stderr, as getpass's prompt goes to the terminal: stdout keeps the one line of result."""
+    """*note* on stderr as a paragraph, before anything is read or written (and before a passphrase is asked for);
+    with *confirm* (`--confirm`) then "Continue? [y/N]" there too, and whether the answer was yes: anything else, an
+    empty line or no input at all is no. Without *confirm* nothing is asked (scripts) and it is True. The question
+    goes to stderr, as getpass's prompt goes to the terminal: stdout keeps the lines of result."""
     import textwrap
 
     print(textwrap.fill(note, width=NOTE_WIDTH, break_on_hyphens=False) + "\n", file=sys.stderr, flush=True)
@@ -1100,9 +1112,10 @@ def _continue() -> bool:
     return answer.strip().lower() in ("y", "yes")
 
 
-def _passphrase(confirm: bool) -> str:
-    """The passphrase from TASLATION_PASSPHRASE when it is set (scripts), else typed unseen, twice when *confirm*;
-    never from the command line, where other programs could read it."""
+def _passphrase() -> str:
+    """The passphrase of a file of the earlier encrypted export: from TASLATION_PASSPHRASE when it is set (scripts),
+    else typed unseen, once (a file is only read now, never written); never from the command line, where other
+    programs could read it."""
     import getpass
 
     from .backup import PASSPHRASE_ENV, check_passphrase
@@ -1110,58 +1123,8 @@ def _passphrase(confirm: bool) -> str:
     phrase = os.environ.get(PASSPHRASE_ENV) or os.environ.get("SELFTRANS_PASSPHRASE")  # the old name is still read
     if phrase is None:
         phrase = getpass.getpass("Passphrase: ")
-        if confirm and getpass.getpass("Repeat the passphrase: ") != phrase:
-            raise SystemExit("error: the two passphrases differ")
     check_passphrase(phrase)
     return phrase
-
-
-def _export_list(args: argparse.Namespace, settings: Settings, store: Any) -> list[tuple[str, str]]:
-    """The (book, language) pairs `cache export` writes: BOOK in the target language, every cached volume of
-    --series in it, or with --all every cache in every language. SystemExit for none of them, several, or nothing to
-    export (before the passphrase is asked for)."""
-    from . import backup
-    from .cache import language_key
-    from .linememo import same_series
-    from .notes import series_key
-
-    given = [name for name, value in (("BOOK", args.target), ("--series", args.series), ("--all", args.every))
-             if value]
-    if len(given) != 1 or args.out is None:
-        raise SystemExit("error: cache export needs a book name, --series NAME or --all, and --out FILE (see "
-                         "`taslation cache list`)")
-    if args.target:
-        backup.cache_file(store, args.target, settings.target_language)  # BackupError: no cache of it
-        return [(args.target, settings.target_language)]
-    caches = store.list()
-    if args.every:
-        found = [(b["book"], b["language"]) for b in caches]
-        if not found:
-            raise SystemExit(f"error: no caches in {store.cache_dir}")
-        return found
-    target = language_key(settings.target_language)
-    found = sorted({(b["book"], b["language"]) for b in caches if language_key(b["language"]) == target
-                    and same_series(series_key(b["book"]), args.series)})
-    if not found:
-        raise SystemExit(f"error: no cached volume of the series {args.series!r} in {settings.target_language} (see "
-                         "`taslation cache list`)")
-    return found
-
-
-def _exported_line(done: Any, books: list[tuple[str, str]], out: Path) -> str:
-    """`cache export`'s line of result: the book (or how many) and the pages, and what went with them."""
-    extra = []
-    if done.annotations:
-        extra.append(f"{done.annotations} book(s) of page information" if len(books) > 1 else "its page information")
-    if done.sheets:
-        extra.append(f"{done.sheets} series sheet(s)" if len(books) > 1 else "its series sheet")
-    if getattr(done, "defaults", 0):
-        extra.append(f"the defaults of {done.defaults} series" if len(books) > 1 else "its series' defaults")
-    listed = " and ".join(extra) if len(extra) < 3 else f"{', '.join(extra[:-1])} and {extra[-1]}"
-    with_them = f" with {listed}" if extra else ""
-    if len(books) == 1:
-        return f"exported {books[0][0]!r}: {done.pages} page(s){with_them} to {out}"
-    return f"exported {done.books} book(s): {done.pages} page(s){with_them} to {out}"
 
 
 def _import_lines(result: Any, replace: bool, source: str) -> list[str]:
@@ -1213,78 +1176,280 @@ def _plan_lines(plan: Any, take: bool) -> list[str]:
 
 
 def _cache_backup(args: argparse.Namespace, settings: Settings, store: Any) -> int:
-    """`cache export BOOK|--series NAME|--all --out FILE [--force]` and `cache import FILE [--replace] [--list]
-    [--book NAME] [--take-file]`: books' translations with their page information and series sheets as a file
-    encrypted with a passphrase, for the reader's own backup or other computer. Once the command can go ahead, a note
-    on stderr says what the file is for (EXPORT_NOTE, IMPORT_NOTE) before the passphrase is asked for; with --confirm
-    an answer other than yes ends it there with status 1, nothing read or written. An import says on stderr what it
-    is about to do (pages added and replaced, corrections kept, what says otherwise) and, with --confirm, asks again
-    where that touches the reader's own (a correction, page information, a sheet's value).
-    Lines of result with counts and names, never the books' text; an existing --out file is written over only with
-    --force."""
-    from . import backup
+    """`cache export BOOK --out FILE [--kind translation|dictionary] [--translator NAME] [--series NAME] [--force]`
+    (`_export_file`) and `cache import FILE [--book NAME] [--series NAME] [--list] [--take-file]`: a mangamod file
+    (`_import_file`), or a file of TASlation's earlier encrypted export (`_import_sealed`; such a file is no longer
+    written). Errors of the files as one line, never the books' text."""
+    from . import backup, mangamod
     from .rename import Stores
 
-    confirm = getattr(args, "confirm", False)
     stores = Stores(store, *Stores.of(settings)[1:])
     try:
-        backup.require()
         if args.action == "export":
-            books = _export_list(args, settings, store)  # before the passphrase is asked for
-            if args.out.exists() and not args.out.is_dir() and not args.force:  # a folder: export_books says so
-                raise SystemExit(f"error: {args.out} exists; pass --force to overwrite")
-            if not _before_backup(EXPORT_NOTE, confirm):
-                print("cancelled: nothing was exported", file=sys.stderr)
-                return 1
-            done = backup.export_books(stores, books, args.out, _passphrase(confirm=True))
-            print(_exported_line(done, books, args.out))
-            if done.left_out:
-                print(f"note: {done.left_out} file(s) of page information, series sheets or series defaults could not "
-                      f"be read here and are not in the file", file=sys.stderr)
-            return 0
+            return _export_file(args, settings, stores)
         if not args.target:
             raise SystemExit("error: cache import needs the file to read")
         if not Path(args.target).is_file():
             raise SystemExit(f"error: {args.target} not found")
-        if not _before_backup(IMPORT_NOTE, confirm):
-            print("cancelled: nothing was imported", file=sys.stderr)
-            return 1
-        opened = backup.open_export(args.target, _passphrase(confirm=False))
-        if args.list_only:
-            for held in opened.held:
-                parts = [f"{held.pages} page(s)", f"{held.bubbles} bubble(s)"]
-                if held.corrections:
-                    parts.append(f"{held.corrections} corrected by you")
-                if held.annotations:
-                    parts.append("with its page information")
-                if held.sheet:
-                    parts.append(f"with the series sheet of {held.sheet!r}")
-                if getattr(held, "defaults", ""):
-                    parts.append(f"with the series defaults of {held.defaults!r}")
-                print(f"{held.book!r} in {held.language}: {', '.join(parts)}")
-            return 0
-        chosen = None
-        if args.books:
-            chosen = [h.index for h in opened.held if h.book in set(args.books)]
-            missing = sorted(set(args.books) - {h.book for h in opened.held})
-            if missing:
-                raise SystemExit(f"error: the file holds no book {missing[0]!r} (see --list)")
-        take = bool(args.take_file)
-        plan = backup.plan_import(stores, opened, chosen)
-        for line in _plan_lines(plan, take):
-            print(f"note: {line}", file=sys.stderr)
-        # something of the reader's own that stays or goes
-        yours = plan.kept or plan.differing or plan.differing_defaults or plan.keyed()
-        if confirm and yours and not _continue():
-            print("cancelled: nothing was imported", file=sys.stderr)
-            return 1
-        answers = {key: True for key, _sheet, _c in plan.keyed()} if take else None
-        result = backup.apply_import(stores, opened, chosen, replace=args.replace, keep_corrections=not take,
-                                     take_annotations=take, answers=answers, take_defaults=take)
+        found = mangamod.sniff(args.target)
+        if found == "mangamod":
+            return _import_file(args, settings, stores)
+        if found == "stcache":
+            return _import_sealed(args, stores)
+        raise SystemExit(f"error: {args.target} is neither a mangamod file nor a file of TASlation's earlier export")
     except (backup.BackupError, OSError) as e:
         raise SystemExit(f"error: {e}") from None
+
+
+def _export_file(args: argparse.Namespace, settings: Settings, stores: Any) -> int:
+    """`cache export`: BOOK's translations in the target language with its page information
+    (`packs.export_translations`), or with --kind dictionary the series sheet BOOK reads (or --series NAME's) in it
+    (`packs.export_dictionary`), as an open mangamod file; a note on stderr says what the file holds first (with
+    --confirm, an answer other than yes ends it there with status 1, nothing written). One line of result on stdout;
+    an existing --out file is written over only with --force."""
+    from . import backup, packs
+    from .notes import sheet_key
+
+    language = settings.target_language
+    dictionary = args.kind == "dictionary"
+    if args.out is None or not (args.target or (dictionary and args.series)):
+        raise SystemExit("error: cache export needs a book name (or, with --kind dictionary, --series NAME) and "
+                         "--out FILE (see `taslation cache list`)")
+    series = ""
+    if dictionary:
+        series = args.series or sheet_key(stores.sheets, args.target)
+    elif args.series:
+        raise SystemExit("error: a mangamod file holds the translations of one book: name the book (--series is "
+                         "for --kind dictionary)")
+    else:
+        backup.cache_file(stores.cache, args.target, language)  # BackupError: no cache of it
+    if args.out.exists() and not args.out.is_dir() and not args.force:  # a folder: the export says so
+        raise SystemExit(f"error: {args.out} exists; pass --force to overwrite")
+    if not _before_backup(DICTIONARY_NOTE if dictionary else EXPORT_NOTE, getattr(args, "confirm", False)):
+        print("cancelled: nothing was exported", file=sys.stderr)
+        return 1
+    if dictionary:
+        done = packs.export_dictionary(stores, series, language, args.out)
+        print(f"exported the series sheet of {series!r} in {language}: {done.cast} person(s), {done.terms} term(s) "
+              f"to {done.path}")
+    else:
+        done = packs.export_translations(stores, args.target, language, args.out, args.translators)
+        print(f"exported {args.target!r} in {language}: {done.pages} page(s), {done.lines} line(s) to {done.path}")
+        if done.marks_left_out:
+            print("note: the book's page information could not be read here and is not in the file", file=sys.stderr)
+        if done.left_out:
+            print(f"note: {done.left_out} region(s) lie further off their page than the format holds and are not in "
+                  f"the file", file=sys.stderr)
+    if done.fonts_left_out:
+        print(f"note: {done.fonts_left_out} font name(s) left out (not a font's family name: a file or a path)",
+              file=sys.stderr)
+    if done.fonts:
+        print(f"note: fonts the file names: {', '.join(done.fonts)}", file=sys.stderr)
+    return 0
+
+
+def _pack_lines(info: Any) -> list[str]:
+    """What `cache import --list` says of a mangamod file (`packs.Summary`): counts, names and the manifest's words,
+    never a line of the book."""
+    lines = [f"{' and '.join(info.kinds) or 'nothing TASlation reads'} (mangamod {info.version}, id {info.id}"
+             + (f", made by {info.generator}" if info.generator else "")
+             + (f" on {info.created}" if info.created else "") + ")"]
+    if "translation" in info.kinds and (info.book or info.title):
+        lines.append(f"book: {info.book!r}"
+                     + (f", titled {info.title!r}" if info.title and info.title != info.book else ""))
+    elif info.series:
+        lines.append(f"series: {info.series!r}")
+    lines.append(f"language: {info.language or 'none TASlation translates into'} ({info.language_tag})")
+    if info.translators:
+        lines.append(f"translators: {', '.join(info.translators)}")
+    if info.engine:
+        lines.append(f"translation model: {info.engine}")
+    if info.license_notice:
+        lines.append(f"licence notice: {info.license_notice}")
+    if "translation" in info.kinds:
+        lines.append(f"{info.pages} page(s), {info.regions} region(s), {info.lines} line(s)")
+    if info.cast or info.terms:
+        lines.append(f"series sheet: {info.cast} person(s), {info.terms} term(s)")
+    if info.fonts:
+        lines.append(f"fonts: {', '.join(info.fonts)}"
+                     + (f"; not installed here: {', '.join(info.fonts_missing)}" if info.fonts_missing else ""))
+    left = [f"{n} {what}" for n, what in (
+        (info.pages_left_out, "page(s) with no fingerprint TASlation finds a page by"),
+        (info.regions_left_out, "region(s) with no place on their page"),
+        (info.fonts_left_out, "font name(s) that are no family name")) if n]
+    if left:
+        lines.append(f"left out: {', '.join(left)}")
+    return lines
+
+
+def _import_file(args: argparse.Namespace, settings: Settings, stores: Any) -> int:
+    """`cache import` of a mangamod file: read and checked whole first (`packs.open_pack`); with --list what it holds
+    (`_pack_lines`); else its translations into --book NAME (default: the book its series and volume name) in its
+    language (or --language), and its dictionary into the series sheet (--series, else the series it names), as
+    `packs` says: lines a person wrote here stay, the machine's are replaced, and what the person says of a region or
+    page stays theirs; with --take-file the file's values where the series sheets say otherwise. What it is about to
+    do goes to stderr first, and with --confirm it asks again where that touches the person's own."""
+    from . import packs
+
+    if args.replace:
+        raise SystemExit("error: --replace is for files of the earlier encrypted export; a mangamod file joins the "
+                         "book's translations (`taslation cache undo` takes an import back)")
+    confirm = getattr(args, "confirm", False)
+    if not _before_backup(IMPORT_NOTE, confirm):
+        print("cancelled: nothing was imported", file=sys.stderr)
+        return 1
+    pack = packs.open_pack(args.target)
+    info = packs.summary(pack, settings.fonts_dir)
+    if args.list_only:
+        for line in _pack_lines(info):
+            print(line)
+        return 0
+    books = args.books or []
+    if len(books) > 1:
+        raise SystemExit("error: a mangamod file's translations go into one book: give --book once")
+    book = (books or [info.book])[0] if pack.has_translations else ""
+    if pack.has_translations and not book:
+        raise SystemExit("error: the file names no book: name the book to import into with --book NAME")
+    language = args.language or None
+    tplan = packs.plan_translations(stores, pack, book, language) if pack.has_translations else None
+    series = args.series or (pack.sheet.series if pack.sheet is not None else "")
+    dplan = packs.plan_dictionary(stores, pack, series or None, language) if pack.has_dictionary else None
+    if tplan is None and dplan is None:
+        raise SystemExit(f"error: the file holds neither translations nor a dictionary TASlation reads "
+                         f"({' and '.join(info.kinds) or 'no kind named'})")
+    take = bool(args.take_file)
+    conflicts = dplan.review.conflicts if dplan is not None and dplan.review is not None else []
+    if tplan is not None:
+        print(f"note: the import finds {tplan.pages_matched} of the file's page(s) in {book!r} and adds "
+              f"{tplan.pages_added}; it adds {tplan.lines_added} line(s), replaces {tplan.lines_replaced} and keeps "
+              f"{tplan.lines_kept} of yours" + ("; the file was imported into this book before" if tplan.again else ""),
+              file=sys.stderr)
+    if conflicts:
+        print(f"note: the series sheet here and the file's say otherwise in {len(conflicts)} place(s): "
+              + ("the file's values are taken" if take else "yours stay (--take-file takes the file's)"),
+              file=sys.stderr)
+    if info.fonts_missing:
+        print(f"note: fonts the file names that are not installed here: {', '.join(info.fonts_missing)}",
+              file=sys.stderr)
+    if confirm and ((tplan is not None and tplan.yours) or conflicts) and not _continue():
+        print("cancelled: nothing was imported", file=sys.stderr)
+        return 1
+    if tplan is not None:
+        done = packs.apply_translations(stores, pack, book, language)
+        if not done.wrote:
+            print(f"nothing imported: {book!r} in {done.language} has what the file holds"
+                  + (f" ({done.lines_kept} of your lines kept)" if done.lines_kept else ""))
+        else:
+            print(f"imported {done.pages_matched + done.pages_added} page(s) into {book!r} in {done.language}: "
+                  f"{done.lines_added} line(s) added, {done.lines_replaced} replaced, {done.lines_kept} of yours "
+                  f"kept (import {pack.id}; `taslation cache undo` takes it back)")
+        if done.facts_added or done.facts_kept:
+            print(f"page information: {done.facts_added} added, {done.facts_kept} kept as yours")
+        if done.marks_left_out:
+            print("note: the book's page information cannot be read here: the file's is not taken", file=sys.stderr)
+    if dplan is not None:
+        answers = {dplan.key(c): True for c in conflicts} if take else None
+        joined = packs.apply_dictionary(stores, pack, series or None, language, answers)
+        if joined.added:
+            print(f"series sheet of {joined.series!r} in {joined.language}: added")
+        elif joined.joined:
+            print(f"series sheet of {joined.series!r} in {joined.language}: joined yours ({joined.terms} item(s) "
+                  f"added, {joined.taken} taken from the file, {joined.kept} kept as yours)")
+        else:
+            print(f"series sheet of {joined.series!r} in {joined.language}: already as the file has it")
+    if pack.fonts_left_out:
+        print(f"font names left out: {pack.fonts_left_out} (not a font's family name: a file or a path; the automatic "
+              f"font is used there)")
+    return 0
+
+
+def _import_sealed(args: argparse.Namespace, stores: Any) -> int:
+    """`cache import` of a file of TASlation's earlier encrypted export (`backup.open_export`, with its passphrase;
+    the cryptography package reads it): books' translations with their page information, series sheets and series'
+    defaults, merged (or with --replace replacing a book's cache), as before mangamod files. A note on stderr says
+    what the import is for before the passphrase is asked for; with --confirm an answer other than yes ends it there
+    with status 1. It says on stderr what it is about to do and, with --confirm, asks again where that touches the
+    reader's own (a correction, page information, a sheet's value)."""
+    from . import backup
+
+    confirm = getattr(args, "confirm", False)
+    backup.require()
+    if not _before_backup(IMPORT_NOTE, confirm):
+        print("cancelled: nothing was imported", file=sys.stderr)
+        return 1
+    opened = backup.open_export(args.target, _passphrase())
+    if args.list_only:
+        for held in opened.held:
+            parts = [f"{held.pages} page(s)", f"{held.bubbles} bubble(s)"]
+            if held.corrections:
+                parts.append(f"{held.corrections} corrected by you")
+            if held.annotations:
+                parts.append("with its page information")
+            if held.sheet:
+                parts.append(f"with the series sheet of {held.sheet!r}")
+            if getattr(held, "defaults", ""):
+                parts.append(f"with the series defaults of {held.defaults!r}")
+            print(f"{held.book!r} in {held.language}: {', '.join(parts)}")
+        return 0
+    chosen = None
+    if args.books:
+        chosen = [h.index for h in opened.held if h.book in set(args.books)]
+        missing = sorted(set(args.books) - {h.book for h in opened.held})
+        if missing:
+            raise SystemExit(f"error: the file holds no book {missing[0]!r} (see --list)")
+    take = bool(args.take_file)
+    plan = backup.plan_import(stores, opened, chosen)
+    for line in _plan_lines(plan, take):
+        print(f"note: {line}", file=sys.stderr)
+    # something of the reader's own that stays or goes
+    yours = plan.kept or plan.differing or plan.differing_defaults or plan.keyed()
+    if confirm and yours and not _continue():
+        print("cancelled: nothing was imported", file=sys.stderr)
+        return 1
+    answers = {key: True for key, _sheet, _c in plan.keyed()} if take else None
+    result = backup.apply_import(stores, opened, chosen, replace=args.replace, keep_corrections=not take,
+                                 take_annotations=take, answers=answers, take_defaults=take)
     for line in _import_lines(result, args.replace, args.target):
         print(line)
+    return 0
+
+
+def _cache_imports(args: argparse.Namespace, settings: Settings, store: Any) -> int:
+    """`cache imports BOOK`: the mangamod files imported into BOOK's cache in the target language, oldest first, one
+    line each (its id, date, translators, model and counts); `cache undo BOOK --id ID`: that import taken back
+    (`packs.take_back`: its lines that nothing changed since go, the lines they replaced come back, the rest stays),
+    after a note on stderr (with --confirm, asked first)."""
+    from . import backup, packs
+    from .rename import Stores
+
+    stores = Stores(store, *Stores.of(settings)[1:])
+    language = settings.target_language
+    if not args.target:
+        raise SystemExit(f"error: cache {args.action} needs a book name (see `taslation cache list`)")
+    try:
+        if args.action == "imports":
+            found = packs.imports_of(stores, args.target, language)
+            if not found:
+                print(f"no imports into {args.target!r} in {language}")
+            for record in found:
+                who = f", translators {', '.join(record.translators)}" if record.translators else ""
+                model = f", model {record.engine}" if record.engine else ""
+                counts = record.counts
+                print(f"{record.id}  {record.date or '?'}  {record.kind}{who}{model}: "
+                      f"{counts.get('pages_matched', 0) + counts.get('pages_added', 0)} page(s), "
+                      f"{counts.get('lines_added', 0)} line(s) added, {counts.get('lines_replaced', 0)} replaced")
+            return 0
+        if not args.import_id:
+            raise SystemExit("error: cache undo needs the import's --id (see `taslation cache imports BOOK`)")
+        if not _before_backup(UNDO_NOTE, getattr(args, "confirm", False)):
+            print("cancelled: nothing was taken back", file=sys.stderr)
+            return 1
+        done = packs.take_back(stores, args.target, language, args.import_id)
+    except (backup.BackupError, OSError) as e:
+        raise SystemExit(f"error: {e}") from None
+    print(f"took back import {done.import_id} from {args.target!r} in {language}: {done.lines_removed} line(s) "
+          f"removed, {done.lines_restored} put back, {done.lines_kept} changed since kept; page information: "
+          f"{done.facts_removed} removed, {done.facts_kept} changed since kept")
     return 0
 
 

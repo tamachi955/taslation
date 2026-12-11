@@ -3986,8 +3986,10 @@ FEATURES: tuple[Feature, ...] = (
                    Tile("add", Said("Add", follows=cites(MANUAL, "While editing, a rectangle dragged on the page's "
                                                                  "empty ground adds a text area in the same way."))))),
     Feature("editing", Said("Rich translation editing",
-                            follows=cites(README, "rewrite a translation; choose its font, bold and italic; keep a list "
-                                                  "of names and terms (the series dictionary); find and replace.")),
+                            follows=cites(README, "rewrite a translation; choose its font, bold and italic; choose how "
+                                                  "lettering drawn on the picture is erased and the effects of its new "
+                                                  "lettering; keep a list of names and terms (the series dictionary); "
+                                                  "find and replace.")),
             EDITING, "grid", seconds=4.0,
             tiles=(Tile("rewrite", Said("Rewrite", follows=cites(README, "rewrite a translation"))),
                    Tile("font", Said("Font and emphasis", follows=cites(README, "choose its font, bold and italic"))),

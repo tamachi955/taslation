@@ -23,6 +23,7 @@ from taslation.annotations import AnnotationStore, GlossaryStore
 from taslation.cache import BookCache, CachedBubble, CachedPage, CacheStore, stored_book
 from taslation.cli import main
 from taslation.messages import Message
+import old_export  # (the earlier encrypted export's writer, for the tests alone)
 
 pytestmark = pytest.mark.skipif(not protect.available(), reason="Windows data protection (DPAPI) only")
 
@@ -376,12 +377,12 @@ def test_export_and_import_move_a_protected_cache_and_an_export_of_0_1_0_imports
     home, laptop = CacheStore(tmp_path / "home" / "cache"), CacheStore(tmp_path / "laptop" / "cache")
     _cache(home)
     out = tmp_path / "vol1.stcache"
-    assert backup.export_cache(home, BOOK, out, PASSPHRASE) == 2
+    assert old_export.export_cache(home, BOOK, out, PASSPHRASE) == 2
     blob = out.read_bytes()
     assert blob.startswith(backup.MAGIC + b"\n") and not protect.is_protected(blob)  # the portable format, as before
     _secrets_absent(blob, BOOK, *LINES)
     _plain_cache_file(laptop.path_for(BOOK))  # what an earlier version left there
-    assert backup.import_cache(laptop, out, PASSPHRASE) == (BOOK, 2)
+    assert old_export.import_cache(laptop, out, PASSPHRASE) == (BOOK, 2)
     target = laptop.path_for(BOOK)
     assert protect.is_protected(target.read_bytes())
     assert _texts(laptop.open(BOOK, MODEL)) == {FP_A: list(LINES), FP_B: ["A second page"]}
@@ -393,7 +394,7 @@ def test_export_and_import_move_a_protected_cache_and_an_export_of_0_1_0_imports
     # (not named .stcache, which .gitignore keeps out of the repository as a reader's own export)
     old = FIXTURES / "export-0.1.0.export"
     fresh = CacheStore(tmp_path / "fresh" / "cache")
-    assert backup.import_cache(fresh, old, "fixture passphrase of 0.1.0") == ("Pebble Harbor 1", 2)
+    assert old_export.import_cache(fresh, old, "fixture passphrase of 0.1.0") == ("Pebble Harbor 1", 2)
     imported = fresh.path_for("Pebble Harbor 1")
     assert protect.is_protected(imported.read_bytes())
     texts = _texts(fresh.open("Pebble Harbor 1", ""))

@@ -20,6 +20,7 @@ from taslation.cache import BookCache, CacheStore
 from taslation.linememo import LineMemo, Plan, SeriesLines, material, normalise, scope
 from taslation.pipeline import Pipeline
 from taslation.translate import DictTranslator
+import old_export  # (the earlier encrypted export's writer, for the tests alone)
 
 JAPANESE = re.compile(r"[぀-ヿ㐀-䶿一-鿿！-｠]")
 LONG = "今日は本当にいい天気だから海まで歩こう。"  # more than `MAX_CHARS`: never reused
@@ -437,16 +438,16 @@ def test_the_lines_travel_in_the_export_and_go_with_the_cache(on, tmp_path, samp
     pipeline.cache.save()
     s = scope(tr, on.target_language)
     out = tmp_path / "harbor.taslation"
-    backup.export_cache(store, "Harbor Lights 1", out, "correct horse battery staple", on.target_language)
+    old_export.export_cache(store, "Harbor Lights 1", out, "correct horse battery staple", on.target_language)
     other = CacheStore(tmp_path / "elsewhere")
-    backup.import_cache(other, out, "correct horse battery staple")  # merged into a new cache
+    old_export.import_cache(other, out, "correct horse battery staple")  # merged into a new cache
     merged = other.open("Harbor Lights 1", "m1")
     assert merged.lines.find(s, material("えっ！")).text == "Huh?!" and len(merged.lines) == 5
     merged.lines.put(s, material("待って！"), "Hold on!", edited=True)
     merged.save()
-    backup.import_cache(other, out, "correct horse battery staple")  # a merge never undoes what the cache has
+    old_export.import_cache(other, out, "correct horse battery staple")  # a merge never undoes what the cache has
     assert other.open("Harbor Lights 1", "m1").lines.find(s, material("待って！")).text == "Hold on!"
-    backup.import_cache(other, out, "correct horse battery staple", replace=True)
+    old_export.import_cache(other, out, "correct horse battery staple", replace=True)
     assert other.open("Harbor Lights 1", "m1").lines.find(s, material("待って！")).text == "Wait!"
     assert store.delete("Harbor Lights 1")
     assert store.line_memos("Harbor Lights", on.target_language) == []

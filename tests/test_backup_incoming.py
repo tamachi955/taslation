@@ -24,6 +24,7 @@ from taslation.rename import Stores  # noqa: E402
 from taslation.render.fonts import FONT_SUFFIXES, FontSpec  # noqa: E402
 from taslation.textclean import CONTROL_RE, KEPT_JOINERS, clean_incoming, font_family  # noqa: E402
 from helpers import store_json  # noqa: E402
+import old_export  # noqa: E402 - the earlier encrypted export's writer, for the tests alone
 
 PASSPHRASE = "correct horse battery staple"
 MODEL = "unusual-model:7b-test"
@@ -67,7 +68,7 @@ def _files(*folders) -> dict[str, bytes]:
 def _sealed(tmp_path, payload: dict, name: str = "crafted.stcache"):
     """An export file of *payload* (JSON with every character escaped: a lone surrogate too, as a file can hold one)."""
     path = tmp_path / name
-    path.write_bytes(backup.encrypt(json.dumps(payload).encode("ascii"), PASSPHRASE))
+    path.write_bytes(old_export.encrypt(json.dumps(payload).encode("ascii"), PASSPHRASE))
     return path
 
 
@@ -302,7 +303,7 @@ def test_half_a_character_in_one_book_no_longer_stops_an_import_halfway(tmp_path
         {"box": list(BOX_1), "text": "Broken \ud800half"}]}]}
     payload = {"schema": 2, "books": [{"cache": CACHE}, {"cache": second}], "annotations": [], "sheets": []}
     laptop = _stores(tmp_path / "laptop")
-    backup.import_cache(laptop, _sealed(tmp_path, payload), PASSPHRASE)
+    old_export.import_cache(laptop, _sealed(tmp_path, payload), PASSPHRASE)
     assert sorted(b["book"] for b in laptop.cache.list()) == [VOL1, VOL2]
     assert laptop.cache.open(VOL2, MODEL).pages[0].bubbles[0].text == "Broken half"
 
@@ -331,12 +332,12 @@ def test_a_bubble_larger_than_any_the_program_makes_is_refused_and_nothing_is_wr
     for payload in (theirs, {"schema": 2, "books": [{"cache": theirs}], "annotations": [], "sheets": []}):
         for replace in (False, True):
             with pytest.raises(backup.TooLarge, match="nothing was imported"):
-                backup.import_cache(laptop, _sealed(tmp_path, payload), PASSPHRASE, replace=replace)
+                old_export.import_cache(laptop, _sealed(tmp_path, payload), PASSPHRASE, replace=replace)
             assert _files(*_folders(laptop)) == before
     at_the_caps = _bubble(text="x" * backup.MAX_TEXT, note="y" * backup.MAX_TEXT,
                           poly=[[0.1, 0.1]] * backup.MAX_POINTS, flags=["s" * backup.MAX_NAME] * backup.MAX_FLAGS)
     at_most = {**CACHE, "pages": [{**theirs["pages"][0], "bubbles": [at_the_caps]}]}
-    backup.import_cache(laptop, _sealed(tmp_path, at_most), PASSPHRASE, replace=True)
+    old_export.import_cache(laptop, _sealed(tmp_path, at_most), PASSPHRASE, replace=True)
     assert laptop.cache.open(VOL1, MODEL).pages[0].bubbles[0].text == "x" * backup.MAX_TEXT
 
 
@@ -348,23 +349,32 @@ def test_an_export_of_a_bubble_its_import_would_refuse_is_refused(tmp_path, monk
     out = tmp_path / "x.stcache"
     monkeypatch.setattr(backup, "MAX_TEXT", 11)
     with pytest.raises(backup.TooLarge, match="cannot be exported"):
-        backup.export_books(home, [(VOL1, "English")], out, PASSPHRASE)
+        old_export.export_books(home, [(VOL1, "English")], out, PASSPHRASE)
     assert not out.exists()
     monkeypatch.setattr(backup, "MAX_TEXT", 12)
-    assert backup.export_books(home, [(VOL1, "English")], out, PASSPHRASE).pages == 1
+    assert old_export.export_books(home, [(VOL1, "English")], out, PASSPHRASE).pages == 1
 
 
 def test_a_number_that_is_not_finite_in_the_short_lines_is_refused(tmp_path):
     memo = {"v": 1, "rings": [{"key": "c" * 64, "scopes": {"m|English": {"d" * 32: ["Line", float("nan")]}}}]}
     laptop = _stores(tmp_path / "laptop")
     with pytest.raises(backup.BackupError, match="damaged"):
-        backup.import_cache(laptop, _sealed(tmp_path, {**CACHE, "lines": memo}), PASSPHRASE)
+        old_export.import_cache(laptop, _sealed(tmp_path, {**CACHE, "lines": memo}), PASSPHRASE)
     assert _files(*_folders(laptop)) == {}
 
 
 # ------------------------------------------------------------------ clean content: exactly as it was exported
 def _body(data: dict) -> dict:
     return {k: v for k, v in data.items() if k not in ("updated", "created")}
+
+
+def _without_origin(data: dict) -> dict:
+    """A cache file's JSON without where its lines came from (`CachedBubble.origin`: "backup" for every line an
+    import of an earlier export brought), the rest as it is."""
+    for page in data.get("pages", []):
+        for bubble in page.get("bubbles", []):
+            bubble.pop("origin", None)
+    return data
 
 
 def test_a_file_of_clean_content_imports_exactly_as_it_was_exported(tmp_path):
@@ -399,7 +409,7 @@ def test_a_file_of_clean_content_imports_exactly_as_it_was_exported(tmp_path):
     defaults.settings, defaults.reading_direction = {"text_scale": 1.1}, "ltr"
     defaults.save()
     out = tmp_path / "x.stcache"
-    backup.export_books(home, [(VOL1, "English")], out, PASSPHRASE)
+    old_export.export_books(home, [(VOL1, "English")], out, PASSPHRASE)
     result = backup.apply_import(laptop, backup.open_export(out, PASSPHRASE), replace=True)
     assert (result.annotations_added, result.sheets_added, result.defaults_added, result.fonts_left_out) == (1, 1, 1, 0)
     for there, here in ((home.cache.path_for(VOL1), laptop.cache.path_for(VOL1)),
@@ -407,6 +417,7 @@ def test_a_file_of_clean_content_imports_exactly_as_it_was_exported(tmp_path):
                         (home.sheets.path_for(SERIES), laptop.sheets.path_for(SERIES)),
                         (home.annotations.series.path_for(SERIES), laptop.annotations.series.path_for(SERIES))):
         assert here.name == there.name
-        assert _body(store_json(here)) == _body(store_json(there)), here.name
+        assert _body(_without_origin(store_json(here))) == _body(store_json(there)), here.name
     brought = laptop.cache.open(VOL1, MODEL).pages[0].bubbles
+    assert {b.origin for b in brought} == {"backup"}  # (where the lines came from: an import of such a file)
     assert brought[0].large == (0, 5, 1.6) and brought[1].text == f"{BENGALI} {HINDI} {FAMILY}\u3000\u2764\ufe0f"

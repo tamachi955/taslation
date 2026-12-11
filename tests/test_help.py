@@ -164,7 +164,8 @@ NAMED = (  # (the start of a topic paragraph, the window's words it names: every
     ("To report a problem", ("File", "Copy a report", "Copy a report of this region", "With this region's text")),
     ("While you read,", ("Help", "Check for updates...")),
     ("File > Translation bookshelf...", ("File", "Translation bookshelf...", "Help", "About TASlation")),
-    ("To keep a spare", ("File", "Translation bookshelf...")),
+    ("To keep a spare", ("File", "Translation bookshelf...", "Export translations...", "Export dictionary...",
+                         "Import...")),
 )
 # the words of the window before the menus' groups (the left pane's rows Indicators, Add area, Settings..., Menu and
 # Quit; the switches Auto and Lettering) and the entries the owner renamed (Set area..., Saved translations..., Add area
@@ -610,7 +611,7 @@ def test_the_book_settings_explanation_is_behind_the_question_mark(hidden_root):
     d.destroy()
 
 
-def test_the_caches_dialog_keeps_the_export_warning_in_view(hidden_root, tmp_path):
+def test_the_caches_dialog_keeps_its_explanation_behind_the_question_mark(hidden_root, tmp_path):
     from taslation.cache import CacheStore
 
     d = CachesDialog(hidden_root, CacheStore(tmp_path / "cache"))
@@ -618,8 +619,8 @@ def test_the_caches_dialog_keeps_the_export_warning_in_view(hidden_root, tmp_pat
     held = _explained(d)
     assert any(text.startswith("Each file holds") for text in held)
     labels = _labels(d)
-    assert any("Without its passphrase the file cannot be opened" in text for text in labels)  # the export's stays
     assert not any(text.startswith("Each file holds") for text in labels)
+    assert not any("passphrase" in text for text in labels)  # (an export has none: only an earlier file asks for one)
     d.destroy()
 
 

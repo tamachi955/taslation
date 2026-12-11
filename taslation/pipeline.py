@@ -126,10 +126,10 @@ from .ocr.charspot import (CharspotReading, OcrEngine, charspot_accepts, looks_j
                            usual_size)
 from .regions import (ERASED, NESTED, PAPER_TIER, apply_order_hints, region_meta, Box, PageResult, TextRegion, box_iou,
                       nested_share)
-from .render import artwork, pagescale
+from .render import artwork, own_erase, pagescale
 from .render import (FontSpec, Lettering, balance_marks, erase_region, find_font, layout_text, make_lettering,
                      resolve_font, text_room)
-from .annotations import LetteringStyle, RegionStyle, ink_of
+from .annotations import LetteringStyle, RegionStyle, effects_of, ink_of
 from .render import covers, drawable, strip_marks
 from .render.erase import LINK_LEVELS, MANUAL_KINDS, erase_strokes
 from .render.fonts import script_of
@@ -6966,14 +6966,27 @@ class Pipeline:
         self._order_read(rgb, unit.box, regions)  # (the translations among themselves, as a fresh page's)
         return regions
 
-    def _erase_or_plate(self, out: np.ndarray, region: TextRegion, quick: bool = False) -> tuple[int, int, int]:
+    def _erase_or_plate(self, out: np.ndarray, region: TextRegion, quick: bool = False,
+                        style: RegionStyle | None = None) -> tuple[int, int, int]:
         """*region* erased on the page *out* (`_erase`) for its translation to be lettered in its place, its paper's
         colour - or its original kept as drawn and its translation set on a plate beside it (`TextRegion.plate`,
         `render.plate`): a region kept so as it was read (`TextRegion.kept`: nothing erased, the colour of the ground
         round it), and lettering set on the page whose erase failed (`_erase_failed`) or whose inpainting the page's
         budget refused (OpenCV's fill in its place smears the drawing: `TextRegion.refused`): the part of the page the
-        erase may change put back as it was, ``plate`` "failed". "Erase only" is always erased."""
+        erase may change put back as it was, ``plate`` "failed". "Erase only" is always erased.
+        Where the person chose how its lettering is taken away (`RegionStyle.erase`: *style*, the region editor's not
+        saved yet, else the region's own), that goes first: left as drawn ("none") as a region kept is, ``plate``
+        `OWN_PLATE` (an "erase only" region is erased all the same); a flat colour or the picture drawn again
+        (`_own_erase`), never judged failed nor put back, and whatever the erase would have kept."""
         region.plate = ""
+        if _left_as_drawn(region, style):  # (the person's: its translation on a plate, the original as drawn)
+            region.toned = False
+            region.plate = OWN_PLATE
+            analysis.acted(region, "plate_own")
+            return plates.ground_colour(out, region)
+        own = _erased_as_set(region, style)
+        if own is not None:
+            return self._own_erase(out, region, own, quick)
         if region.kept and region.status != ERASED:  # (kept as drawn: its translation on a plate)
             region.toned = False
             region.plate = region.kept
@@ -7010,6 +7023,39 @@ class Pipeline:
                 region.toned = True
                 return toned
         return self._paper_erase(out, region, s.erase_mode, s.white_threshold, s.dark_threshold, dark)
+
+    @analysis.timed("erase")
+    def _own_erase(self, out: np.ndarray, region: TextRegion, style: RegionStyle, quick: bool = False
+                   ) -> tuple[int, int, int]:
+        """*region*'s lettering taken away on the page *out* as the person set it (*style*: `RegionStyle.erase`
+        "fill" or "inpaint", `render.own_erase`), in place; the colour its translation is lettered against. The hole -
+        its lettering (`own_erase.lettering_hole`), widened or narrowed by `RegionStyle.erase_grow` of its height
+        (`own_erase.grown`) - is painted in one colour ("fill": `RegionStyle.erase_colour`, else the colour of the
+        ground round the hole), or the picture is drawn again there ("inpaint"): by the inpainting model where it runs
+        here (`art_eraser`, `artwork.ArtEraser.fill_hole`: on a computer without a GPU in the pass after the page is
+        shown, `refine`, the page showing the fill below until then), else - no model installed, inpainting off, the
+        model failed or refused by the page's budget, an early look (*quick*) - without it (`own_erase.redraw`: the
+        tone, the plain ground, the fine tone, else OpenCV's fill)."""
+        s = self.settings
+        dark = is_dark(region)
+        region.toned = region.refused = False
+        scale = pagescale.of(region)
+        hole = own_erase.grown(out, own_erase.lettering_hole(out, region, dark, s.dark_threshold), region,
+                               style.erase_grow, dark, s.dark_threshold)
+        ground = own_erase.round_colour(out, hole, scale)
+        if style.erase == "fill":
+            colour = ink_rgb(style.erase_colour) or ground
+            own_erase.paint_flat(out, hole, colour)
+            analysis.acted(region, "own_fill")
+            return colour
+        eraser = self.art_eraser
+        if eraser is not None and not quick and eraser.fill_hole(out, region, hole) == "filled":
+            analysis.acted(region, "own_lama")
+            return ground
+        how = own_erase.redraw(out, hole, scale)
+        if how:
+            analysis.acted(region, "own_" + how)
+        return ground
 
     def _erase_failed(self, before: np.ndarray, out: np.ndarray, region: TextRegion, window: Box) -> bool:
         """Whether the erase of *region* (lettering set on the page) on *out* failed: of the ink its lettering adds to
@@ -7318,10 +7364,11 @@ class Pipeline:
                        style: RegionStyle | None = None, quick: bool = False,
                        part: Any = OWN_PART) -> tuple[Box, Lettered]:
         """`letter_region`, and what the lettering did (its size, what it could not do as formatted); *part* as
-        `_set_text` takes it."""
-        x0, y0, x1, y1 = window = _around(region, out.shape)
+        `_set_text` takes it. *style* also says how the region is erased (`RegionStyle.erase`) and how far its
+        lettering's effects reach (`_around`)."""
+        x0, y0, x1, y1 = window = _around(region, out.shape, style)
         before = out[y0:y1, x0:x1].copy()
-        bg = self._erase_or_plate(out, region, quick)
+        bg = self._erase_or_plate(out, region, quick, style)
         done = self._set_around(out, region, text, bg, region.style if style is None else style, window, part)
         return _changed_box(region.bbox, window, before, out), done
 
@@ -7401,9 +7448,14 @@ class Pipeline:
         the region's own when *text* is its translation; None: none; none at all with ``size_emphasis`` off), the rest
         never under the readable size nor under `render.emphasis.BASE_SHARE` of its size without the part. A region
         whose original stays as drawn (`TextRegion.plate`, set by its erase) has its translation set on a plate
-        (`_set_plate`); large hand lettering in a bubble (`TextRegion.hand`) is set in the lettering of `_look_of`."""
+        (`_set_plate`); large hand lettering in a bubble (`TextRegion.hand`) is set in the lettering of `_look_of`.
+        The style's pixel sizes are those of the page they were set on, scaled to the region's
+        (`RegionStyle.at_height`, `TextRegion.page_height`), and its effects (`RegionStyle.effects`) draw the lines
+        (`typeset.letter_text`'s *effects*; never on a plate, whose look is its own)."""
         s = self.settings
         own = region  # (the region as given: the fit taken is counted on it, `analysis.acted`)
+        if style is not None and region.page_height:
+            style = style.at_height(region.page_height)
         look = self._look_of(region)
         colour, outline, outline_colour = ink_of(style, self.kind_lettering(look))
         lettering, flags = self.region_lettering(text, look, style)
@@ -7436,7 +7488,7 @@ class Pipeline:
         done = letter_text(image, region, text, lettering, s.min_font_size, top, s.line_spacing, s.uppercase,
                            background, False, s.target_language, outline, fmt=fmt, direction=direction,
                            color=ink_rgb(colour), outline_color=ink_rgb(outline_colour), large=part,
-                           floor=s.readable_font_size, tries=s.fit_tries)
+                           floor=s.readable_font_size, tries=s.fit_tries, effects=effects_of(style))
         if image is not None and analysis.on():  # (what the fit took: `typeset.letter_text`'s frame and layout)
             for name, took in (("fit_turned", done.frame == "turned"), ("fit_overrun", done.frame == "overrun"),
                                ("fit_condensed", "+condensed" in done.won), ("fit_hyphenated", "+hyphens" in done.won),
@@ -7857,23 +7909,31 @@ class Pipeline:
         its hole takes (`artwork.around` its lettering box, grown by `artwork.TONE_GROW` and a pixel: what the
         inpainting, the ground and tone fills paint; the paper fill and the stray lettering's stay in the box); the
         lettering reads and writes its room (`_art_room`) and its box grown by `OVERRUN_PX` at the page's scale and
-        `FINISH_INK_PX`; a region kept as drawn (`TextRegion.kept`) also its plate's frame (`render.plate.plate_frame`:
-        a plate past its box). A finish checks what it changed against these (`PageFill._finish_group`)."""
+        `FINISH_INK_PX`, and as far as its lettering's effects may draw past it (`_effects_reach`); a region kept as
+        drawn (`TextRegion.kept`, or by the person: `RegionStyle.erase` "none") also its plate's frame
+        (`render.plate.plate_frame`: a plate past its box); a region erased as the person set it the most its hole
+        takes (`_own_reach`). A finish checks what it changed against these (`PageFill._finish_group`)."""
         h, w = page.shape[:2]
         scale = pagescale.of(r)
         ax0, ay0, ax1, ay1 = artwork.around(page, artwork.box_of(page, r), scale)
         g = artwork.TONE_GROW + 1
         erase = _union(r.bbox, (max(0, ax0 - g), max(0, ay0 - g), min(w, ax1 + g), min(h, ay1 + g)))
+        own = _own_reach(page, r)
+        if own is not None:
+            erase = _union(erase, own)
         room = _art_room(r, (w, h), large)
-        ink = _grow(_union(r.bbox, room.bbox), pagescale.px(OVERRUN_PX, scale) + FINISH_INK_PX, w, h)
-        if r.kept or _plated_beside(r):  # (a page in colour: an erase judged failed goes on a plate beside it too)
+        ink = _grow(_union(r.bbox, room.bbox), pagescale.px(OVERRUN_PX, scale) + FINISH_INK_PX + _effects_reach(r),
+                    w, h)
+        if r.kept or _left_as_drawn(r) or _plated_beside(r):  # (a page in colour: an erase judged failed goes on a
+            #                                                   plate beside it too)
             ink = _union(ink, plates.plate_frame(r, w, h, self._plate_top(r), self.settings.line_spacing))
         return _union(self._erase_reach(page, r), ink), _union(erase, ink), erase
 
     def _erase_reach(self, out: np.ndarray, r: TextRegion) -> tuple[int, int, int, int]:
         """The part of the page *out* erasing *r* may change: `ERASE_REACH` round its box, and with the inpainting
         model the window it sees and may fill in; with none, the most the tone fill's hole takes (`artwork.around` its
-        lettering box, grown by `artwork.TONE_GROW` and a pixel)."""
+        lettering box, grown by `artwork.TONE_GROW` and a pixel); with the erase the person set, the most its hole
+        takes (`_own_reach`) and the window LaMa sees round it."""
         h, w = out.shape[:2]
         reach = self.ERASE_REACH
         x0, y0 = max(0, r.x0 - reach), max(0, r.y0 - reach)
@@ -7886,6 +7946,12 @@ class Pipeline:
             ax0, ay0, ax1, ay1 = artwork.around(out, (bx0, by0, bx1, by1), pagescale.of(r))
             wx0, wy0, wx1, wy1 = max(0, ax0 - g), max(0, ay0 - g), min(w, ax1 + g), min(h, ay1 + g)
         x0, y0, x1, y1 = min(x0, wx0), min(y0, wy0), max(x1, wx1), max(y1, wy1)
+        own = _own_reach(out, r)
+        if own is not None:
+            x0, y0, x1, y1 = _union((x0, y0, x1, y1), own)
+            if self.art_eraser is not None:
+                ox0, oy0, ox1, oy1 = own
+                x0, y0, x1, y1 = _union((x0, y0, x1, y1), artwork.window(out.shape, ox0, oy0, oy1 - oy0, ox1 - ox0))
         return x0, y0, x1, y1
 
     def _erased_record(self, out: np.ndarray, r: TextRegion, key: bytes
@@ -7935,7 +8001,8 @@ class Pipeline:
                              region.bbox, region.text_box, region.letter_box, region.kind, region.tier,
                              region.from_model, region.glyph, region.scale, list(region.char_boxes), is_dark(region),
                              np.asarray(region.mask), crop, region.kept, region.status == ERASED,
-                             *(("slant", region.angle, region.char_quads) if region.char_quads else ()))
+                             *(("slant", region.angle, region.char_quads) if region.char_quads else ()),
+                             *_own_erase_key(region))
 
     def page_without(self, result: PageResult, region: TextRegion) -> np.ndarray:
         """*result*'s page lettered as `rerender` letters it, but for *region*, which is left as it was captured:
@@ -8113,11 +8180,13 @@ def _beside(future: Future, cancel: Any) -> list[TextRegion]:
 
 
 def _place(region: TextRegion, unit: Any, scale: float) -> None:
-    """*region* placed on the page unit *unit* (`fp.PageUnit`, `ScannedUnit`): its index, and *scale*, the scale of
-    its page (`Pipeline.page_scale`) at which the erase takes its measures in px; the other region of its bubble that
-    it holds (`TextRegion.spare`) with it."""
+    """*region* placed on the page unit *unit* (`fp.PageUnit`, `ScannedUnit`): its index, *scale*, the scale of
+    its page (`Pipeline.page_scale`) at which the erase takes its measures in px, and the unit's height, to which the
+    reader's pixel sizes are scaled (`TextRegion.page_height`); the other region of its bubble that it holds
+    (`TextRegion.spare`) with it."""
     region.unit = unit.index
     region.scale = scale
+    region.page_height = max(0, int(unit.box[3] - unit.box[1]))
     spare = getattr(region, "spare", None)
     if spare is not None:
         _place(spare, unit, scale)
@@ -8585,19 +8654,98 @@ def _own_ground(linked: np.ndarray, mask: np.ndarray) -> np.ndarray:
     return np.isin(labels, seeds[seeds > 0])
 
 
-def _around(region: TextRegion, shape: tuple[int, ...]) -> Box:
+def _around(region: TextRegion, shape: tuple[int, ...], style: RegionStyle | None = None) -> Box:
     """The part of the page (of *shape*) a region's erase and lettering may change (`Pipeline.letter_region`): its box
-    grown by its own width and height, and where its plate may go on a page in colour (`render.plate.plate_reach`)."""
+    grown by its own width and height and by as far as its lettering's effects may draw past it (`_effects_reach`),
+    and where its plate may go on a page in colour (`render.plate.plate_reach`). *style*: the one it is lettered in
+    (the region editor's), else its own."""
     h, w = shape[:2]
-    box = (max(0, region.x0 - region.width), max(0, region.y0 - region.height), min(w, region.x1 + region.width),
-           min(h, region.y1 + region.height))
-    return _union(box, plates.plate_reach(region, w, h)) if _plated_beside(region) else box
+    reach = _effects_reach(region, style)
+    gx, gy = region.width + reach, region.height + reach
+    box = (max(0, region.x0 - gx), max(0, region.y0 - gy), min(w, region.x1 + gx), min(h, region.y1 + gy))
+    return _union(box, plates.plate_reach(region, w, h)) if _plated_beside(region, style) else box
 
 
-def _plated_beside(region: TextRegion) -> bool:
-    """Whether *region* may be set on a plate beside it on a page in colour (`TextRegion.beside`): kept as drawn, or
-    lettering set on the page whose erase may be judged failed."""
-    return region.beside is not None and (bool(region.kept) or (PLATE_FAILED and region.kind in ON_ART_KINDS))
+OWN_PLATE = "own"  # `TextRegion.plate` of a region the person had left as drawn (`RegionStyle.erase` "none")
+
+
+def _style_of(region: TextRegion, style: RegionStyle | None = None) -> RegionStyle | None:
+    """The style *region* is erased and lettered in: *style* (the region editor's, not saved yet), else its own."""
+    return style if style is not None else getattr(region, "style", None)
+
+
+def _left_as_drawn(region: TextRegion, style: RegionStyle | None = None) -> bool:
+    """Whether the person had *region*'s original lettering left as drawn (`RegionStyle.erase` "none", in *style* or
+    its own: `_style_of`): its translation goes on a plate beside it, as lettering the erase keeps does. An "erase
+    only" region is erased all the same."""
+    own = _style_of(region, style)
+    return own is not None and own.erase == "none" and region.status != ERASED
+
+
+def _erased_as_set(region: TextRegion, style: RegionStyle | None = None) -> RegionStyle | None:
+    """The style (`_style_of`) where the person set how *region*'s lettering is erased ("fill", "inpaint":
+    `RegionStyle.own_erase`, `Pipeline._own_erase`); None for the automatic erase."""
+    own = _style_of(region, style)
+    return own if own is not None and own.own_erase else None
+
+
+def _own_erase_key(region: TextRegion) -> tuple[Any, ...]:
+    """What of the person's own erase (`RegionStyle.erase` and its colour and growth) the region's erase depends on,
+    for its key (`Pipeline.erase_key`); nothing for the automatic erase, whose key is as it was."""
+    own = getattr(region, "style", None)
+    if own is None or not own.erase:
+        return ()
+    return ("own", own.erase, own.erase_colour, own.erase_grow)
+
+
+def _own_reach(page: np.ndarray, r: TextRegion) -> Box | None:
+    """The most of the page (*page*'s size) that *r*'s erase as the person set it ("fill", "inpaint":
+    `Pipeline._own_erase`) may paint: its box and its lettering's (`artwork.around`, what `artwork.art_mask` follows),
+    grown by the hole's widening (`RegionStyle.erase_grow`) and what the fills take past a hole (`artwork.TONE_GROW`
+    and a pixel); None for the automatic erase and a region left as drawn."""
+    own = _erased_as_set(r)
+    if own is None:
+        return None
+    h, w = page.shape[:2]
+    d = int(round(max(0.0, own.erase_grow) * max(0, r.height))) + artwork.TONE_GROW + 1
+    x0, y0, x1, y1 = _union(r.bbox, artwork.around(page, artwork.box_of(page, r), pagescale.of(r)))
+    return max(0, x0 - d), max(0, y0 - d), min(w, x1 + d), min(h, y1 + d)
+
+
+EFFECTS_EXTRA_EMS = 0.2  # em past the effects' own reach: the automatic outline their stroke stands in for, rounding
+
+
+def _effects_reach(region: TextRegion, style: RegionStyle | None = None) -> int:
+    """How far (px) past *region*'s box its lettering's effects may draw (`RegionStyle.effects`, in *style* or its own:
+    `_style_of`): their strokes, shadow, extrude, glow and filters at the largest size it may be set at - its fixed size
+    at its page's height, else its box's longer side -, `EFFECTS_EXTRA_EMS` more, and its box's longer side again
+    where the letters are moved one by one or the word is bent; 0 without effects. (`render.effects.Picture.bounds`
+    holds what they drew; this is the room they are drawn in.)"""
+    own = _style_of(region, style)
+    effects = effects_of(own)
+    if own is None or effects is None:
+        return 0
+    from .render.effects import compose  # (the effects' own reach: `compose._margin`, what the drawing's canvas takes)
+
+    longer = max(region.width, region.height, 1)
+    size = own.at_height(region.page_height).size or longer
+    reach = (compose._margin(effects, effects.strokes) + EFFECTS_EXTRA_EMS) * size
+    if effects.warp.active or effects.per_letter:
+        reach += longer
+    return int(math.ceil(reach))
+
+
+def _plated_beside(region: TextRegion, style: RegionStyle | None = None) -> bool:
+    """Whether *region* may be set on a plate beside it on a page in colour (`TextRegion.beside`): kept as drawn (by
+    the erase, `TextRegion.kept`, or by the person: `_left_as_drawn`), or lettering set on the page whose erase may be
+    judged failed; never where the person set how it is erased (`_erased_as_set`). *style* as for `_style_of`."""
+    if region.beside is None:
+        return False
+    if _left_as_drawn(region, style):
+        return True
+    if _erased_as_set(region, style) is not None:
+        return False
+    return bool(region.kept) or (PLATE_FAILED and region.kind in ON_ART_KINDS)
 
 
 def _changed_box(box: Box, window: Box, before: np.ndarray, page: np.ndarray) -> Box:

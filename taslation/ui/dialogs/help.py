@@ -45,6 +45,11 @@ TOPICS: tuple[tuple[str, tuple[str, ...]], ...] = (  # (heading, its paragraphs)
         "The numbers' colours: green translated, orange not translated, blue your own region, red worth a look (Review > Check translations (page)...).",
         "In a tall, narrow bubble where the lettering across would come out small, the line is turned 90 degrees to read from the top down. Format > Lettering settings..., Fitting lettering into bubbles, says what is tried and in what order; Text direction in the region editor sets one bubble's own.",
         "The menus hold the editing: Edit has Undo and Redo, the page's tools (Add a place to translate, Reading order, Skip page) and Find and replace...; Format sets the kind and text size of the boxes selected (Set kind..., Set text size...); Review has Check translations (page)..., Check translations (whole book)..., Corrected translations... and Series dictionary...; Book settings... is in File. Entries that need editing, or boxes selected, are greyed until then.",
+        # (`locales.features.drawn_lettering`)
+        ("For lettering drawn on the picture, as a sound effect or a sign, the region editor's Formatting also sets "
+         "how the original is erased (Erase: Flat colour, Redraw the picture or Leave as drawn, then Wider or "
+         "Narrower) and how the new lettering looks (Effects, with Adjust... for its rims, shadow, bend and marks, "
+         "and Another variation)."),
     )),
     ("When something goes wrong", (
         "The viewer's page reads black: TASlation waits for it to load and, after a while, says so in the right pane. Reload the book in the viewer; TASlation goes on with the page it shows then.",
@@ -65,7 +70,7 @@ TOPICS: tuple[tuple[str, tuple[str, ...]], ...] = (  # (heading, its paragraphs)
         "No page image is ever kept, nor the Japanese lines, and there is no way to save a page. A translation shows only over its page in the viewer.",
         "File > Translation bookshelf... lists the translations and deletes them. Series sheets, page marks, the viewers' and TASlation's settings, an error log with no text of a book and the time of the last look for a new version, with the newest version found, are kept too, in the folder named in Help > About TASlation.",
         "The translations, series sheets and notes are protected for your Windows user on this computer: copied to another computer, or opened by another Windows user, they cannot be read. Programs you run yourself can still read them.",
-        "To keep a spare, or to move a book's translations to another computer, make an encrypted copy of them in File > Translation bookshelf...; series sheets and notes stay on this computer. If the translations matter to you, keep such a copy: an administrator's reset of your Windows password, a new Windows profile or a reinstalled Windows leaves the saved files unreadable.",
+        "To keep a spare, or to move a book's translations to another computer, export them in File > Translation bookshelf...: Export translations... writes the chosen book's translations to a file, Export dictionary... the dictionary of its series, and Import... reads such a file back in. Notes stay on this computer. If the translations matter to you, keep such files: an administrator's reset of your Windows password, a new Windows profile or a reinstalled Windows leaves the saved files unreadable.",
     )),
 )
 EXPLAIN_WRAP = 600  # pixels: a "?" box's text is broken into lines this wide

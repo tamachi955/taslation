@@ -14,6 +14,7 @@ from taslation.cache import BookCache, CacheStore, CachedBubble, CachedPage
 from taslation.messages import Message
 from taslation.pipeline import Cancelled, Pipeline, ScannedRegion, ScannedUnit
 from taslation.translate import DictTranslator, TranslationError
+import old_export  # (the earlier encrypted export's writer, for the tests alone)
 
 FP = "a" * 80
 
@@ -129,10 +130,10 @@ def test_export_and_import_carry_the_mark(tmp_path):
     cache.add(_page(incomplete=True))
     cache.save()
     path = tmp_path / "export.bin"
-    backup.export_cache(store, "b", path, "a long enough passphrase")
+    old_export.export_cache(store, "b", path, "a long enough passphrase")
     for replace in (False, True):
         other = CacheStore(tmp_path / f"to-{replace}")
-        backup.import_cache(other, path, "a long enough passphrase", replace=replace)
+        old_export.import_cache(other, path, "a long enough passphrase", replace=replace)
         assert other.open("b", "m").pages[0].incomplete
 
 

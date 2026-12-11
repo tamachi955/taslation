@@ -2596,7 +2596,7 @@ def letter_text(image: Image.Image | None, region: TextRegion, text: str, font_p
                 fmt: TextFormat | None = None, *, hyphenate: bool = True, condense: bool = True,
                 direction: str = "", color: Colour | None = None, outline_color: Colour | None = None,
                 large: tuple[int, int, float] | None = None, floor: int = 0, hyphen_first: bool = False,
-                tries: Sequence[str] | None = None) -> Lettered:
+                tries: Sequence[str] | None = None, effects: Any = None) -> Lettered:
     """Draw *text* inside the bubble (on no *image*: only find out how it would be set): as layout_text sets it (at
     the limit hyphenated or condensed when *hyphenate*, *condense* allow it, the hyphens first with *hyphen_first*),
     or with *fmt* as the reader formatted it (layout_formatted; a text that does not fit at its
@@ -2624,11 +2624,19 @@ def letter_text(image: Image.Image | None, region: TextRegion, text: str, font_p
     no larger and no format (`frames_for`) another room (`fitted_frame`, *floor* the readable size): the line turned a
     quarter clockwise, as "down" sets it ("turn"), or the bubble's interior grown over its outline, the letters edged
     in the paper's colour (*background*) where they cross it ("overrun", `overrun_region`). The room taken is said
-    (`Lettered.frame`)."""
+    (`Lettered.frame`).
+
+    *effects* (`render.effects.Effects`; None, or settings with no effect at all: none) draws the lines - wherever
+    and however large the lettering sets them, in every direction and at a slant, which turns the effects with the
+    lettering's own frame - as one picture with those effects (`render.effects.draw_lines`): the paint, the strokes
+    in place of the automatic outline where they set any, the shadow, the warp, the filters. The layout, the size and
+    the checks are the lettering's as without them; the picture may reach past the region's box."""
     lead = len(text) - len(text.lstrip())
     text = text.strip()
     if not text:
         return Lettered(0)
+    if effects is not None and getattr(effects, "plain", True):
+        effects = None  # (no effect: the lettering drawn as it always is, pixel for pixel)
     analysis.count("fit.probe" if image is None else "fit.draw")  # (the analysis log: the tries made, drawn or not)
     if large is not None:
         large = (large[0] - lead, large[1] - lead, large[2])
@@ -2644,7 +2652,7 @@ def letter_text(image: Image.Image | None, region: TextRegion, text: str, font_p
                                    background, bold_variation, language, True if over else outline, None,
                                    hyphenate=h, condense=c, direction="down" if frame == "turn" else "", color=color,
                                    outline_color=tuple(background) if over else outline_color, floor=floor,
-                                   hyphen_first=first)
+                                   hyphen_first=first, effects=effects)
 
             def sized(frame: str, sets: Sequence[str]) -> tuple[int, bool, bool]:
                 done = lettered(None, frame, sets)
@@ -2666,7 +2674,7 @@ def letter_text(image: Image.Image | None, region: TextRegion, text: str, font_p
         return letter_slanted(image, turned, lambda im, upright: letter_text(
             im, upright, text, font_path, min_size, max_size, line_spacing, uppercase, background, bold_variation,
             language, outline, fmt, hyphenate=hyphenate, condense=condense, direction=inner, color=color,
-            outline_color=outline_color, large=large, floor=floor, hyphen_first=hyphen_first))
+            outline_color=outline_color, large=large, floor=floor, hyphen_first=hyphen_first, effects=effects))
     script = script_of(text, language)
     parts = None
     least = floor
@@ -2691,7 +2699,7 @@ def letter_text(image: Image.Image | None, region: TextRegion, text: str, font_p
     if parts is not None and large is not None:  # a part set larger, where it can be (else as without one)
         done = emphasis.letter_large(image, region, parts, emphasis.ratio_of(large), font_path, min_size, max_size,
                                      line_spacing, bold_variation, script, outline, fmt, direction, color,
-                                     outline_color, on_page, anchor, least)
+                                     outline_color, on_page, anchor, least, effects)
         if done is not None:
             return done
     if direction == "stacked":  # vertical writing, column by column
@@ -2701,14 +2709,14 @@ def letter_text(image: Image.Image | None, region: TextRegion, text: str, font_p
             image, region, text, font_path, min_size, (fmt.size if fmt is not None and fmt.size else max_size),
             (fmt.line_spacing if fmt is not None and fmt.line_spacing else line_spacing), color, bold_variation,
             outline, _text_centre(on_page, anchor), fmt.size if fmt is not None else 0,
-            fmt.valign if fmt is not None else "middle", busy_under, outline_color)
+            fmt.valign if fmt is not None else "middle", busy_under, outline_color, effects)
         return Lettered(size, (NO_FIT,) if overflow and fmt is not None else (), "stacked")
     if fmt is not None:
         fit = layout_formatted(region.mask, text, font_path, fmt, min_size, max_size, line_spacing, bold_variation,
                                script, on_page, anchor, language, hyphenate, condense, hyphen_first)
         if image is None:
             return Lettered(fit.size, (NO_FIT,) if fit.overflow else (), fit.won)
-        return _draw_fit(image, region, fit, script, color, outline, outline_color)
+        return _draw_fit(image, region, fit, script, color, outline, outline_color, effects)
     fit = layout_text(region.mask, text, font_path, min_size, max_size, line_spacing, bold_variation, script,
                       on_page, anchor, hyphenate, condense, language, hyphen_first)
     if image is None:
@@ -2724,18 +2732,34 @@ def letter_text(image: Image.Image | None, region: TextRegion, text: str, font_p
         outline = busy_under(image, box)
     contour = _contour(color, outline_color, size, outline)
     ground = np.asarray(image.crop((region.x0, region.y0, region.x1, region.y1)).convert("RGB"))
-    for shown, xc, top in lines:
-        font.draw(image, region.x0 + xc - font.width(shown) / 2.0, region.y0 + top, shown, color, contour)
+    draw_lines(image, font, [(shown, region.x0 + xc - font.width(shown) / 2.0, region.y0 + top)
+                             for shown, xc, top in lines], color, contour, effects, size, region.bbox)
     return Lettered(size, lettering_flags(ground, region.mask, fit, lines, script, color, bool(outline), on_page),
                     fit.won, broken=fit.split + fit.whole)
 
 
+def draw_lines(image: Image.Image, font: Any, placed: Sequence[tuple[str, float, float]], color: Colour,
+               contour: tuple[Colour, int] | None, effects: Any = None, size: int = 0, box: Box | None = None) -> None:
+    """*placed* (each line as displayed, its left, its top) drawn on *image* with *font* in *color*, with the outline
+    *contour*; with *effects* (`render.effects`, at the lettering's *size*, *box* the region's box), as one picture
+    with those effects instead."""
+    if effects is None:
+        for shown, left, top in placed:
+            font.draw(image, left, top, shown, color, contour)
+        return
+    from . import effects as fx
+
+    fx.draw_lines(image, [fx.Run(font, shown, left, top) for shown, left, top in placed], effects, size, color,
+                  contour, box)
+
+
 def _draw_fit(image: Image.Image, region: TextRegion, fit: Fit, script: str, color: Colour,
-              outline: bool | None, outline_color: Colour | None = None) -> Lettered:
+              outline: bool | None, outline_color: Colour | None = None, effects: Any = None) -> Lettered:
     """Draw the lines of a formatted *fit* (each anchored at its left end, centre or right end) in *color*, with an
     outline in *outline_color* (None: the opposite colour) as *outline* says; an overflowing text is drawn on a copy
     of the region and only what lies inside its mask goes on the page (`NO_FIT`). A word left whole past its line
-    (`Fit.whole`: the hyphens off) is drawn as it is and said (`TIGHT`)."""
+    (`Fit.whole`: the hyphens off) is drawn as it is and said (`TIGHT`). With *effects*, the lines are drawn as one
+    picture with them (`draw_lines`)."""
     font, size = fit.font, fit.size
     lines = []
     for ln, x, top in fit.lines:
@@ -2753,12 +2777,12 @@ def _draw_fit(image: Image.Image, region: TextRegion, fit: Fit, script: str, col
         outline = busy_under(image, box)
     contour = _contour(color, outline_color, size, outline)
     if not fit.overflow:
-        for shown, left, top, _w in lines:
-            font.draw(image, region.x0 + left, region.y0 + top, shown, color, contour)
+        draw_lines(image, font, [(shown, region.x0 + left, region.y0 + top) for shown, left, top, _w in lines], color,
+                   contour, effects, size, region.bbox)
         return Lettered(size, (TIGHT,) if fit.whole else (), fit.won)
     part = image.crop((region.x0, region.y0, region.x1, region.y1))  # the region alone, cut at its mask below
-    for shown, left, top, _w in lines:
-        font.draw(part, left, top, shown, color, contour)
+    draw_lines(part, font, [(shown, left, top) for shown, left, top, _w in lines], color, contour, effects, size,
+               (0, 0, part.width, part.height))
     mask = region.mask
     if mask.shape != (part.height, part.width):
         mask = cv2.resize(mask, (part.width, part.height), interpolation=cv2.INTER_NEAREST)

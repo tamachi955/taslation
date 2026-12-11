@@ -1,8 +1,8 @@
 """The window's strings for the library of saved translations ("Translation bookshelf...": the Size column and the total
-under the list, Delete of several rows at once, Rename... and the new name it asks for, the export of several books
-with their page information and series sheets) and for the review an import shows before it writes anything (the
-books a file holds, the counts, the reader's corrections, page information and sheet values kept or taken), and what
-an import says it did (the font names it left out as no family name among it).
+under the list, Delete of several rows at once, Rename... and the new name it asks for) and for the review an import
+of a file of the earlier encrypted export shows before it writes anything (the books a file holds, the counts, the
+reader's corrections, page information and sheet values kept or taken), and what such an import says it did (the font
+names it left out as no family name among it).
 
 the saved translations as the thing they are (ja 「保存した翻訳」; the dialog is the Translation bookshelf, ja
 「翻訳本棚」), the series sheet as its window (ja
@@ -188,80 +188,7 @@ TEXTS: dict[str, dict[str, str]] = {
         'ko': '{book}의 이름은 그대로입니다. 이유는 오른쪽 패널의 상태 표시줄에 나옵니다.',
         'th': '{book} ยังใช้ชื่อเดิม บรรทัดสถานะในแผงด้านขวาบอกเหตุผล',
     },
-    # ------------------------------------------------------------------ the export of several books
-    "Exported {books} books, {pages} page(s), to {file}.": {
-        "ja": "{books} 冊、{pages} ページを {file} に書き出しました。",
-        "es": "Se exportaron {books} libros, {pages} página(s), a {file}.",
-        "pt": "{books} livros, {pages} página(s), exportados para {file}.",
-        "fr": "{books} livres, {pages} page(s), exportés vers {file}.",
-        "de": "{books} Bücher, {pages} Seite(n), nach {file} exportiert.",
-        "it": "{books} libri, {pages} pagina/e, esportati in {file}.",
-        "nl": "{books} boeken, {pages} pagina('s), geëxporteerd naar {file}.",
-        "pl": "Wyeksportowano do {file} książki: {books}, strony: {pages}.",
-        "ru": "Экспортировано в {file}: книг — {books}, страниц — {pages}.",
-        "tr": "{books} kitap, {pages} sayfa {file} dosyasına dışa aktarıldı.",
-        "id": "{books} buku, {pages} halaman, diekspor ke {file}.",
-        "vi": "Đã xuất {books} cuốn sách, {pages} trang, ra {file}.",
-        "zh": "已将 {books} 本书、{pages} 页导出到 {file}。",
-        "zh-tw": "已將 {books} 本書、{pages} 頁匯出至 {file}。",
-        "ko": "책 {books}권, {pages}페이지를 {file}(으)로 내보냈습니다.",
-        "th": "ส่งออกหนังสือ {books} เล่ม {pages} หน้า ไปที่ {file} แล้ว",
-    },
-    "With them: the page information of {marks} book(s) and {sheets} series sheet(s).": {
-        "ja": "一緒に、{marks} 冊分のページ情報とシリーズ設定 {sheets} 件も入っています。",
-        "es": "Con ellos: la información de páginas de {marks} libro(s) y {sheets} ficha(s) de la serie.",
-        "pt": "Junto: as informações de página de {marks} livro(s) e {sheets} ficha(s) da série.",
-        "fr": "Avec eux : les informations de page de {marks} livre(s) et {sheets} fiche(s) de série.",
-        "de": "Dazu: die Seiteninformationen von {marks} Buch/Büchern und {sheets} Serienblatt/-blätter.",
-        "it": "Insieme: le informazioni di pagina di {marks} libro/i e {sheets} scheda/e della serie.",
-        "nl": "Erbij: de pagina-informatie van {marks} boek(en) en {sheets} serieblad(en).",
-        "pl": "Razem z nimi: informacje o stronach książek ({marks}) i karty serii ({sheets}).",
-        "ru": "Вместе с ними: сведения о страницах книг ({marks}) и карточки серий ({sheets}).",
-        "tr": "Yanlarında: {marks} kitabın sayfa bilgileri ve {sheets} seri kartı.",
-        "id": "Bersamanya: informasi halaman {marks} buku dan {sheets} lembar seri.",
-        "vi": "Kèm theo: thông tin trang của {marks} cuốn sách và {sheets} phiếu bộ truyện.",
-        "zh": "一同包含：{marks} 本书的页面信息和 {sheets} 份系列设定。",
-        "zh-tw": "一併包含：{marks} 本書的頁面資訊和 {sheets} 份系列設定。",
-        "ko": "함께 들어 있는 것: 책 {marks}권의 페이지 정보와 시리즈 시트 {sheets}개.",
-        "th": "พร้อมกับ: ข้อมูลหน้าของหนังสือ {marks} เล่ม และแผ่นข้อมูลซีรีส์ {sheets} แผ่น",
-    },
-    "{n} file(s) that cannot be opened on this computer were left out.": {
-        "ja": "このパソコンで開けないファイル {n} 個は入れていません。",
-        "es": "Se dejaron fuera {n} archivo(s) que no se pueden abrir en este equipo.",
-        "pt": "{n} arquivo(s) que não podem ser abertos neste computador ficaram de fora.",
-        "fr": "{n} fichier(s) impossibles à ouvrir sur cet ordinateur ont été laissés de côté.",
-        "de": "{n} Datei(en), die sich auf diesem Computer nicht öffnen lassen, wurden ausgelassen.",
-        "it": "{n} file che non si possono aprire su questo computer sono stati esclusi.",
-        "nl": "{n} bestand(en) die op deze computer niet te openen zijn, zijn weggelaten.",
-        "pl": "Pominięto pliki, których nie da się otworzyć na tym komputerze ({n}).",
-        "ru": "Пропущены файлы, которые нельзя открыть на этом компьютере ({n}).",
-        "tr": "Bu bilgisayarda açılamayan {n} dosya dışarıda bırakıldı.",
-        "id": "{n} berkas yang tidak dapat dibuka di komputer ini tidak disertakan.",
-        "vi": "Đã bỏ qua {n} tệp không mở được trên máy tính này.",
-        "zh": "已略去 {n} 个在本电脑上无法打开的文件。",
-        "zh-tw": "已略過 {n} 個在本電腦上無法開啟的檔案。",
-        "ko": "이 컴퓨터에서 열 수 없는 파일 {n}개는 넣지 않았습니다.",
-        "th": "ไม่ได้รวมไฟล์ {n} ไฟล์ที่เปิดบนคอมพิวเตอร์เครื่องนี้ไม่ได้",
-    },
-    "These books are larger than TASlation can export in one file; export fewer at a time.": {
-        "ja": "これらの本は、TASlation が1つのファイルに書き出せる量を超えています。一度に書き出す本を減らしてください。",
-        "es": "Estos libros superan lo que TASlation puede exportar en un solo archivo; exporta menos a la vez.",
-        "pt": "Estes livros são maiores do que o TASlation consegue exportar em um só arquivo; exporte menos de cada vez.",
-        "fr": "Ces livres dépassent ce que TASlation peut exporter dans un seul fichier ; exportez-en moins à la fois.",
-        "de": "Diese Bücher sind größer, als TASlation in eine Datei exportieren kann; exportieren Sie weniger auf einmal.",
-        "it": "Questi libri superano ciò che TASlation può esportare in un solo file; esportane meno alla volta.",
-        "nl": "Deze boeken zijn groter dan TASlation in één bestand kan exporteren; exporteer er minder tegelijk.",
-        "pl": "Te książki są większe, niż TASlation może wyeksportować do jednego pliku; eksportuj mniej naraz.",
-        "ru": "Эти книги больше, чем TASlation может экспортировать в один файл; экспортируйте меньше за раз.",
-        "tr": "Bu kitaplar TASlation'ın tek dosyaya dışa aktarabileceğinden büyük; bir seferde daha azını aktarın.",
-        "id": "Buku-buku ini lebih besar dari yang dapat diekspor TASlation dalam satu berkas; ekspor lebih sedikit sekaligus.",
-        "vi": "Các sách này lớn hơn mức TASlation có thể xuất trong một tệp; hãy xuất ít sách hơn mỗi lần.",
-        "zh": "这些书超出了 TASlation 一个文件可导出的大小；请每次少导出几本。",
-        "zh-tw": "這些書超出了 TASlation 一個檔案可匯出的大小；請每次少匯出幾本。",
-        "ko": "이 책들은 TASlation이 파일 하나로 내보낼 수 있는 크기보다 큽니다. 한 번에 더 적게 내보내세요.",
-        "th": "หนังสือเหล่านี้ใหญ่เกินกว่าที่ TASlation จะส่งออกเป็นไฟล์เดียวได้ ส่งออกทีละน้อยลง",
-    },
-    # ------------------------------------------------------------------ what an import did
+    # ------------------------------------------------------------------ what an import of the earlier export did
     "Imported {books} books, {pages} page(s), from {file}.": {
         "ja": "{file} から {books} 冊、{pages} ページを取り込みました。",
         "es": "Se importaron {books} libros, {pages} página(s), desde {file}.",
