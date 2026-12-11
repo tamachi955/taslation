@@ -769,7 +769,10 @@ class CachesDialog(tk.Toplevel):
 
     def _export_translations(self) -> None:
         """Export translations...: the chosen book's translations in its row's language to a mangamod file, once the
-        person has seen what it holds (and typed a translator's name, or none) and chosen where it goes."""
+        person has seen what it holds (and typed a translator's name, or none) and chosen where it goes; written in a
+        thread of its own while the window goes on (`pack_dialogs.ExportProgressDialog`: Cancel stops it before
+        anything is written, and then nothing is said)."""
+        from . import pack_dialogs
         from .pack_dialogs import exported_lines
 
         entry = self._selected()
@@ -782,11 +785,18 @@ class CachesDialog(tk.Toplevel):
         if not path:
             return
         book, language = self._book_of(entry)
-        try:
-            done = self._busy(lambda: packs.export_translations(self.stores, book, language, path, translators))
-        except (backup.BackupError, OSError) as e:
-            self._export_failed(e)
+        counts = pack_dialogs.export_counts_line(book, language, int(entry.get("pages", 0) or 0),
+                                                 int(entry.get("bubbles", 0) or 0))
+        dialog = pack_dialogs.ExportProgressDialog(
+            self, _("Export translations"), [counts],
+            lambda stop: packs.export_translations(self.stores, book, language, path, translators, stop=stop))
+        self.wait_window(dialog)
+        if dialog.error is not None:
+            self._export_failed(dialog.error)
             return
+        if dialog.stopped or dialog.result is None:
+            return  # (Cancel: nothing written, nothing to say)
+        done = dialog.result
         self._fill(select=entry["file"])
         self._say(" ".join(exported_lines(done, book, language, Path(path).name)))
         self.on_status(exported_lines(done, book, language, path)[0])

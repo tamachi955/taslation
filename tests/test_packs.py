@@ -119,6 +119,27 @@ def exported(tmp_path):
     return a, book, sheet
 
 
+@pytest.mark.parametrize("asks", [1, 2, 3])
+def test_an_export_told_to_stop_writes_nothing(tmp_path, asks):
+    """The window's Cancel (`ui.dialogs.pack_dialogs.ExportProgressDialog`): an export whose *stop* says so at its
+    first, second or third ask - before a page, before the writing - stops (`packs.Stopped`) and writes nothing, no
+    file and no file of its own beside it; told nothing, it writes the file."""
+    a = _state_a(tmp_path / "a")
+    out = tmp_path / "out" / "book.mangamod"
+    out.parent.mkdir()
+    asked = []
+
+    def stop() -> bool:
+        asked.append(1)
+        return len(asked) >= asks
+
+    with pytest.raises(packs.Stopped):
+        packs.export_translations(a, BOOK, "English", out, stop=stop)
+    assert len(asked) == asks and list(out.parent.iterdir()) == []
+    done = packs.export_translations(a, BOOK, "English", out, stop=lambda: False)
+    assert done.path == out and [p.name for p in out.parent.iterdir()] == ["book.mangamod"]
+
+
 # --- the round trip -----------------------------------------------------------------------------------------------
 
 def test_an_export_imported_into_an_empty_state_gives_the_same_stores(tmp_path, exported):

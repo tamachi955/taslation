@@ -670,7 +670,7 @@ What is imported is saved protected as well.
   the page fingerprints, the book's page information (speakers, kinds, formatting, rectangles you drew or skipped, skipped pages, reading orders, the reading direction) and what the colophon says of the book.
   Before it writes, it shows the book and the language with the numbers of pages and lines. A name typed in "Translator (optional):" goes into the file as well (left empty, none does).
   The notice the translation model's licence asks for (for PLaMo's translations, the sentence of the PLaMo Community License) goes into the file too, and is shown there.
-  "Export..." then asks where to save it.
+  "Export..." then asks where to save it. While the file is written, a small window with "Cancel" shows it and the rest of TASlation goes on; "Cancel" stops it, and no file is written.
 * "Export dictionary..." writes the dictionary of the chosen book's series (the series sheet's characters, terms, style guide and lettering in that language). When the series has no dictionary in that language yet, this is said.
 * Fonts go in by their family names only, never a font file or a path. The book's detection settings, the reading areas, the series' defaults, the short lines kept for reuse
   ("Reusing short lines") and notes do not go in.

@@ -10,6 +10,7 @@ from __future__ import annotations
 import gc
 import re
 import sys
+import time
 import tkinter as tk
 import tkinter.font as tkfont
 from datetime import datetime, timezone
@@ -291,6 +292,48 @@ def test_cancel_asks_for_nothing_more_and_writes_nothing(tmp_path, monkeypatch, 
     monkeypatch.setattr(caches.filedialog, "askopenfilename", lambda **_k: "")
     d._import()
     assert asked[-1] == "preview" and len(asked) == 4  # no file chosen: nothing read
+    d.destroy()
+
+
+def test_cancel_while_the_export_writes_leaves_no_file_and_says_nothing(tmp_path, monkeypatch, hidden_root):
+    """The export runs in a thread of its own under its dialog (`pack_dialogs.ExportProgressDialog`); its Cancel
+    stops it before anything is written: no file, none of its own beside it, nothing said."""
+    home = _shelf(tmp_path / "home")
+    out = tmp_path / "picked" / "book.mangamod"
+    out.parent.mkdir()
+    monkeypatch.setattr(CachesDialog, "_ask_translators", lambda _self, entry: [])
+    monkeypatch.setattr(caches.filedialog, "asksaveasfilename", lambda **_k: str(out))
+    real = packs.export_translations
+    asked: list[int] = []
+
+    def slow(*a, stop=None, **k):  # (the export held at its first ask until Cancel)
+        def held() -> bool:
+            asked.append(1)
+            while not stop():
+                time.sleep(0.01)
+            return True
+
+        return real(*a, stop=held, **k)
+
+    made: list = []
+
+    class Cancelling(pack_dialogs.ExportProgressDialog):
+        def __init__(self, *a, **k):
+            super().__init__(*a, **k)
+            made.append(self)
+            self.after(200, self.cancel)
+
+    monkeypatch.setattr(packs, "export_translations", slow)
+    monkeypatch.setattr(pack_dialogs, "ExportProgressDialog", Cancelling)
+    statuses: list[str] = []
+    d = _dialog(hidden_root, home, on_status=statuses.append)
+    d.tree.selection_set(d.tree.get_children()[0])
+    d._sync_buttons()
+    d._export_translations()
+    (dialog,) = made
+    dialog.worker.join(5)
+    assert dialog.stopped and asked and not dialog.worker.is_alive()
+    assert list(out.parent.iterdir()) == [] and d.backup_var.get() == "" and statuses == []
     d.destroy()
 
 

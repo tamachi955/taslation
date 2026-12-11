@@ -6,6 +6,8 @@ English and Japanese, and what it gives back). Invented names and lines only; th
 from __future__ import annotations
 
 import gc
+import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -324,6 +326,48 @@ def test_the_export_dialog_shows_what_the_file_holds_and_asks_for_a_translator_o
     d.withdraw()
     d.destroy()  # Cancel, Esc, the close button
     assert d.translators is None
+
+
+def test_the_export_runs_beside_the_window_and_cancel_stops_it(hidden_root):
+    """The export's own dialog: the work in a thread of its own while the window goes on, its title, what it writes,
+    a moving bar and Cancel; Cancel asks the work to stop and the dialog closes once it has; a work that ends gives
+    its result, one that fails its error; the dialog destroyed under it (the window closed) asks the stop too."""
+    started = threading.Event()
+
+    def held(stop):
+        started.set()
+        while not stop():
+            time.sleep(0.01)
+        raise packs.Stopped()
+
+    d = pd.ExportProgressDialog(hidden_root, "Export translations", [pd.export_counts_line(BOOK, "English", 2, 3)],
+                                held)
+    assert started.wait(5)
+    hidden_root.update()
+    assert d.winfo_exists() and d.worker.is_alive() and not d.worker.daemon  # (the window goes on meanwhile)
+    assert d.title() == "Export translations" and str(d.bar.cget("mode")) == "indeterminate"
+    assert " ".join(str(d.what.cget("text")).split()) == f"{BOOK} in English: 2 page(s), 3 line(s)."
+    assert str(d.cancel_btn.cget("text")) == "Cancel"
+    d.cancel()
+    hidden_root.wait_window(d)
+    d.worker.join(5)
+    assert d.stopped and d.result is None and d.error is None and not d.worker.is_alive()
+    d = pd.ExportProgressDialog(hidden_root, "Export translations", ["-"], lambda stop: 42)
+    hidden_root.wait_window(d)
+    assert d.result == 42 and not d.stopped and d.error is None
+
+    def failing(stop):
+        raise OSError("the disk is full")
+
+    d = pd.ExportProgressDialog(hidden_root, "Export translations", ["-"], failing)
+    hidden_root.wait_window(d)
+    assert isinstance(d.error, OSError) and d.result is None and not d.stopped
+    started.clear()
+    d = pd.ExportProgressDialog(hidden_root, "Export translations", ["-"], held)
+    assert started.wait(5)
+    d.destroy()
+    d.worker.join(5)
+    assert not d.worker.is_alive()
 
 
 def test_the_export_dialog_in_japanese(hidden_root):

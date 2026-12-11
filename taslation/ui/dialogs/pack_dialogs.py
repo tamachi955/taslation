@@ -13,6 +13,8 @@ docs/MANGAMOD.md), opened from its buttons (`caches.CachesDialog`):
   name changes: pages matched, added, left out; lines added, replaced, kept as the person's, already there; page
   information), and for a dictionary what joining it would do (`packs.plan_dictionary`), with a row for each value
   the two say otherwise (`conflicts.ConflictRows`, Keep yours at first). Nothing is written until Import;
+* `ExportProgressDialog`: the export at work in a thread of its own, the window going on meanwhile: what it writes, a
+  moving bar and Cancel, which stops it before anything is written;
 * `ImportsDialog`: the imports made into a book in one language (`packs.imports_of`: date, kind, translators, pages,
   lines), each of which Take back... takes back after one question (`packs.take_back`), saying what it did.
 
@@ -23,6 +25,8 @@ but what the file holds and what an import does here."""
 
 from __future__ import annotations
 
+import queue
+import threading
 import tkinter as tk
 import tkinter.font as tkfont
 from dataclasses import dataclass, field
@@ -42,6 +46,7 @@ from .caches import WARNING_CHARS, ask, in_lines
 from .conflicts import ConflictRows, conflict_texts
 
 REPLAN_MS = 300  # what an import would do is counted again so long after the book's name last changed
+POLL_MS = 100  # how often the export's dialog looks whether the export has ended
 FONTS_LEFT_OUT = ("{n} font name(s) in the file were left out: only a font's family name is taken, never a file or a "
                   "path. The automatic font is used there.")  # (the earlier export's import says it too)
 LAYERS_LEFT_OUT = ("{n} part(s) of the file's erasing or lettering could not be read and were left out; TASlation "
@@ -276,6 +281,13 @@ def unknown_language_text(info: packs.Summary) -> str:
 
 
 # ------------------------------------------------------------------ the dialogs
+def export_counts_line(book: str, language: str, pages: int, lines: int) -> str:
+    """The book, the language and the counts an export of translations writes (`ExportTranslationsDialog`, and
+    `ExportProgressDialog` while it writes them)."""
+    return _("{book} in {language}: {pages} page(s), {lines} line(s).").format(book=book, language=language,
+                                                                             pages=pages, lines=lines)
+
+
 def _text_width() -> int:
     """The width the dialogs' sentences are broken at: as many words at any DPI (`caches.WARNING_CHARS`)."""
     return WARNING_CHARS * max(1, tkfont.nametofont("TkDefaultFont").measure("0"))
@@ -306,8 +318,7 @@ class ExportTranslationsDialog(tk.Toplevel):
         frm = ttk.Frame(self, padding=12)
         frm.pack(fill="both", expand=True)
         self.what = ttk.Label(frm, justify="left", text=in_lines("\n".join((
-            _("{book} in {language}: {pages} page(s), {lines} line(s).").format(book=book, language=language,
-                                                                               pages=pages, lines=lines),
+            export_counts_line(book, language, pages, lines),
             _("The file holds the translations, where each goes on its page and your settings for them; no page image and no Japanese text."))),
             width))
         self.what.pack(anchor="w")
@@ -338,6 +349,84 @@ class ExportTranslationsDialog(tk.Toplevel):
         """Export...: the name typed (spaces tidied), or none, and the dialog closed."""
         name = " ".join(self.translator_var.get().split())
         self.translators = [name] if name else []
+        self.destroy()
+
+
+class ExportProgressDialog(tk.Toplevel):
+    """An export at work (*work*, given the stop it is to ask: `packs.export_translations`' *stop*) in a thread of
+    its own, so that the window goes on meanwhile - a volume with drawn lettering takes some seconds -, as a model's
+    install runs (`translator_model.InstallDialog`): the export's title (*title*), what it writes (*lines*), a moving
+    bar and Cancel. Cancel, Esc and closing it ask the export to stop; it stops before anything is written
+    (`packs.Stopped`; the file is written whole or not at all), and the dialog closes once the work has ended.
+    ``result`` holds what the work returned, ``error`` what it raised, ``stopped`` whether it stopped as asked. The
+    thread is not a daemon, and the dialog's end (the window closed under it) asks the stop too: the program ends
+    once the export has stopped, never with a file half written."""
+
+    def __init__(self, master: tk.Misc, title: str, lines: Sequence[str], work: Callable[[Callable[[], bool]], Any]):
+        super().__init__(master)
+        self.title(title)
+        self.transient(master)
+        self.resizable(False, False)
+        self.result: Any = None
+        self.error: BaseException | None = None
+        self.stopped = False
+        self._stop = threading.Event()
+        self._ended: queue.Queue = queue.Queue()
+        width = _text_width()
+        frm = ttk.Frame(self, padding=12)
+        frm.pack(fill="both", expand=True)
+        self.what = ttk.Label(frm, justify="left", text=in_lines("\n".join(lines), width))
+        self.what.pack(anchor="w")
+        self.bar = ttk.Progressbar(frm, mode="indeterminate", length=360)
+        self.bar.pack(fill="x", pady=(10, 0))
+        self.cancel_btn = ttk.Button(frm, text=_("Cancel"), command=self.cancel)
+        self.cancel_btn.pack(anchor="e", pady=(12, 0))
+        self.bind("<Escape>", lambda _e: self.cancel())
+        self.bind("<Destroy>", self._gone, add="+")
+        self.protocol("WM_DELETE_WINDOW", self.cancel)
+        self.cancel_btn.focus_set()
+        self.worker = threading.Thread(target=self._work, args=(work,), name="taslation-export")
+        _modal(self, master)
+        self.bar.start(15)
+        self.worker.start()
+        self.after(POLL_MS, self._poll)
+
+    def _work(self, work: Callable[[Callable[[], bool]], Any]) -> None:
+        """(the export's thread) The work, and how it ended for the window's thread to read."""
+        try:
+            ended: tuple[str, Any] = ("done", work(self._stop.is_set))
+        except packs.Stopped:
+            ended = ("stopped", None)
+        except BaseException as e:  # noqa: BLE001 - said by the bookshelf (`CachesDialog._export_failed`)
+            ended = ("failed", e)
+        self._ended.put(ended)
+
+    def cancel(self) -> None:
+        """Cancel (Esc, closing it): the export asked to stop; the dialog closes once it has."""
+        self._stop.set()
+        try:
+            self.cancel_btn.configure(state="disabled")
+        except tk.TclError:
+            pass
+
+    def _gone(self, event: Any) -> None:
+        if event.widget is self:  # (the dialog itself destroyed, the window closed under it: the export stops)
+            self._stop.set()
+
+    def _poll(self) -> None:
+        try:
+            how, value = self._ended.get_nowait()
+        except queue.Empty:
+            if self.winfo_exists():
+                self.after(POLL_MS, self._poll)
+            return
+        if how == "done":
+            self.result = value
+        elif how == "failed":
+            self.error = value
+        else:
+            self.stopped = True
+        self.bar.stop()
         self.destroy()
 
 
@@ -635,7 +724,8 @@ class ImportsDialog(tk.Toplevel):
 
 
 __all__ = [
-    "ExportTranslationsDialog", "ImportsDialog", "PackChoice", "PackImportDialog", "counts_line",
+    "ExportProgressDialog", "ExportTranslationsDialog", "ImportsDialog", "PackChoice", "PackImportDialog",
+    "counts_line", "export_counts_line",
     "dictionary_lines", "dictionary_plan_line", "exported_dictionary_lines", "exported_lines", "import_row",
     "imported_lines", "missing_fonts_line", "pack_error_text", "plan_lines", "summary_lines", "taken_back_lines",
     "the_book", "the_language", "the_series", "unknown_language_text",

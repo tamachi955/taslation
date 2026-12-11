@@ -52,7 +52,7 @@ import logging
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from . import backup, mangamod
 from .annotations import (
@@ -138,6 +138,15 @@ class Exported:
     layers_left_out: int = 0
     approximated: int = 0
     lettering_fonts_missing: int = 0
+
+
+class Stopped(Exception):
+    """An export stopped as its *stop* asked (`export_translations`), before its file was written: nothing written."""
+
+
+def _stop_here(stop: Callable[[], bool] | None) -> None:
+    if stop is not None and stop():
+        raise Stopped()
 
 
 def _today() -> str:
@@ -254,11 +263,12 @@ def _sheet_of(stores: Any, book: str, language: str) -> tuple[str, Glossary | No
     return series, sheet
 
 
-def _lettering_layers(pages: Sequence[Page], done: Exported) -> None:
+def _lettering_layers(pages: Sequence[Page], done: Exported, stop: Callable[[], bool] | None = None) -> None:
     """The lettering layer of each line whose lettering the person formatted as drawn, made from the calls kept with
     it (`layers.DRAWN`, `render.layerdraw.lettering_layer`) where they were drawn for the line's text and formatting
     as they are now, put into the line as the file is to hold it (the cache itself is not changed). A line whose
-    calls name a font no longer on this computer is counted (*done*.lettering_fonts_missing) and goes without one."""
+    calls name a font no longer on this computer is counted (*done*.lettering_fonts_missing) and goes without one.
+    *stop*: asked before each layer (`Stopped`)."""
     from .render import layerdraw
 
     for page in pages:
@@ -267,6 +277,7 @@ def _lettering_layers(pages: Sequence[Page], done: Exported) -> None:
             drawn = (line.layers or {}).get(line_layers.DRAWN) if line is not None else None
             if not drawn:
                 continue
+            _stop_here(stop)
             style = region.note.style if region.note is not None else None
             if drawn["for"] != line_layers.made_for(line.text, style):
                 continue
@@ -287,13 +298,15 @@ def _lettering_layers(pages: Sequence[Page], done: Exported) -> None:
 
 
 def export_translations(stores: Any, book: str, language: str, path: Path | str,
-                        translators: Iterable[str] = ()) -> Exported:
+                        translators: Iterable[str] = (), stop: Callable[[], bool] | None = None) -> Exported:
     """Write the translations of *book* in *language* to *path* as a mangamod file (*stores*: `rename.Stores`, or a
     `CacheStore` alone: then the lines alone): every cached page with its lines and the person's facts about its
     regions and pages, the series sheet's lettering fonts in the manifest, *translators* (names the person typed; none
     by default) and the translation model with the sentence its licence asks to go with its output. BackupError when
     the book has no cache in *language* or it cannot be read; TooLarge for a book larger than the format holds;
-    OSError when the file cannot be written."""
+    OSError when the file cannot be written. *stop* (the window's Cancel) is asked before each lettering layer, each
+    page and the writing: `Stopped` once it says so, nothing written. The file is made in memory and written whole or
+    not at all (`atomic.write_atomic`)."""
     cache_store, marks_store, _sheets = _parts(stores)
     source = backup.cache_file(cache_store, book, language)
     try:
@@ -309,10 +322,11 @@ def export_translations(stores: Any, book: str, language: str, path: Path | str,
             done.marks_left_out = True
     fonts_left_out = [0]
     pages = book_pages(cache, marks, fonts_left_out)
-    _lettering_layers(pages, done)
+    _lettering_layers(pages, done, stop)
     fonts = Fonts(growing=True)
     entries = []
     for ordinal, page in enumerate(pages, 1):
+        _stop_here(stop)
         entry, regions_left_out = mangamod.page_out(page, ordinal, fonts)
         entries.append(entry)
         done.left_out += regions_left_out
@@ -353,6 +367,7 @@ def export_translations(stores: Any, book: str, language: str, path: Path | str,
             if item and item.get("approx") and item.get("for") == line_layers.made_for(line.text, style):
                 done.approximated += 1
     done.fonts = [f.family for f in required]
+    _stop_here(stop)
     done.path = _write(path, data)
     return done
 
@@ -1102,7 +1117,8 @@ def apply_dictionary(stores: Any, pack: Pack, series: str | None = None, languag
 
 
 __all__ = [
-    "ASPECT_TOLERANCE", "DictionaryResult", "Exportable", "Exported", "ImportRecord", "MATCH_WITHIN", "Summary",
+    "ASPECT_TOLERANCE", "DictionaryResult", "Exportable", "Exported", "ImportRecord", "MATCH_WITHIN", "Stopped",
+    "Summary",
     "TakenBack", "TranslationPlan", "apply_dictionary", "apply_translations", "book_pages", "export_dictionary",
     "export_translations", "exportable", "imports_of", "intact", "missing_fonts", "open_pack", "plan_dictionary",
     "plan_translations", "summary", "take_back",
