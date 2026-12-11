@@ -3264,8 +3264,8 @@ class Pipeline:
                     if asks and n + 1 < len(plans) and plans[n + 1][0].index not in reused:
                         beside = self._read_beside(rgb, plans, n, fill, cancel)
                     if asks:
-                        err = self._translate_read(unit, unit_regions, page, report, fill, cancel, on_slow, reuse,
-                                                   rgb)
+                        with _read_on(rgb):  # (the frame its lines' masks are made on: `_mask_record`)
+                            err = self._translate_read(unit, unit_regions, page, report, fill, cancel, on_slow, reuse)
                         timer.lap("translate")
                         if err:
                             result.error = err
@@ -3320,13 +3320,15 @@ class Pipeline:
                             # the rest, `_keep_answered`; nothing with Stop, nor from a frame never kept: `Provisional`)
                             if (keeps_answered(cancel) and use_cache and self.cache is not None
                                     and self._cacheable(unit_regions)):
-                                self._store_regions(unit, unit_regions, rgb)
+                                with _read_on(rgb):
+                                    self._store_regions(unit, unit_regions)
                             raise
                         timer.lap("translate")
                         if err:
                             result.error = err
                         if use_cache and self.cache is not None and self._cacheable(unit_regions):
-                            self._store_regions(unit, unit_regions, rgb)
+                            with _read_on(rgb):
+                                self._store_regions(unit, unit_regions)
                 all_regions.extend(unit_regions)
         finally:
             for stream in streams:  # (the unit stopped or failed before its request: nothing it sent lasts)
@@ -4401,7 +4403,7 @@ class Pipeline:
 
     def _translate_read(self, unit: fp.PageUnit, regions: list[TextRegion], page: CachedPage | None,
                         report: ProgressFn, fill: PageFill | None, cancel: threading.Event | None,
-                        on_slow: SlowFn | None, reuse: bool, rgb: np.ndarray | None = None) -> str:
+                        on_slow: SlowFn | None, reuse: bool) -> str:
         """(a page unit the backlog read, `PageWork.reuse`) What is still to translate of its *regions* asked for and
         stored as a page read on show stores it: added to the cached *page* (`_add_completed`), or the unit stored
         (`_store_regions`); the lines answered by then kept when the reader turns away. "" or what went wrong."""
@@ -4411,9 +4413,9 @@ class Pipeline:
             if self.cache is None:
                 return
             if page is not None:
-                self._add_completed(unit, page, todo, rgb)
+                self._add_completed(unit, page, todo)
             elif self._cacheable(regions):
-                self._store_regions(unit, regions, rgb)
+                self._store_regions(unit, regions)
 
         try:
             err = self._translate_regions(regions, report, fill, cancel, on_slow, unit.box, reuse=reuse)
@@ -4458,12 +4460,12 @@ class Pipeline:
         parts["ocr"] = signature(type(ocr).__name__ if ocr is not None else None, getattr(ocr, "name", None))
         return parts
 
-    def _add_completed(self, unit: fp.PageUnit, page: CachedPage, todo: list[TextRegion],
-                       rgb: np.ndarray | None = None) -> None:
+    def _add_completed(self, unit: fp.PageUnit, page: CachedPage, todo: list[TextRegion]) -> None:
         """`_complete_page`'s translations of *todo* added to the cached *page*, its mark set while one lacks a
         translation; nothing when nothing changes. The page job on show is told (`PageWork`): the unit among those it
-        stored, and the entry as it was, which a sharper picture of the page puts back. With the frame *rgb* each new
-        line gets its lettering mask and lock (`_mask_record`)."""
+        stored, and the entry as it was, which a sharper picture of the page puts back. Read on a frame (`_read_on`),
+        each new line gets its lettering mask and lock (`_mask_record`)."""
+        rgb = getattr(_READ_FRAME, "rgb", None)
         new = [r for r in todo if r.status == "translated"]
         lacking = any(r.status in ("untranslated", "ocr-unavailable") for r in todo)
         if self.cache is None or (not new and lacking == page.incomplete):
@@ -6861,11 +6863,12 @@ class Pipeline:
         """
         return self.ocr is not None and any(r.status == "translated" for r in regions)
 
-    def _store_regions(self, unit: fp.PageUnit, regions: list[TextRegion], rgb: np.ndarray | None = None) -> None:
-        """*regions*' translations stored as the cached page of *unit*; with the frame *rgb* each line gets its
+    def _store_regions(self, unit: fp.PageUnit, regions: list[TextRegion]) -> None:
+        """*regions*' translations stored as the cached page of *unit*; read on a frame (`_read_on`), each line gets its
         lettering mask and lock (`_mask_record`)."""
         if self.cache is None:
             return
+        rgb = getattr(_READ_FRAME, "rgb", None)
         bubbles: list[CachedBubble] = []
         grey_once: list[np.ndarray | None] = [None]
         for r in regions:
@@ -8902,6 +8905,20 @@ def _own_erase_key(region: TextRegion) -> tuple[Any, ...]:
 
 
 IMPORT_ORIGIN = "import:"  # what a line a translation file brought has as its origin (`packs.ORIGIN`)
+_READ_FRAME = threading.local()  # rgb: the frame this thread's page was read on (`_read_on`)
+
+
+@contextmanager
+def _read_on(rgb: np.ndarray | None) -> Iterator[None]:
+    """Within: the lines this thread stores were read on the frame *rgb* (`Pipeline._store_regions`,
+    `_add_completed`: their lettering masks, `_mask_record`). Passed beside the calls, not through them, so that
+    the stores' call shape stays as it was."""
+    saved = getattr(_READ_FRAME, "rgb", None)
+    _READ_FRAME.rgb = rgb
+    try:
+        yield
+    finally:
+        _READ_FRAME.rgb = saved
 
 
 def _placeable(cb: CachedBubble) -> bool:
