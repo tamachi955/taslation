@@ -2,9 +2,10 @@
 
 A mangamod file holds the translations of one book's pages in one language, or one series' dictionary, as plain
 JSON in a ZIP archive. It is not encrypted. It holds no page image, no font file and no text of the book in its
-original language. For each line it may hold the outline of the place the original lettering took on the page (shapes,
-no pixels: `erase.mask`), used to put the line in the right place. TASlation writes it with `taslation cache export` and reads it with `taslation cache import`; the
-code is `taslation/mangamod.py` (the format) and `taslation/packs.py` (TASlation's stores).
+original language. For each line it may hold the outlines of the original lettering on the page and of the area erased
+round it (shapes, no pixels: `erase.mask`, `erase.hole`), used to put the line in the right place and to erase there.
+TASlation writes it with `taslation cache export` and reads it with `taslation cache import`; the code is
+`taslation/mangamod.py` (the format) and `taslation/packs.py` (TASlation's stores).
 
 ## The container
 
@@ -125,7 +126,7 @@ to 20000. TASlation keeps its own positions as fractions of the same box with fo
 | `speaker`, `subject`, `context` | who speaks; the subject a line leaves out (`i`, `we`, `you`, `he`, `she`, `they`); a remark on the region |
 | `placed` | true: a region a person drew by hand |
 | `container.shape` | the outline of the space the text goes in, a list of points |
-| `erase` | `method` (`fill`, `inpaint`, `none`, ...), `color` (`fill`'s colour; none: the colour right round the lettering), `grow` (a length: the hole taken this much wider every way, below 0 narrower; `fill` and `inpaint`), `mask.shapes` and `mask.lock` (below); `none`: the original lettering stays as drawn; no `method`: the reading program erases as it judges |
+| `erase` | `method` (`fill`, `inpaint`, `none`, ...), `color` (`fill`'s colour; none: the colour right round the lettering), `grow` (a length: the hole taken this much wider every way, below 0 narrower; `fill` and `inpaint`), `mask.shapes`, `mask.lock` and `hole.shapes` (below); `none`: the original lettering stays as drawn; no `method`: the reading program erases as it judges |
 | `layers` | the region's SVG layers (below): each `role` (`erase`, `lettering`), `box` (where its viewBox goes) and `src` (its entry) |
 | `style` | `font` (a role of the manifest's `fonts`), `weight`, `italic`, `size` (a length: the font size), `tracking` (a length added between two letters), `line_height` (times the size), `color`, `strokes` (each `color`, `width`), `effects` (lettering effects: below) |
 | `placement` | `box` (where the text goes: required, else the bounds of the outline or of the mask), `writing_mode` (`horizontal-tb`, `vertical-rl`, `vertical-lr`, `sideways-rl`, `sideways-lr`), `orientation` (`upright`, `sideways`), `align` and `valign` (`start`, `center`, `end`, `justify`), `rotate` (degrees clockwise) |
@@ -165,20 +166,25 @@ Colours are `black`, `white` or `#rrggbb`; none (`""`) is the lettering's own.
 
 ```json
 "erase": {"mask": {"shapes": [[[1210, 1130], [1388, 1127], [1392, 1460], [1205, 1466]]],
-                   "lock": {"shift": [2, -1], "scale": 1.0, "sure": true, "height": 1170}}},
+                   "lock": {"shift": [2, -1], "scale": 1.0, "sure": true, "height": 1170}},
+          "hole": {"shapes": [[[1190, 1110], [1408, 1107], [1412, 1480], [1185, 1486]]]}},
 "layers": [{"role": "erase", "box": [1150, 1080, 1450, 1520], "src": "layers/0001/r1-erase.svg"},
            {"role": "lettering", "box": [1000, 1000, 3000, 2000], "src": "layers/0001/r1-lettering.svg"}]
 ```
 
-- `erase.mask.shapes`: the original lettering's hole, tight (the strokes with their soft edges, not the bubble), as
-  outer outlines in positions, filled together. A reader places it on its own page and erases inside it. At most
-  1,000 outlines; a mask of more than 20,000 points in all only bounds its region.
+- `erase.mask.shapes`: the original lettering, tight (the ink of its strokes, not the bubble), as outer outlines in
+  positions, filled together. A reader places it on its own page; where the file has no `erase.hole`, it erases inside
+  it, taken a little wider into the ground. At most 1,000 outlines; a mask of more than 20,000 points in all only
+  bounds its region.
 - `erase.mask.lock`: where the writer's page itself puts the mask, which a reader needs to place it more exactly than
   the page box does: `shift` (two lengths, x and y: where the mask's best match on the writer's own page lies from
   where the box puts it), `scale` (that match's size, 0.9-1.1), `sure` (whether the match was clear: a row of like
   strokes or lettering a dense drawing swamps is not) and `height` (the height in pixels of the writer's page). A
   reader that registers the mask on its own page subtracts the writer's shift and uses its own match only where both
   are sure; anywhere else the page box places it. A lock of another shape is ignored.
+- `erase.hole.shapes`: the area the writer erased (the lettering with its soft edges, and a white ring round lettering
+  drawn on the picture), outlines as the mask's and under the same caps; one past them is left out. A reader erases
+  inside it, moved as the mask was placed.
 - `layers`: at most one layer of each role. `erase`: a picture drawn only inside the erase hole, over the page
   (a reader that does not trust where it lies erases on its own); `lettering`: the added lettering as outlines, sharp
   at any size, on transparency. A layer's viewBox is stretched onto its `box`; its lengths are best kept in 1/10000 of
@@ -191,7 +197,7 @@ Colours are `black`, `white` or `#rrggbb`; none (`""`) is the lettering's own.
   scripts, text (lettering comes as outlines), fonts, filters, animation, links, foreign content, events, a DOCTYPE or
   entity, an external or non-PNG image. Editor metadata (Inkscape's, Illustrator's) is dropped unread.
 
-TASlation writes a region's mask and lock for each line it read on a page with this version (made when the page's
+TASlation writes a region's mask, lock and hole for each line it read on a page with this version (made when the page's
 lines are stored); an `erase` layer where its own erase drew the hole again from a screentone (one period as a 16 x
 16 grey picture repeated on the tone's lattice; where the person's inpainting drew it again, with the lines it drew
 inside the hole as outlines over the tone, nothing outside the hole); and a `lettering` layer where the person

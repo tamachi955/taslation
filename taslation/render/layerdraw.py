@@ -1,13 +1,15 @@
-"""A line's layers made and drawn (`taslation.layers`): on the writer's page, the tight lettering mask and its lock; the
-pattern layer of a screentone the program redrew and the lettering layer of a region whose lettering the person
-styled; on the reader's page, the mask placed (registered where that is sure) and the layers drawn.
+"""A line's layers made and drawn (`taslation.layers`): on the writer's page, the tight lettering mask and its lock and
+the hole the erase takes; the pattern layer of a screentone the program redrew and the lettering layer of a region
+whose lettering the person styled; on the reader's page, the mask placed (registered where that is sure), the hole
+placed with it and the layers drawn.
 
 The writer's side: what needs the page runs on the page it was read on, so that a translation file made later from
-the stores holds it (`packs.export_translations` has no page): the mask and its lock when a page's lines are stored
-(`Pipeline._store_regions`), a tone's tile when the program's own erase redrew one (`Pipeline._keep_layers`). The
-lettering needs nothing of the page: the calls that drew it are kept with the line (`render.recorder`,
-`layers.DRAWN`), and the export makes its layer from them (`lettering_layer`), so that lettering a page costs nothing
-more. The reader's side runs only for lines that came with layers from a file; a page with none never comes here.
+the stores holds it (`packs.export_translations` has no page): the mask, its lock and the hole when a page's lines
+are stored (`Pipeline._store_regions`), a tone's tile when the program's own erase redrew one
+(`Pipeline._keep_layers`). The lettering needs nothing of the page: the calls that drew it are kept with the line
+(`render.recorder`, `layers.DRAWN`), and the export makes its layer from them (`lettering_layer`), so that lettering a
+page costs nothing more. The reader's side runs only for lines that came with layers from a file; a page with none
+never comes here.
 
 Units are the file's (`layers.UNIT`): positions in 1/10000 of the page's content box, lengths in 1/10000 of its
 height; a layer's viewBox has lengths in 1/10000 of the page's height too, so that it keeps its proportions on a page of
@@ -39,9 +41,14 @@ LINES_TOL = 0.0002  # of the page's height (0.23 px at 1170): how far the outlin
 # tone may lie from their coverage (round 2's `TOL_FINE`)
 LINE_KEEP = 0.35  # a line's coverage (its darkness against the tile over the 90th percentile's) kept from this on
 LINES_LEAST = (5, 15)  # px of the lines' skeleton within the hole, and of coverage kept, at the least (round 3's)
-HOLE_LEVEL = 0.1  # the reader's hole: where the placed mask's coverage is above this
-HOLE_GROW = 3  # px at 1170: the reader's hole grown this much into the ground ...
+INK_LEVEL = 110  # grey levels: the original lettering's ink within the erase hole is darker than this (lighter than 255
+# less it in a dark region): the mask the lock is made and checked against (the sample set's 1,519 lines: sure 95.5 %,
+# trusted 92-95 % and no wrong lock at x0.85-1.5 moved 0.3-1 %, against 4.5 % sure for the hole itself)
+HOLE_LEVEL = 0.1  # the reader's hole: where the placed hole's (or mask's) coverage is above this
+HOLE_GROW = 3  # px at 1170: a hole the reader makes from the mask (a file without the hole) grown this much into the
+# ground ...
 LINE_STOP = 1  # px: ... stopping this far before a line that leaves the hole
+INK_EDGE = 2  # px at 1170: ... after taking this much round the mask whatever lies there (the lettering's soft edge)
 LINE_DEPTH = 60  # grey levels darker than the ground's median: a line's pixel (on a light ground; lighter on a dark)
 FLAT_SPREAD = 6  # grey levels: the spread (between the 10th and 90th percentile) of a flat ground's ring
 FLAT_BAND = 6  # px at 1170: the ring a flat ground is judged on
@@ -59,29 +66,12 @@ def grey(rgb: np.ndarray) -> np.ndarray:
     return tone.luma(rgb)
 
 
-def mask_record(rgb: np.ndarray, region: TextRegion, box: Sequence[int], dark: bool = False,
-                dark_threshold: int = 140, page_grey: np.ndarray | None = None) -> dict[str, Any] | None:
-    """The mask and lock of *region* on the frame *rgb* whose page's content box is *box* (x0, y0, x1, y1 in the
-    frame): the hole the program's erase takes (`own_erase.lettering_hole`) as its outer outlines, simplified within
-    `MASK_TOL` of the page's height, in the file's units, and the writer's registration of it on its own page
-    (`register.self_register`: its bias as lengths of the page's height, its scale, whether it was sure, the page's
-    height). None where the hole is empty or lies off the page. *page_grey*: the page's grey (`grey` of the content
-    box), where the caller has it."""
-    bx0, by0, bx1, by1 = (int(v) for v in box)
+def _outlines(binary: np.ndarray, x0: int, y0: int, box: Sequence[int]) -> list[list[list[int]]]:
+    """The outer outlines of *binary* (bool, a crop of the frame at *x0*, *y0*), simplified within `MASK_TOL` of the
+    page's height, in the file's units of the page whose content box is *box*."""
+    bx0, by0, bx1, by1 = box
     pw, ph = bx1 - bx0, by1 - by0
-    if pw <= 0 or ph <= 0:
-        return None
-    hole = own_erase.lettering_hole(rgb, region, dark, dark_threshold)
-    hole[:by0] = False
-    hole[by1:] = False
-    hole[:, :bx0] = False
-    hole[:, bx1:] = False
-    found = _bounds(hole)
-    if found is None:
-        return None
-    x0, y0, x1, y1 = found
-    crop = hole[y0:y1, x0:x1].astype(np.uint8)
-    contours, _h = cv2.findContours(crop, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    contours, _h = cv2.findContours(binary.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
     eps = max(0.25, MASK_TOL * ph)
     shapes = []
     for c in contours:
@@ -95,13 +85,56 @@ def mask_record(rgb: np.ndarray, region: TextRegion, box: Sequence[int], dark: b
         out = poly + 0.5 + 0.5 * np.sign(poly - centre)
         shapes.append([[int(round((x + x0 - bx0) / pw * UNIT)), int(round((y + y0 - by0) / ph * UNIT))]
                        for x, y in out])
-    if not shapes:
+    return shapes
+
+
+def _within_caps(shapes: Sequence[Sequence[Any]]) -> bool:
+    return (bool(shapes) and len(shapes) <= line_layers.MAX_SHAPES
+            and sum(len(s) for s in shapes) <= line_layers.MAX_MASK_POINTS)
+
+
+def mask_record(rgb: np.ndarray, region: TextRegion, box: Sequence[int], dark: bool = False,
+                dark_threshold: int = 140, page_grey: np.ndarray | None = None) -> dict[str, Any] | None:
+    """The mask, lock and hole of *region* on the frame *rgb* whose page's content box is *box* (x0, y0, x1, y1 in
+    the frame), each as outer outlines simplified within `MASK_TOL` of the page's height, in the file's units: the
+    mask, the original lettering's ink within the hole the program's erase takes (darker than `INK_LEVEL`, lighter
+    than its negative in a *dark* region; the hole itself where it has none, or more than the caps); the writer's
+    registration of the mask on its own page (`register.self_register`: its bias as lengths of the page's height, its
+    scale, whether it was sure, the page's height); and the hole (`own_erase.lettering_hole`: the area the writer's
+    erase takes, a white ring round lettering on art with it), which the reader erases where the mask places it;
+    left out past the caps. None where the hole is empty or lies off the page. *page_grey*: the page's grey (`grey`
+    of the content box), where the caller has it."""
+    bx0, by0, bx1, by1 = (int(v) for v in box)
+    pw, ph = bx1 - bx0, by1 - by0
+    if pw <= 0 or ph <= 0:
         return None
-    total = sum(len(s) for s in shapes)
-    if len(shapes) > line_layers.MAX_SHAPES or total > line_layers.MAX_MASK_POINTS:
+    hole = own_erase.lettering_hole(rgb, region, dark, dark_threshold)
+    hole[:by0] = False
+    hole[by1:] = False
+    hole[:, :bx0] = False
+    hole[:, bx1:] = False
+    found = _bounds(hole)
+    if found is None:
+        return None
+    content = (bx0, by0, bx1, by1)
+    x0, y0, x1, y1 = found
+    crop = hole[y0:y1, x0:x1]
+    holes = _outlines(crop, x0, y0, content)
+    page_l = page_grey if page_grey is not None else grey(rgb[by0:by1, bx0:bx1])
+    g = page_l[y0 - by0:y1 - by0, x0 - bx0:x1 - bx0]
+    ink = crop & ((g > 255 - INK_LEVEL) if dark else (g < INK_LEVEL))
+    inked = _bounds(ink)
+    inks = _outlines(ink, x0, y0, content) if inked is not None else []
+    if inked is not None and _within_caps(inks):
+        shapes = inks
+        x0, y0, x1, y1 = inked[0] + x0, inked[1] + y0, inked[2] + x0, inked[3] + y0
+    elif _within_caps(holes):
+        shapes = holes
+    else:
         return None
     record: dict[str, Any] = {"mask": shapes}
-    page_l = page_grey if page_grey is not None else grey(rgb[by0:by1, bx0:bx1])
+    if _within_caps(holes):
+        record["hole"] = holes
     cx0, cy0 = max(bx0, x0 - LOCK_MARGIN), max(by0, y0 - LOCK_MARGIN)
     cx1, cy1 = min(bx1, x1 + LOCK_MARGIN), min(by1, y1 + LOCK_MARGIN)
     tmpl = placed_mask(shapes, (bx0, by0, bx1, by1), (cx0, cy0, cx1, cy1))
@@ -369,7 +402,8 @@ class Placed:
     """A line with layers from a translation file on the reader's page: its layers (*record*), whether the line is
     still as the file had it (*intact*: its seal holds) and its *text*, the page's content box (*content*, frame px),
     where its mask was placed (*place*, *crop*: content box px) and the hole the reader erases (*hole*: bool, of the
-    frame's px from *at*; None: no mask)."""
+    frame's px from *at*; None: neither a hole nor a mask): the file's hole moved as the mask was placed, else the
+    mask as placed, which the reader grows into the ground (*grow*, `grown_hole`)."""
 
     record: dict[str, Any]
     intact: bool
@@ -379,6 +413,7 @@ class Placed:
     crop: tuple[int, int, int, int]
     hole: np.ndarray | None = None
     at: tuple[int, int] = (0, 0)
+    grow: bool = True
 
     def frame_hole(self, shape: tuple[int, ...]) -> np.ndarray | None:
         """The hole as a bool of the frame of *shape*."""
@@ -399,10 +434,40 @@ def placed(page_grey: np.ndarray, record: dict[str, Any], nbox: Sequence[float],
     content box *content* (frame px), *nbox* the line's box (page fractions)."""
     place, cov, crop = placement(page_grey, record, nbox)
     out = Placed(record, intact, text, tuple(int(v) for v in content), place, crop)  # type: ignore[arg-type]
-    if cov is not None:
+    erased = placed_hole(page_grey.shape, record.get("hole"), place, crop)
+    if erased is not None:
+        out.hole, (hx, hy) = erased
+        out.at, out.grow = (int(content[0]) + hx, int(content[1]) + hy), False
+    elif cov is not None:
         out.hole = reader_hole(cov, place)
         out.at = (int(content[0]) + crop[0], int(content[1]) + crop[1])
     return out
+
+
+def placed_hole(shape: tuple[int, ...], shapes: Sequence[Sequence[Sequence[int]]] | None,
+                place: register.Placement, crop: Sequence[int]) -> tuple[np.ndarray, tuple[int, int]] | None:
+    """A file's hole (*shapes*, file units of the reader's page of *shape*: the content box's) placed as its mask was
+    (*place* on *crop*, `placement`): where its coverage, moved alike, is above `HOLE_LEVEL` (bool, on a window of the
+    page that holds the hole and the mask's crop, the search's reach round them both) and the window's corner (content
+    box px). None: no hole, or none of it on the page."""
+    if not shapes:
+        return None
+    h, w = shape[:2]
+    pts = np.concatenate([np.asarray(s, np.float64) for s in shapes])
+    reach = int(math.ceil(register.REG_RANGE * h)) + 2
+    x0 = max(0, min(int(crop[0]), int(math.floor(pts[:, 0].min() / UNIT * w)) - reach))
+    y0 = max(0, min(int(crop[1]), int(math.floor(pts[:, 1].min() / UNIT * h)) - reach))
+    x1 = min(w, max(int(crop[2]), int(math.ceil(pts[:, 0].max() / UNIT * w)) + reach))
+    y1 = min(h, max(int(crop[3]), int(math.ceil(pts[:, 1].max() / UNIT * h)) + reach))
+    if x1 - x0 < 2 or y1 - y0 < 2:
+        return None
+    cov = placed_mask(shapes, (0, 0, w, h), (x0, y0, x1, y1))
+    # (the placement's matrix is of the mask's crop: a point there at p lies at p + d in this window)
+    d = np.array([crop[0] - x0, crop[1] - y0], np.float64)
+    a = place.matrix[:, :2]
+    moved = np.concatenate([a, (place.matrix[:, 2] + d - a @ d)[:, None]], axis=1)
+    hole = register.warp(cov, moved) > HOLE_LEVEL
+    return (hole, (x0, y0)) if hole.any() else None
 
 
 def box_px(box: Sequence[int], content: Sequence[int]) -> tuple[float, float, float, float]:
@@ -429,11 +494,14 @@ def reader_hole(cov: np.ndarray, placed: register.Placement) -> np.ndarray:
 
 
 def grown_hole(image: np.ndarray, hole: np.ndarray, scale: float) -> np.ndarray:
-    """*hole* (bool, the frame) grown `HOLE_GROW` px at the page's *scale* into the ground only: never onto a line's
-    pixels (`LINE_DEPTH` levels off the ground's median) nor within `LINE_STOP` px of them."""
+    """*hole* (bool, the frame: a file's mask as placed, where the file gives no hole) taken `INK_EDGE` px wider at the
+    page's *scale* whatever lies there (the lettering's own soft edge, which a tight mask leaves out), then grown
+    `HOLE_GROW` px into the ground only: never onto a line's pixels (`LINE_DEPTH` levels off the ground's median) nor
+    within `LINE_STOP` px of them."""
     r = pagescale.px(HOLE_GROW, scale)
     if r <= 0 or not hole.any():
         return hole
+    hole = tone.grow(hole, pagescale.px(INK_EDGE, scale))
     g = tone.luma(image)
     band = tone.grow(hole, r) & ~hole
     if not band.any():

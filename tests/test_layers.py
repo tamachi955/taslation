@@ -1,7 +1,7 @@
-"""A line's layers (`taslation.layers`): the tight lettering mask and its lock, and the SVG layers, kept with the line
-in the cache, written to a translation file (``erase.mask`` and ``layers/...`` entries) and read back from it, each
-layer checked against the SVG profile on the way in; and the mask and lock recorded when a page's lines are stored
-(`render.layerdraw.mask_record`)."""
+"""A line's layers (`taslation.layers`): the tight lettering mask and its lock, the hole the erase took, and the SVG
+layers, kept with the line in the cache, written to a translation file (``erase.mask``, ``erase.hole`` and
+``layers/...`` entries) and read back from it, each layer checked against the SVG profile on the way in; and the mask,
+lock and hole recorded when a page's lines are stored (`render.layerdraw.mask_record`)."""
 
 from __future__ import annotations
 
@@ -36,6 +36,7 @@ def _svg(colour: str = "#000000") -> str:
 
 MASK = [[[1000, 1000], [3000, 1000], [3000, 2000], [1000, 2000]], [[1200, 1200], [1500, 1200], [1500, 1500]]]
 LOCK = {"shift": [3, -2], "scale": 1.0, "sure": True, "height": 1170}
+HOLE = [[[950, 950], [3050, 950], [3050, 2050], [950, 2050]]]
 
 
 def _record(text: str = "Hello", style: RegionStyle | None = None, erase: bool = True) -> dict:
@@ -43,7 +44,7 @@ def _record(text: str = "Hello", style: RegionStyle | None = None, erase: bool =
               "for": layers.made_for(text, style)}]
     if erase:
         items.insert(0, {"role": "erase", "box": [900, 900, 3100, 2100], "svg": _svg("#808080")})
-    return {"mask": MASK, "lock": LOCK, "svg": items}
+    return {"mask": MASK, "lock": LOCK, "hole": HOLE, "svg": items}
 
 
 # --- the record ---------------------------------------------------------------------------------------------------
@@ -51,6 +52,8 @@ def _record(text: str = "Hello", style: RegionStyle | None = None, erase: bool =
 def test_a_record_is_kept_as_it_is_and_one_of_another_shape_is_dropped_whole():
     assert layers.checked(_record()) == _record()
     assert layers.checked({"lock": LOCK}) is None  # (a lock alone places nothing)
+    assert layers.checked({"hole": HOLE, "lock": LOCK}) == {"hole": HOLE}  # (a hole alone: placed by the box)
+    assert layers.checked({"mask": MASK, "hole": [[[0, 0], [1, 1]]]}) == {"mask": MASK}
     assert layers.checked({"mask": [[[0, 0], [1, 1]]]}) is None  # (an outline of two points is none)
     too_many = [[[i, 0], [i, 1], [i + 1, 1]] for i in range(layers.MAX_MASK_POINTS // 3 + 1)]
     assert layers.checked({"mask": too_many}) is None
@@ -100,13 +103,13 @@ def test_an_export_holds_the_mask_its_lock_and_one_entry_a_layer(tmp_path):
     assert names == ["mimetype", "manifest.json", "pages/0001.json", "layers/0001/r1-erase.svg",
                      "layers/0001/r1-lettering.svg"]
     first = next(r for r in page["regions"] if r["id"] == "r1")
-    assert first["erase"]["mask"] == {"shapes": MASK, "lock": LOCK}
+    assert first["erase"]["mask"] == {"shapes": MASK, "lock": LOCK} and first["erase"]["hole"] == {"shapes": HOLE}
     assert first["layers"] == [{"role": "erase", "box": [900, 900, 3100, 2100], "src": "layers/0001/r1-erase.svg"},
                                {"role": "lettering", "box": [1000, 1000, 3000, 2000],
                                 "src": "layers/0001/r1-lettering.svg"}]
     assert "layers" not in str(first.get(mm.X, {}))  # (never in TASlation's own member)
     second = next(r for r in page["regions"] if r["id"] == "r2")
-    assert "layers" not in second and "mask" not in second.get("erase", {})
+    assert "layers" not in second and not {"mask", "hole"} & set(second.get("erase", {}))
 
 
 def test_an_import_takes_the_layers_with_the_line_and_taking_it_back_takes_them_away(tmp_path):
@@ -173,7 +176,7 @@ def test_a_reference_of_another_shape_leaves_out_the_layer_and_keeps_the_region(
     page["regions"][0]["layers"][1]["role"] = "filter"
     pack = mm.read_bytes(_rewritten(data, {"pages/0001.json": mm.json.dumps(page).encode()}))
     assert pack.layers_left_out == 2 and pack.layers == 0 and pack.lines == 2
-    assert pack.pages[0].regions[0].bubble.layers == {"mask": MASK, "lock": LOCK}
+    assert pack.pages[0].regions[0].bubble.layers == {"mask": MASK, "lock": LOCK, "hole": HOLE}
 
 
 def test_a_mask_past_the_caps_only_bounds_its_region(tmp_path):
@@ -190,6 +193,11 @@ def test_a_mask_past_the_caps_only_bounds_its_region(tmp_path):
     page["regions"][0]["erase"]["mask"]["shapes"] = [[[0, 0], [1, 0], [1, 1]] * 7] * 1000
     pack = mm.read_bytes(_rewritten(data, {"pages/0001.json": mm.json.dumps(page).encode()}))
     assert "mask" not in (pack.pages[0].regions[0].bubble.layers or {})  # (21,000 points: left out)
+    page["regions"][0]["erase"]["hole"] = {"shapes": [[[0, 0], [1, 0], [1, 1]] * 7] * 1000}
+    page["regions"][0]["erase"]["mask"]["shapes"] = big[:1000]
+    pack = mm.read_bytes(_rewritten(data, {"pages/0001.json": mm.json.dumps(page).encode()}))
+    got = pack.pages[0].regions[0].bubble.layers
+    assert got["mask"] == big[:1000] and "hole" not in got  # (a hole past the caps: left out, the mask kept)
     page["regions"][0]["erase"]["mask"]["shapes"] = [[[0, 0], [1, 0], [1, 1]]] * 1001
     with pytest.raises(mm.PackError):  # (more outlines than the format takes: damaged, as before)
         mm.read_bytes(_rewritten(data, {"pages/0001.json": mm.json.dumps(page).encode()}))
@@ -217,21 +225,35 @@ def _lettered(h: int = 500, w: int = 400) -> np.ndarray:
     return page
 
 
-def test_the_mask_is_the_hole_of_the_lettering_in_page_units_with_the_writers_lock():
+def _iou(a: np.ndarray, b: np.ndarray) -> float:
+    return float((a & b).sum() / (a | b).sum())
+
+
+def test_the_mask_is_the_lettering_s_ink_and_the_hole_the_erase_s_in_page_units_with_the_writers_lock():
+    """The mask: the lettering's ink, tight (its lock made on it); the hole: the outline of what the program's erase
+    takes, wider; both in the file's units, within their tolerance. Light lettering in a dark region: its light ink.
+    Lettering lighter than the ink's level: the mask is the hole."""
     page = _lettered()
     r = manual_region(page, (130, 180, 280, 300))
     record = layerdraw.mask_record(page, r, (0, 0, 400, 500))
-    assert record is not None and record["lock"]["height"] == 500
-    cov = layerdraw.placed_mask(record["mask"], (0, 0, 400, 500), (0, 0, 400, 500))
+    assert record is not None and set(record) == {"mask", "lock", "hole"} and record["lock"]["height"] == 500
+    whole = (0, 0, 400, 500)
+    cov = layerdraw.placed_mask(record["mask"], whole, whole)
     ink = page.max(axis=2) < 128
-    assert cov[ink].min() > 0.4  # every stroke inside ...
+    assert cov[ink].min() > 0.4 and _iou(cov > 0.5, ink) > 0.95  # every stroke inside, tight round them ...
     hole = own_erase.lettering_hole(page, r)
-    both, either = ((cov > 0.5) & hole).sum(), ((cov > 0.5) | hole).sum()
-    assert both / either > 0.97  # ... the outline the hole the program's erase takes, within its tolerance
+    erased = layerdraw.placed_mask(record["hole"], whole, whole) > 0.5
+    assert _iou(erased, hole) > 0.97 and erased.sum() > 1.2 * ink.sum()  # ... the hole the program's erase takes
     assert not (cov[:170] > 0).any() and not (cov[:, :130] > 0).any()
     # placed on the page as it was, the reader's registration changes nothing
     placed, _cov, _crop = layerdraw.placement(layerdraw.grey(page), record, r_box(r, page))
     assert not placed.used and np.allclose(placed.matrix, register.IDENTITY)
+    negative = 255 - page
+    light = layerdraw.mask_record(negative, manual_region(negative, (130, 180, 280, 300)), whole, dark=True)
+    assert light is not None and _iou(layerdraw.placed_mask(light["mask"], whole, whole) > 0.5, ink) > 0.95
+    grey = np.where(page < 128, 150, 255).astype(np.uint8)
+    pale = layerdraw.mask_record(grey, manual_region(grey, (130, 180, 280, 300)), whole, dark_threshold=180)
+    assert pale is not None and pale["mask"] == pale["hole"]
 
 
 def r_box(r, page) -> tuple[float, float, float, float]:
@@ -251,6 +273,6 @@ def test_a_page_s_lines_are_stored_with_their_mask(settings, monkeypatch):
     p.process(Image.fromarray(_lettered()), complete=True)
     (line,) = cache.pages[0].bubbles
     assert line.text == "ok" and line.layers is not None
-    assert set(line.layers) == {"mask", "lock"} and line.layers["lock"]["height"] == 500
+    assert set(line.layers) == {"mask", "lock", "hole"} and line.layers["lock"]["height"] == 500
     xs = [x for s in line.layers["mask"] for x, _y in s]
     assert 130 / 400 * 10_000 <= min(xs) and max(xs) <= 280 / 400 * 10_000

@@ -660,7 +660,7 @@ Deleting the book or the series deletes such copies too.
 A book's translations and a series' dictionary can be exported to a file, as a backup or to move them to another computer ("File > Translation bookshelf...",
 or `taslation cache export` and `taslation cache import`). The file is in the mangamod format (UTF-8 JSON in a ZIP archive, `docs/MANGAMOD.md`),
 not encrypted and without a passphrase. It holds no page image and no Japanese text.
-For each line read with this version it holds the outline of the place the original lettering took on the page (shapes, no pixels), used to put the line in the right place.
+For each line read with this version it holds the outlines of the place the original lettering took on the page and of the area erased round it (shapes, no pixels), used to put the line in the right place and to erase there.
 Since the saved files cannot be read on another computer even when copied, this is the only way to move translations, page information and series sheets.
 When an administrator resets your Windows password (changing it yourself is fine), when you move to a new Windows profile,
 or when Windows is reinstalled, the protected files can no longer be opened. If the translations matter to you, keep an exported file.
@@ -674,7 +674,7 @@ What is imported is saved protected as well.
 * "Export dictionary..." writes the dictionary of the chosen book's series (the series sheet's characters, terms, style guide and lettering in that language). When the series has no dictionary in that language yet, this is said.
 * Fonts go in by their family names only, never a font file or a path. The book's detection settings, the reading areas, the series' defaults, the short lines kept for reuse
   ("Reusing short lines") and notes do not go in.
-* For a line read with this version, the file holds the outline of the place the original lettering took on the page (shapes, no pixels), used to put the line in the right place.
+* For a line read with this version, the file holds the outlines of the place the original lettering took on the page and of the area erased round it (shapes, no pixels), used to put the line in the right place and to erase there.
   Where you formatted the lettering as drawn (Erase or Effects in the region editor), it holds the lettering as outlines; a glow, a blurred shadow, the shake's ghosts and a fill of tone, lines or hatch go in as their plain shape, and `taslation cache export` says how many lines hold one.
   Where TASlation's own erase drew a screentone again, it holds one period of the tone, 16 x 16 dots of grey, and the lines the inpainting drew through the erased part as outlines.
 * "Import..." reads both kinds of file, and files an earlier version exported encrypted (`.stcache`). A mangamod file is checked whole first;

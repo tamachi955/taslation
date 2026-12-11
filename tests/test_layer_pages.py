@@ -3,9 +3,10 @@
 lines the inpainting drew in the hole over it, the calls that drew the lettering of a region the person styled kept,
 and both written to a translation file (the lettering as outlines, made at the export); the page's render and an edit
 make no lettering layer; on the reader's page a line of such a file shown where its mask lies though the reading finds
-nothing there, erased by its mask, the file's lines drawn over the tile where its placement is trusted, and lettered
-from its layer; a line edited since lettered by the program; and nothing of it on a page without lines from a
-file."""
+nothing there, erased by the file's hole placed as the mask was (nothing of a white ring round lettering on a tone or
+on line art left; without the hole, the mask grown, which leaves the ring), the file's lines drawn over the tile where
+its placement is trusted, and lettered from its layer; a line edited since lettered by the program; and nothing of it
+on a page without lines from a file."""
 
 from __future__ import annotations
 
@@ -21,7 +22,7 @@ from taslation import fingerprint, layers, mangamod as mm, packs, svglayer
 from taslation.annotations import AnnotationStore, BookAnnotations, GlossaryStore, RegionStyle
 from taslation.cache import CacheStore, CachedBubble, CachedPage, seal_of
 from taslation.fingerprint import PageUnit
-from taslation.pipeline import Pipeline
+from taslation.pipeline import Pipeline, manual_region
 from taslation.render import artwork, layerdraw, tone
 from taslation.render.effects import vector
 from taslation.rename import Stores
@@ -72,7 +73,7 @@ def test_a_tone_redrawn_and_drawn_lettering_are_kept_with_the_line_and_written_t
     style = RegionStyle.make(erase="inpaint", effects=EFFECTS)
     cache, _result = _written(settings, monkeypatch, style)
     (line,) = cache.pages[0].bubbles
-    assert line.text == "Hello there" and set(line.layers) == {"mask", "lock", "svg", layers.DRAWN}
+    assert line.text == "Hello there" and set(line.layers) == {"mask", "lock", "hole", "svg", layers.DRAWN}
     erase = layers.layer(line.layers, "erase")
     assert layers.layer(line.layers, "lettering") is None  # (made at the export, from the calls kept)
     drawn = line.layers[layers.DRAWN]
@@ -178,7 +179,8 @@ def test_a_line_of_a_file_is_shown_where_its_mask_lies_erased_and_lettered_from_
     reader = tmp_path / "reader"
     settings.state_dir = reader
     lettering, _approx = layerdraw.lettering_layer(record[layers.DRAWN])  # (as the export makes it)
-    shown = _reader(settings, monkeypatch, {"mask": record["mask"], "lock": record["lock"], "svg": [lettering]})
+    shown = _reader(settings, monkeypatch, {"mask": record["mask"], "lock": record["lock"], "hole": record["hole"],
+                                            "svg": [lettering]})
     (r,) = shown.regions
     assert r.kind == "cached" and r.translated_text == "Hello there" and r.layers is not None
     out = np.asarray(shown.image)
@@ -249,6 +251,63 @@ def test_a_stored_tile_is_refitted_to_the_readers_page_shifted_and_scaled():
     err = np.abs(reader[taken][:, 0].astype(float) - shifted[taken]).mean()
     plain = np.abs(np.median(shifted[~hole]) - shifted[taken]).mean()
     assert err < 0.6 * plain  # (closer to the tone than its mean grey)
+
+
+RIM_H, RIM_W = 600, 500
+RIM_BOX = (150, 170, 350, 430)
+
+
+def _rimmed(ground: str, dx: int = 0, dy: int = 0) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Black lettering ringed 6 px white on a fine dot tone or on line art, its edges softened, the page moved by
+    (*dx*, *dy*): the page, the ring and the strokes (bool)."""
+    strokes = np.zeros((RIM_H, RIM_W), np.uint8)
+    for i, (word, y) in enumerate((("TASU", 230), ("KEDO", 300), ("NANI", 370))):
+        cv2.putText(strokes, word, (175 + 6 * i, y), cv2.FONT_HERSHEY_SIMPLEX, 1.6, 1, 5, cv2.LINE_8)
+    ring = cv2.dilate(strokes, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (13, 13))) > 0
+    if ground == "tone":
+        page = rgb(halftone(3.0, 30.0, h=RIM_H, w=RIM_W))
+    else:
+        page = np.full((RIM_H, RIM_W, 3), 245, np.uint8)
+        rng = np.random.default_rng(3)
+        for _ in range(70):  # (hatching and loose lines)
+            a = tuple(int(v) for v in rng.integers(0, [RIM_W, RIM_H]))
+            b = (a[0] + int(rng.integers(-200, 200)), a[1] + int(rng.integers(-200, 200)))
+            cv2.line(page, a, b, (20, 20, 20), int(rng.integers(1, 3)), cv2.LINE_AA)
+    page[ring] = 255
+    page[strokes > 0] = 10
+    page = cv2.GaussianBlur(page, (3, 3), 0.7)
+    m = np.float32([[1, 0, dx], [0, 1, dy]])
+    moved = [cv2.warpAffine(x.astype(np.uint8), m, (RIM_W, RIM_H)) > 0 for x in (ring & (strokes == 0), strokes)]
+    return cv2.warpAffine(page, m, (RIM_W, RIM_H), borderValue=(255, 255, 255)), moved[0], moved[1]
+
+
+@pytest.mark.parametrize("ground", ["tone", "art"])
+def test_the_file_s_hole_placed_as_its_mask_leaves_nothing_of_a_white_ring(ground):
+    """White-ringed lettering on a tone and on line art: the writer's record holds the tight ink as its mask (its
+    lock sure) and the hole its erase took, the ring with it; on a reader's page moved by (4, -3) px the mask's
+    placement is trusted and moves the hole with it, which leaves nothing of the ring nor of the strokes. Without the
+    hole the reader grows the mask into the ground, stopping before lines: the strokes go, part of the ring stays."""
+    page, ring, strokes = _rimmed(ground)
+    whole = (0, 0, RIM_W, RIM_H)
+    record = layerdraw.mask_record(page, manual_region(page, RIM_BOX), whole)
+    assert record is not None and record["lock"]["sure"] and record["mask"] != record["hole"]
+    mask = layerdraw.placed_mask(record["mask"], whole, whole) > 0.5
+    written = layerdraw.placed_mask(record["hole"], whole, whole) > 0.5
+    assert not (ring & ~written).any()  # (the hole: the ring with it)
+    assert (mask & strokes).sum() > 0.9 * strokes.sum() and mask.sum() < 0.6 * written.sum()  # (the mask: the ink)
+    reader, ring, strokes = _rimmed(ground, 4, -3)
+    nbox = (RIM_BOX[0] / RIM_W, RIM_BOX[1] / RIM_H, RIM_BOX[2] / RIM_W, RIM_BOX[3] / RIM_H)
+    lay = layerdraw.placed(layerdraw.grey(reader), record, nbox, whole, True, "x")
+    assert lay.place.trusted and lay.place.used and not lay.grow
+    hole = lay.frame_hole(reader.shape)
+    assert not (ring & ~hole).any() and not (strokes & ~hole).any()
+    moved = np.roll(written, (-3, 4), axis=(0, 1))
+    assert (hole & moved).sum() / (hole | moved).sum() > 0.95  # (the writer's hole, moved as the page was)
+    bare = layerdraw.placed(layerdraw.grey(reader), {k: v for k, v in record.items() if k != "hole"}, nbox, whole,
+                            True, "x")
+    assert bare.grow and bare.place.used
+    grown = layerdraw.grown_hole(reader, bare.frame_hole(reader.shape), 1.0)
+    assert not (strokes & ~grown).any() and (ring & ~grown).sum() > 100
 
 
 LINES = (((60, 120), (340, 380), 10, 2), ((330, 90), (90, 420), 25, 1))  # (from, to, grey, width) across the tone
@@ -346,7 +405,7 @@ def test_the_persons_inpainting_on_a_tone_keeps_its_lines_and_the_reader_draws_t
     (line,) = cache.pages[0].bubbles
     erase = layers.layer(line.layers, "erase")
     assert layerdraw.stored_tile(erase) is not None and layerdraw.stored_lines(erase) is not None
-    record = {"mask": line.layers["mask"], "lock": line.layers["lock"], "svg": [erase]}
+    record = {"mask": line.layers["mask"], "lock": line.layers["lock"], "hole": line.layers["hole"], "svg": [erase]}
     real_placement, real_draw = layerdraw.placement, layerdraw.draw_item
 
     def placement(*a, **k):

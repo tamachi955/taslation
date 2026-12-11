@@ -548,6 +548,8 @@ def _neutral_of(region: Region, fonts: Fonts) -> dict[str, Any]:
             if record.get("lock"):
                 mask["lock"] = dict(record["lock"])
             out.setdefault("erase", {})["mask"] = mask
+        if record.get("hole"):
+            out.setdefault("erase", {})["hole"] = {"shapes": [[list(p) for p in shape] for shape in record["hole"]]}
         made = line_layers.made_for(bubble.text, note.style if note is not None else None)  # type: ignore[union-attr]
         own_erase = out.get("erase", {}).get("method") not in ("fill", "none")
         drawn = [{"role": i["role"], "box": list(i["box"]), "svg": i["svg"]} for i in record.get("svg", [])
@@ -659,15 +661,18 @@ def _region_of(content: dict[str, Any], fonts: Fonts) -> Region:
 
 def _layers_in(content: dict[str, Any], made: str) -> dict[str, Any] | None:
     """A line's layers (`taslation.layers`) from a region's fields (`_canon_region`'s shape): its ``erase.mask``
-    (outlines and lock) and its ``layers`` with their SVG read (`read_bytes`), a lettering layer marked as drawn for
-    the line's text and formatting as the file gives them (*made*, `layers.made_for`), so that an edit of either
-    leaves it out of a file made later."""
+    (outlines and lock), its ``erase.hole`` and its ``layers`` with their SVG read (`read_bytes`), a lettering layer
+    marked as drawn for the line's text and formatting as the file gives them (*made*, `layers.made_for`), so that an
+    edit of either leaves it out of a file made later."""
     record: dict[str, Any] = {}
     mask = content.get("erase", {}).get("mask")
     if mask:
         record["mask"] = mask["shapes"]
         if mask.get("lock"):
             record["lock"] = mask["lock"]
+    hole = content.get("erase", {}).get("hole")
+    if hole:
+        record["hole"] = hole["shapes"]
     if content.get("layers"):
         record["svg"] = [{"role": i["role"], "box": i["box"], "svg": i["svg"],
                           **({"for": made} if i["role"] == "lettering" else {})}
@@ -1447,6 +1452,12 @@ def _canon_region(raw: Any, left_out: list[int]) -> tuple[str, int | None, dict[
                 kept["mask"]["lock"] = line_layers.lock_of(mask["lock"])
         except (ValueError, TypeError, OverflowError):
             pass
+    hole = _obj(erase.get("hole"), "an erase hole")
+    hole_shapes = [_points(s) for s in _lst(hole.get("shapes"), "an erase hole's shapes", line_layers.MAX_SHAPES)]
+    hole_points = sum(len(s) for s in hole_shapes)
+    hole_shapes = [s for s in hole_shapes if len(s) >= 3]
+    if hole_shapes and hole_points <= line_layers.MAX_MASK_POINTS:  # (a larger one is left out)
+        kept["hole"] = {"shapes": hole_shapes}
     if kept:
         out["erase"] = kept
     refs = []

@@ -6945,13 +6945,14 @@ class Pipeline:
                      ) -> tuple[int, int, int] | None:
         """*region*'s lettering taken away on *out* where a translation file gave its mask (`TextRegion.layers`), in
         place, and the colour its translation is lettered against; None (nothing changed: the erase goes on as for
-        any region) without a mask, or where none of these holds. The hole is the mask as placed (`layerdraw.Placed`),
-        grown into the ground (`layerdraw.grown_hole`). A plain fill where the person chose one (`RegionStyle.erase`
-        "fill"), or where the ground round the hole is flat (`layerdraw.flat_colour`); on a sure grey tone the tile
-        rebuilt from this page's own ring (`render.tone.fill`); else the file's erase layer, only where the mask's
-        placement was trusted: a tile TASlation wrote refitted to this page's ring (`layerdraw.refit_tile`), another
-        drawn as it is inside the hole (`layerdraw.draw_item`). Over either tile the lines the file's layer carries
-        are drawn where the placement was trusted (`_layer_lines`)."""
+        any region) without a mask, or where none of these holds. The hole is the file's (the area the writer erased)
+        placed as the mask was, else the mask as placed grown into the ground (`layerdraw.Placed`,
+        `layerdraw.grown_hole`). A plain fill where the person chose one (`RegionStyle.erase` "fill"), or where the
+        ground round the hole is flat (`layerdraw.flat_colour`); on a sure grey tone the tile rebuilt from this page's
+        own ring (`render.tone.fill`); else the file's erase layer, only where the mask's placement was trusted: a
+        tile TASlation wrote refitted to this page's ring (`layerdraw.refit_tile`), another drawn as it is inside the
+        hole (`layerdraw.draw_item`). Over either tile the lines the file's layer carries are drawn where the
+        placement was trusted (`_layer_lines`)."""
         lay: layerdraw.Placed | None = region.layers
         if lay is None or lay.hole is None:
             return None
@@ -6959,7 +6960,8 @@ class Pipeline:
         if hole is None or not hole.any():
             return None
         scale = pagescale.of(region)
-        hole = layerdraw.grown_hole(out, hole, scale)
+        if lay.grow:
+            hole = layerdraw.grown_hole(out, hole, scale)
         ground = own_erase.round_colour(out, hole, scale)
         if style is not None and style.erase == "fill":
             colour = ink_rgb(style.erase_colour) or ground
@@ -8197,7 +8199,7 @@ class Pipeline:
                 ox0, oy0, ox1, oy1 = own
                 x0, y0, x1, y1 = _union((x0, y0, x1, y1), artwork.window(out.shape, ox0, oy0, oy1 - oy0, ox1 - ox0))
         lay = r.layers
-        if lay is not None and lay.hole is not None:  # (a file's mask as placed, grown into the ground and the fills)
+        if lay is not None and lay.hole is not None:  # (a file's hole as placed, grown into the ground and the fills)
             g = pagescale.px(layerdraw.HOLE_GROW, pagescale.of(r)) + artwork.TONE_GROW + 2
             hx, hy = lay.at
             hh, hw = lay.hole.shape

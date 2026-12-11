@@ -1,10 +1,13 @@
 """A line's layers: what a translation file holds of a region besides its text and its formatting, kept with the line in
 the cache (`cache.CachedBubble.layers`) as one small JSON object, checked here wherever it is read.
 
-* ``mask``: the region's tight lettering mask, the hole the program's erase takes (`render.own_erase.lettering_hole`),
-  as its outer outlines - each a list of points in the file's units (1/10000 of the page's content box, x of its
-  width, y of its height), filled together - the file's ``erase.mask.shapes``. At most `MAX_SHAPES` outlines and
-  `MAX_MASK_POINTS` points in all.
+* ``mask``: the region's tight lettering mask, the original lettering's ink within the hole the program's erase
+  takes (`render.layerdraw.mask_record`), as its outer outlines - each a list of points in the file's units (1/10000
+  of the page's content box, x of its width, y of its height), filled together - the file's ``erase.mask.shapes``.
+  At most `MAX_SHAPES` outlines and `MAX_MASK_POINTS` points in all.
+* ``hole``: the area the writer's erase took (`render.own_erase.lettering_hole`: the lettering with its soft edges,
+  and a white ring round lettering on art), outlines as the mask's, under the same caps - the file's
+  ``erase.hole.shapes``. The reader erases it where the mask places it; without it, the mask grown into the ground.
 * ``lock``: the writer's registration of that mask on its own page (`render.register.self_register`): its bias
   (``shift``, two lengths in 1/10000 of the page's height; ``scale``), whether the lock was sure (``sure``) and the
   height in pixels of the page it was made on (``height``: the registration's blur and its least move are in pixels of
@@ -25,9 +28,9 @@ the cache (`cache.CachedBubble.layers`) as one small JSON object, checked here w
   what they were drawn for (``for``). The export makes the ``lettering`` layer from them
   (`render.layerdraw.lettering_layer`); lettering a page only keeps them.
 
-Nothing of the page's pixels is kept: an outline of the lettering's hole, two numbers of its registration, and layers
-that hold the program's own drawing (a tile of one screentone period is the program's redraw of the ground, not a
-piece of the page)."""
+Nothing of the page's pixels is kept: outlines of the lettering and its hole, two numbers of its registration, and
+layers that hold the program's own drawing (a tile of one screentone period is the program's redraw of the ground, not
+a piece of the page)."""
 
 from __future__ import annotations
 
@@ -150,6 +153,10 @@ def checked(value: Any) -> dict[str, Any] | None:
                 out["mask"] = mask
         if value.get("lock") is not None and "mask" in out:
             out["lock"] = lock_of(value["lock"])
+        if value.get("hole") is not None:
+            hole = mask_of(value["hole"])
+            if hole:
+                out["hole"] = hole
         if value.get("svg") is not None:
             svg = svg_of(value["svg"])
             if svg:

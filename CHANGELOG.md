@@ -13,9 +13,10 @@ What changed for someone who uses TASlation, newest first. The version is under 
   own stay; a line the import replaces is kept under the new one. "Imports of this book..." lists a book's imports,
   and "Take back..." undoes one. On the command line: `taslation cache export`, `taslation cache import`,
   `taslation cache imports` and `taslation cache undo`. For a line read with this version, the file also holds the
-  outline of what is erased there; lettering formatted as drawn goes in as outlines, and a screentone TASlation's own
-  erase drew again as one period of the tone, with the lines the inpainting drew through it. An imported line with
-  that outline is shown where the outline lies on the page, also where TASlation finds no bubble there, and keeps the
+  outlines of the original lettering and of what is erased round it; lettering formatted as drawn goes in as outlines,
+  and a screentone TASlation's own erase drew again as one period of the tone, with the lines the inpainting drew
+  through it. An imported line with those outlines is shown where they lie on the page, also where TASlation finds no
+  bubble there, erased where the writer erased (a white ring round lettering on the picture with it), and keeps the
   file's lettering until it is edited.
 - Files of the earlier encrypted export still import, with the passphrase they were made with. They are no longer
   written, and the export of several books in one file is gone.
