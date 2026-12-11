@@ -8,6 +8,7 @@ line edited since lettered by the program; and nothing of it on a page without l
 from __future__ import annotations
 
 import numpy as np
+import pytest
 from helpers import FakeOcr
 from PIL import Image
 from test_page_units import StandInDetector
@@ -90,6 +91,40 @@ def test_a_tone_redrawn_and_drawn_lettering_are_kept_with_the_line_and_written_t
     (got,) = [r.bubble for p in pack.pages for r in p.regions]
     assert layers.DRAWN not in got.layers and layers.layer(got.layers, "lettering")["svg"] == lettering["svg"]
     assert CacheStore(settings.cache_dir).open("Book", "m", "English").pages[0].bubbles[0].layers == line.layers
+
+
+@pytest.mark.parametrize("which", layers.MASK_CHOICES)
+def test_the_lines_a_file_holds_a_mask_for(settings, monkeypatch, tmp_path, which):
+    """`layers.MASK_LINES`: "every" line read with this version gets its mask, lock and erase layer in the file;
+    "styled" only a line formatted as drawn lettering or framed by hand. The cache keeps them for every line."""
+    monkeypatch.setattr(layers, "MASK_LINES", which)
+    cache, _result = _written(settings, monkeypatch, RegionStyle.make(erase="inpaint", effects=EFFECTS))
+    (framed_styled,) = cache.pages[0].bubbles
+    record = {**framed_styled.layers, "svg": [{k: v for k, v in i.items() if k != "for"}
+                                              for i in framed_styled.layers["svg"] if i["role"] == "erase"]}
+    record.pop(layers.DRAWN)
+    boxes = {"plain": (10, 10, 60, 60), "styled": (300, 20, 380, 80), "framed": (20, 380, 100, 460)}
+    for text, box in boxes.items():
+        cache.pages[0].bubbles.append(CachedBubble(box=UNIT.normalize(box), text=text, layers=dict(record)))
+    cache.save()
+    ann = BookAnnotations.load(settings.state_dir / "annotations" / "Book.json")
+    ann.page(UNIT.fingerprint, UNIT.aspect).set_note(UNIT.normalize(boxes["styled"]),
+                                                      style=RegionStyle.make(effects=EFFECTS))
+    ann.add_box(UNIT.fingerprint, UNIT.aspect, UNIT.normalize(boxes["framed"]), "add")
+    ann.save()
+    stores = Stores(CacheStore(settings.cache_dir), AnnotationStore(settings.state_dir / "annotations"),
+                    GlossaryStore(tmp_path / "glossary"))
+    done = packs.export_translations(stores, "Book", "English", tmp_path / "book.mangamod")
+    got = {r.bubble.text: r.bubble.layers or {} for p in mm.read_bytes(done.path.read_bytes()).pages
+           for r in p.regions}
+    masked = {text for text, lay in got.items() if "mask" in lay}
+    with_lock = {text for text, lay in got.items() if "lock" in lay}
+    with_erase = {text for text, lay in got.items() if layers.layer(lay, "erase") is not None}
+    expected = {"Hello there", "plain", "styled", "framed"} - ({"plain"} if which == "styled" else set())
+    assert masked == with_lock == with_erase == expected and done.masks == len(expected)
+    kept = CacheStore(settings.cache_dir).open("Book", "m", "English").pages[0].bubbles
+    assert all("mask" in b.layers and layers.layer(b.layers, "erase") for b in kept)  # (the cache: every line)
+    assert layers.for_file(None, False, False) is None
 
 
 def test_the_render_and_an_edit_make_no_lettering_layer(settings, monkeypatch, tmp_path):

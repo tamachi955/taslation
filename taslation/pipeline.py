@@ -8935,9 +8935,9 @@ def _styled_lettering(region: TextRegion, style: RegionStyle | None = None) -> b
     brought that is still as it came."""
     style = style if style is not None else getattr(region, "style", None)
     lay = getattr(region, "layers", None)
-    if style is None or (lay is not None and lay.intact):
+    if lay is not None and lay.intact:
         return False
-    return bool(style.effects) or style.erase in ("fill", "inpaint")
+    return line_layers.drawn_style(style)
 
 
 def _moved_calls(calls: Sequence[recorder.Call], dx: int, dy: int) -> list[recorder.Call]:

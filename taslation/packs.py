@@ -286,6 +286,21 @@ def _lettering_layers(pages: Sequence[Page], done: Exported) -> None:
             region.bubble.layers = line_layers.with_layer(line.layers, item, "lettering")
 
 
+def _file_masks(pages: Sequence[Page]) -> None:
+    """Each line's layers as the file is to hold them (`layers.for_file`, `layers.MASK_LINES`: a mask for every line,
+    or only for a line formatted as drawn lettering or framed by hand), the cache left as it is."""
+    for page in pages:
+        for region in page.regions:
+            line = region.bubble
+            if line is None or not line.layers:
+                continue
+            style = region.note.style if region.note is not None else None
+            kept = line_layers.for_file(line.layers, line_layers.drawn_style(style), region.added is not None)
+            if kept is not line.layers:
+                region.bubble = copy.copy(line)
+                region.bubble.layers = kept
+
+
 def export_translations(stores: Any, book: str, language: str, path: Path | str,
                         translators: Iterable[str] = ()) -> Exported:
     """Write the translations of *book* in *language* to *path* as a mangamod file (*stores*: `rename.Stores`, or a
@@ -310,6 +325,7 @@ def export_translations(stores: Any, book: str, language: str, path: Path | str,
     fonts_left_out = [0]
     pages = book_pages(cache, marks, fonts_left_out)
     _lettering_layers(pages, done)
+    _file_masks(pages)
     fonts = Fonts(growing=True)
     entries = []
     for ordinal, page in enumerate(pages, 1):
