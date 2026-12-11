@@ -83,11 +83,25 @@ import numpy as np  # noqa: E402
 
 import openmantra  # noqa: E402
 from taslation import netguard, svglayer  # noqa: E402
+from taslation.render import tone  # noqa: E402  (the tile: the program's own since its layers)
+uv_of = tone.uv_of
+tile_from = tone.tile_from
+tile_at = tone.tile_at
+_area_rows = tone.area_rows
+_torus_laplacian = tone.torus_laplacian
+tile_area_fit = tone.tile_area_fit
+_r2 = tone.r2
+tile_model = tone.tile_model
+tile_predict = tone.tile_predict
+wrap_blur = tone.wrap_blur
+tile_refit = tone.tile_refit
+TILE_N = tone.TILE_N
+TILE_SURE = tone.TILE_SURE
+BLOCK = tone.BLOCK
+AREA_SS = tone.AREA_SS
+SOFTEN = tone.SOFTEN
 
-TILE_N = 16  # samples a side of one period's tile
 TILE_PAD = 2  # samples of the tile repeated round its PNG, so that the renderer's interpolation wraps
-TILE_SURE = 0.5  # share of the variance the tile explains on held-out pixels for a sure tile
-BLOCK = 8  # px: the held-out pixels are every other block of this side (a checkerboard of blocks)
 REG_RANGE = 0.01  # of the page's height: the registration's search each way
 REG_SCALE = 0.02  # the registration's scale search each way
 REG_STEP = 0.005
@@ -198,131 +212,6 @@ def pattern_def(pid: str, tile: np.ndarray, v_u: np.ndarray, c_u: np.ndarray) ->
 
 
 # ------------------------------------------------------------------ A: the periodic tile
-def uv_of(pts: np.ndarray, v: np.ndarray, c: np.ndarray) -> np.ndarray:
-    ab = (pts - c) @ np.linalg.inv(v)
-    return ab - np.floor(ab)
-
-
-def tile_from(vals: np.ndarray, uv: np.ndarray, n: int = TILE_N, smooth: float = 0.6) -> np.ndarray:
-    """One period's tile: the mean of *vals* per cell of the unit cell (*uv*), the cells with no sample filled from
-    their neighbours (a blur that wraps round)."""
-    i = np.minimum((uv[:, 0] * n).astype(int), n - 1)
-    j = np.minimum((uv[:, 1] * n).astype(int), n - 1)
-    s = np.bincount(j * n + i, vals, n * n).reshape(n, n)
-    k = np.bincount(j * n + i, None, n * n).reshape(n, n).astype(np.float64)
-    p = 4
-    sp = cv2.GaussianBlur(np.pad(s, p, mode="wrap"), (0, 0), smooth)[p:-p, p:-p]
-    kp = cv2.GaussianBlur(np.pad(k, p, mode="wrap"), (0, 0), smooth)[p:-p, p:-p]
-    return (sp / np.maximum(kp, 1e-6)).astype(np.float64)
-
-
-def tile_at(tile: np.ndarray, uv: np.ndarray) -> np.ndarray:
-    n = tile.shape[0]
-    x, y = uv[:, 0] * n - 0.5, uv[:, 1] * n - 0.5
-    x0, y0 = np.floor(x), np.floor(y)
-    fx, fy = x - x0, y - y0
-    i0, j0 = x0.astype(int) % n, y0.astype(int) % n
-    i1, j1 = (i0 + 1) % n, (j0 + 1) % n
-    return ((1 - fx) * (1 - fy) * tile[j0, i0] + fx * (1 - fy) * tile[j0, i1] + (1 - fx) * fy * tile[j1, i0]
-            + fx * fy * tile[j1, i1])
-
-
-AREA_SS = 4  # samples a side per pixel in the area model of a drawn tile (as the profile draws a pattern: 4 x 4)
-
-
-def _area_rows(xs: np.ndarray, ys: np.ndarray, v: np.ndarray, c: np.ndarray, n: int, ss: int = AREA_SS
-               ) -> np.ndarray:
-    """The matrix that gives each pixel (*xs*, *ys*) from a tile's n x n texels as the renderer draws a pattern:
-    the mean over ss x ss points of the pixel of the tile looked up bilinearly (wrapping round)."""
-    pts = lb._samples(xs, ys, ss)
-    uv = uv_of(pts, v, c)
-    x, y = uv[:, 0] * n - 0.5, uv[:, 1] * n - 0.5
-    x0, y0 = np.floor(x), np.floor(y)
-    fx, fy = x - x0, y - y0
-    i0, j0 = x0.astype(int) % n, y0.astype(int) % n
-    i1, j1 = (i0 + 1) % n, (j0 + 1) % n
-    row = np.repeat(np.arange(len(xs)), ss * ss)
-    a = np.zeros((len(xs), n * n))
-    for jj, ii, wt in ((j0, i0, (1 - fx) * (1 - fy)), (j0, i1, fx * (1 - fy)), (j1, i0, (1 - fx) * fy),
-                       (j1, i1, fx * fy)):
-        np.add.at(a, (row, jj * n + ii), wt / (ss * ss))
-    return a
-
-
-def _torus_laplacian(n: int) -> np.ndarray:
-    k = np.arange(n * n)
-    i, j = k % n, k // n
-    lap = np.zeros((n * n, n * n))
-    lap[k, k] = 4.0
-    for di, dj in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-        lap[k, ((j + dj) % n) * n + (i + di) % n] -= 1.0
-    return lap
-
-
-def tile_area_fit(vals: np.ndarray, xs: np.ndarray, ys: np.ndarray, v: np.ndarray, c: np.ndarray,
-                  n: int = TILE_N, most: int = 4000) -> np.ndarray:
-    """The tile whose drawing (`_area_rows`: each pixel the mean of the tile over its area) gives the pixels *vals*
-    at (*xs*, *ys*), by least squares with a little smoothness (the Laplacian round the cell): a tile averaged at
-    the pixels' centres (`tile_from`) comes back from the renderer blurred once more, by the pixel's area - a dot
-    tone near the pixel's own size loses a sixth of its contrast that way."""
-    if xs.size > most:
-        pick = np.random.default_rng(xs.size).choice(xs.size, most, replace=False)
-        xs, ys, vals = xs[pick], ys[pick], vals[pick]
-    a = _area_rows(xs, ys, v, c, n)
-    ata = a.T @ a
-    lam = 0.02 * float(np.mean(np.diag(ata)))
-    lhs = ata + lam * _torus_laplacian(n) + 1e-6 * lam * np.eye(n * n)
-    rhs = a.T @ vals.astype(np.float64)
-    return np.linalg.solve(lhs, rhs).reshape(n, n)
-
-
-def _r2(vals: np.ndarray, pred: np.ndarray) -> float:
-    return 1.0 - float(np.mean((vals - pred) ** 2)) / max(float(vals.var()), 1e-6)
-
-
-def tile_model(g: np.ndarray, ground: np.ndarray, v: np.ndarray, c: np.ndarray, plane: bool = False,
-               refine: bool = True, area: bool = False) -> dict[str, Any]:
-    """The tile model of the grey *g* on *ground* with the lattice *v* through *c* (pixel centres at i + 0.5): the
-    lattice refined (pitch +-0.5 %, angle +-0.3 degrees) on half the pixels (blocks of `BLOCK`), the share of the
-    variance explained on the other half (``r2_out``) and on all (``r2_in``), the tile fitted on all, the lattice.
-    *plane*: a plane taken out first (and added back in the prediction). *area*: the tile returned is the one to
-    write (`tile_area_fit`), the scores stay those of the tile at the pixels' centres."""
-    ys, xs = np.nonzero(ground)
-    vals = g[ys, xs].astype(np.float64)
-    pts = np.stack([xs + 0.5, ys + 0.5], axis=1)
-    train = ((xs // BLOCK + ys // BLOCK) % 2) == 0
-    base = np.zeros_like(vals)
-    if plane:
-        coef = lb.plane_fit(vals[train], pts[train, 0], pts[train, 1])
-        base = coef[0] + coef[1] * pts[:, 0] + coef[2] * pts[:, 1]
-    z = vals - base
-    best = (-np.inf, v)
-    tweaks = [(1.0, 0.0)] + ([(f, a) for f in (0.995, 1.0, 1.005) for a in (-0.3, 0.0, 0.3)] if refine else [])
-    for f, a in tweaks:
-        r = math.radians(a)
-        rot = np.array([[math.cos(r), math.sin(r)], [-math.sin(r), math.cos(r)]])
-        vv = (v @ rot) * f
-        uv = uv_of(pts[train], vv, c)
-        t = tile_from(z[train], uv)
-        sc = _r2(z[train], tile_at(t, uv))
-        if sc > best[0]:
-            best = (sc, vv)
-    vv = best[1]
-    uv = uv_of(pts, vv, c)
-    t_train = tile_from(z[train], uv[train])
-    # (a line of the drawing crossing the ring is no part of the tone: pixels far off the first fit are left out of
-    # the tile, not out of the score)
-    res = z - tile_at(t_train, uv)
-    keep = np.abs(res) <= max(25.0, 3 * 1.4826 * float(np.median(np.abs(res))))
-    t_train = tile_from(z[train & keep], uv[train & keep]) if (train & keep).sum() > 30 else t_train
-    r2_out = _r2(vals[~train], base[~train] + tile_at(t_train, uv[~train])) if (~train).sum() > 30 else float("nan")
-    tile = tile_from(z[keep], uv[keep]) if keep.sum() > 30 else tile_from(z, uv)
-    out = {"tile": tile, "v": vv, "c": c, "r2_in": _r2(vals, base + tile_at(tile, uv)), "r2_out": r2_out,
-           "kept": float(keep.mean()), "keep": keep}
-    if area:  # (the tile the renderer gives back as these pixels, from the kept ones: `tile_area_fit`)
-        k = keep if keep.sum() > 30 else np.ones_like(keep)
-        out["tile"] = tile_area_fit(z[k], xs[k], ys[k], vv, c)
-    return out
 
 
 def dot_blur_r2(g: np.ndarray, ground: np.ndarray, t: lb.Tone, origin: tuple[float, float]) -> float:
@@ -1045,87 +934,6 @@ def tone_patch(w: Any, pr: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[s
 
 
 # ------------------------------------------------------------------ the reader's side on a master
-def tile_predict(tile: np.ndarray, v: np.ndarray, c: np.ndarray, xs: np.ndarray, ys: np.ndarray,
-                 ss: int = AREA_SS) -> np.ndarray:
-    """The tile drawn on the pixels (*xs*, *ys*) as the renderer draws it: the mean over ss x ss points of each."""
-    pts = lb._samples(xs, ys, ss)
-    return tile_at(tile, uv_of(pts, v, c)).reshape(len(xs), ss * ss).mean(axis=1)
-
-
-def wrap_blur(tile: np.ndarray, sigma: float) -> np.ndarray:
-    if sigma <= 0:
-        return tile
-    p = tile.shape[0] // 2
-    return cv2.GaussianBlur(np.pad(tile, p, mode="wrap"), (0, 0), sigma)[p:-p, p:-p]
-
-
-SOFTEN = (0.0, 0.4, 0.8, 1.2)  # reader px: the blurs the reader tries on the stored tile to meet its page's sharpness
-
-
-def tile_refit(tile: np.ndarray, v: np.ndarray, c: np.ndarray, gl: np.ndarray, ring: np.ndarray
-               ) -> tuple[np.ndarray, np.ndarray, np.ndarray, float, float, float, float]:
-    """The reader's fit of the stored tile to its own ring: the phase on a grid of the cell and finer round the
-    best, then pitch (+-1.5 %) and angle (+-0.5 degree) round the ring's centre and the phase again, then the
-    tile's softness (a blur of `SOFTEN` px of the reader's page in the tile's own samples: a page scaled up shows
-    its dots softer than the tile made at the writer's size), the levels (gain, offset) by least squares each
-    time, every guess drawn by the area model (`tile_predict`). Returns (the tile as softened, lattice, centre,
-    gain, offset, the blur, the share of the ring's variance)."""
-    ys, xs = np.nonzero(ring)
-    if xs.size < 50:
-        return tile, v, c, 1.0, 0.0, 0.0, float("nan")
-    if xs.size > 2000:
-        pick = np.random.default_rng(xs.size).choice(xs.size, 2000, replace=False)
-        ys, xs = ys[pick], xs[pick]
-    vals = gl[ys, xs].astype(np.float64)
-
-    def score(tl: np.ndarray, vv: np.ndarray, cc: np.ndarray) -> tuple[float, float, float]:
-        # (trimmed: the worst tenth of the pixels - a line of the drawing crossing the ring - left out of the levels
-        # and of the score)
-        p = tile_predict(tl, vv, cc, xs, ys)
-        a = np.stack([p, np.ones_like(p)], axis=1)
-        sol, *_ = np.linalg.lstsq(a, vals, rcond=None)
-        r2_ = (vals - a @ sol) ** 2
-        kept = r2_ <= np.percentile(r2_, 90)
-        sol, *_ = np.linalg.lstsq(a[kept], vals[kept], rcond=None)
-        gain = float(np.clip(sol[0], 0.5, 2.0))
-        off = float(np.mean(vals[kept] - gain * p[kept]))
-        e = (vals - gain * p - off) ** 2
-        return float(np.mean(np.sort(e)[:max(1, int(0.9 * e.size))])), gain, off
-
-    best: tuple[float, np.ndarray, np.ndarray, np.ndarray, float, float, float] = (np.inf, tile, v, c, 1.0, 0.0, 0.0)
-
-    def consider(tl: np.ndarray, vv: np.ndarray, cc: np.ndarray, sg: float) -> None:
-        nonlocal best
-        e, gain, off = score(tl, vv, cc)
-        if e < best[0]:
-            best = (e, tl, vv, cc, gain, off, sg)
-
-    def phases(grid: np.ndarray) -> None:
-        _e, tl, vv, cc, _g, _o, sg = best
-        for pa in grid:
-            for pb in grid:
-                consider(tl, vv, cc + pa * vv[0] + pb * vv[1], sg)
-
-    phases(np.arange(8) / 8)
-    phases(np.linspace(-1 / 16, 1 / 16, 5))
-    _e, tl0, v0, c0, _g, _o, _s = best
-    # (pitch and angle changed round the ring's own centre, the phase there kept: changed round the page's origin a
-    # 1 % pitch moves the dots by a period or more where the region lies, and the phase is lost)
-    centre = np.array([xs.mean() + 0.5, ys.mean() + 0.5])
-    for f in (0.985, 0.99, 0.995, 1.0, 1.005, 1.01, 1.015):
-        for ang in (-0.5, 0.0, 0.5):
-            r = math.radians(ang)
-            rot = np.array([[math.cos(r), math.sin(r)], [-math.sin(r), math.cos(r)]])
-            consider(tl0, (v0 @ rot) * f, centre + ((c0 - centre) @ rot) * f, 0.0)
-    phases(np.linspace(-1 / 16, 1 / 16, 5))
-    phases(np.linspace(-1 / 32, 1 / 32, 5))
-    _e, _t, vb, cb, _g, _o, _s = best
-    pitch = float(np.linalg.norm(vb[0]))
-    for sg in SOFTEN[1:]:
-        consider(wrap_blur(tile, sg * tile.shape[0] / max(pitch, 1e-6)), vb, cb, sg)
-    e, tl, vb, cb, gain, off, sg = best
-    trim = np.sort((vals - vals.mean()) ** 2)[:max(1, int(0.9 * vals.size))]  # (the same tenth out of the variance)
-    return tl, vb, cb, gain, off, sg, 1.0 - e / max(float(trim.mean()), 1e-6)
 
 
 def edge_levels(img: np.ndarray, mask: np.ndarray) -> float:

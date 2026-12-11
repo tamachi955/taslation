@@ -13,9 +13,10 @@ A person who re-letters a sound effect wants to say it instead, and to see it at
   strokes themselves, which a narrower hole still takes;
 * filled: in one flat colour (`paint_flat`, "fill": the person's colour, else the colour of the ground right round
   the hole, `round_colour`), or with the picture drawn again (`redraw`, "inpaint" where the inpainting model does not
-  run here: `artwork.ArtEraser.fill_hole` runs it where it does): a ground that repeats itself painted from its
-  repeats (`artwork.fill_tone`), a flat or smoothly shaded ground with that ground (`artwork.plain_ground`,
-  `fill_ground`), a tone too fine to copy with its shade and grain (`artwork.fill_fine`), else OpenCV's inpainting
+  run here: `artwork.ArtEraser.fill_hole` runs it where it does): a sure grey screentone drawn again from one
+  period's tile of it (`tone.fill`: its lattice and tile fitted on the ground round the hole, judged on pixels the
+  fit did not see), a ground that repeats itself painted from its repeats (`artwork.fill_tone`), a flat or smoothly
+  shaded ground with that ground (`artwork.plain_ground`, `fill_ground`), a tone too fine to copy with its shade and grain (`artwork.fill_fine`), else OpenCV's inpainting
   (Telea's, `artwork.telea`), which fills any hole from round it in milliseconds and smears a drawing across a large
   one.
 
@@ -28,7 +29,7 @@ import cv2
 import numpy as np
 
 from ..regions import TextRegion
-from . import artwork, pagescale
+from . import artwork, pagescale, tone
 
 INK_MARGIN = 40  # grey levels past the dark threshold a pixel of a region's shape is still its lettering's ink
 INK_GROW = 5  # px (an ellipse): the ink's anti-aliasing taken with it
@@ -141,12 +142,15 @@ def paint_flat(image: np.ndarray, hole: np.ndarray, colour: tuple[int, int, int]
 
 
 def redraw(image: np.ndarray, hole: np.ndarray, scale: float = 1.0) -> str:
-    """*hole* (bool, the page) filled in place with the picture drawn again from round it, with no model: a ground that
-    repeats itself from its repeats ("tone", `artwork.fill_tone`), a flat or smoothly shaded ground with that ground
+    """*hole* (bool, the page) filled in place with the picture drawn again from round it, with no model: a sure grey
+    screentone from one period's tile of it ("tile", `tone.fill`), a ground that repeats itself from its repeats
+    ("tone", `artwork.fill_tone`), a flat or smoothly shaded ground with that ground
     ("ground", `plain_ground`, `fill_ground`), a tone too fine to copy with its shade and grain ("fine",
     `fill_fine`), else OpenCV's inpainting ("telea", `artwork.telea`); which one did it ("" for no hole)."""
     if not hole.any():
         return ""
+    if tone.fill(image, hole, scale):
+        return "tile"
     if artwork.fill_tone(image, hole, scale):
         return "tone"
     if artwork.plain_ground(image, hole, scale=scale) and artwork.fill_ground(image, hole, scale=scale):

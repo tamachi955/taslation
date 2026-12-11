@@ -81,6 +81,12 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 import openmantra  # noqa: E402
 from taslation import netguard  # noqa: E402
+from taslation.render import tone as _tone  # noqa: E402  (the lattice: the program's own since its layers)
+plane_fit = _tone.plane_fit
+_norm_blur = _tone.norm_blur
+_peak_sub = _tone._peak_sub
+lattice = _tone.lattice
+_samples = _tone.samples
 
 CLASSES = ("flat_white", "flat_black", "lines", "tone", "gradient", "busy")
 CLASS_TEXT = {"flat_white": "flat white", "flat_black": "flat black", "lines": "line art crossing",
@@ -542,13 +548,6 @@ def ring_of(mask: np.ndarray, inner: int, outer: int) -> np.ndarray:
     return grow(mask, outer) & ~grow(mask, inner)
 
 
-def plane_fit(vals: np.ndarray, xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
-    """Least-squares plane a + b x + c y through *vals*; its coefficients."""
-    a = np.stack([np.ones_like(xs), xs, ys], axis=1).astype(np.float64)
-    coef, *_ = np.linalg.lstsq(a, vals.astype(np.float64), rcond=None)
-    return coef
-
-
 def crossing_lines(g: np.ndarray, mask: np.ndarray, level: float) -> tuple[int, float]:
     """Thin strokes of the drawing that run up to the mask from outside (dark on a light ground, light on a dark one)
     and reach 10 px or more out from it (a piece of lettering the erase left beside its mask does not): how many, and
@@ -649,147 +648,6 @@ def tone_ground(mask: np.ndarray, band: int) -> np.ndarray:
 
     closed = fill_holes(mask.astype(np.uint8) * 255) > 0
     return grow(closed, band) & ~grow(closed, 1)
-
-
-def _norm_blur(values: np.ndarray, weight: np.ndarray, sigma: float) -> np.ndarray:
-    num = cv2.GaussianBlur(values * weight, (0, 0), sigma)
-    den = cv2.GaussianBlur(weight, (0, 0), sigma)
-    return num / np.maximum(den, 1e-6)
-
-
-def _peak_sub(ncc: np.ndarray, y: int, x: int) -> tuple[float, float]:
-    """The sub-pixel offset (dy, dx) of the peak at (*y*, *x*) by a parabola each way."""
-    h, w = ncc.shape
-    out = []
-    for dy, dx in ((1, 0), (0, 1)):
-        if 0 < y < h - 1 and 0 < x < w - 1:
-            a, b, c = ncc[y - dy, x - dx], ncc[y, x], ncc[y + dy, x + dx]
-            d = a - 2 * b + c
-            out.append(float(np.clip(0.5 * (a - c) / d, -0.5, 0.5)) if d < -1e-9 else 0.0)
-        else:
-            out.append(0.0)
-    return out[0], out[1]
-
-
-def lattice(g: np.ndarray, ground: np.ndarray) -> tuple[np.ndarray, float, np.ndarray] | None:
-    """The dot lattice of the grey page *g* on *ground* (bool): (vectors as rows (x, y) px, the normalised
-    autocorrelation at its points, the ground's shade), or None. The shade (a blur of the ground alone) is taken out
-    and the long pieces far off it (a line of the drawing) left out; the autocorrelation's peaks nearest the origin
-    give two vectors, refined by least squares on the peaks at their combinations up to 4 and reduced (Gauss)."""
-    ys, xs = np.flatnonzero(ground.any(axis=1)), np.flatnonzero(ground.any(axis=0))
-    if not xs.size:
-        return None
-    y0, y1, x0, x1 = ys[0], ys[-1] + 1, xs[0], xs[-1] + 1
-    gg = g[y0:y1, x0:x1].astype(np.float32)
-    m = ground[y0:y1, x0:x1].astype(np.float32)
-    if m.sum() < 300:
-        return None
-    shade = _norm_blur(gg, m, 6.0)
-    z = gg - shade
-    mb = m > 0
-    mad = 1.4826 * float(np.median(np.abs(z[mb])))
-    off = (mb & (np.abs(z) > max(4 * mad, 20))).astype(np.uint8)
-    n, labels, stats, _ = cv2.connectedComponentsWithStats(off, connectivity=8)
-    long = np.maximum(stats[:, 2], stats[:, 3]) > 14
-    long[0] = False
-    if long.any():
-        mb &= ~grow(long[labels], 2)
-    if mb.sum() < 300:
-        return None
-    m = mb.astype(np.float64)
-    z = (z - float(z[mb].mean())) * m
-    if float(np.sqrt((z[mb] ** 2).mean())) < 3.0:
-        return None
-    hh, ww = mb.shape
-    size = (2 * hh, 2 * ww)
-    fz, fm, fq = np.fft.rfft2(z, size), np.fft.rfft2(m, size), np.fft.rfft2(z * z, size)
-    cross = np.fft.irfft2(np.conj(fz) * fz, size)
-    there = np.fft.irfft2(np.conj(fm) * fq, size)
-    here = np.fft.irfft2(np.conj(fq) * fm, size)
-    count = np.fft.irfft2(np.conj(fm) * fm, size)
-    least = max(200.0, 0.15 * float(mb.sum()))
-    ncc = np.where((count > least) & (here > 1e-6) & (there > 1e-6),
-                   cross / np.sqrt(np.maximum(here * there, 1e-12)), -1.0)
-    ncc = np.fft.fftshift(ncc).astype(np.float32)
-    cy, cx = hh, ww
-    dy, dx = np.mgrid[-hh:hh, -ww:ww]
-    far = np.hypot(dy, dx)
-    around = ncc.copy()
-    around[cy, cx] = -1.0  # (the origin is no neighbour: a tone of one-pixel dots repeats at (1, 1), next to it)
-    local = ncc >= cv2.dilate(around, np.ones((3, 3), np.uint8))
-    cand = local & (ncc >= 0.3) & (far >= LEAST_PITCH) & (far <= MOST_PITCH)
-    ks = np.flatnonzero(cand.ravel())
-    if not ks.size:
-        return None
-    ks = ks[np.argsort(far.ravel()[ks], kind="stable")]
-
-    def vec(k: int) -> np.ndarray:
-        y, x = divmod(int(k), 2 * ww)
-        sy, sx = _peak_sub(ncc, y, x)
-        return np.array([x - cx + sx, y - cy + sy])
-
-    v1 = vec(ks[0])
-    v2 = None
-    for k in ks[1:]:
-        v = vec(k)
-        sin = abs(v1[0] * v[1] - v1[1] * v[0]) / (np.linalg.norm(v1) * np.linalg.norm(v) + 1e-9)
-        if sin > 0.42:
-            v2 = v
-            break
-    if v2 is None:
-        return None
-    rows, obs = [], []
-    lim = 0.8 * min(hh, ww)
-    for a in range(-4, 5):
-        for b in range(-4, 5):
-            if a == 0 and b == 0:
-                continue
-            p = a * v1 + b * v2
-            if np.hypot(*p) > min(lim, 60):
-                continue
-            x, y = int(round(p[0] + cx)), int(round(p[1] + cy))
-            if not (1 <= x < 2 * ww - 1 and 1 <= y < 2 * hh - 1):
-                continue
-            win = ncc[y - 1:y + 2, x - 1:x + 2]
-            j = int(np.argmax(win))
-            yy, xx = y - 1 + j // 3, x - 1 + j % 3
-            if ncc[yy, xx] < 0.25:
-                continue
-            sy, sx = _peak_sub(ncc, yy, xx)
-            rows.append((a, b))
-            obs.append((xx - cx + sx, yy - cy + sy))
-    if len(rows) >= 4:
-        sol, *_ = np.linalg.lstsq(np.array(rows, np.float64), np.array(obs, np.float64), rcond=None)
-        v1, v2 = sol[0], sol[1]
-    for _ in range(20):  # Gauss reduction: the two shortest vectors of the lattice
-        if np.linalg.norm(v2) < np.linalg.norm(v1):
-            v1, v2 = v2, v1
-        mu = round(float(v1 @ v2) / float(v1 @ v1))
-        if mu == 0:
-            break
-        v2 = v2 - mu * v1
-    if min(np.linalg.norm(v1), np.linalg.norm(v2)) < LEAST_PITCH * 0.9:
-        return None
-    pts = [v1, v2, v1 + v2, v1 - v2]
-    vals = []
-    for p in pts:
-        x, y = p[0] + cx, p[1] + cy
-        if 0 <= x < 2 * ww - 1 and 0 <= y < 2 * hh - 1:
-            vals.append(float(cv2.getRectSubPix(ncc, (1, 1), (float(x), float(y)))[0, 0]))
-    if not vals:
-        return None
-    full_shade = np.zeros(g.shape, np.float32)
-    full_shade[y0:y1, x0:x1] = shade
-    return np.array([v1, v2]), float(np.mean(vals)), full_shade
-
-
-def _samples(xs: np.ndarray, ys: np.ndarray, ss: int) -> np.ndarray:
-    """Sample points (x, y) of the pixels at (*xs*, *ys*), *ss* x *ss* each, the page's continuous coordinates."""
-    off = (np.arange(ss) + 0.5) / ss
-    ox, oy = np.meshgrid(off, off)
-    px = xs[:, None].astype(np.float64) + ox.ravel()[None, :]
-    py = ys[:, None].astype(np.float64) + oy.ravel()[None, :]
-    return np.stack([px.ravel(), py.ravel()], axis=1)
 
 
 def dot_cover(points: np.ndarray, v: np.ndarray, c: np.ndarray, r: float) -> np.ndarray:

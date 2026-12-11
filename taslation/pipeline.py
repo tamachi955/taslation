@@ -7034,8 +7034,8 @@ class Pipeline:
         ground round the hole), or the picture is drawn again there ("inpaint"): by the inpainting model where it runs
         here (`art_eraser`, `artwork.ArtEraser.fill_hole`: on a computer without a GPU in the pass after the page is
         shown, `refine`, the page showing the fill below until then), else - no model installed, inpainting off, the
-        model failed or refused by the page's budget, an early look (*quick*) - without it (`own_erase.redraw`: the
-        tone, the plain ground, the fine tone, else OpenCV's fill)."""
+        model failed or refused by the page's budget, an early look (*quick*) - without it (`own_erase.redraw`: a sure
+        tone's tile, the tone, the plain ground, the fine tone, else OpenCV's fill)."""
         s = self.settings
         dark = is_dark(region)
         region.toned = region.refused = False
