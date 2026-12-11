@@ -166,6 +166,23 @@ candidate when it is installed: an optional measuring aid of this tool only, not
 it the tool says so and leaves its candidates out. `squares` takes about twenty minutes, `measure` about thirty more;
 OUT must lie outside the repository like DIR.
 
+`python tools/layer_bench_r3.py --work DIR --out OUT plant|measure|sheets|report` is its third round, on line art:
+the drawing's lines that cross the erased lettering. `plant` puts real lettering masks of the sample on squares of
+plain line art and of busy drawing (none where the sample annotates text), each where its grown hole meets the most
+line, spread over the series and over thin, thick, bundled lines and lines that end under the lettering, and erases
+them by LaMa, so that the page before planting is the truth; every candidate is scored against it line by line (found
+or not, the distance of the centre lines, the width and grey, the breaks, lines made up) besides the mean difference,
+split into the error by the lines and on the ground. Beside round 2's candidates it measures lines stored as stubs and
+connections: where the ring's lines meet the hole and which of them the erase joins, the reader finding its own stubs
+on its own page, matching them, and drawing each connection between them with its own widths and greys (the curve's
+shape kept, or joined from the stubs alone, or the reader's own pairing with nothing stored); the shift the stubs
+agree on as a second anchor, and every layer also at the content's true place, which parts what a layer is worth
+from what its placement costs; registration variants on line art; a line finder against the ground
+closed over the line (and on a tone against the tile) next to round 1's; a tile with its lines drawn over it; a
+feathered clip for the vector layers; and busy drawing with stubs on a flat ground. `measure --part i/n` runs every
+n-th region from the i-th, so that parts can run side by side; `plant` takes about two minutes, `measure` about an hour
+on one process. OUT must lie outside the repository like DIR.
+
 ## Whether a frame shows a page of a book
 
 A browser window picked in the viewer chooser is read only once a frame under its tab is judged a page of a book
