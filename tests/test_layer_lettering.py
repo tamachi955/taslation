@@ -43,7 +43,7 @@ def _lettered(settings, style: RegionStyle, text: str, box=(100, 120, 300, 300),
     assert said == text and given is style
     kept = recorder.to_json(calls)
     drawn = layers.drawn_of({"for": layers.made_for(text, style), "content": list(CONTENT), **kept})
-    item, _approx = layerdraw.lettering_layer(drawn)
+    item = layerdraw.lettering_layer(drawn)
     svglayer.check(item["svg"].encode("utf-8"))
     out = page.copy()
     assert layerdraw.draw_item(out, item, layerdraw.box_px(item["box"], CONTENT))
@@ -98,49 +98,66 @@ def _preset(name: str, **more) -> dict:
     return {**PRESETS[name].to_json(), **more}
 
 
-@pytest.mark.parametrize("name, effects", [
-    ("impact: tails cut at the bubble", _preset("impact")),
-    ("zoom: tails cut at the bubble", _preset("zoom")),
-    ("arch: lines on concentric curves", _preset("arch", shadow=None)),
-    ("pop: an arc of several lines", _preset("pop")),
-    ("arch, a letter moved alone", _preset("arch", shadow=None, letters=[{"index": 1, "dy": -0.3, "rotate": 20}])),
-])
-def test_the_layer_of_a_fitted_effected_lettering_is_the_page_s(settings, name, effects):
-    """Drawn lettering fitted as its effects draw it, its lines on their own curves and its tails kept inside the
-    bubble: the layer made from the calls (the bubble's shape among them, `recorder.Call.shape`) draws what the page
-    shows, tails cut as the page cuts them. (The arch's soft shadow left out: a layer draws a blur as its plain
-    shape, `vector.Outlines.pictured`, darker than the page's.)"""
+def _presets() -> list:
+    from taslation.render.effects import PRESETS
+
+    return list(PRESETS)
+
+
+@pytest.mark.parametrize("name", _presets())
+def test_the_layer_of_each_preset_is_the_page_s(settings, name):
+    """Each preset fitted in a bubble as its effects draw it, on several lines: the layer made from the calls draws
+    what the page shows, all of it as outlines - one colour, a gradient or a screen each, the dry brush, the tremble
+    and the cracks as the outlines of their marks -, and nothing of it past the bubble."""
     text = "Over the hill and far away we go tonight"
-    shown, layer, item = _lettered(settings, RegionStyle.make(erase="fill", effects=effects), text,
+    shown, layer, item = _lettered(settings, RegionStyle.make(erase="fill", effects=_preset(name)), text,
                                    box=(100, 120, 280, 260))
     assert _overlap(shown, layer) > 0.95, name
+    assert "<image" not in item["svg"], name
     outside = np.ones((H, W), bool)
     outside[120:260, 100:280] = False
-    assert not (shown.min(axis=2) < 250)[outside].any(), name  # (nothing of it past the bubble, tails and all)
+    assert not (shown.min(axis=2) < 250)[outside].any(), name
     assert not (layer.min(axis=2) < 128)[outside].any(), name
 
 
-def test_a_call_keeps_the_bubble_s_shape_and_reads_it_back(settings):
+@pytest.mark.parametrize("name, effects, text, kept", [
+    ("arch, a letter moved alone", _preset("arch", letters=[{"index": 1, "dy": -0.3, "rotate": 20}]),
+     "Over the hill and far away we go tonight", ""),
+    ("slanted and wider, a shadow with depth",
+     _preset("slanted", width=1.3, shadow={"dx": 0.06, "dy": 0.05, "depth": True}), "Over the hill we go", ""),
+    ("a gradient fill", _preset("white-outline", paint={"kind": "gradient", "stops": [[0, "black"], [1, "#808080"]]}),
+     "BOOM", "<linearGradient"),
+    ("a screentone", _preset("tone"), "BOOM", "<pattern"),
+    ("ruled lines", _preset("tone", paint={"kind": "lines", "pitch": 0.1, "density": 0.3, "angle": 20}), "BOOM",
+     "<pattern"),
+    ("hatching", _preset("tone", paint={"kind": "hatch", "pitch": 0.12, "density": 0.25, "angle": 30}), "BOOM",
+     "<pattern"),
+])
+def test_the_layer_of_an_adjusted_preset_is_the_page_s(settings, name, effects, text, kept):
+    """Adjusted presets, and the fills large enough to keep their gradient or screen (`sizing.at_size` draws a screen
+    too fine to show as its grey): the layer is the page's, a gradient written as one, a screen as a pattern."""
+    shown, layer, item = _lettered(settings, RegionStyle.make(erase="fill", effects=effects), text,
+                                   box=(100, 120, 280, 260))
+    assert _overlap(shown, layer) > 0.95, name
+    assert "<image" not in item["svg"] and kept in item["svg"], name
+
+
+def test_a_call_from_a_development_build_reads_without_what_it_no_longer_holds(settings):
+    """A development build kept the bubble's shape with a call (for decorations no longer drawn): read, it is left
+    out and the call draws as it did."""
     page = np.full((H, W, 3), 255, np.uint8)
     region = manual_region(page, (100, 120, 300, 300))
-    style = RegionStyle.make(erase="fill", effects=_preset("impact"))
+    style = RegionStyle.make(erase="fill", effects=_preset("shadow"))
     p = Pipeline(settings, ocr=FakeOcr(), translator=DictTranslator({}, default=""))
     p._set_text(Image.fromarray(page), region, "Over the hill", (255, 255, 255), style)
     calls = region.made_layers["lettering"][0]
-    assert calls and calls[0].shape is not None
-    x0, y0, x1, y1 = np.concatenate(calls[0].shape).min(axis=0).tolist() + np.concatenate(calls[0].shape).max(
-        axis=0).tolist()
-    assert 100 < x0 < 110 and 120 < y0 < 130 and 290 < x1 < 300 and 290 < y1 < 300  # (the mask, 3 px in)
     kept = recorder.to_json(calls)
-    back = recorder.from_json(recorder.checked(kept))
-    assert all(np.allclose(a, b, atol=1e-3) for a, b in zip(back[0].shape, calls[0].shape))
-    moved = _moved_calls(calls, 30, 40)
-    assert all(np.array_equal(a, b) for a, b in zip(moved[0].shape, calls[0].shape))  # (the runs' coordinates)
-    with pytest.raises(ValueError):
-        recorder.checked({**kept, "calls": [{**kept["calls"][0], "shape": [[[0, 0], [1]]]}]})
-    plain = manual_region(page, (100, 120, 300, 300))
-    p._set_text(Image.fromarray(page), plain, "Over the hill", (255, 255, 255), RegionStyle.make(erase="fill"))
-    assert all(c.shape is None for c in plain.made_layers["lettering"][0])  # (plain lettering: no decorations)
+    assert all("shape" not in c for c in kept["calls"])
+    old = {**kept, "calls": [{**c, "shape": [[[0, 0], [10, 0], [10, 10]]]} for c in kept["calls"]]}
+    back = recorder.from_json(recorder.checked(old))
+    again = recorder.from_json(recorder.checked(kept))
+    assert [(r.text, r.x, r.y) for c in back for r in c.runs] == [(r.text, r.x, r.y) for c in again for r in c.runs]
+    assert [c.effects for c in back] == [c.effects for c in again] == [c.effects for c in calls]
 
 
 def test_a_part_set_larger_is_kept_at_its_size(settings):

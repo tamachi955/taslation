@@ -3,7 +3,7 @@
 Nothing here uses a global random generator, Python's ``hash`` or the time: every random number is an integer hash
 (``lowbias32``, a published 32-bit integer mixer) of the seed, a stream (which effect asks) and an index or a lattice
 point, computed in unsigned 32-bit arithmetic that wraps the same on every machine. So the same settings and seed make
-the same choices everywhere (the letters' jitter, the cracks' paths, the noise's lattice values).
+the same choices everywhere (the cracks' paths, the noise's lattice values).
 
 Noise is value noise on a lattice in em space - a lattice point every *scale* em, its value hashed, the field between
 them interpolated bicubically (OpenCV's ``remap``) - so that it is a function of where a point lies in the lettering,
@@ -44,9 +44,23 @@ def hashed(seed: int, stream: int, ix: np.ndarray, iy: np.ndarray | int = 0) -> 
         return _mix(_mix(ax * _KX ^ base) ^ (ay * _KY) ^ (base * _KS))
 
 
+_W = 0xFFFFFFFF
+
+
+def _mix_one(x: int) -> int:
+    """`_mix` of one number, in Python's integers (a scalar asked of numpy costs many times the arithmetic)."""
+    x &= _W
+    x ^= x >> 16
+    x = (x * 0x7FEB352D) & _W
+    x ^= x >> 15
+    x = (x * 0x846CA68B) & _W
+    return x ^ (x >> 16)
+
+
 def unit(seed: int, stream: int, index: int) -> float:
-    """A number in [0, 1) for (*seed*, *stream*, *index*)."""
-    return float(hashed(seed, stream, np.array([index]))[0]) / 4294967296.0
+    """A number in [0, 1) for (*seed*, *stream*, *index*): `hashed`'s, computed for one index alone."""
+    base = _mix_one((seed & _W) ^ ((stream * 0x27D4EB2F) & _W))
+    return _mix_one(_mix_one(((index & _W) * 0x9E3779B1) ^ base) ^ ((base * 0xC2B2AE3D) & _W)) / 4294967296.0
 
 
 def units(seed: int, stream: int, count: int) -> np.ndarray:

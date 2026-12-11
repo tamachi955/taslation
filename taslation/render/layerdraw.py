@@ -302,7 +302,7 @@ def _hex(colour: str, opacity: float) -> str:
     return colour if a >= 255 else f"{colour}{a:02x}"
 
 
-def lettering_layer(drawn: dict[str, Any]) -> tuple[dict[str, Any] | None, list[str]]:
+def lettering_layer(drawn: dict[str, Any]) -> dict[str, Any] | None:
     """The lettering layer of a line's kept calls *drawn* (`layers.DRAWN`: `render.recorder`'s calls, the page's
     content box they were drawn in and what they were drawn for): each call's lettering as outlines
     (`effects.outline_polygons`, the plain lettering with no effect) made into the layer by `lettering_item`. Nothing
@@ -313,27 +313,23 @@ def lettering_layer(drawn: dict[str, Any]) -> tuple[dict[str, Any] | None, list[
     got = []
     for call in recorder.from_json(drawn):
         outlines = outline_polygons(call.runs, call.effects if call.effects is not None else Effects(), call.em,
-                                    call.colour, call.contour, call.box, call.vertical, call.shape)
+                                    call.colour, call.contour, call.box, call.vertical)
         got.append((outlines, call.box, call.frame, call.clip))
     return lettering_item(got, drawn["content"], drawn["for"])
 
 
-def lettering_item(drawn: Sequence[Any], content: Sequence[int], made: str
-                   ) -> tuple[dict[str, Any] | None, list[str]]:
+def lettering_item(drawn: Sequence[Any], content: Sequence[int], made: str) -> dict[str, Any] | None:
     """The lettering layer of the outlines *drawn* (each drawing of the region's lettering as
     `effects.outline_polygons`, points as shares of the box it was drawn in - None: frame px -, the frame that box lies
     in - None for the page itself: frame px -, and optionally the polygons (frame px) the page keeps of it), as cubic
     curves within `CURVE_TOL` px (`curves.ring_curves`), each shape in its colour and opacity (a gradient fill as its
-    gradient), from the bottom, cut where the page cuts it; and the roles whose look only a picture carries (a glow,
-    a blurred shadow, the shake's ghosts, a fill of tone, lines or hatch: `Outlines.pictured`), drawn as their plain
-    shapes in their colour. *made*: what it was drawn for (`layers.made_for`). None where nothing was drawn."""
+    gradient, a fill of tone, lines or hatch as its screen: `svglayer.Screen`), from the bottom, cut where the page
+    cuts it. *made*: what it was drawn for (`layers.made_for`). None where nothing was drawn."""
     rings_px = []
-    approx: list[str] = []
     for outlines, region_box, frame, *rest in drawn:
         rx0, ry0, rx1, ry1 = region_box if region_box is not None else (0.0, 0.0, 1.0, 1.0)
         clip = rest[0] if rest else None
         rw, rh = max(1e-9, rx1 - rx0), max(1e-9, ry1 - ry0)
-        approx += [r for r in outlines.pictured if r not in approx]
 
         def placed(share: np.ndarray) -> np.ndarray:
             px = np.stack([rx0 + share[:, 0] * rw, ry0 + share[:, 1] * rh], axis=1)
@@ -352,10 +348,14 @@ def lettering_item(drawn: Sequence[Any], content: Sequence[int], made: str
                 if frame is not None:  # (the direction turned with the frame round its centre)
                     ends = register.apply(np.hstack([frame[:, :2], (centre - frame[:, :2] @ centre)[:, None]]), ends)
                 gradient = (ends, stops)
-            rings_px.append((shape, polys, gradient, clip))
+            screen = None
+            if shape.screen is not None:  # (its origin and the ends of its vectors, as the polygons are placed)
+                sc = shape.screen
+                screen = (sc, placed(np.array([sc.origin, *sc.ends], np.float64)))
+            rings_px.append((shape, polys, (gradient, screen), clip))
     pts = [p for _s, polys, _g, _c in rings_px for poly in polys for p in poly if len(p)]
     if not pts:
-        return None, approx
+        return None
     allp = np.concatenate(pts)
     box, width, height, k = _layer_frame((allp[:, 0].min() - 1, allp[:, 1].min() - 1, allp[:, 0].max() + 1,
                                           allp[:, 1].max() + 1), content)
@@ -365,7 +365,7 @@ def lettering_item(drawn: Sequence[Any], content: Sequence[int], made: str
     def unit(p: Any) -> tuple[int, int]:
         return round((float(p[0]) - ox) * k), round((float(p[1]) - oy) * k)
 
-    for shape, polys, gradient, clip in rings_px:
+    for shape, polys, (gradient, screen), clip in rings_px:
         contours = []
         for poly in polys:
             for ring in poly:
@@ -382,16 +382,21 @@ def lettering_item(drawn: Sequence[Any], content: Sequence[int], made: str
             (sx, sy), (ex, ey) = gradient[0]
             paint = svglayer.LinearGradient(((sx - ox) * k, (sy - oy) * k), ((ex - ox) * k, (ey - oy) * k),
                                             tuple((float(at), str(c)) for at, c in gradient[1]))
+        elif screen is not None:
+            sc, (o, e1, e2) = screen
+            paint = svglayer.Screen(sc.kind, (((e1[0] - o[0]) * k, (e1[1] - o[1]) * k),
+                                              ((e2[0] - o[0]) * k, (e2[1] - o[1]) * k)),
+                                    ((o[0] - ox) * k, (o[1] - oy) * k), float(sc.share), sc.ink, sc.ground)
         cut = None if clip is None else tuple(tuple(unit(p) for p in ring) for ring in clip if len(ring) >= 3)
         items.append(svglayer.Outline(contours=tuple(contours), paint=paint, rule="evenodd",
                                       opacity=float(shape.opacity), clip=cut or None))
     if not items:
-        return None, approx
+        return None
     svg = svglayer.to_svg(width, height, items)
     if len(svg) > line_layers.MAX_SVG:
-        return None, approx
+        return None
     svglayer.check(svg)
-    return {"role": "lettering", "box": box, "svg": svg.decode("utf-8"), "for": made}, approx
+    return {"role": "lettering", "box": box, "svg": svg.decode("utf-8"), "for": made}
 
 
 # ------------------------------------------------------------------ the reader's side

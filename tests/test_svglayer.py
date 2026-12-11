@@ -509,6 +509,31 @@ def test_a_rotated_screen_keeps_its_density():
     assert tiny.mean() == pytest.approx(density, rel=0.05)
 
 
+@pytest.mark.parametrize("kind, share, density", [("dots", 0.3, math.pi * 0.3 ** 2), ("lines", 0.25, 0.25),
+                                                  ("hatch", 0.2, 2 * 0.2 - 0.2 ** 2)])
+def test_a_screen_on_a_lattice_has_its_density_and_its_ink_on_its_ground(kind, share, density):
+    """A screen of dots, ruled lines or hatching (`Screen`, drawn lettering's tone, lines and hatch fills) on a turned
+    lattice: as dense as its share says, its ink where a dot's or a band's middle lies - the origin -, its ground
+    elsewhere; a lattice with no area, an unknown kind or a share past 1 is refused."""
+    r = math.radians(30.0)
+    step = 8.0
+    v = ((math.cos(r) * step, -math.sin(r) * step), (math.sin(r) * step, math.cos(r) * step))
+    square = (((0, 0), (100, 0), (100, 100), (0, 100)),)
+    inked = sl.check(sl.to_svg(100, 100, [sl.Outline(square, sl.Screen(kind, v, (50.0, 50.0), share, "#ff0000"))]))
+    a = alpha(sl.render(inked, 400, 400))
+    assert a.mean() == pytest.approx(density, rel=0.03)
+    assert a[200, 200] > 0.99  # (the origin: a dot's middle, a band's)
+    grounded = sl.check(sl.to_svg(100, 100, [sl.Outline(square, sl.Screen(kind, v, (50.0, 50.0), share, "#ff0000",
+                                                                            "#0000ff"))]))
+    img = sl.render(grounded, 400, 400)
+    assert (img[..., 3] == 255).all() and tuple(img[200, 200, :3]) == (255, 0, 0)
+    assert (img[..., 2] / 255.0).mean() == pytest.approx(1.0 - density, abs=0.02)  # (the ground's share)
+    for bad in (sl.Screen(kind, ((1, 0), (2, 0)), (0, 0), share), sl.Screen("plaid", v, (0, 0), share),
+                sl.Screen(kind, v, (0, 0), 1.5)):
+        with pytest.raises(ValueError):
+            sl.to_svg(100, 100, [sl.Outline(square, bad)])
+
+
 def test_clip_paths_and_masks():
     clipped = draw('<clipPath id="c"><circle cx="50" cy="50" r="30"/></clipPath>'
                    '<rect width="100" height="100" clip-path="url(#c)"/>', size=(200, 200))

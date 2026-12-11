@@ -698,8 +698,7 @@ def draw_large(image: Image.Image, region: TextRegion, fit: LargeFit, script: st
 
         fx.draw_lines(image, [fx.Run(fit.fonts[z], s, region.x0 + x - w / 2.0, region.y0 + top)
                               for (s, x, top, z), w in zip(shown, widths)], effects, fit.base, color,
-                      ts._contour(color, outline_color, fit.base, outline), region.bbox,
-                      shape=None if on_page else ts.bubble_shape(region.mask, region.x0, region.y0))
+                      ts._contour(color, outline_color, fit.base, outline), region.bbox)
     else:
         for (s, x, top, z), w in zip(shown, widths):
             contour = ts._contour(color, outline_color, z, outline)

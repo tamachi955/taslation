@@ -194,11 +194,14 @@ over the reader's tile only where the placement is trusted, no layer code run on
 lettering layer made on a page's way or an edit's); tests/test_layer_lettering.py draws the lettering layer made from
 the recorded calls (`taslation/render/recorder.py`) over the page's own lettering on every path that letters a region
 (across, stacked, slanted, with effects, stressed words, a region larger than its part, an edit's crop, an overflowing
-fit cut at the region; drawn lettering fitted as its effects draw it, its lines on their own curves and its speed tails
-kept in the bubble, the bubble's shape carried by the calls). tests/test_render_effects.py checks the fit with every
-preset in an oval and a box at 24 and 13 px (the ink as far off the outline as plain lettering keeps, the size never
-above what fits, the ramp and the widened spaces measured as drawn), several lines on a curve (no line's ink on
-another's, no line squeezed) and the speed tails and drops inside their bubble, at their length on the art.
+fit cut at the region; each effects preset fitted in a bubble on several lines, its layer all outlines - a screentone,
+ruled lines and hatching as patterns, a gradient as a gradient -, and a call a development build wrote with the
+bubble's shape read without it). tests/test_render_effects.py checks the fit with every preset in an oval and a box at
+24 and 13 px (the ink as far off the outline as plain lettering keeps, the size never above what fits, the ramp, the
+letters' width and the widened spaces measured as drawn, the drawing checked only where the measure does not know
+it), every preset at 13, 24 and 48 px in a bubble made for the line (inside it, legible, its word spaces kept), several
+lines on a curve (no line's ink on another's, no line squeezed), a development build's effects read without the ones
+2.6.0 does not offer, and that nothing in the lettering's code or words still names them.
 
 ## Whether a frame shows a page of a book
 

@@ -148,17 +148,15 @@ lists are cut to their most. `v` is the version of this object (1).
 | Field | Meaning (range; default) |
 |---|---|
 | `seed` | the number every random mark is drawn from (0 to 2^31-1; 0) |
-| `paint` | the fill: `kind` (`solid`, `gradient`, `tone` (dots), `lines`, `hatch`), `colour`, `stops` (2 to 4, each `at` 0-1 and `colour`), `angle` (-180-180; -90), `pitch` (em from one dot or line to the next, 0.03-1; 0.12), `density` (the share they cover, 0.05-0.95; 0.5), `ground` (the colour between them), `opacity` (0-1; 1) |
-| `strokes` | up to 4 rims, outermost first: `colour`, `width` (em, 0.005-0.5; 0.08), `join` (`round`, `miter`), `opacity` (0-1) |
-| `shadow` | `dx`, `dy` (em right and down, -1-1; 0.06), `blur` (em, 0-0.5), `colour`, `opacity` (0-1; 0.5) |
-| `extrude` | `depth` (em, 0-1; 0.12), `angle` (the way it goes back, -180-180; -45), `colour`, `opacity` |
-| `glow` | `size` (em, 0-0.5; 0.08), `blur` (em, 0-0.5; 0.08), `colour` (white), `opacity` (0-1; 0.9) |
+| `paint` | the fill: `kind` (`solid`, `gradient`, `tone` (dots), `lines`, `hatch`), `colour`, `stops` (a gradient's two colours, each `at` 0-1 and `colour`), `angle` (-180-180; -90), `pitch` (em from one dot or line to the next, 0.03-1; 0.12), `density` (the share they cover, 0.05-0.95; 0.5), `ground` (the colour between them), `opacity` (0-1; 1) |
+| `strokes` | up to 3 rims, outermost first: `colour`, `width` (em, 0.005-0.5; 0.08), `join` (`round`, `miter`), `opacity` (0-1) |
+| `shadow` | a hard copy of the letters behind them: `dx`, `dy` (em right and down, -1-1; 0.06), `colour` (black), `opacity` (0-1; 1), `depth` (true: the space between the letters and the shadow filled; false) |
 | `letters` | up to 256 letters moved alone: `index` (from 0, as the renderer numbers the letters it draws: spaces not counted; across, line by line as the text breaks, each line as it is drawn, a character with the marks that combine with it one letter, a hyphen the layout adds at a line's end a letter of its own; stacked, cell by cell in reading order), `dx`, `dy` (em, -2-2), `rotate` (-180-180), `sx`, `sy` (0.2-5; 1) |
-| `jitter` | each letter moved, turned and sized at random: `shift` (em, 0-0.5), `rotate` (degrees, 0-45), `scale` (a share, 0-0.5) |
-| `baseline`, `baseline_length` | a wave of the baseline: its height (em, -1-1; 0) and length (em, 0.5-20; 4) |
 | `ramp` | the last letter's size over the first's (0.25-4; 1) |
-| `warp` | the word bent: `arc` (degrees over its length, -180-180; up above 0), `wave` (em, -0.5-0.5) and `wavelength` (em, 0.5-20; 3), `bulge` (-1-1), `shear` (the lean's tangent, -1-1), `corners` (8 numbers: each corner moved by a share of the word's width or height, -0.5-0.5), `path` (8 numbers: a cubic curve's points as shares of the region's box, -0.5-1.5, that the word follows; a column of vertical writing follows it turned a quarter clockwise) |
-| `filters` | up to 6 marks on the letters: `kind` (`dry-brush`, `rough`, `speed`, `shake`, `cracks`, `contrast`), `strength` (0-1; 0.5), `scale` (em, 0.02-2; 0.1), `angle` (-180-180), `spatter` (0-1) |
+| `skew` | degrees the letters lean, each about its own middle (-45-45; positive: their tops to the right) |
+| `width` | the letters' width as a share of the font's (0.5-2; 1) |
+| `warp` | the word bent: `arc` (degrees over its length, -180-180; up above 0), `wave` (em, -0.5-0.5) and `wavelength` (em, 0.5-20; 3), `bulge` (-1-1) |
+| `filters` | up to 3 treatments of the letters' strokes, one of each kind: `kind` (`tremble`: a trembling, jagged edge; `dry-brush`: streaks towards the end of each stroke; `cracks`: cracks and chips), `strength` (0-1; 0.5), `scale` (em, the size of its detail, 0.02-2; 0.08), `angle` (-180-180) |
 
 Colours are `black`, `white` or `#rrggbb`; none (`""`) is the lettering's own.
 
@@ -202,9 +200,8 @@ lines are stored); an `erase` layer where its own erase drew the hole again from
 16 grey picture repeated on the tone's lattice; where the person's inpainting drew it again, with the lines it drew
 inside the hole as outlines over the tone, nothing outside the hole); and a `lettering` layer where the person
 formatted the lettering as drawn (effects, or the erase chosen), as outlines of cubic curves within a quarter pixel of
-the lettering on the writer's page, each shape in its colour, opacity or gradient, cut at the region's edge where the
-page cut it. A glow, a blurred shadow, the shake's ghosts and a fill of tone, lines or hatch go in as their plain shape
-(the export counts the lettering layers that hold one). The lettering layer is made when the file is exported, from the lettering as it was
+the lettering on the writer's page, each shape in its colour, opacity or gradient, a fill of tone, lines or hatch as a
+pattern of its dots or lines on their lattice, cut at the region's edge where the page cut it. The lettering layer is made when the file is exported, from the lettering as it was
 drawn on the page (no page is needed for it); a line whose font is no longer on the computer goes without it, and the
 export says how many did.
 

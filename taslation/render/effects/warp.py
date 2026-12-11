@@ -1,27 +1,25 @@
-"""The warp stage: the whole lettering bent as one picture - arc, wave, bulge or pinch, shear, perspective.
+"""The warp stage: the whole lettering bent as one picture - arc, wave, bulge or pinch.
 
 The warps act on the supersampled coverage (the raster), not on the glyphs' outlines: each output pixel is traced
 back through the inverse of every warp (each has one in closed form: the arc's polar mapping, the wave's shift, the
 bulge's scale - which is defined by its inverse: along the lettering by the place along it alone, so that upright
-strokes stay upright, across it by the distance from the middle -, the shear, the perspective's homography) to the
-point of the coverage it shows, read with bilinear interpolation (``cv2.remap``; the inverse itself traced at every
+strokes stay upright, across it by the distance from the middle) to the point of the coverage it shows, read with
+bilinear interpolation (``cv2.remap``; the inverse itself traced at every
 `MAP_STEP`-th working pixel and interpolated between). The cost in quality is that one resampling: an edge is
 softened by up to half a working pixel - a quarter of an output pixel for lettering under 32 pixels (drawn at twice
 the resolution or more), half an output pixel for lettering of 64 pixels or more (drawn at the output's) -, a stroke
-thinner than a working pixel loses contrast, and a part the warp enlarges (a bulge's middle, the near side of a
-perspective) is enlarged from the raster, its edge as soft as the enlargement. Warping the glyphs' outlines would be
+thinner than a working pixel loses contrast, and a part the warp enlarges (a bulge's middle) is enlarged from the
+raster, its edge as soft as the enlargement. Warping the glyphs' outlines would be
 exact at any enlargement, but Pillow draws glyphs without giving their outlines (that would take reading the font's
 curves with another library); the strokes, the shadow and the filters come after the warp, so their widths stay
 exact, not bent with the letters.
 
 They act in this order, each measured on the lettering's box before the warp (its middle, its width along the line
-and its height across): arc, wave, bulge, shear, perspective. Stacked lettering (*vertical*) is bent along its columns:
-the arc, the wave and the bulge in its frame turned a quarter clockwise (an arc bows the columns to the right), the
-shear and the perspective as on the page. The arc is held to a circle no smaller than the lettering's height (a bend
-past that would fold the letters over themselves), and with several lines to one large enough that its innermost line
-keeps `ARC_KEEP` of its length (a tighter arc crowded the inner lines into a blob: the whole block is flattened
-instead). Text on a path is not a warp of the picture: its letters are placed on the curve one by one, each line on
-its own curve the path's offset by the line's distance from it (`glyphs`).
+and its height across): arc, wave, bulge. Stacked lettering (*vertical*) is bent along its columns, in its frame
+turned a quarter clockwise (an arc bows the columns to the right). The arc is held to a circle no smaller than the
+lettering's height (a bend past that would fold the letters over themselves), and with several lines to one large
+enough that its innermost line keeps `ARC_KEEP` of its length (a tighter arc crowded the inner lines into a blob: the
+whole block is flattened instead). The letters' skew and width are no warp: they shape each letter (`glyphs`).
 """
 
 from __future__ import annotations
@@ -117,41 +115,13 @@ def _wave_shift(warp: Warp, em_px: float, a: np.ndarray) -> np.ndarray:
     return warp.wave * em_px * np.sin(2.0 * math.pi * a / (warp.wavelength * em_px))
 
 
-def _homography(warp: Warp, g: Geometry) -> np.ndarray | None:
-    """The perspective's matrix from the lettering's box to its moved corners; None where there is none or the
-    corners would fold the box (not a convex quadrilateral)."""
-    if not any(warp.corners):
-        return None
-    src = np.array([[g.x0, g.y0], [g.x1, g.y0], [g.x1, g.y1], [g.x0, g.y1]], np.float32)
-    off = np.array(warp.corners, np.float64).reshape(4, 2) * [g.w, g.h]
-    dst = (src + off).astype(np.float32)
-    cross = []
-    for k in range(4):
-        p, q, r = dst[k], dst[(k + 1) % 4], dst[(k + 2) % 4]
-        cross.append((q[0] - p[0]) * (r[1] - q[1]) - (q[1] - p[1]) * (r[0] - q[0]))
-    if not (all(v > 1e-3 for v in cross) or all(v < -1e-3 for v in cross)):
-        return None
-    return cv2.getPerspectiveTransform(src, dst).astype(np.float64)
-
-
-def _apply_h(h: np.ndarray, x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    w = h[2, 0] * x + h[2, 1] * y + h[2, 2]
-    w = np.where(np.abs(w) < 1e-9, 1e-9, w)
-    return (h[0, 0] * x + h[0, 1] * y + h[0, 2]) / w, (h[1, 0] * x + h[1, 1] * y + h[1, 2]) / w
-
-
 def active(warp: Warp) -> bool:
-    """Whether the picture is warped (a path alone places the letters and warps nothing)."""
-    return bool(warp.arc or warp.wave or warp.bulge or warp.shear or any(warp.corners))
+    """Whether the picture is warped."""
+    return warp.active
 
 
 def back(warp: Warp, g: Geometry, em_px: float, x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """The points of the coverage the warped picture shows at (*x*, *y*) (working coordinates)."""
-    h = _homography(warp, g)
-    if h is not None:
-        x, y = _apply_h(np.linalg.inv(h), x, y)
-    if warp.shear:
-        x = x + warp.shear * (y - g.cy)
     if warp.bulge:
         a, c = _frame(g, x, y)
         na, nc = a / (g.along / 2.0), c / (g.across / 2.0)
@@ -182,11 +152,6 @@ def forward(warp: Warp, g: Geometry, em_px: float, x: np.ndarray, y: np.ndarray)
         if warp.wave:
             c = c - _wave_shift(warp, em_px, a)
         x, y = _unframe(g, a, c)
-    if warp.shear:
-        x = x - warp.shear * (y - g.cy)
-    h = _homography(warp, g)
-    if h is not None:
-        x, y = _apply_h(h, x, y)
     return x, y
 
 

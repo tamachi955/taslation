@@ -1,6 +1,7 @@
 """Writing the layers TASlation itself makes (`to_svg`): closed outlines (polygons and cubic Bezier contours) with a
-fill and a stroke, a screen of dots (screentone), a screentone's one period as a small grey PNG repeated on its
-lattice (`TilePattern`), a linear gradient and an embedded PNG - nothing else of SVG.
+fill and a stroke, a screen of dots (screentone), a screen of dots, lines or crossed lines on any lattice (`Screen`),
+a screentone's one period as a small grey PNG repeated on its lattice (`TilePattern`), a linear gradient and an
+embedded PNG - nothing else of SVG.
 
 The output passes `profile.check` and is the same bytes for the same input: ids are numbered in the order of the
 items (g0, g1 ... for gradients, t0, t1 ... for screens), numbers are written with at most four decimals (trailing
@@ -50,6 +51,22 @@ class DotScreen:
 
 
 @dataclass(frozen=True)
+class Screen:
+    """A screen drawn as shapes on a lattice: *kind* "dots" (a disc in each cell), "lines" (a band along the first
+    vector) or "hatch" (bands along both); the lattice's vectors *v* (rows, viewBox units) with a dot's middle - the
+    bands' - at *origin* (viewBox units); a disc's radius or a band's width as a share of the vector's length
+    (*share*); in *color* on *ground* (None: transparent). A disc wider than its cell is cut at the cell, as the
+    lattice's nearest dot covers it."""
+
+    kind: str
+    v: tuple
+    origin: tuple[float, float]
+    share: float
+    color: str = "#000000"
+    ground: str | None = None
+
+
+@dataclass(frozen=True)
 class TilePattern:
     """A screentone as one period: *tile* (n x n grey levels, uint8) repeated on the lattice *v* (rows: the two
     vectors, viewBox units) with the tile's corner at *origin* (viewBox units); the PNG carries `TILE_PAD` samples of
@@ -67,9 +84,9 @@ TILE_PAD = 2
 class Outline:
     """Closed *contours*, each a start point (x, y) followed by points (a line to it) or cubic segments
     ((c1x, c1y), (c2x, c2y), (x, y)); filled with *paint* (a colour "#rrggbb[aa]", a `LinearGradient`, a `DotScreen`,
-    a `TilePattern` or None) by *rule*, stroked with *stroke* (a colour or None) *stroke_width* wide with *join*, at
-    *opacity*; drawn only within *clip* (closed polygons, each a sequence of points, filled nonzero; None: all of it).
-    """
+    a `Screen`, a `TilePattern` or None) by *rule*, stroked with *stroke* (a colour or None) *stroke_width* wide with
+    *join*, at *opacity*; drawn only within *clip* (closed polygons, each a sequence of points, filled nonzero; None:
+    all of it)."""
 
     contours: tuple
     paint: object = "#000000"
@@ -202,6 +219,25 @@ def to_svg(width: float, height: float, items) -> bytes:
             defs.append(f'<pattern id="{ident}" patternUnits="userSpaceOnUse" width="{_n(pitch)}" '
                         f'height="{_n(pitch)}" patternTransform="translate({_n(p.origin[0])} {_n(p.origin[1])}) '
                         f'rotate({_n(p.angle)})">{ground}{dot}</pattern>')
+            attrs += f' fill="url(#{ident})"'
+        elif isinstance(p, Screen):
+            ident = f"t{screens}"
+            screens += 1
+            (a, b), (c, d) = p.v
+            if not abs(a * d - b * c) > 0 or p.kind not in ("dots", "lines", "hatch") or not 0 <= p.share <= 1:
+                raise ValueError("a screen needs a lattice with an area, a kind and a share from 0 to 1")
+            e, f = p.origin[0] - (a + c) / 2.0, p.origin[1] - (b + d) / 2.0  # (the cell's middle on the origin)
+            inner = "" if p.ground is None else f'<rect width="1" height="1"{_paint_attrs("fill", p.ground)}/>'
+            ink = _paint_attrs("fill", p.color)
+            if p.share > 0 and p.kind == "dots":
+                inner += f'<circle cx="0.5" cy="0.5" r="{_n(p.share)}"{ink}/>'
+            elif p.share > 0:
+                inner += f'<rect y="{_n(0.5 - p.share / 2.0)}" width="1" height="{_n(p.share)}"{ink}/>'
+                if p.kind == "hatch":
+                    inner += f'<rect x="{_n(0.5 - p.share / 2.0)}" width="{_n(p.share)}" height="1"{ink}/>'
+            defs.append(f'<pattern id="{ident}" patternUnits="userSpaceOnUse" width="1" height="1" '
+                        f'patternTransform="matrix({_n(a)} {_n(b)} {_n(c)} {_n(d)} {_n(e)} {_n(f)})">'
+                        f'{inner}</pattern>')
             attrs += f' fill="url(#{ident})"'
         elif isinstance(p, TilePattern):
             ident = f"p{tiles}"

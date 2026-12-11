@@ -3,12 +3,14 @@ of its formatting bar (`review.EditBubbleDialog._build_bar`), each small enough 
 where a row is full: how the original lettering is erased (Erase: Automatic, Flat colour with its colour, Redraw the
 picture, Leave as drawn | Wider and Narrower | Erase again), the lettering effects (Effects: None or a preset by name,
 Custom once adjusted | Adjust... and Another variation) and, the bar's last group (`put_last`), folded until Adjust...
-is pressed, the adjustments: up to three rims (a colour and a width each), a shadow and its offset, the fill, the arc
-and the wave, the jitter, one filter with its strength and direction, and one letter of the line moved, turned or
-sized alone (`render.effects.Letter`): ◀ and ▶ choose it among the letters as the effects count them
+is pressed, the adjustments: up to three rims (a colour and a width each), a shadow (its offset right → and down ↓,
+its colour, Depth), the fill (a gradient's two colours beside it), the arc, the wave and the bulge, the letters' skew,
+width and size ramp, the dry brush, the tremble and the cracks (a percent each), and one letter of the line moved,
+turned or sized alone (`render.effects.Letter`): ◀ and ▶ choose it among the letters as the effects count them
 (`drawn_lettering.line_letters`, shown as its number, the count and the letter), and on the row under them the arrows
 move it `NUDGE` em, ↺ and ↻ turn it `TURN` degrees, − and + size it by `GROW`, each five steps at once with Shift held
-on the click or the key (`SHIFT_STEPS`); Reset this letter and Reset all letters set it or every letter back. The
+on the click or the key (`SHIFT_STEPS`); Reset this letter and Reset all letters set it or every letter back.
+Another variation is offered where something random is drawn (`drawn_lettering.varies`). The
 letters follow the line as the translation's box and the text direction have it (`set_line`): a letter that is no
 longer there loses its own adjustment without a question, the others keep theirs (`drawn_lettering.letters_followed`).
 Each change is the editor's (`on_change`: the page behind it shows it a moment later, Save keeps it, Cancel takes it
@@ -131,41 +133,63 @@ class DrawnLettering:
             self._spin(row, f"rim{i + 1}_width", dl.RIM_WIDTHS, 1).pack(side="left", padx=(4, 0))
             tip(_(dl.KNOB_TIPS["rims"]), label, choice.box)
         r = dl.RIMS
+        # the shadow: on or off, → and ↓ (hundredths of an em), its colour, Depth
         self.vars["shadow"] = tk.BooleanVar(a, value=False)
         box = ttk.Checkbutton(a, text=_(dl.KNOB_LABELS["shadow"]), variable=self.vars["shadow"],
                               command=lambda: self._knob("shadow", bool(self.vars["shadow"].get())))
         box.grid(row=r, column=0, sticky="w", pady=(2, 0))
-        self._spin(a, "offset", dl.SHADOW_OFFSETS, 1).grid(row=r, column=1, sticky="w", padx=(4, 0), pady=(2, 0))
-        tip(_(dl.KNOB_TIPS["shadow"]), box)
-        ttk.Label(a, text=_(dl.KNOB_LABELS["fill"])).grid(row=r + 1, column=0, sticky="w", pady=(2, 0))
-        self.fill_box = self._choice(a, "fill", dl.FILL_WORDS)
-        self.fill_box.grid(row=r + 1, column=1, columnspan=3, sticky="w", padx=(4, 0), pady=(2, 0))
-        bend = []
-        for k, (name, bounds, step) in enumerate((("arc", dl.ARCS, 5), ("wave", dl.WAVES, 1))):
-            label = ttk.Label(a, text=_(dl.KNOB_LABELS[name]))
-            label.grid(row=r + 2, column=2 * k, sticky="w", pady=(2, 0), padx=(12 if k else 0, 0))
-            spin = self._spin(a, name, bounds, step)
-            spin.grid(row=r + 2, column=2 * k + 1, sticky="w", padx=(4, 0), pady=(2, 0))
-            bend += [label, spin]
-        tip(_(dl.KNOB_TIPS["bend"]), *bend)
-        label = ttk.Label(a, text=_(dl.KNOB_LABELS["jitter"]))
-        label.grid(row=r + 3, column=0, sticky="w", pady=(2, 0))
-        spin = self._spin(a, "jitter", dl.JITTERS, 5)
-        spin.grid(row=r + 3, column=1, sticky="w", padx=(4, 0), pady=(2, 0))
-        tip(_(dl.KNOB_TIPS["jitter"]), label, spin)
-        label = ttk.Label(a, text=_(dl.KNOB_LABELS["filter"]))
-        label.grid(row=r + 4, column=0, sticky="w", pady=(2, 0))
         row = ttk.Frame(a)
-        row.grid(row=r + 4, column=1, columnspan=5, sticky="w", padx=(4, 0), pady=(2, 0))
-        self.filter_box = self._choice(row, "filter", dl.FILTER_WORDS)
-        self.filter_box.pack(side="left")
-        parts = [label, self.filter_box]
-        for name, bounds, step, unit in (("strength", dl.STRENGTHS, 5, "%"), ("angle", dl.ANGLES, 15, "°")):
-            spin = self._spin(row, name, bounds, step)
-            spin.pack(side="left", padx=(6, 0))
-            ttk.Label(row, text=unit).pack(side="left")
+        row.grid(row=r, column=1, columnspan=5, sticky="w", padx=(4, 0), pady=(2, 0))
+        parts: list[Any] = [box]
+        for name, mark in (("shadow_x", "→"), ("shadow_y", "↓")):
+            ttk.Label(row, text=mark).pack(side="left", padx=(0 if name == "shadow_x" else 6, 2))
+            spin = self._spin(row, name, dl.SHADOW_OFFSETS, 1)
+            spin.pack(side="left")
             parts.append(spin)
-        tip(_(dl.KNOB_TIPS["filter"]), *parts)
+        self.shadow_ink = ink(row, "black", lambda: self._knob("shadow_colour", self.shadow_ink.get()))
+        self.shadow_ink.frame.pack(side="left", padx=(6, 0))
+        self.vars["depth"] = tk.BooleanVar(a, value=False)
+        depth = ttk.Checkbutton(row, text=_(dl.KNOB_LABELS["depth"]), variable=self.vars["depth"],
+                                command=lambda: self._knob("depth", bool(self.vars["depth"].get())))
+        depth.pack(side="left", padx=(6, 0))
+        tip(_(dl.KNOB_TIPS["shadow"]), *parts, self.shadow_ink.box, depth)
+        # the fill, and a gradient's two colours beside it
+        label = ttk.Label(a, text=_(dl.KNOB_LABELS["fill"]))
+        label.grid(row=r + 1, column=0, sticky="w", pady=(2, 0))
+        row = ttk.Frame(a)
+        row.grid(row=r + 1, column=1, columnspan=5, sticky="w", padx=(4, 0), pady=(2, 0))
+        self.fill_box = self._choice(row, "fill", dl.FILL_WORDS)
+        self.fill_box.pack(side="left")
+        self.stop_inks = [ink(row, code, lambda k=knob: self._knob(k, self.stop_inks[0 if k == "fill_from" else 1]
+                                                                   .get()))
+                          for knob, code in (("fill_from", dl.GRADIENT[0]), ("fill_to", dl.GRADIENT[1]))]
+        tip(_(dl.KNOB_TIPS["fill"]), label, self.fill_box, *(c.box for c in self.stop_inks))
+        # the bend of the word, then the letters' shape: a label and a number box each
+        for k, names in enumerate((("arc", "wave", "bulge"), ("skew", "width", "ramp"))):
+            row = ttk.Frame(a)
+            row.grid(row=r + 2 + k, column=0, columnspan=6, sticky="w", pady=(2, 0))
+            parts = []
+            for n, name in enumerate(names):
+                label = ttk.Label(row, text=_(dl.KNOB_LABELS[name]))
+                label.pack(side="left", padx=(12 if n else 0, 0))
+                bounds, step = {"arc": (dl.ARCS, 5), "wave": (dl.WAVES, 1), "bulge": (dl.BULGES, 5),
+                                "skew": (dl.SKEWS, 1), "width": (dl.WIDTHS, 5), "ramp": (dl.RAMPS, 5)}[name]
+                spin = self._spin(row, name, bounds, step)
+                spin.pack(side="left", padx=(4, 0))
+                parts += [label, spin]
+            tip(_(dl.KNOB_TIPS["bend" if k == 0 else "shape"]), *parts)
+        # the treatments: a percent each
+        row = ttk.Frame(a)
+        row.grid(row=r + 4, column=0, columnspan=6, sticky="w", pady=(2, 0))
+        parts = []
+        for n, (kind, word) in enumerate(dl.TREATMENT_WORDS.items()):
+            label = ttk.Label(row, text=_(word))
+            label.pack(side="left", padx=(12 if n else 0, 0))
+            spin = self._spin(row, kind, dl.STRENGTHS, 5)
+            spin.pack(side="left", padx=(4, 0))
+            ttk.Label(row, text="%").pack(side="left")
+            parts += [label, spin]
+        tip(_(dl.KNOB_TIPS["treatments"]), *parts)
         self._build_letter(r + 5)
 
     def _build_letter(self, r: int) -> None:
@@ -359,16 +383,25 @@ class DrawnLettering:
             key = dl.preset_of(self.effects)
             self.preset_var.set(_(dl.NO_EFFECTS) if not key else _(dl.CUSTOM_EFFECTS) if key == "custom"
                                 else _(dl.PRESET_WORDS[key]))
-            self.another_btn.state(["!disabled"] if self.effects else ["disabled"])
+            self.another_btn.state(["!disabled"] if dl.varies(self.effects) else ["disabled"])
             k = dl.knobs_of(self.effects)
             for i, (colour, width) in enumerate(k["rims"]):
                 self.rim_inks[i].set(colour)
                 self.vars[f"rim{i + 1}_width"].set(str(width))
             self.vars["shadow"].set(k["shadow"])
-            for name in ("offset", "arc", "wave", "jitter", "strength", "angle"):
+            self.vars["depth"].set(k["depth"])
+            self.shadow_ink.set(k["shadow_colour"])
+            for name in ("shadow_x", "shadow_y", "arc", "wave", "bulge", "skew", "width", "ramp",
+                         *dl.TREATMENT_WORDS):
                 self.vars[name].set(str(k[name]))
             self.vars["fill"].set(_(dl.FILL_WORDS.get(k["fill"], "Solid")))
-            self.vars["filter"].set(_(dl.FILTER_WORDS.get(k["filter"], dl.NO_EFFECTS)))
+            gradient = k["fill"] == "gradient"
+            for choice, code in zip(self.stop_inks, (k["fill_from"], k["fill_to"])):
+                choice.set(code)
+                if gradient and not choice.frame.winfo_manager():
+                    choice.frame.pack(side="left", padx=(4, 0))
+                elif not gradient and choice.frame.winfo_manager():
+                    choice.frame.pack_forget()
             self._show_letter()
         finally:
             self._ready = ready

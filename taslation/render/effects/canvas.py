@@ -14,8 +14,7 @@ import numpy as np
 class Canvas:
     """*shape* working pixels, the top left one the working pixel (*left*, *top*), at *ss* working pixels to an
     output pixel and *em* output pixels to the em; *anchor* the em space's origin (output coordinates); *seed* the
-    settings' seed; *room* where the filters' decorations - speed tails, a splash's drops - may lie (bool, the
-    canvas's shape: the bubble's interior the lettering was fitted to, less the rings round them; None: anywhere)."""
+    settings' seed."""
 
     shape: tuple[int, int]
     left: int
@@ -24,7 +23,6 @@ class Canvas:
     em: float
     anchor: tuple[float, float]
     seed: int
-    room: np.ndarray | None = field(default=None, repr=False)
     _uv: tuple[np.ndarray, np.ndarray] | None = field(default=None, repr=False)
     _xy: tuple[np.ndarray, np.ndarray] | None = field(default=None, repr=False)
 
@@ -62,9 +60,7 @@ class Canvas:
 
     def cropped(self, x0: int, y0: int, x1: int, y1: int) -> "Canvas":
         """The part (x0, y0, x1, y1: canvas pixels, on whole output pixels) of this canvas."""
-        room = None if self.room is None else np.ascontiguousarray(self.room[y0:y1, x0:x1])
-        return Canvas((y1 - y0, x1 - x0), self.left + x0, self.top + y0, self.ss, self.em, self.anchor, self.seed,
-                      room)
+        return Canvas((y1 - y0, x1 - x0), self.left + x0, self.top + y0, self.ss, self.em, self.anchor, self.seed)
 
 
 def sdf(alpha: np.ndarray) -> np.ndarray:
@@ -114,10 +110,3 @@ def shifted(image: np.ndarray, dx: float, dy: float, fill: float = 0.0) -> np.nd
     m = np.float32([[1, 0, dx], [0, 1, dy]])
     return cv2.warpAffine(image, m, (image.shape[1], image.shape[0]), flags=cv2.INTER_LINEAR,
                           borderMode=cv2.BORDER_CONSTANT, borderValue=fill)
-
-
-def blurred(image: np.ndarray, sigma: float) -> np.ndarray:
-    """*image* under a Gaussian blur of *sigma* pixels (none under a fifth of a pixel)."""
-    if sigma < 0.2:
-        return image
-    return cv2.GaussianBlur(image, (0, 0), sigmaX=sigma, sigmaY=sigma, borderType=cv2.BORDER_CONSTANT)

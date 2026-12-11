@@ -27,10 +27,14 @@ What changed for someone who uses TASlation, newest first. The version is under 
 - The region editor's Formatting has **Erase** and **Effects**, for lettering drawn on the picture such as a sound
   effect or a sign. Erase: Automatic, Flat colour (in a colour of your choice, or the colour round the lettering),
   Redraw the picture, or Leave as drawn (the original stays, and the translation goes on a small plate beside it);
-  Wider and Narrower take a little more or less round the lettering, and Erase again erases it afresh. Effects: 16
-  presets, Adjust... for the rims, shadow, fill, arc and wave, jitter and a filter, and Another variation for other
-  random marks. Each change shows on the page a moment later; Save keeps it, Edit → "Undo" takes it back, and Copy
-  format and Paste format carry it to other regions.
+  Wider and Narrower take a little more or less round the lettering, and Erase again erases it afresh. Effects: 11
+  presets (White outline, Hollow, Double outline, Screentone, Shadow, Slanted, Arch, Bulge, Brush, Tremble,
+  Cracked); Adjust... for up to three rims, a shadow (its offset, its colour, Depth), the fill (solid, a gradient
+  of two colours, screentone, ruled lines, hatching), arc, wave and bulge, the letters' skew, width and size ramp, and
+  the dry brush, the tremble and the cracks; and Another variation for other random marks of those three. The
+  lettering is fitted to its region as the effects draw it, keeps the spaces between its words, and is drawn in a
+  lighter form where it is small. Each change shows on the page a moment later; Save keeps it, Edit → "Undo" takes it
+  back, and Copy format and Paste format carry it to other regions.
 - In the region editor, Adjust... for drawn lettering moves, turns or sizes one letter alone: ◀ ▶ choose the letter,
   the arrows move it, ↺ ↻ turn it, − + make it smaller or larger (five steps at once with Shift); Reset this letter
   and Reset all letters set them back. When the text changes, a letter that is no longer there loses its own

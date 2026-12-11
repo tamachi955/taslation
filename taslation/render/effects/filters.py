@@ -1,40 +1,27 @@
-"""The filter stage: the letter shapes, as warped, roughened, dragged, doubled, cracked, inked thick and thin.
+"""The treatment stage: the letter shapes trembled, dry-brushed, cracked - three treatments that work on any script.
 
-Each filter has a strength (0 to 1), a scale (em: the size of its detail), a direction where it has one (degrees
+Each has a strength (0 to 1), a scale (em: the size of its detail), a direction where it has one (degrees
 counter-clockwise as seen) and the seed; every noise it uses lies in em space (`noise`) and every made-up path is drawn
-from em-space points, so that the lettering at twice the size has the same look. They act on `Shapes`:
+from em-space points, so that the lettering at twice the size has the same look. They act, in the order of
+`settings.FILTERS`, on `Shapes`:
 
-* the *silhouette* (coverage): what the strokes ring and the shadow falls from - changed by "rough" (the outline moved
-  by noise), "speed" (tails added), "contrast" (grown where a stroke starts, shrunk where it ends);
+* the *silhouette* (coverage): what the strokes ring and the shadow falls from - moved by "tremble";
 * *holes* knocked out of the fill alone, the rings round it kept - "dry-brush" streaks;
-* *ink* added to the fill outside the silhouette - "rough"'s spatter;
-* *ghosts* drawn under the strokes in the fill's colour - "shake";
 * *cuts* knocked out of the lettering whole, fill, rings, shadow and all - "cracks" and chips.
 
 What each does (the em figures at strength 1):
 
+* tremble: the outline moved by smooth noise of *scale* em (and a third of it), at most 0.7 of the scale: a trembling,
+  jagged edge;
 * dry-brush: streaks along *angle*, *scale* em wide and some ten times as long, knocked out of the fill - few where a
-  letter's stroke starts, nearly all of them where it ends (each letter measured on its own, `canvas.progress`).
-* rough: the outline moved by smooth noise of *scale* em (and a third of it), at most 0.7 of the scale; with *spatter*
-  drops of ink of about a third of the scale beside it, out to half an em, thinning with the distance.
-* speed: tails dragged towards *angle* out to 2 em, in streaks *scale* em apart of lengths of their own, behind the
-  lettering only (none over a letter, in its counters or between two letters or two words on its line: a row that
-  passes within `SPEED_CLEAR` em of a letter further on gets none); a tail keeps the thickness
-  of what it leaves only near it and thins to a point (the letters' cross-section blurred a little and cut at half its
-  height as it fades).
-
-The speed tails and the spatter's drops are decorations: where the canvas has a *room* (`Canvas.room`: the bubble's
-interior the lettering was fitted to) they lie inside it - a tail fades faster so that it ends before the room does
-(`_quickened`), then anything past it is cut -, so that they never cross the bubble's outline; the letters give way
-to nothing for them (the fit leaves them out). Lettering on a drawing has no room: they keep their length.
-* shake: two ghost outlines of the letters, 0.2 em either way along *angle* (the second at 0.6 of it, each moved a
-  little across by the seed), lines a third of *scale* em wide.
+  letter's stroke starts, nearly all of them where it ends (each letter measured on its own, `canvas.progress`);
 * cracks: cracks of three to six segments of about *scale* em, 0.07 em wide tapering to nothing, roughly along *angle*
   (within 60 degrees either way), one to two and a half to the square em of lettering, and twice as many chips bitten
   out of the outline. Each crack's and chip's numbers are keyed by what they are for, so a start refused at one size
   (on a letter's edge) and taken at another changes that crack alone.
-* contrast: the strokes thicker by 0.09 em where a letter starts along *angle* and thinner by as much where it ends,
-  the change wavering by noise of *scale* em (as a brush pressed and lifted).
+
+None of them draws past the letters' own outline by more than the tremble's reach (`margin`): nothing leaves the
+lettering's room.
 """
 
 from __future__ import annotations
@@ -46,11 +33,11 @@ import cv2
 import numpy as np
 
 from . import noise
-from .canvas import Canvas, progress, sdf, shifted
+from .canvas import Canvas, progress, sdf
 from .settings import Filter
 
-STREAMS = {"dry-brush": 201, "rough": 211, "speed": 221, "shake": 231, "cracks": 241, "contrast": 251}
-SPEED_CLEAR = 0.5  # em across a tail's row within which a letter further on stops it
+STREAMS = {"dry-brush": 201, "tremble": 211, "cracks": 241}
+TREMBLE = 0.7  # the most the tremble moves the outline, as a share of its scale (at strength 1)
 
 
 @dataclass
@@ -59,8 +46,6 @@ class Shapes:
 
     silhouette: np.ndarray
     holes: np.ndarray | None = None
-    ink: np.ndarray | None = None
-    ghosts: np.ndarray | None = None
     cuts: np.ndarray | None = None
 
     def add(self, name: str, values: np.ndarray) -> None:
@@ -92,115 +77,20 @@ def dry_brush(f: Filter, s: Shapes, c: Canvas, stream: int) -> None:
     s.add("holes", _soft(m, level, band) * (s.silhouette > 0))
 
 
-def rough(f: Filter, s: Shapes, c: Canvas, stream: int) -> None:
+def tremble(f: Filter, s: Shapes, c: Canvas, stream: int) -> None:
     u, v = c.uv()
-    amp = f.strength * f.scale * 0.7 * c.px
-    if amp > 0.05:
-        nx = noise.fbm(u / f.scale, v / f.scale, c.seed, stream, 2)
-        ny = noise.fbm(u / f.scale, v / f.scale, c.seed, stream + 1, 2)
-        h, w = s.silhouette.shape
-        gx, gy = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
-        mx, my = gx + nx * amp, gy + ny * amp
-        for name in ("silhouette", "holes"):
-            img = getattr(s, name)
-            if img is not None:
-                setattr(s, name, cv2.remap(img, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT,
-                                           borderValue=0))
-    if f.spatter > 0:
-        dist = -sdf(s.silhouette) / c.px  # em outside the outline
-        reach = 0.1 + 0.3 * f.spatter
-        fall = np.clip(1.0 - dist / reach, 0.0, 1.0)
-        d = noise.noise(u / (f.scale * 0.3), v / (f.scale * 0.3), c.seed, stream + 2)
-        level = 1.02 - 0.3 * f.spatter * fall ** 2
-        band = 1.0 / (f.scale * 0.3 * c.px)
-        drops = (1.0 - _soft(d, level, band)) * (fall > 0) * (dist > 0.03)
-        if c.room is not None:  # (drops only inside the room the lettering was fitted to)
-            drops = drops * c.room
-        s.add("ink", drops.astype(np.float32))
-
-
-def speed(f: Filter, s: Shapes, c: Canvas, stream: int) -> None:
-    sil = s.silhouette
-    h, w = sil.shape
-    centre = (w / 2.0, h / 2.0)
-    turn = cv2.getRotationMatrix2D(centre, -f.angle, 1.0)  # the direction of the tails made +x
-    corners = np.array([[0, 0, 1], [w, 0, 1], [0, h, 1], [w, h, 1]], np.float64) @ turn.T
-    x0, y0 = np.floor(corners.min(axis=0)).astype(int)
-    x1, y1 = np.ceil(corners.max(axis=0)).astype(int)
-    turn[:, 2] -= (x0, y0)
-    rw, rh = int(x1 - x0), int(y1 - y0)
-    if rw * rh > 60_000_000:
+    amp = f.strength * f.scale * TREMBLE * c.px
+    if amp <= 0.05:
         return
-    rot = cv2.warpAffine(sil, turn, (rw, rh), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
-    across_sigma = 0.03 * c.px
-    soft = cv2.GaussianBlur(rot, (0, 0), sigmaX=0.5, sigmaY=max(0.5, across_sigma)) if across_sigma > 0.3 else rot
-    soft = np.maximum(soft, rot * 0.999)
-    # each row of the turned canvas is a line along the tails: its place across them in em space, for the streaks
-    inv = cv2.invertAffineTransform(turn)
-    rows = np.arange(rh, dtype=np.float64)
-    wx = inv[0, 1] * rows + inv[0, 2] + c.left
-    wy = inv[1, 1] * rows + inv[1, 2] + c.top
-    uu, vv = c.em_of(wx, wy)
-    dx, dy = _direction(f.angle)
-    across = (-uu * dy + vv * dx) / (f.scale * 0.5)
-    streak = noise.noise(across[None, :], np.zeros((1, rh)), c.seed, stream)[0]
-    length = noise.noise(across[None, :], np.full((1, rh), 7.5), c.seed, stream + 1)[0]
-    tail = (0.3 + 1.7 * f.strength) * (0.55 + 0.45 * np.clip(length, -1.0, 1.0)) * c.px  # pixels, per row
-    tail = np.maximum(tail, 1.0)
-    lnd = (math.log(0.5) / tail).astype(np.float32)[:, None]  # the fade per pixel along each row
-    room = None
-    if c.room is not None:  # (a tail ends inside the room the lettering was fitted to: its fade quickened to)
-        room = cv2.warpAffine(c.room.astype(np.uint8), turn, (rw, rh), flags=cv2.INTER_NEAREST,
-                              borderMode=cv2.BORDER_CONSTANT, borderValue=0) > 0
-        lnd = lnd * _quickened(lnd, soft, room)[:, None]
-    idx = np.arange(rw, dtype=np.float32)[None, :]
-    logs = np.log(np.maximum(soft, 1e-4)) - idx * lnd
-    reach = np.maximum.accumulate(logs, axis=1) + idx * lnd
-    fade = np.exp(reach)
-    tails = np.clip((fade - 0.5) * 3.0 + 0.5, 0.0, 1.0)
-    keep = np.clip((streak + 0.25) / 0.06, 0.0, 1.0)[:, None]  # rows between streaks get no tail
-    # a tail only behind the lettering: where no letter lies further on along its row, nor within `SPEED_CLEAR` em
-    # across it (none over a letter, none in its counters or between two letters or two words on one line - a slanted
-    # tail let out between two words passes over the word before it, close to its letters, and reads as a stroke
-    # of it)
-    stop = (rot >= 0.5).astype(np.uint8)
-    clear = int(round(SPEED_CLEAR * c.px))
-    if clear > 0:
-        stop = cv2.dilate(stop, np.ones((2 * clear + 1, 1), np.uint8))
-    ahead = np.maximum.accumulate(stop[:, ::-1] > 0, axis=1)[:, ::-1]
-    tails = (tails * keep * (1.0 - rot) * ~ahead).astype(np.float32)
-    if room is not None:
-        tails = (tails * room).astype(np.float32)
-    back = cv2.warpAffine(tails, inv, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
-    s.silhouette = np.maximum(sil, back)
-
-
-def _quickened(lnd: np.ndarray, soft: np.ndarray, room: np.ndarray) -> np.ndarray:
-    """For each row of `speed`'s turned canvas (its tails running to +x): how many times faster its tail fades
-    (1: as it was) so that it is gone - under a third, where `speed` cuts it - before the room ahead of where the row's
-    lettering ends does (*room*: the same canvas, turned; *lnd*: each row's fade per pixel; *soft*: the lettering)."""
-    rh, rw = soft.shape
-    cols = np.arange(rw)[None, :]
-    lettered = soft > 1e-3
-    last = np.where(lettered.any(axis=1), rw - 1 - np.argmax(lettered[:, ::-1], axis=1), rw)  # where each row's ends
-    out_ahead = (~room) & (cols > last[:, None])
-    edge = np.where(out_ahead.any(axis=1), np.argmax(out_ahead, axis=1), np.inf)  # where the room ahead ends
-    room_len = np.maximum(edge - last - 1, 0).astype(np.float64)  # (none ahead: as far as it goes)
-    natural = math.log(3.0) / np.maximum(-lnd[:, 0].astype(np.float64), 1e-9)  # (fade = exp(lnd d) = 1 / 3)
-    return np.where(natural > room_len, natural / np.maximum(room_len, 0.5), 1.0).astype(np.float32)
-
-
-def shake(f: Filter, s: Shapes, c: Canvas, stream: int) -> None:
-    dist = sdf(s.silhouette)
-    dx, dy = _direction(f.angle)
-    off = (0.04 + 0.16 * f.strength) * c.px
-    width = max(0.01, f.scale / 3.0) * c.px
-    for k, (share, opacity) in enumerate(((1.0, 0.75), (-0.6, 0.5))):
-        side = (noise.unit(c.seed, stream, k) - 0.5) * 0.5 * off
-        mx, my = dx * off * share - dy * side, dy * off * share + dx * side
-        ghost = shifted(dist, mx, my, fill=-1e4)
-        line = np.clip(width / 2.0 - np.abs(ghost) + 0.5, 0.0, 1.0) * opacity
-        s.add("ghosts", line.astype(np.float32))
+    nx = noise.fbm(u / f.scale, v / f.scale, c.seed, stream, 2)
+    ny = noise.fbm(u / f.scale, v / f.scale, c.seed, stream + 1, 2)
+    h, w = s.silhouette.shape
+    gx, gy = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
+    mx, my = gx + nx * amp, gy + ny * amp
+    for name in ("silhouette", "holes"):
+        img = getattr(s, name)
+        if img is not None:
+            setattr(s, name, cv2.remap(img, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0))
 
 
 def cracks(f: Filter, s: Shapes, c: Canvas, stream: int) -> None:
@@ -304,38 +194,23 @@ def cracks(f: Filter, s: Shapes, c: Canvas, stream: int) -> None:
     s.add("cuts", cut.astype(np.float32) / 255.0)
 
 
-def contrast(f: Filter, s: Shapes, c: Canvas, stream: int) -> None:
-    amount = f.strength * 0.09 * c.px
-    if amount < 0.05:
-        return
-    g = progress(s.silhouette, f.angle, amount + 2)
-    u, v = c.uv()
-    wobble = 1.0 + 0.35 * noise.fbm(u / f.scale, v / f.scale, c.seed, stream, 2)
-    level = amount * (2.0 * g - 1.0) * wobble
-    s.silhouette = np.clip(sdf(s.silhouette) - level + 0.5, 0.0, 1.0).astype(np.float32)
+KINDS = {"tremble": tremble, "dry-brush": dry_brush, "cracks": cracks}
 
 
-KINDS = {"dry-brush": dry_brush, "rough": rough, "speed": speed, "shake": shake, "cracks": cracks,
-         "contrast": contrast}
+def reach(f: Filter) -> float:
+    """How far (em) a treatment moves the letters' outline outward at the most (the tremble's noise, at most its
+    reach either way and both ways at once; the others only take away)."""
+    return f.strength * f.scale * TREMBLE * math.sqrt(2.0) if f.kind == "tremble" else 0.0
 
 
 def margin(f: Filter) -> float:
-    """How far (em) a filter may take the lettering past its box."""
-    if f.kind == "rough":
-        return f.strength * f.scale * 0.7 * 1.6 + (0.5 + 0.1 if f.spatter else 0.0)
-    if f.kind == "speed":
-        return 0.3 + 1.7 * f.strength + 0.1
-    if f.kind == "shake":
-        return 0.2 + f.scale
-    if f.kind == "contrast":
-        return f.strength * 0.09 * 1.4 + 0.02
-    return 0.0
+    """How far (em) a treatment may take the lettering past its box."""
+    return reach(f)
 
 
 def run(filters: tuple[Filter, ...], shapes: Shapes, c: Canvas) -> None:
-    """The *filters* in their order on *shapes*, each with its own stream of random numbers (by its kind and its
-    place in the list, so that two filters of a kind differ)."""
-    for k, f in enumerate(filters):
-        if f.strength <= 0:
-            continue
-        KINDS[f.kind](f, shapes, c, STREAMS[f.kind] + 1000 * k)
+    """The *filters* in their order on *shapes*, each with its own stream of random numbers (by its kind: one of each
+    kind, so that adding one leaves the marks of the others as they were)."""
+    for f in filters:
+        if f.strength > 0:
+            KINDS[f.kind](f, shapes, c, STREAMS[f.kind])

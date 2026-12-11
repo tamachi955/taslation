@@ -1245,9 +1245,6 @@ def _export_file(args: argparse.Namespace, settings: Settings, stores: Any) -> i
         if done.layers_left_out:
             print(f"note: {done.layers_left_out} SVG layer(s) past the file's limits are not in the file",
                   file=sys.stderr)
-        if done.approximated:
-            print(f"note: {done.approximated} lettering layer(s) hold an effect an outline cannot carry (a glow, a "
-                  f"blurred shadow, ghosts, a fill of tone, lines or hatch) as its plain shape", file=sys.stderr)
         if done.lettering_fonts_missing:
             print(f"note: {done.lettering_fonts_missing} line(s) without their lettering as outlines: a font it was "
                   f"drawn with is no longer on this computer", file=sys.stderr)

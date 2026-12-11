@@ -6,12 +6,15 @@ The gradient runs over the lettering's box along its direction: its first stop w
 ends, the colours between interpolated in sRGB as Pillow and the browsers blend. A tone's dots sit on a lattice
 *pitch* em apart, turned by the angle and anchored in em space (the lettering at twice the size has its dots twice as
 large and as far apart, at the same places), each a disc of the area *density* of its cell asks; lines are *density*
-of their pitch wide. Their edges are anti-aliased to a working pixel analytically, not drawn and blurred.
+of their pitch wide. Their edges are anti-aliased to a working pixel analytically, not drawn and blurred. A screen is
+also described as what it is (`pattern`: a dot or a line repeated on its lattice), which an SVG pattern draws as this
+stage does (`vector`).
 """
 
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -27,6 +30,31 @@ def ink_of(paint: Paint, ink: Colour) -> Colour:
     if paint.kind == "gradient" and len(paint.stops) >= 2:
         return colour_rgb(paint.stops[0].colour) or ink
     return colour_rgb(paint.colour) or ink
+
+
+@dataclass(frozen=True)
+class Pattern:
+    """A screen as it is drawn: dots (*kind* "tone") or lines ("lines"; "hatch": both ways), on a lattice *pitch* em
+    apart turned by *angle* (degrees counter-clockwise; lines run along it) with a dot's middle - a line's - at the em
+    space's origin (`canvas.Canvas.anchor`), each dot a disc of *radius* em, each line *width* em wide; in *ink* on
+    *ground* (None: nothing between them)."""
+
+    kind: str
+    angle: float
+    pitch: float
+    radius: float
+    width: float
+    ink: Colour
+    ground: Colour | None
+
+
+def pattern(paint: Paint, ink: Colour) -> Pattern | None:
+    """The screen *paint* fills with (`Pattern`), None for one colour or a gradient; *ink* the region's text colour,
+    where the paint names none."""
+    if paint.kind not in ("tone", "lines", "hatch"):
+        return None
+    return Pattern(paint.kind, paint.angle, paint.pitch, paint.pitch * math.sqrt(paint.density / math.pi),
+                   paint.density * paint.pitch, colour_rgb(paint.colour) or ink, colour_rgb(paint.ground))
 
 
 def _lines(c: Canvas, angle: float, pitch: float, density: float) -> np.ndarray:

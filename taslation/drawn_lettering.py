@@ -2,11 +2,12 @@
 balloons), window-free: how its original lettering is erased (`RegionStyle.erase`: Automatic, Flat colour, Redraw the
 picture, Leave as drawn; the hole made wider or narrower, `widened`) and the lettering effects it is set with
 (`RegionStyle.effects`, the `render.effects` settings): a named starting point (`render.effects.PRESETS`, `preset_of`,
-`preset_effects`) and the few adjustments the editor's Adjust... shows (`knobs_of`, `adjusted`): up to three rims, a
-shadow and its offset, the fill, the arc and the wave, the jitter, one filter with its strength and direction, and
-another variation of the same settings (`another_variation`, the seed). Each adjustment changes what it names and
-nothing else of the settings, so a preset adjusted keeps the rest of its look; the numbers the editor's boxes show
-are whole numbers (hundredths of an em, degrees, percent).
+`preset_effects`) and the adjustments the editor's Adjust... shows (`knobs_of`, `adjusted`): up to three rims, a
+shadow (its offset right and down, its colour, its depth), the fill (a gradient's two colours), the arc, the wave and
+the bulge, the letters' skew, width and size ramp, and the dry brush, the tremble and the cracks; and another
+variation of the same settings where something random is drawn (`varies`, `another_variation`: the seed). Each
+adjustment changes what it names and nothing else of the settings, so a preset adjusted keeps the rest of its look;
+the numbers the editor's boxes show are whole numbers (hundredths of an em, degrees, percent).
 
 Adjust... also moves one letter alone (`Effects.letters`, `render.effects.Letter`): the letters of the line as the
 effects count them (`line_letters`), one of them moved, turned or sized by a step (`nudged`), set back
@@ -25,7 +26,7 @@ from dataclasses import replace
 from typing import Any, Sequence
 
 from .annotations import ERASE_GROWS, ERASE_METHODS, RegionStyle, effects_code, effects_of
-from .render.effects import MAX_LETTERS, PRESETS, Effects, Filter, Jitter, Letter, Shadow, Stroke
+from .render.effects import MAX_LETTERS, PRESETS, Effects, Filter, Letter, Shadow, Stop, Stroke
 from .render.effects.settings import FILTERS, PAINTS, RANGES
 from .render.fonts import NO_SPACE_SCRIPTS, script_of
 from .render.lettering import clusters, split_runs
@@ -48,10 +49,9 @@ GROW_STEP = 0.02  # a click of Wider or Narrower: this share of the region's hei
 # the effects' list: none, the presets by their keys (`render.effects.PRESETS`), and what an adjusted one shows
 EFFECTS_LABEL = "Effects:"
 NO_EFFECTS, CUSTOM_EFFECTS = "None", "Custom"
-PRESET_WORDS = {"impact": "Impact", "rumble": "Rumble", "whisper": "Whisper", "crack": "Crack", "brush": "Brush",
-                "glow": "Glow", "tone": "Screentone", "pop": "Pop", "bounce": "Bounce", "slam": "Slam",
-                "wobble": "Wobble", "shiver": "Shiver", "hatch": "Hatching", "zoom": "Zoom", "splash": "Splash",
-                "arch": "Arch"}
+PRESET_WORDS = {"white-outline": "White outline", "hollow": "Hollow", "double-outline": "Double outline",
+                "tone": "Screentone", "shadow": "Shadow", "slanted": "Slanted", "arch": "Arch", "bulge": "Bulge",
+                "brush": "Brush", "tremble": "Tremble", "cracked": "Cracked"}
 EFFECTS_TIP = ("How the new lettering looks: plain, or a starting point that looks drawn. Adjust... changes its main "
                "parts.")
 ADJUST, ANOTHER = "Adjust...", "Another variation"
@@ -61,24 +61,29 @@ ANOTHER_TIP = "The same effects with other random marks."
 RIMS = 3  # rims shown (the settings keep up to `MAX_STROKES`; one past these stays as it is)
 RIM_WIDTHS = (0, 50)  # hundredths of an em; 0: no rim
 RIM_WIDTH = 8  # a rim given a colour where there was none
-SHADOW_OFFSETS = (1, 50)  # hundredths of an em, right and down
+SHADOW_OFFSETS = (-50, 50)  # hundredths of an em, right (→) and down (↓)
 ARCS = (-180, 180)  # degrees the word bends through over its length
 WAVES = (-50, 50)  # hundredths of an em
-JITTERS = (0, 100)  # percent of `JITTER_FULL`
-JITTER_FULL = Jitter(shift=0.15, rotate=15.0, scale=0.15)  # (each within `RANGES`)
-STRENGTHS = (0, 100)  # percent
-ANGLES = (-180, 180)
+BULGES = (-100, 100)  # percent: swelling its middle, below 0 pinching it
+SKEWS = (-45, 45)  # degrees the letters lean (their tops to the right)
+WIDTHS = (50, 200)  # percent of the letters' width as the font has it
+RAMPS = (25, 400)  # percent: the last letter's size over the first's
+STRENGTHS = (0, 100)  # percent of a treatment; 0: none
 FILL_WORDS = {"solid": "Solid", "gradient": "Gradient", "tone": "Screentone", "lines": "Ruled lines", "hatch": "Hatching"}
-FILTER_WORDS = {"": NO_EFFECTS, "dry-brush": "Dry brush", "rough": "Rough edge", "speed": "Speed lines",
-                "shake": "Shake", "cracks": "Cracks", "contrast": "Thick and thin"}
-# the labels of Adjust...'s rows (a filter's strength and direction are a "%" and a "°" box after its kind), and tips
-KNOB_LABELS = {"rims": "Rims:", "shadow": "Shadow", "fill": "Fill:", "arc": "Arc:", "wave": "Wave:",
-               "jitter": "Jitter:", "filter": "Filter:"}
+GRADIENT = ("black", "#808080")  # a gradient's two colours where it has none (and for an end set to Auto)
+TREATMENT_WORDS = {"dry-brush": "Dry brush", "tremble": "Tremble", "cracks": "Cracks"}  # (each a "%" box after it)
+# the labels of Adjust...'s rows (the shadow's offset boxes marked → and ↓, no words), and their tips
+KNOB_LABELS = {"rims": "Rims:", "shadow": "Shadow", "depth": "Depth", "fill": "Fill:", "arc": "Arc:",
+               "wave": "Wave:", "bulge": "Bulge:", "skew": "Skew:", "width": "Letter width:", "ramp": "Size ramp:"}
 KNOB_TIPS = {"rims": "Up to three rims round the letters, outermost first: a colour and a width each (0: none).",
-             "shadow": "A shadow behind the letters, moved right and down by this much.",
-             "bend": "Arc: bend the word through this many degrees (below 0: sagging). Wave: make it wave up and down.",
-             "jitter": "Move, turn and size each letter a little at random.",
-             "filter": "Marks on the letters: their kind, strength (%) and direction (degrees, 0: right)."}
+             "shadow": ("A copy of the letters behind them, moved right (→) and down (↓) by this much, in its colour. "
+                        "Depth: the space between filled, as if the letters stood out of the page."),
+             "fill": "What fills the letters. Gradient: from the first colour to the second, down the letters.",
+             "bend": ("Arc: bend the word through this many degrees (below 0: sagging). Wave: make it wave up and "
+                      "down. Bulge: swell its middle (below 0: pinch it)."),
+             "shape": ("Skew: lean the letters by this many degrees. Letter width: make them wider or narrower (%). "
+                       "Size ramp: the last letter's size against the first's (%)."),
+             "treatments": "Marks on the letters' strokes, each as strong as its percent (0: none)."}
 
 # one letter moved alone (`Effects.letters`): its row of Adjust..., the buttons' marks (no words: ◀ ▶ choose the letter,
 # the arrows move it, ↺ ↻ turn it, − + size it) and the two buttons that set letters back
@@ -134,10 +139,16 @@ def preset_effects(name: str) -> str:
     return effects_code(e.to_json()) if e is not None else ""
 
 
+def varies(code: str) -> bool:
+    """Whether the effects *code* draw anything random (a treatment's marks), which another variation changes."""
+    return bool(code) and _effects(code).random
+
+
 def another_variation(code: str) -> str:
-    """The same effects with the next seed: other random marks, the same settings (none: none)."""
+    """The same effects with the next seed: other random marks, the same settings (the code as it was where nothing
+    random is drawn: `varies`)."""
     e = _effects(code)
-    if e.plain:
+    if not e.random:
         return code
     low, high = RANGES["Effects.seed"]
     return effects_code(replace(e, seed=int(low) if e.seed >= high else e.seed + 1).to_json())
@@ -149,23 +160,24 @@ def _effects(code: str) -> Effects:
 
 def knobs_of(code: str) -> dict[str, Any]:
     """The adjustments the editor shows for the effects *code*: "rims" (`RIMS` pairs of a colour code and a width in
-    hundredths of an em, 0 where there is none), "shadow" (bool), "offset" (hundredths of an em), "fill" (a key of
-    `FILL_WORDS`), "arc" (degrees), "wave" (hundredths of an em), "jitter" (percent of `JITTER_FULL`), "filter" (a
-    key of `FILTER_WORDS`: the first filter, "" none), "strength" (percent) and "angle" (degrees)."""
+    hundredths of an em, 0 where there is none), "shadow" and "depth" (bool), "shadow_x" and "shadow_y" (hundredths of
+    an em, right and down), "shadow_colour" (a colour code), "fill" (a key of `FILL_WORDS`), "fill_from" and
+    "fill_to" (a gradient's colours), "arc" (degrees), "wave" (hundredths of an em), "bulge" (percent), "skew"
+    (degrees), "width" and "ramp" (percent), and each treatment's strength by its kind (percent, 0: none)."""
     e = _effects(code)
     rims = [(s.colour, int(round(s.width * 100))) for s in e.strokes[:RIMS]]
     rims += [("", 0)] * (RIMS - len(rims))
-    shadow = e.shadow
-    offset = int(round(max(abs(shadow.dx), abs(shadow.dy)) * 100)) if shadow is not None else 6
-    j = e.jitter
-    level = max(j.shift / JITTER_FULL.shift, j.rotate / JITTER_FULL.rotate, j.scale / JITTER_FULL.scale)
-    first = e.filters[0] if e.filters else None
-    return {"rims": tuple(rims), "shadow": shadow is not None,
-            "offset": int(_clamp(offset, SHADOW_OFFSETS, 6)), "fill": e.paint.kind,
+    shadow = e.shadow or Shadow()
+    stops = e.paint.stops if len(e.paint.stops) >= 2 else (Stop(0.0, GRADIENT[0]), Stop(1.0, GRADIENT[1]))
+    strengths = {f.kind: int(round(f.strength * 100)) for f in e.filters}
+    return {"rims": tuple(rims), "shadow": e.shadow is not None, "depth": e.shadow is not None and shadow.depth,
+            "shadow_x": int(round(shadow.dx * 100)), "shadow_y": int(round(shadow.dy * 100)),
+            "shadow_colour": shadow.colour, "fill": e.paint.kind,
+            "fill_from": stops[0].colour, "fill_to": stops[-1].colour,
             "arc": int(round(e.warp.arc)), "wave": int(round(e.warp.wave * 100)),
-            "jitter": int(round(_clamp(level * 100, JITTERS))), "filter": first.kind if first is not None else "",
-            "strength": int(round(first.strength * 100)) if first is not None else 50,
-            "angle": int(round(first.angle)) if first is not None else 0}
+            "bulge": int(round(e.warp.bulge * 100)), "skew": int(round(e.skew)),
+            "width": int(round(e.width * 100)), "ramp": int(round(e.ramp * 100)),
+            **{kind: strengths.get(kind, 0) for kind in TREATMENT_WORDS}}
 
 
 def adjusted(code: str, knob: str, value: Any) -> str:
@@ -180,22 +192,38 @@ def adjusted(code: str, knob: str, value: Any) -> str:
         e = _rim(e, int(knob[3]) - 1, knob[5:], value)
     elif knob == "shadow":
         e = replace(e, shadow=(e.shadow or Shadow()) if value else None)
-    elif knob == "offset":
-        o = _clamp(value, SHADOW_OFFSETS, 6) / 100.0
+    elif knob in ("shadow_x", "shadow_y", "shadow_colour", "depth"):
         s = e.shadow or Shadow()
-        size = max(abs(s.dx), abs(s.dy))
-        dx, dy = (s.dx / size * o, s.dy / size * o) if size > 0 else (o, o)
-        e = replace(e, shadow=replace(s, dx=dx, dy=dy))
+        if knob == "depth":
+            s = replace(s, depth=bool(value))
+        elif knob == "shadow_colour":
+            s = replace(s, colour=value if isinstance(value, str) and value else "black")
+        else:
+            s = replace(s, **{"dx" if knob == "shadow_x" else "dy": _clamp(value, SHADOW_OFFSETS) / 100.0})
+        e = replace(e, shadow=s)
     elif knob == "fill":
-        e = replace(e, paint=replace(e.paint, kind=value if value in PAINTS else "solid"))
+        kind = value if value in PAINTS else "solid"
+        paint = replace(e.paint, kind=kind)
+        if kind == "gradient" and len(paint.stops) < 2:
+            paint = replace(paint, stops=(Stop(0.0, GRADIENT[0]), Stop(1.0, GRADIENT[1])))
+        e = replace(e, paint=paint)
+    elif knob in ("fill_from", "fill_to"):
+        end = 0 if knob == "fill_from" else 1
+        stops = list(e.paint.stops if len(e.paint.stops) >= 2 else (Stop(0.0, GRADIENT[0]), Stop(1.0, GRADIENT[1])))
+        stops[end] = replace(stops[end], colour=value if isinstance(value, str) and value else GRADIENT[end])
+        e = replace(e, paint=replace(e.paint, kind="gradient", stops=tuple(stops)))
     elif knob == "arc":
         e = replace(e, warp=replace(e.warp, arc=_clamp(value, ARCS)))
     elif knob == "wave":
         e = replace(e, warp=replace(e.warp, wave=_clamp(value, WAVES) / 100.0))
-    elif knob == "jitter":
-        e = replace(e, jitter=_jitter(e.jitter, _clamp(value, JITTERS) / 100.0))
-    elif knob in ("filter", "strength", "angle"):
-        e = _filter(e, knob, value)
+    elif knob == "bulge":
+        e = replace(e, warp=replace(e.warp, bulge=_clamp(value, BULGES) / 100.0))
+    elif knob == "skew":
+        e = replace(e, skew=_clamp(value, SKEWS))
+    elif knob in ("width", "ramp"):
+        e = replace(e, **{knob: _clamp(value, WIDTHS if knob == "width" else RAMPS, 100) / 100.0})
+    elif knob in TREATMENT_WORDS:
+        e = _treatment(e, knob, _clamp(value, STRENGTHS) / 100.0)
     return effects_code(e.to_json())
 
 
@@ -231,33 +259,15 @@ def _rim(e: Effects, index: int, part: str, value: Any) -> Effects:
     return replace(e, strokes=tuple(strokes))
 
 
-def _jitter(j: Jitter, level: float) -> Jitter:
-    """The jitter at *level* (0 to 1 of `JITTER_FULL`), in the proportions the settings had (a preset's), else in
-    `JITTER_FULL`'s."""
-    now = max(j.shift / JITTER_FULL.shift, j.rotate / JITTER_FULL.rotate, j.scale / JITTER_FULL.scale)
-    base = Jitter(j.shift / now, j.rotate / now, j.scale / now) if now > 0 else JITTER_FULL
-    return Jitter(shift=_clamp(base.shift * level, RANGES["Jitter.shift"]),
-                  rotate=_clamp(base.rotate * level, RANGES["Jitter.rotate"]),
-                  scale=_clamp(base.scale * level, RANGES["Jitter.scale"]))
-
-
-def _filter(e: Effects, knob: str, value: Any) -> Effects:
-    """The first filter's kind ("": taken away, the others kept), strength (percent) or direction (degrees)."""
-    filters = list(e.filters)
-    if knob == "filter":
-        kind = value if value in FILTERS else ""
-        if not kind:
-            return replace(e, filters=tuple(filters[1:]))
-        if filters:
-            filters[0] = replace(filters[0], kind=kind)
-        else:
-            filters.append(Filter(kind=kind))
-    elif filters:
-        if knob == "strength":
-            filters[0] = replace(filters[0], strength=_clamp(value, STRENGTHS, 50) / 100.0)
-        else:
-            filters[0] = replace(filters[0], angle=_clamp(value, ANGLES))
-    return replace(e, filters=tuple(filters))
+def _treatment(e: Effects, kind: str, strength: float) -> Effects:
+    """The treatment *kind* at *strength* (0: taken away), its detail and direction kept where it was there, else its
+    usual ones (`Filter.made`); the others as they were, all in the order they act."""
+    own = {f.kind: f for f in e.filters}
+    if strength <= 0:
+        own.pop(kind, None)
+    else:
+        own[kind] = replace(own[kind], strength=strength) if kind in own else Filter.made(kind, strength)
+    return replace(e, filters=tuple(own[k] for k in FILTERS if k in own))
 
 
 # ------------------------------------------------------------------ one letter moved alone

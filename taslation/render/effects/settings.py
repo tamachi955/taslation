@@ -1,23 +1,29 @@
 """The settings of a region's lettering effects: plain frozen dataclasses, written as JSON and read back checked.
 
+The set is what lettering in manga-making tools offers, plus three stroke treatments that work on any script: up to
+three outlines; a hard shadow (an offset copy, or with *depth* a solid drop from the letters to it); the fill - one
+colour, a two-colour gradient, a screentone, ruled lines, a hatch -; the letters' skew and their width; an arc, a wave
+and a bulge of the whole word; a size ramp along the line; each letter's own adjustment; and the dry brush, the tremble
+and the cracks.
+
 `Effects` is what a region's style will carry and what a file of translations will hold (files made by other people):
 `from_json` reads anything - a value that is not a number, NaN, infinity, a bool where a number belongs, a colour that
 is none, a kind it does not know, a list where an object belongs - and gives settings within the ranges written here,
 every number brought within its bounds (`RANGES`), every list cut to its most (`MAX_STROKES`, `MAX_FILTERS`,
-`MAX_LETTERS`, `MAX_STOPS`), keys it does not know ignored. `to_json` writes only what differs from the defaults, each
-number rounded to `DIGITS` places, so that reading what it wrote gives the same settings (`from_json(e.to_json()) ==
-e` for settings that came from `from_json` or `checked`). `Effects()` is no effect at all (`plain`): the lettering
-drawn as without any.
+`MAX_LETTERS`, `MAX_STOPS`), keys it does not know ignored (a file from a development build that holds an effect no
+longer offered is read without it, a treatment of a kind it does not know left out). `to_json` writes only what
+differs from the defaults, each number rounded to `DIGITS` places, so that reading what it wrote gives the same
+settings (`from_json(e.to_json()) == e` for settings that came from `from_json` or `checked`). `Effects()` is no
+effect at all (`plain`): the lettering drawn as without any.
 
 Every length is a fraction of the lettering's size (em: the font size the layout chose) or of the region's box (the
-text-on-a-path curve), never pixels, so that the same settings give the same look at any page size (at small sizes
-in a lighter form of it: `sizing`). Angles are degrees
-counter-clockwise as seen (0 points right, 90 up), and a direction (a gradient's, a screentone's, the extrude's, a
-filter's, the shadow's offset) is the page's whatever way the lettering runs; the warp's arc and wave follow the
-lettering (a stacked lettering's down its columns), and a path's points are shares of the region's box, the letters
-read along it from its first point (a stacked lettering's along it turned a quarter clockwise in the box, as the arc). A slanted region's lettering is drawn upright and turned with its frame, the
-effects with it. Colours are a style's codes (`annotations.ink_code`): "" automatic (the region's text colour for the
-paint, its outline colour for a stroke), "black", "white" or "#rrggbb".
+text's box), never pixels, so that the same settings give the same look at any page size (at small sizes in a lighter
+form of it: `sizing`). Angles are degrees counter-clockwise as seen (0 points right, 90 up), and a direction (a
+gradient's, a screentone's, a treatment's, the shadow's offset) is the page's whatever way the lettering runs; the
+warp's arc and wave follow the lettering (a stacked lettering's down its columns). A slanted region's lettering is
+drawn upright and turned with its frame, the effects with it. Colours are a style's codes (`annotations.ink_code`):
+"" automatic (the region's text colour for the paint, its outline colour for a stroke), "black", "white" or
+"#rrggbb".
 """
 
 from __future__ import annotations
@@ -29,21 +35,21 @@ from typing import Any
 SCHEMA = 1  # the version the JSON is written as ("v"); a reader of this version reads a later one's known keys
 DIGITS = 4  # decimal places a number is written and read with
 
-MAX_STROKES = 4  # outlines in the stack
-MAX_FILTERS = 6  # filters on the letter shapes
+MAX_STROKES = 3  # outlines in the stack
+MAX_FILTERS = 3  # treatments of the letter shapes (one of each kind)
 MAX_LETTERS = 256  # per-letter adjustments kept (entries past it, and indexes from it on, are dropped)
-MAX_STOPS = 4  # stops of a gradient (2 at least)
+MAX_STOPS = 2  # stops of a gradient: its two colours
 
 PAINTS = ("solid", "gradient", "tone", "lines", "hatch")
 JOINS = ("round", "miter")
-FILTERS = ("dry-brush", "rough", "speed", "shake", "cracks", "contrast")
+FILTERS = ("tremble", "dry-brush", "cracks")  # the treatments, in the order they act
 
 # the bounds of every number, by "Class.field" (what `from_json` brings a number within)
 RANGES: dict[str, tuple[float, float]] = {
     "Effects.seed": (0, 2 ** 31 - 1),
-    "Effects.baseline": (-1.0, 1.0),  # em: the baseline wave's amplitude (positive: the first crest rises)
-    "Effects.baseline_length": (0.5, 20.0),  # em: its wavelength
     "Effects.ramp": (0.25, 4.0),  # the last letter's size over the first's (1: none)
+    "Effects.skew": (-45.0, 45.0),  # degrees the letters lean (positive: their tops to the right)
+    "Effects.width": (0.5, 2.0),  # the letters' width over their height, as the font has it (1: as drawn)
     "Paint.angle": (-180.0, 180.0),
     "Paint.pitch": (0.03, 1.0),  # em: from a dot (a line) to the next
     "Paint.density": (0.05, 0.95),  # the share of the area the dots (lines) cover
@@ -53,34 +59,20 @@ RANGES: dict[str, tuple[float, float]] = {
     "Stroke.opacity": (0.0, 1.0),
     "Shadow.dx": (-1.0, 1.0),  # em, right
     "Shadow.dy": (-1.0, 1.0),  # em, down
-    "Shadow.blur": (0.0, 0.5),  # em: the Gaussian's sigma
     "Shadow.opacity": (0.0, 1.0),
-    "Extrude.depth": (0.0, 1.0),  # em
-    "Extrude.angle": (-180.0, 180.0),  # the direction it goes back in
-    "Extrude.opacity": (0.0, 1.0),
-    "Glow.size": (0.0, 0.5),  # em: how far it reaches before its blur
-    "Glow.blur": (0.0, 0.5),  # em
-    "Glow.opacity": (0.0, 1.0),
     "Letter.index": (0, MAX_LETTERS - 1),
     "Letter.dx": (-2.0, 2.0),  # em
     "Letter.dy": (-2.0, 2.0),  # em, down
     "Letter.rotate": (-180.0, 180.0),
     "Letter.sx": (0.2, 5.0),
     "Letter.sy": (0.2, 5.0),
-    "Jitter.shift": (0.0, 0.5),  # em, the most a letter is moved either way
-    "Jitter.rotate": (0.0, 45.0),  # degrees, the most a letter is turned either way
-    "Jitter.scale": (0.0, 0.5),  # the most a letter's size changes, as a share
     "Warp.arc": (-180.0, 180.0),  # degrees the lettering bends through over its width (positive: arched up)
     "Warp.wave": (-0.5, 0.5),  # em: a wave across the lettering's length
     "Warp.wavelength": (0.5, 20.0),  # em
     "Warp.bulge": (-1.0, 1.0),  # positive swells the middle, negative pinches it
-    "Warp.shear": (-1.0, 1.0),  # the tangent of the lean (positive leans right)
-    "Warp.corners": (-0.5, 0.5),  # each corner moved by this share of the lettering's width (height)
-    "Warp.path": (-0.5, 1.5),  # a Bezier point as a share of the region's box
     "Filter.strength": (0.0, 1.0),
     "Filter.scale": (0.02, 2.0),  # em
     "Filter.angle": (-180.0, 180.0),
-    "Filter.spatter": (0.0, 1.0),
 }
 
 INK_NAMES = ("black", "white")
@@ -198,7 +190,7 @@ class Stop:
 @dataclass(frozen=True)
 class Paint:
     """What fills the letters: a *kind* of `PAINTS` - one *colour* ("" the region's text colour), a linear gradient
-    through its *stops* (2 to `MAX_STOPS`, in the direction *angle*: from the first stop to the last), a screentone
+    between its two *stops* (in the direction *angle*: from the first stop to the last), a screentone
     of dots of *colour* (*pitch* em from one to the next, the screen turned by *angle*, covering *density* of the
     area), lines along *angle* or a hatch of lines both ways (the same *pitch* and *density*); between the dots or the
     lines *ground* ("" nothing: what lies under the lettering shows). *opacity* of the whole fill."""
@@ -256,14 +248,15 @@ class Stroke:
 
 @dataclass(frozen=True)
 class Shadow:
-    """A drop shadow of the whole lettering (rings included): moved *dx*, *dy* em, blurred by *blur* em (0: hard),
-    in *colour* at *opacity*."""
+    """A hard shadow of the whole lettering (rings included): a copy of it moved *dx*, *dy* em, in *colour* at
+    *opacity* - with *depth*, every copy from the lettering itself to that one laid together: a solid drop, as if the
+    letters stood out of the page."""
 
     dx: float = 0.06
     dy: float = 0.06
-    blur: float = 0.0
     colour: str = "black"
-    opacity: float = 0.5
+    opacity: float = 1.0
+    depth: bool = False
 
     def to_json(self) -> dict[str, Any]:
         return _plain_json(self)
@@ -273,51 +266,8 @@ class Shadow:
         if not isinstance(d, dict):
             return None
         return cls(dx=_num(d.get("dx"), "Shadow.dx", 0.06), dy=_num(d.get("dy"), "Shadow.dy", 0.06),
-                   blur=_num(d.get("blur"), "Shadow.blur", 0.0), colour=colour_code(d.get("colour")) or "black",
-                   opacity=_num(d.get("opacity"), "Shadow.opacity", 0.5))
-
-
-@dataclass(frozen=True)
-class Extrude:
-    """A hard drop: the whole lettering repeated *depth* em back in the direction *angle*, a solid block of *colour*
-    at *opacity* behind it."""
-
-    depth: float = 0.12
-    angle: float = -45.0
-    colour: str = "black"
-    opacity: float = 1.0
-
-    def to_json(self) -> dict[str, Any]:
-        return _plain_json(self)
-
-    @classmethod
-    def from_json(cls, d: Any) -> "Extrude | None":
-        if not isinstance(d, dict):
-            return None
-        return cls(depth=_num(d.get("depth"), "Extrude.depth", 0.12),
-                   angle=_num(d.get("angle"), "Extrude.angle", -45.0), colour=colour_code(d.get("colour")) or "black",
-                   opacity=_num(d.get("opacity"), "Extrude.opacity", 1.0))
-
-
-@dataclass(frozen=True)
-class Glow:
-    """An outer glow: the whole lettering grown by *size* em and blurred by *blur* em, in *colour* at *opacity*."""
-
-    size: float = 0.08
-    blur: float = 0.08
-    colour: str = "white"
-    opacity: float = 0.9
-
-    def to_json(self) -> dict[str, Any]:
-        return _plain_json(self)
-
-    @classmethod
-    def from_json(cls, d: Any) -> "Glow | None":
-        if not isinstance(d, dict):
-            return None
-        return cls(size=_num(d.get("size"), "Glow.size", 0.08), blur=_num(d.get("blur"), "Glow.blur", 0.08),
-                   colour=colour_code(d.get("colour")) or "white",
-                   opacity=_num(d.get("opacity"), "Glow.opacity", 0.9))
+                   colour=colour_code(d.get("colour")) or "black",
+                   opacity=_num(d.get("opacity"), "Shadow.opacity", 1.0), depth=d.get("depth") is True)
 
 
 @dataclass(frozen=True)
@@ -351,94 +301,54 @@ class Letter:
 
 
 @dataclass(frozen=True)
-class Jitter:
-    """Per-letter adjustments made up from the seed: each letter moved up to *shift* em either way across and along,
-    turned up to *rotate* degrees either way and scaled by up to *scale* either way."""
-
-    shift: float = 0.0
-    rotate: float = 0.0
-    scale: float = 0.0
-
-    @property
-    def active(self) -> bool:
-        return bool(self.shift or self.rotate or self.scale)
-
-    def to_json(self) -> dict[str, Any]:
-        return _plain_json(self)
-
-    @classmethod
-    def from_json(cls, d: Any) -> "Jitter":
-        if not isinstance(d, dict):
-            return cls()
-        return cls(shift=_num(d.get("shift"), "Jitter.shift", 0.0), rotate=_num(d.get("rotate"), "Jitter.rotate", 0.0),
-                   scale=_num(d.get("scale"), "Jitter.scale", 0.0))
-
-
-@dataclass(frozen=True)
 class Warp:
     """The whole lettering bent: an *arc* (degrees it bends through over its width; positive arches it up, its middle
     risen by half the arc's height and its ends sunk by as much), a *wave* across its length (*wave* em high, every
-    *wavelength* em), a *bulge* (positive swells its middle, negative pinches it), a *shear* (the lean's tangent;
-    positive leans right) and a perspective: its four *corners* (top left, top right, bottom right, bottom left; x and
-    y each) moved by a share of its width and height; or set along a *path*, a cubic Bezier through four points (x, y
-    each) as shares of the region's box, each letter upright to the curve, the lettering centred on it. A path is drawn
-    for lettering across: stacked lettering follows it turned a quarter clockwise in the box (the point (x, y) at
-    (1 - y, x)), as its arc and wave are turned, so that a column runs down the curve with its letters upright."""
+    *wavelength* em) and a *bulge* (positive swells its middle, negative pinches it)."""
 
     arc: float = 0.0
     wave: float = 0.0
     wavelength: float = 3.0
     bulge: float = 0.0
-    shear: float = 0.0
-    corners: tuple[float, ...] = ()
-    path: tuple[float, ...] = ()
 
     @property
     def active(self) -> bool:
-        return self != Warp() and (bool(self.arc or self.wave or self.bulge or self.shear) or any(self.corners)
-                                   or bool(self.path))
+        return bool(self.arc or self.wave or self.bulge)
 
     def to_json(self) -> dict[str, Any]:
-        d = _plain_json(replace(self, corners=(), path=()))
-        if any(self.corners):
-            d["corners"] = [round(v, DIGITS) for v in self.corners]
-        if self.path:
-            d["path"] = [round(v, DIGITS) for v in self.path]
-        return d
+        return _plain_json(self)
 
     @classmethod
     def from_json(cls, d: Any) -> "Warp":
         if not isinstance(d, dict):
             return cls()
-
-        def eight(value: Any, name: str) -> tuple[float, ...]:
-            got = _items(value, 9)
-            if len(got) != 8 or any(_number(v) is None for v in got):
-                return ()
-            return tuple(_num(v, name, 0.0) for v in got)
-
-        corners = eight(d.get("corners"), "Warp.corners")
         return cls(arc=_num(d.get("arc"), "Warp.arc", 0.0), wave=_num(d.get("wave"), "Warp.wave", 0.0),
                    wavelength=_num(d.get("wavelength"), "Warp.wavelength", 3.0),
-                   bulge=_num(d.get("bulge"), "Warp.bulge", 0.0), shear=_num(d.get("shear"), "Warp.shear", 0.0),
-                   corners=corners if any(corners) else (), path=eight(d.get("path"), "Warp.path"))
+                   bulge=_num(d.get("bulge"), "Warp.bulge", 0.0))
+
+
+# each treatment's detail and direction where the settings give none (`Filter.made`)
+FILTER_DEFAULTS = {"tremble": (0.08, 0.0), "dry-brush": (0.035, -30.0), "cracks": (0.22, -60.0)}
 
 
 @dataclass(frozen=True)
 class Filter:
-    """A filter on the letter shapes, of a *kind* of `FILTERS`, with its *strength* (0 to 1), its *scale* (em: the
+    """A treatment of the letter shapes, of a *kind* of `FILTERS`, with its *strength* (0 to 1), its *scale* (em: the
     size of its detail) and the direction it goes in (*angle*, where it has one) - each made up from the seed:
-    "dry-brush" streaks along *angle* knocked out of the fill, more towards the end the brush runs to; "rough" the
-    outline moved by noise of *scale*, with *spatter*: drops of ink beside it; "speed" tapered tails dragged towards
-    *angle*, thinning to points; "shake" ghost outlines of the letters moved either way along *angle*; "cracks" cracks
-    and chips knocked out of the lettering; "contrast" the strokes thick where they start and thin where they end,
-    along *angle*."""
+    "tremble" the outline moved by noise of *scale* (a trembling, jagged edge); "dry-brush" streaks along *angle*
+    knocked out of the fill, more towards the end the brush runs to; "cracks" cracks and chips knocked out of the
+    lettering."""
 
-    kind: str = "rough"
+    kind: str = "tremble"
     strength: float = 0.5
-    scale: float = 0.1
+    scale: float = 0.08
     angle: float = 0.0
-    spatter: float = 0.0
+
+    @classmethod
+    def made(cls, kind: str, strength: float) -> "Filter":
+        """A treatment of *kind* at *strength* with its usual detail and direction (`FILTER_DEFAULTS`)."""
+        scale, angle = FILTER_DEFAULTS[kind]
+        return cls(kind=kind, strength=strength, scale=scale, angle=angle)
 
     def to_json(self) -> dict[str, Any]:
         d = _plain_json(self)
@@ -450,29 +360,26 @@ class Filter:
         if not isinstance(d, dict) or d.get("kind") not in FILTERS:
             return None
         return cls(kind=d["kind"], strength=_num(d.get("strength"), "Filter.strength", 0.5),
-                   scale=_num(d.get("scale"), "Filter.scale", 0.1), angle=_num(d.get("angle"), "Filter.angle", 0.0),
-                   spatter=_num(d.get("spatter"), "Filter.spatter", 0.0))
+                   scale=_num(d.get("scale"), "Filter.scale", 0.08), angle=_num(d.get("angle"), "Filter.angle", 0.0))
 
 
 @dataclass(frozen=True)
 class Effects:
     """A region's lettering effects (see the module): the *paint* of the letters, the *strokes* round them (outermost
-    first), a *shadow*, an *extrude* and a *glow* behind them (None: none), each letter's own adjustment (*letters*),
-    the *jitter* the seed makes up, a *baseline* wave (em high, every *baseline_length* em), a size *ramp* (the last
-    letter's size over the first's), the *warp* of the whole lettering and the *filters* on its shapes, in their order.
-    *seed* makes up everything random: the same seed, the same lettering. `Effects()` is none (`plain`)."""
+    first), a *shadow* behind them (None: none), each letter's own adjustment (*letters*), a size *ramp* (the last
+    letter's size over the first's), the letters' *skew* (degrees they lean) and *width* (over their height, as a share
+    of the font's), the *warp* of the whole lettering and the treatments of its shapes (*filters*, in the order of
+    `FILTERS`). *seed* makes up everything random - the treatments' marks: the same seed, the same lettering.
+    `Effects()` is none (`plain`)."""
 
     seed: int = 0
     paint: Paint = field(default_factory=Paint)
     strokes: tuple[Stroke, ...] = ()
     shadow: Shadow | None = None
-    extrude: Extrude | None = None
-    glow: Glow | None = None
     letters: tuple[Letter, ...] = ()
-    jitter: Jitter = field(default_factory=Jitter)
-    baseline: float = 0.0
-    baseline_length: float = 4.0
     ramp: float = 1.0
+    skew: float = 0.0
+    width: float = 1.0
     warp: Warp = field(default_factory=Warp)
     filters: tuple[Filter, ...] = ()
 
@@ -480,36 +387,42 @@ class Effects:
     def plain(self) -> bool:
         """No effect at all: the lettering drawn as without any (the seed, or a wavelength with no wave, alone
         changes nothing)."""
-        return (self.paint == Paint() and not self.strokes and self.shadow is None and self.extrude is None
-                and self.glow is None and not self.per_letter and not self.warp.active and not self.filters)
+        return (self.paint == Paint() and not self.strokes and self.shadow is None and not self.per_letter
+                and not self.shaped and not self.warp.active and not self.filters)
 
     @property
     def per_letter(self) -> bool:
-        """Whether the letters are drawn one by one (an adjustment of their own, a jitter, a baseline wave, a size
-        ramp or a path to follow)."""
-        return bool(self.letters) or self.jitter.active or bool(self.baseline) or self.ramp != 1.0 \
-            or bool(self.warp.path)
+        """Whether the letters are drawn one by one (an adjustment of their own or a size ramp)."""
+        return bool(self.letters) or self.ramp != 1.0
+
+    @property
+    def shaped(self) -> bool:
+        """Whether the letters' shape is changed as a whole: skewed or made wider or narrower."""
+        return bool(self.skew) or self.width != 1.0
+
+    @property
+    def random(self) -> bool:
+        """Whether the seed changes anything (a treatment's marks): what "another variation" changes."""
+        return any(f.strength > 0 for f in self.filters)
 
     def to_json(self) -> dict[str, Any]:
         """The settings as JSON, only what differs from the defaults (and the schema's version)."""
         d: dict[str, Any] = {"v": SCHEMA}
         if self.seed:
             d["seed"] = int(self.seed)
-        for name in ("paint", "jitter", "warp"):
+        for name in ("paint", "warp"):
             part = getattr(self, name).to_json()
             if part:
                 d[name] = part
-        for name in ("shadow", "extrude", "glow"):
-            part = getattr(self, name)
-            if part is not None:
-                d[name] = part.to_json()
+        if self.shadow is not None:
+            d["shadow"] = self.shadow.to_json()
         if self.strokes:
             d["strokes"] = [s.to_json() for s in self.strokes]
         if self.letters:
             d["letters"] = [s.to_json() for s in self.letters]
         if self.filters:
             d["filters"] = [s.to_json() for s in self.filters]
-        for name, default in (("baseline", 0.0), ("baseline_length", 4.0), ("ramp", 1.0)):
+        for name, default in (("ramp", 1.0), ("skew", 0.0), ("width", 1.0)):
             value = getattr(self, name)
             _put(d, name, round(value, DIGITS) if isinstance(value, float) and math.isfinite(value) else value,
                  default)
@@ -526,15 +439,17 @@ class Effects:
             if got is not None and got.index not in letters:
                 letters[got.index] = got
         strokes = tuple(s for s in (Stroke.from_json(x) for x in _items(d.get("strokes"), MAX_STROKES)) if s)
-        filters = tuple(f for f in (Filter.from_json(x) for x in _items(d.get("filters"), MAX_FILTERS)) if f)
+        kinds: dict[str, Filter] = {}  # (one of each kind, the first; in the order they act)
+        for item in _items(d.get("filters"), 4 * MAX_FILTERS):  # (past kinds it does not know)
+            got = Filter.from_json(item)
+            if got is not None and got.kind not in kinds:
+                kinds[got.kind] = got
         return cls(seed=_int(d.get("seed"), "Effects.seed", 0), paint=Paint.from_json(d.get("paint")),
                    strokes=strokes, shadow=Shadow.from_json(d.get("shadow")),
-                   extrude=Extrude.from_json(d.get("extrude")), glow=Glow.from_json(d.get("glow")),
-                   letters=tuple(letters[k] for k in sorted(letters)), jitter=Jitter.from_json(d.get("jitter")),
-                   baseline=_num(d.get("baseline"), "Effects.baseline", 0.0),
-                   baseline_length=_num(d.get("baseline_length"), "Effects.baseline_length", 4.0),
-                   ramp=_num(d.get("ramp"), "Effects.ramp", 1.0), warp=Warp.from_json(d.get("warp")),
-                   filters=filters)
+                   letters=tuple(letters[k] for k in sorted(letters)),
+                   ramp=_num(d.get("ramp"), "Effects.ramp", 1.0), skew=_num(d.get("skew"), "Effects.skew", 0.0),
+                   width=_num(d.get("width"), "Effects.width", 1.0), warp=Warp.from_json(d.get("warp")),
+                   filters=tuple(kinds[k] for k in FILTERS if k in kinds))
 
     def checked(self) -> "Effects":
         """These settings brought within their bounds as a file's are (`from_json` of `to_json`): what the drawing

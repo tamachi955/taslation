@@ -1,8 +1,8 @@
 """The window's words for drawn lettering re-lettered as a text object, in the region editor's formatting bar
 (`taslation.drawn_lettering`): how the original lettering is erased (Automatic is the window's own word), Wider,
-Narrower and Erase again; the lettering effects, their presets by name, Adjust... with its rims, shadow, fill, arc,
-wave, jitter and filter and one letter moved alone (Letter:, Reset this letter, Reset all letters), and Another
-variation; and their tips.
+Narrower and Erase again; the lettering effects, their presets by name, Adjust... with its rims, shadow (Depth),
+fill, arc, wave and bulge, the letters' skew, width and size ramp, the dry brush, the tremble and the cracks, and one
+letter moved alone (Letter:, Reset this letter, Reset all letters), and Another variation; and their tips.
 
 Machine-translated; no native review."""
 
@@ -139,38 +139,37 @@ TEXTS: dict[str, dict[str, str]] = {
                  "Không", "无", "無", "없음", "ไม่มี"),
     "Custom": _row("カスタム", "Personalizado", "Personalizado", "Personnalisé", "Eigene", "Personalizzato", "Aangepast",
                    "Własny", "Свой", "Özel", "Kustom", "Tùy chỉnh", "自定义", "自訂", "사용자 지정", "กำหนดเอง"),
-    "Impact": _row("インパクト", "Impacto", "Impacto", "Impact", "Wucht", "Impatto", "Inslag", "Uderzenie", "Удар",
-                   "Darbe", "Hantaman", "Va chạm", "冲击", "衝擊", "임팩트", "กระแทก"),
-    "Rumble": _row("ゴゴゴ", "Retumbo", "Estrondo", "Grondement", "Grollen", "Rombo", "Gerommel", "Dudnienie", "Гул",
-                   "Gümbürtü", "Gemuruh", "Ầm ầm", "轰隆", "轟隆", "우르르", "ครืน"),
-    "Whisper": _row("ささやき", "Susurro", "Sussurro", "Murmure", "Flüstern", "Sussurro", "Gefluister", "Szept",
-                    "Шёпот", "Fısıltı", "Bisikan", "Thì thầm", "低语", "低語", "속삭임", "กระซิบ"),
-    "Crack": _row("ひび割れ", "Grieta", "Rachadura", "Fissure", "Riss", "Crepa", "Barst", "Pęknięcie", "Трещина",
-                  "Çatlak", "Retak", "Nứt", "裂纹", "裂紋", "금", "รอยร้าว"),
     "Brush": _row("筆", "Pincel", "Pincel", "Pinceau", "Pinsel", "Pennello", "Penseel", "Pędzel", "Кисть", "Fırça",
                   "Kuas", "Cọ", "毛笔", "毛筆", "붓", "พู่กัน"),
-    "Glow": _row("光彩", "Resplandor", "Brilho", "Lueur", "Leuchten", "Bagliore", "Gloed", "Poświata", "Свечение",
-                 "Parıltı", "Cahaya", "Phát sáng", "发光", "發光", "광채", "เรืองแสง"),
     "Screentone": _row("スクリーントーン", "Trama", "Retícula", "Trame", "Raster", "Retino", "Raster", "Raster",
                        "Скринтон", "Tram", "Screentone", "Tram", "网点", "網點", "스크린톤", "สกรีนโทน"),
-    "Pop": _row("ポップ", "Pop", "Pop", "Pop", "Pop", "Pop", "Pop", "Pop", "Поп", "Pop", "Pop", "Pop", "流行", "流行",
-                "팝", "ป๊อป"),
-    "Bounce": _row("弾み", "Rebote", "Quique", "Rebond", "Hüpfen", "Rimbalzo", "Stuiter", "Podskok", "Прыжок",
-                   "Zıplama", "Pantulan", "Nảy", "弹跳", "彈跳", "통통", "เด้ง"),
-    "Slam": _row("バーン", "Golpazo", "Pancada", "Claquement", "Knall", "Schianto", "Klap", "Trzask", "Хлоп", "Çarpma",
-                 "Hentakan", "Sầm", "砰", "砰", "쾅", "ปัง"),
-    "Wobble": _row("ぐらぐら", "Tambaleo", "Bambo", "Vacillement", "Wackeln", "Traballio", "Wiebel", "Chwianie",
-                   "Шатание", "Sallantı", "Goyang", "Lắc lư", "摇晃", "搖晃", "흔들흔들", "โยกเยก"),
-    "Shiver": _row("震え", "Escalofrío", "Arrepio", "Frisson", "Zittern", "Brivido", "Rilling", "Dreszcz", "Дрожь",
-                   "Titreme", "Gemetar", "Run rẩy", "颤抖", "顫抖", "떨림", "สั่นสะท้าน"),
     "Hatching": _row("ハッチング", "Sombreado", "Hachura", "Hachures", "Schraffur", "Tratteggio", "Arcering",
                      "Kreskowanie", "Штриховка", "Tarama", "Arsiran", "Gạch bóng", "排线", "排線", "해칭", "แรเงาเส้น"),
-    "Zoom": _row("ズーム", "Zoom", "Zoom", "Zoom", "Zoom", "Zoom", "Zoom", "Zoom", "Рывок", "Hız", "Zoom", "Vụt",
-                 "疾速", "疾速", "슝", "พุ่ง"),
-    "Splash": _row("しぶき", "Salpicadura", "Respingo", "Éclaboussure", "Spritzer", "Schizzo", "Spat", "Plusk",
-                   "Брызги", "Sıçrama", "Percikan", "Tung tóe", "飞溅", "飛濺", "첨벙", "สาด"),
     "Arch": _row("アーチ", "Arco", "Arco", "Arche", "Bogen", "Arco", "Boog", "Łuk", "Арка", "Kemer", "Lengkung", "Vòm",
                  "拱形", "拱形", "아치", "โค้ง"),
+    "White outline": _row(
+        "白フチ", "Contorno blanco", "Contorno branco", "Contour blanc", "Weiße Kontur", "Contorno bianco",
+        "Witte rand", "Biały kontur", "Белая обводка", "Beyaz kontur", "Garis tepi putih", "Viền trắng", "白色描边",
+        "白色描邊", "흰 테두리", "ขอบขาว"),
+    "Hollow": _row(
+        "袋文字", "Hueco", "Vazado", "Évidé", "Hohl", "Vuoto", "Hol", "Puste", "Полые", "Oyuk", "Berongga", "Chữ rỗng",
+        "空心字", "空心字", "속빈 글자", "ตัวกลวง"),
+    "Double outline": _row(
+        "二重フチ", "Contorno doble", "Contorno duplo", "Double contour", "Doppelte Kontur", "Doppio contorno",
+        "Dubbele rand", "Podwójny kontur", "Двойная обводка", "Çift kontur", "Garis tepi ganda", "Viền đôi", "双重描边",
+        "雙重描邊", "이중 테두리", "ขอบสองชั้น"),
+    "Slanted": _row(
+        "斜め", "Inclinado", "Inclinado", "Penché", "Schräg", "Inclinato", "Schuin", "Pochylony", "Наклонный", "Eğik",
+        "Miring", "Nghiêng", "倾斜", "傾斜", "기울임", "เอียง"),
+    "Bulge": _row(
+        "膨らみ", "Abombado", "Abaulado", "Bombé", "Wölbung", "Rigonfio", "Bolling", "Wybrzuszenie", "Выпуклость",
+        "Şişkin", "Gembung", "Phồng", "鼓起", "鼓起", "볼록", "โป่ง"),
+    "Tremble": _row(
+        "震え", "Temblor", "Tremor", "Tremblement", "Zittern", "Tremolio", "Trilling", "Drżenie", "Дрожь", "Titreme",
+        "Gemetar", "Run rẩy", "颤抖", "顫抖", "떨림", "สั่น"),
+    "Cracked": _row(
+        "ひび割れ", "Agrietado", "Rachado", "Fissuré", "Rissig", "Crepato", "Gebarsten", "Popękany", "Потрескавшийся",
+        "Çatlamış", "Retak", "Nứt nẻ", "龟裂", "龜裂", "갈라짐", "แตกร้าว"),
     "How the new lettering looks: plain, or a starting point that looks drawn. Adjust... changes its main parts.": _row(
         "新しい文字の見た目です。そのまま、または手描き風の出発点を選びます。調整...で主な部分を変えられます。",
         "Cómo se ve el nuevo rotulado: sencillo, o un punto de partida que parece dibujado. Ajustar... cambia sus "
@@ -223,19 +222,8 @@ TEXTS: dict[str, dict[str, str]] = {
     "Dry brush": _row("かすれ", "Pincel seco", "Pincel seco", "Brosse sèche", "Trockener Pinsel", "Pennello secco",
                       "Droge kwast", "Suchy pędzel", "Сухая кисть", "Kuru fırça", "Kuas kering", "Cọ khô", "枯笔",
                       "枯筆", "갈필", "พู่กันแห้ง"),
-    "Rough edge": _row("ギザギザの縁", "Borde áspero", "Borda áspera", "Bord rugueux", "Rauer Rand", "Bordo ruvido",
-                       "Ruwe rand", "Szorstka krawędź", "Неровный край", "Pürüzlü kenar", "Tepi kasar", "Viền nhám",
-                       "粗糙边缘", "粗糙邊緣", "거친 가장자리", "ขอบหยาบ"),
-    "Speed lines": _row("スピード線", "Líneas de velocidad", "Linhas de velocidade", "Traits de vitesse",
-                        "Speedlines", "Linee cinetiche", "Snelheidslijnen", "Linie ruchu", "Линии скорости",
-                        "Hız çizgileri", "Garis kecepatan", "Đường tốc độ", "速度线", "速度線", "속도선", "เส้นความเร็ว"),
-    "Shake": _row("ぶれ", "Temblor", "Tremor", "Tremblement", "Wackler", "Tremolio", "Trilling", "Drżenie",
-                  "Дрожание", "Sarsıntı", "Guncangan", "Rung", "抖动", "抖動", "흔들림", "สั่น"),
     "Cracks": _row("ひび", "Grietas", "Rachaduras", "Fissures", "Risse", "Crepe", "Barsten", "Pęknięcia", "Трещины",
                    "Çatlaklar", "Retakan", "Vết nứt", "裂痕", "裂痕", "균열", "รอยแตก"),
-    "Thick and thin": _row("入り抜き", "Grueso y fino", "Grosso e fino", "Pleins et déliés", "Dick und dünn",
-                           "Pieni e filetti", "Dik en dun", "Grube i cienkie", "Толстые и тонкие", "Kalın ve ince",
-                           "Tebal dan tipis", "Đậm nhạt", "粗细变化", "粗細變化", "굵고 가늘게", "หนาบาง"),
     "Rims:": _row("縁取り:", "Bordes:", "Contornos:", "Contours :", "Ränder:", "Bordi:", "Randen:", "Obwódki:",
                   "Обводки:", "Kenarlar:", "Tepian:", "Viền:", "描边：", "描邊：", "테두리:", "ขอบ:"),
     "Shadow": _row("影", "Sombra", "Sombra", "Ombre", "Schatten", "Ombra", "Schaduw", "Cień", "Тень", "Gölge",
@@ -246,10 +234,6 @@ TEXTS: dict[str, dict[str, str]] = {
                  "Cung:", "弧度：", "弧度：", "호:", "โค้ง:"),
     "Wave:": _row("波:", "Onda:", "Onda:", "Vague :", "Welle:", "Onda:", "Golf:", "Fala:", "Волна:", "Dalga:",
                   "Gelombang:", "Sóng:", "波浪：", "波浪：", "물결:", "คลื่น:"),
-    "Jitter:": _row("ゆらぎ:", "Vaivén:", "Tremor:", "Agitation :", "Zittern:", "Tremolio:", "Trilling:", "Drgania:",
-                    "Разброс:", "Titreşim:", "Getaran:", "Lệch ngẫu nhiên:", "抖动：", "抖動：", "흔들기:", "สั่นไหว:"),
-    "Filter:": _row("フィルター:", "Filtro:", "Filtro:", "Filtre :", "Filter:", "Filtro:", "Filter:", "Filtr:",
-                    "Фильтр:", "Filtre:", "Filter:", "Bộ lọc:", "滤镜：", "濾鏡：", "필터:", "ฟิลเตอร์:"),
     "Up to three rims round the letters, outermost first: a colour and a width each (0: none).": _row(
         "文字の周りの縁取りを外側から最大3本。それぞれ色と太さ(0: なし)。",
         "Hasta tres bordes alrededor de las letras, el exterior primero: un color y un grosor cada uno (0: ninguno).",
@@ -269,76 +253,161 @@ TEXTS: dict[str, dict[str, str]] = {
         "文字周圍最多三層描邊，由外向內：各有顏色和粗細（0：無）。",
         "글자 주위의 테두리를 바깥쪽부터 최대 세 개까지: 각각 색과 굵기(0: 없음).",
         "ขอบรอบตัวอักษรได้สูงสุดสามเส้น เริ่มจากเส้นนอกสุด: แต่ละเส้นมีสีและความหนา (0: ไม่มี)"),
-    "A shadow behind the letters, moved right and down by this much.": _row(
-        "文字の後ろの影。この分だけ右下にずらします。",
-        "Una sombra detrás de las letras, desplazada a la derecha y hacia abajo esta cantidad.",
-        "Uma sombra atrás das letras, deslocada para a direita e para baixo nesta medida.",
-        "Une ombre derrière les lettres, décalée de cette valeur vers la droite et le bas.",
-        "Ein Schatten hinter den Buchstaben, um diesen Wert nach rechts unten versetzt.",
-        "Un'ombra dietro le lettere, spostata a destra e in basso di questa misura.",
-        "Een schaduw achter de letters, zoveel naar rechts en omlaag verschoven.",
-        "Cień za literami, przesunięty o tyle w prawo i w dół.",
-        "Тень за буквами, сдвинутая на столько вправо и вниз.",
-        "Harflerin arkasında, bu kadar sağa ve aşağı kaydırılmış bir gölge.",
-        "Bayangan di belakang huruf, digeser ke kanan dan ke bawah sebesar ini.",
-        "Bóng phía sau chữ, dịch sang phải và xuống dưới một khoảng này.",
-        "文字后面的阴影，向右下方偏移这么多。",
-        "文字後面的陰影，向右下方偏移這麼多。",
-        "글자 뒤의 그림자를 이만큼 오른쪽 아래로 옮깁니다.",
-        "เงาด้านหลังตัวอักษร เลื่อนไปทางขวาและลงล่างตามค่านี้"),
-    "Arc: bend the word through this many degrees (below 0: sagging). Wave: make it wave up and down.": _row(
-        "弧: 語をこの角度だけ曲げます(0未満: 下向き)。波: 上下に波打たせます。",
-        "Arco: curva la palabra estos grados (menos de 0: hacia abajo). Onda: la hace ondular arriba y abajo.",
-        "Arco: curva a palavra estes graus (abaixo de 0: para baixo). Onda: faz ela ondular para cima e para baixo.",
-        "Arc : courbe le mot de ce nombre de degrés (sous 0 : vers le bas). Vague : le fait onduler de haut en bas.",
-        "Bogen: biegt das Wort um so viele Grad (unter 0: nach unten). Welle: lässt es auf und ab wogen.",
-        "Arco: piega la parola di questi gradi (sotto 0: verso il basso). Onda: la fa ondeggiare su e giù.",
-        "Boog: buigt het woord zoveel graden (onder 0: naar beneden). Golf: laat het op en neer golven.",
-        "Łuk: wygina słowo o tyle stopni (poniżej 0: w dół). Fala: sprawia, że faluje w górę i w dół.",
-        "Дуга: изгибает слово на столько градусов (меньше 0 — вниз). Волна: заставляет его волнообразно колебаться.",
-        "Yay: kelimeyi bu kadar derece büker (0'ın altı: aşağı doğru). Dalga: aşağı yukarı dalgalandırır.",
-        "Busur: melengkungkan kata sebanyak derajat ini (di bawah 0: ke bawah). Gelombang: membuatnya bergelombang.",
-        "Cung: uốn cong từ theo số độ này (dưới 0: cong xuống). Sóng: làm nó lượn sóng lên xuống.",
-        "弧度：将词弯曲这么多度（小于0：向下弯）。波浪：使其上下起伏。",
-        "弧度：將詞彎曲這麼多度（小於0：向下彎）。波浪：使其上下起伏。",
-        "호: 단어를 이 각도만큼 휘게 합니다(0 미만: 아래로). 물결: 위아래로 물결치게 합니다.",
-        "โค้ง: ดัดคำให้โค้งตามจำนวนองศานี้ (ต่ำกว่า 0: โค้งลง) คลื่น: ทำให้คำเป็นลอนขึ้นลง"),
-    "Move, turn and size each letter a little at random.": _row(
-        "文字を1つずつ、少しずつランダムにずらし、回し、大きさを変えます。",
-        "Mueve, gira y cambia el tamaño de cada letra un poco al azar.",
-        "Move, gira e muda o tamanho de cada letra um pouco ao acaso.",
-        "Déplace, tourne et redimensionne chaque lettre un peu au hasard.",
-        "Jeden Buchstaben ein wenig zufällig verschieben, drehen und skalieren.",
-        "Sposta, ruota e ridimensiona ogni lettera un poco a caso.",
-        "Verschuif, draai en schaal elke letter een beetje willekeurig.",
-        "Przesuwa, obraca i zmienia rozmiar każdej litery trochę losowo.",
-        "Немного случайно сдвигает, поворачивает и масштабирует каждую букву.",
-        "Her harfi rastgele biraz kaydırır, döndürür ve boyutlandırır.",
-        "Menggeser, memutar, dan mengubah ukuran setiap huruf sedikit secara acak.",
-        "Dịch, xoay và đổi cỡ từng chữ một chút một cách ngẫu nhiên.",
-        "随机地稍微移动、旋转并缩放每个字母。",
-        "隨機地稍微移動、旋轉並縮放每個字母。",
-        "글자마다 조금씩 무작위로 옮기고 돌리고 크기를 바꿉니다.",
-        "เลื่อน หมุน และปรับขนาดตัวอักษรแต่ละตัวเล็กน้อยแบบสุ่ม"),
-    "Marks on the letters: their kind, strength (%) and direction (degrees, 0: right).": _row(
-        "文字につける模様: 種類、強さ(%)、向き(度、0: 右)。",
-        "Marcas en las letras: su tipo, fuerza (%) y dirección (grados, 0: derecha).",
-        "Marcas nas letras: tipo, força (%) e direção (graus, 0: direita).",
-        "Marques sur les lettres : leur type, leur force (%) et leur direction (degrés, 0 : à droite).",
-        "Spuren auf den Buchstaben: Art, Stärke (%) und Richtung (Grad, 0: rechts).",
-        "Segni sulle lettere: tipo, intensità (%) e direzione (gradi, 0: destra).",
-        "Sporen op de letters: soort, sterkte (%) en richting (graden, 0: rechts).",
-        "Ślady na literach: rodzaj, siła (%) i kierunek (stopnie, 0: w prawo).",
-        "Следы на буквах: вид, сила (%) и направление (градусы, 0 — вправо).",
-        "Harflerdeki izler: türü, gücü (%) ve yönü (derece, 0: sağ).",
-        "Tanda pada huruf: jenis, kekuatan (%), dan arah (derajat, 0: kanan).",
-        "Vết trên chữ: loại, độ mạnh (%) và hướng (độ, 0: sang phải).",
-        "字母上的痕迹：种类、强度（%）和方向（度，0：向右）。",
-        "字母上的痕跡：種類、強度（%）和方向（度，0：向右）。",
-        "글자에 넣는 자국: 종류, 세기(%), 방향(도, 0: 오른쪽).",
-        "รอยบนตัวอักษร: ชนิด ความแรง (%) และทิศทาง (องศา 0: ขวา)"),
     # one letter moved alone: its row of Adjust..., its tip (the marks ◀ ▶ ← → ↑ ↓ ↺ ↻ − + are the buttons' own) and
     # the two buttons that set letters back (as Reset formatting words "reset")
+    # Adjust...'s rows: the shadow's depth, the bulge, the letters' shape, and their tips
+    "Depth": _row(
+        "厚み", "Profundidad", "Profundidade", "Profondeur", "Tiefe", "Profondità", "Diepte", "Głębia", "Объём",
+        "Derinlik", "Kedalaman", "Độ dày", "厚度", "厚度", "두께", "ความหนา"),
+    "Bulge:": _row(
+        "膨らみ:", "Abombado:", "Abaulamento:", "Bombé :", "Wölbung:", "Rigonfiamento:", "Bolling:", "Wybrzuszenie:",
+        "Выпуклость:", "Şişkinlik:", "Gembung:", "Độ phồng:", "鼓起：", "鼓起：", "볼록:", "โป่ง:"),
+    "Skew:": _row(
+        "文字の傾き:", "Inclinación de letras:", "Inclinação das letras:", "Inclinaison des lettres :",
+        "Buchstabenneigung:", "Inclinazione lettere:", "Letterhelling:", "Pochylenie liter:", "Наклон букв:",
+        "Harf eğimi:", "Kemiringan huruf:", "Độ nghiêng chữ:", "字形倾斜：", "字形傾斜：", "글자 기울기:", "ความเอียงตัวอักษร:"),
+    "Letter width:": _row(
+        "文字幅:", "Ancho de letra:", "Largura da letra:", "Largeur des lettres :", "Buchstabenbreite:",
+        "Larghezza lettere:", "Letterbreedte:", "Szerokość liter:", "Ширина букв:", "Harf genişliği:",
+        "Lebar huruf:", "Độ rộng chữ:", "字宽：", "字寬：", "글자 너비:", "ความกว้างตัวอักษร:"),
+    "Size ramp:": _row(
+        "大きさの変化:", "Cambio de tamaño:", "Variação de tamanho:", "Variation de taille :", "Größenverlauf:",
+        "Variazione di dimensione:", "Grootteverloop:", "Zmiana rozmiaru:", "Изменение размера:", "Boyut değişimi:",
+        "Perubahan ukuran:", "Thay đổi cỡ:", "大小渐变：", "大小漸變：", "크기 변화:", "การเปลี่ยนขนาด:"),
+    "A copy of the letters behind them, moved right (→) and down (↓) by this much, in its colour. Depth: the "
+    "space between filled, as if the letters stood out of the page.": _row(
+        "文字の後ろに置く文字の複製です。右(→)と下(↓)にこれだけずらし、選んだ色で描きます。厚み: 間を埋めて、文字がページから浮き出たように見せます。",
+        "Una copia de las letras detrás de ellas, movida a la derecha (→) y hacia abajo (↓) esta cantidad, en "
+        "su color. Profundidad: el espacio entre ambas relleno, como si las letras sobresalieran de la "
+        "página.",
+        "Uma cópia das letras atrás delas, deslocada para a direita (→) e para baixo (↓) nesta medida, na sua "
+        "cor. Profundidade: o espaço entre elas preenchido, como se as letras saltassem da página.",
+        "Une copie des lettres derrière elles, décalée vers la droite (→) et vers le bas (↓) de cette valeur, "
+        "dans sa couleur. Profondeur : l'espace entre les deux rempli, comme si les lettres sortaient de la "
+        "page.",
+        "Eine Kopie der Buchstaben hinter ihnen, um so viel nach rechts (→) und unten (↓) verschoben, in "
+        "ihrer Farbe. Tiefe: der Raum dazwischen gefüllt, als ragten die Buchstaben aus der Seite.",
+        "Una copia delle lettere dietro di esse, spostata a destra (→) e in basso (↓) di tanto, nel suo "
+        "colore. Profondità: lo spazio in mezzo riempito, come se le lettere uscissero dalla pagina.",
+        "Een kopie van de letters erachter, zoveel naar rechts (→) en omlaag (↓) verschoven, in haar kleur. "
+        "Diepte: de ruimte ertussen gevuld, alsof de letters uit de pagina steken.",
+        "Kopia liter za nimi, przesunięta o tyle w prawo (→) i w dół (↓), w swoim kolorze. Głębia: przestrzeń "
+        "między nimi wypełniona, jakby litery wystawały ze strony.",
+        "Копия букв позади них, сдвинутая на столько вправо (→) и вниз (↓), в своём цвете. Объём: промежуток "
+        "между ними заполнен, будто буквы выступают из страницы.",
+        "Harflerin arkasında, bu kadar sağa (→) ve aşağı (↓) kaydırılmış, kendi renginde bir kopyası. "
+        "Derinlik: aradaki boşluk doldurulur, harfler sayfadan çıkıyormuş gibi.",
+        "Salinan huruf di belakangnya, digeser ke kanan (→) dan ke bawah (↓) sejauh ini, dengan warnanya. "
+        "Kedalaman: ruang di antaranya diisi, seolah huruf menonjol dari halaman.",
+        "Một bản sao của chữ nằm phía sau, dịch sang phải (→) và xuống dưới (↓) chừng này, theo màu của nó. "
+        "Độ dày: lấp khoảng giữa, như thể chữ nổi lên khỏi trang.",
+        "文字后方的一份文字副本，向右（→）和向下（↓）移动这么多，使用其颜色。厚度：填满两者之间的空间，像文"
+        "字从页面上凸起一样。",
+        "文字後方的一份文字副本，向右（→）和向下（↓）移動這麼多，使用其顏色。厚度：填滿兩者之間的空間，像文"
+        "字從頁面上凸起一樣。",
+        "글자 뒤에 놓이는 글자의 복사본으로, 오른쪽(→)과 아래(↓)로 이만큼 옮기고 그 색으로 그립니다. 두께: 사이를 채워 글자가 페이지에서 튀어나온 것처럼 보이게 합니다.",
+        "สำเนาของตัวอักษรที่อยู่ด้านหลัง เลื่อนไปทางขวา (→) และลง (↓) ตามค่านี้ ด้วยสีของมัน ความหนา: "
+        "เติมช่องว่างระหว่างกัน ให้ดูเหมือนตัวอักษรนูนออกจากหน้า"),
+    "What fills the letters. Gradient: from the first colour to the second, down the letters.": _row(
+        "文字の中の塗りです。グラデーション: 文字の上から下へ、1つ目の色から2つ目の色に変わります。",
+        "Lo que rellena las letras. Degradado: del primer color al segundo, de arriba abajo de las letras.",
+        "O que preenche as letras. Gradiente: da primeira cor para a segunda, de cima para baixo nas letras.",
+        "Ce qui remplit les lettres. Dégradé : de la première couleur à la seconde, du haut vers le bas des "
+        "lettres.",
+        "Womit die Buchstaben gefüllt sind. Verlauf: von der ersten Farbe zur zweiten, von oben nach unten.",
+        "Ciò che riempie le lettere. Sfumatura: dal primo colore al secondo, dall'alto in basso delle "
+        "lettere.",
+        "Waarmee de letters gevuld zijn. Verloop: van de eerste kleur naar de tweede, van boven naar beneden.",
+        "Czym wypełnione są litery. Gradient: od pierwszego koloru do drugiego, z góry na dół liter.",
+        "Чем залиты буквы. Градиент: от первого цвета ко второму, сверху вниз по буквам.",
+        "Harflerin içini dolduran. Geçiş: harflerin yukarısından aşağısına, ilk renkten ikinciye.",
+        "Isi huruf. Gradasi: dari warna pertama ke warna kedua, dari atas ke bawah huruf.",
+        "Phần tô bên trong chữ. Chuyển màu: từ màu thứ nhất sang màu thứ hai, từ trên xuống dưới chữ.",
+        "文字的填充。渐变：从文字的上方到下方，由第一种颜色变为第二种颜色。",
+        "文字的填充。漸層：從文字的上方到下方，由第一種顏色變為第二種顏色。",
+        "글자 안을 채우는 방식입니다. 그라데이션: 글자 위에서 아래로, 첫 번째 색에서 두 번째 색으로 바뀝니다.",
+        "สิ่งที่เติมในตัวอักษร ไล่สี: จากสีแรกไปสีที่สอง จากบนลงล่างของตัวอักษร"),
+    "Arc: bend the word through this many degrees (below 0: sagging). Wave: make it wave up and down. Bulge: "
+    "swell its middle (below 0: pinch it).": _row(
+        "弧: 語をこの角度だけ曲げます(0未満: 下向き)。波: 上下に波打たせます。膨らみ: 中央を膨らませます(0未満: すぼめます)。",
+        "Arco: curva la palabra estos grados (menos de 0: hacia abajo). Onda: la hace ondular arriba y abajo. "
+        "Abombado: hincha su centro (menos de 0: lo estrecha).",
+        "Arco: curva a palavra estes graus (abaixo de 0: para baixo). Onda: faz ela ondular para cima e para "
+        "baixo. Abaulamento: incha o meio (abaixo de 0: aperta-o).",
+        "Arc : courbe le mot de ce nombre de degrés (sous 0 : vers le bas). Vague : le fait onduler de haut "
+        "en bas. Bombé : gonfle son milieu (sous 0 : le pince).",
+        "Bogen: biegt das Wort um so viele Grad (unter 0: nach unten). Welle: lässt es auf und ab wogen. "
+        "Wölbung: bläht seine Mitte auf (unter 0: schnürt sie ein).",
+        "Arco: piega la parola di questi gradi (sotto 0: verso il basso). Onda: la fa ondeggiare su e giù. "
+        "Rigonfiamento: gonfia il centro (sotto 0: lo stringe).",
+        "Boog: buigt het woord zoveel graden (onder 0: naar beneden). Golf: laat het op en neer golven. "
+        "Bolling: laat het midden opzwellen (onder 0: knijpt het in).",
+        "Łuk: wygina słowo o tyle stopni (poniżej 0: w dół). Fala: sprawia, że faluje w górę i w dół. "
+        "Wybrzuszenie: wydyma środek (poniżej 0: ściska go).",
+        "Дуга: изгибает слово на столько градусов (меньше 0 — вниз). Волна: заставляет его волнообразно "
+        "колебаться. Выпуклость: раздувает середину (меньше 0 — сжимает её).",
+        "Yay: kelimeyi bu kadar derece büker (0'ın altı: aşağı doğru). Dalga: aşağı yukarı dalgalandırır. "
+        "Şişkinlik: ortasını şişirir (0'ın altı: sıkıştırır).",
+        "Busur: melengkungkan kata sebanyak derajat ini (di bawah 0: ke bawah). Gelombang: membuatnya "
+        "bergelombang. Gembung: menggembungkan bagian tengahnya (di bawah 0: menjepitnya).",
+        "Cung: uốn cong từ theo số độ này (dưới 0: cong xuống). Sóng: làm nó lượn sóng lên xuống. Độ phồng: "
+        "làm phồng phần giữa (dưới 0: bóp lại).",
+        "弧度：将词弯曲这么多度（小于0：向下弯）。波浪：使其上下起伏。鼓起：使中间鼓起（小于0：向内收缩）。",
+        "弧度：將詞彎曲這麼多度（小於0：向下彎）。波浪：使其上下起伏。鼓起：使中間鼓起（小於0：向內收縮）。",
+        "호: 단어를 이 각도만큼 휘게 합니다(0 미만: 아래로). 물결: 위아래로 물결치게 합니다. 볼록: 가운데를 부풀립니다(0 미만: 오므립니다).",
+        "โค้ง: ดัดคำให้โค้งตามจำนวนองศานี้ (ต่ำกว่า 0: โค้งลง) คลื่น: ทำให้คำเป็นลอนขึ้นลง โป่ง: "
+        "ทำให้ตรงกลางโป่งออก (ต่ำกว่า 0: บีบเข้า)"),
+    "Skew: lean the letters by this many degrees. Letter width: make them wider or narrower (%). Size ramp: the "
+    "last letter's size against the first's (%).": _row(
+        "文字の傾き: 文字をこの角度だけ傾けます。文字幅: 文字を広く、または狭くします(%)。大きさの変化: 最初の文字に対する最後の文字の大きさです(%)。",
+        "Inclinación de letras: inclina las letras estos grados. Ancho de letra: las hace más anchas o más "
+        "estrechas (%). Cambio de tamaño: el tamaño de la última letra frente al de la primera (%).",
+        "Inclinação das letras: inclina as letras estes graus. Largura da letra: torna-as mais largas ou mais "
+        "estreitas (%). Variação de tamanho: o tamanho da última letra em relação ao da primeira (%).",
+        "Inclinaison des lettres : penche les lettres de ce nombre de degrés. Largeur des lettres : les rend "
+        "plus larges ou plus étroites (%). Variation de taille : la taille de la dernière lettre par rapport "
+        "à la première (%).",
+        "Buchstabenneigung: neigt die Buchstaben um so viele Grad. Buchstabenbreite: macht sie breiter oder "
+        "schmaler (%). Größenverlauf: die Größe des letzten Buchstabens gegenüber dem ersten (%).",
+        "Inclinazione lettere: inclina le lettere di questi gradi. Larghezza lettere: le rende più larghe o "
+        "più strette (%). Variazione di dimensione: la dimensione dell'ultima lettera rispetto alla prima "
+        "(%).",
+        "Letterhelling: laat de letters zoveel graden hellen. Letterbreedte: maakt ze breder of smaller (%). "
+        "Grootteverloop: de grootte van de laatste letter tegenover de eerste (%).",
+        "Pochylenie liter: pochyla litery o tyle stopni. Szerokość liter: czyni je szerszymi lub węższymi "
+        "(%). Zmiana rozmiaru: rozmiar ostatniej litery względem pierwszej (%).",
+        "Наклон букв: наклоняет буквы на столько градусов. Ширина букв: делает их шире или уже (%). Изменение "
+        "размера: размер последней буквы относительно первой (%).",
+        "Harf eğimi: harfleri bu kadar derece eğer. Harf genişliği: onları genişletir ya da daraltır (%). "
+        "Boyut değişimi: son harfin boyutunun ilk harfinkine oranı (%).",
+        "Kemiringan huruf: memiringkan huruf sebanyak derajat ini. Lebar huruf: membuatnya lebih lebar atau "
+        "lebih sempit (%). Perubahan ukuran: ukuran huruf terakhir dibandingkan huruf pertama (%).",
+        "Độ nghiêng chữ: nghiêng các chữ theo số độ này. Độ rộng chữ: làm chữ rộng hơn hoặc hẹp hơn (%). Thay "
+        "đổi cỡ: cỡ của chữ cuối so với chữ đầu (%).",
+        "字形倾斜：将文字倾斜这么多度。字宽：使文字变宽或变窄（%）。大小渐变：最后一个字相对于第一个字的大小"
+        "（%）。",
+        "字形傾斜：將文字傾斜這麼多度。字寬：使文字變寬或變窄（%）。大小漸變：最後一個字相對於第一個字的大小"
+        "（%）。",
+        "글자 기울기: 글자를 이 각도만큼 기울입니다. 글자 너비: 글자를 넓게 또는 좁게 합니다(%). 크기 변화: 첫 글자에 대한 마지막 글자의 크기입니다(%).",
+        "ความเอียงตัวอักษร: เอียงตัวอักษรตามจำนวนองศานี้ ความกว้างตัวอักษร: ทำให้ตัวอักษรกว้างขึ้นหรือแคบลง "
+        "(%) การเปลี่ยนขนาด: ขนาดของตัวอักษรตัวสุดท้ายเทียบกับตัวแรก (%)"),
+    "Marks on the letters' strokes, each as strong as its percent (0: none).": _row(
+        "文字の線に付ける跡です。それぞれの強さを%で指定します(0: なし)。",
+        "Marcas en los trazos de las letras, cada una tan fuerte como su porcentaje (0: ninguna).",
+        "Marcas nos traços das letras, cada uma tão forte quanto a sua percentagem (0: nenhuma).",
+        "Des marques sur les traits des lettres, chacune aussi forte que son pourcentage (0 : aucune).",
+        "Spuren auf den Strichen der Buchstaben, jede so stark wie ihr Prozentwert (0: keine).",
+        "Segni sui tratti delle lettere, ciascuno forte quanto la sua percentuale (0: nessuno).",
+        "Sporen op de lijnen van de letters, elk zo sterk als zijn percentage (0: geen).",
+        "Ślady na kreskach liter, każdy tak silny jak jego procent (0: brak).",
+        "Следы на штрихах букв, каждый такой силы, как его процент (0 — нет).",
+        "Harflerin çizgilerindeki izler, her biri yüzdesi kadar güçlü (0: yok).",
+        "Tanda pada goresan huruf, masing-masing sekuat persentasenya (0: tidak ada).",
+        "Vết trên nét chữ, mỗi loại mạnh theo phần trăm của nó (0: không có).",
+        "文字笔画上的痕迹，各自的强度按百分比设定（0：无）。",
+        "文字筆畫上的痕跡，各自的強度按百分比設定（0：無）。",
+        "글자 획에 남기는 자국으로, 각각 퍼센트만큼 강하게 합니다(0: 없음).",
+        "รอยบนเส้นของตัวอักษร แต่ละแบบแรงตามเปอร์เซ็นต์ของมัน (0: ไม่มี)"),
     "Letter:": _row("文字:", "Letra:", "Letra:", "Lettre :", "Buchstabe:", "Lettera:", "Letter:", "Litera:", "Буква:",
                     "Harf:", "Huruf:", "Chữ:", "字母：", "字母：", "글자:", "ตัวอักษร:"),
     "One letter moved, turned or sized alone: ◀ ▶ choose it, the arrows move it, ↺ ↻ turn it, − + make it smaller or "

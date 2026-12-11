@@ -8,17 +8,17 @@ and whether the lettering stands on a drawing) rides on the lettering the fit me
 * `room`: how much wider each space between two words is drawn - `compose.word_room` at that size, the very room
   `compose.render` gives the spaces (`glyphs.source`);
 * `scale`: the size ramp's scale of a letter at a place in the text (`glyphs.ramp_scale`, as `glyphs` draws it): a
-  word measured at its place, its spaces with it;
+  word measured at its place, its spaces with it; `wide`: the letters' width (`Effects.width`), which a line's
+  letters are drawn at;
 * `reach`: how far past the letters' ink the drawing reaches on any side - the rings (a mitred one's corners as a
-  square's), a shadow's, an extrude's or the shake's ghosts' offset, each letter's own move, turn and scale and the
-  seed's jitter, a rough edge, the thick and thin of "contrast" -, kept off the bubble's outline besides the margin
-  plain lettering keeps;
-* `rise`: how much further above and below its line the ramp's largest letters and the baseline wave reach.
+  square's), the shadow's offset, each letter's own move, turn and scale, the skew's lean, the tremble's -, kept off
+  the bubble's outline besides the margin plain lettering keeps;
+* `rise`: how much further above and below its line the ramp's largest letters and the warp's wave reach.
 
-The speed tails, the splash's drops and a glow are not measured: the tails and drops give way to the letters (they are
-drawn only inside the bubble the lettering was fitted to, `filters`), a glow is a soft light round them. What the
-measure cannot know beforehand - the warp's bend of the whole block, a path's curve - the typesetter checks on the
-drawing itself (`typeset.effects_overflow`) and sets the text smaller where it would leave the room.
+What the measure cannot know beforehand - the arc's bend of the whole block, a mitred ring's sharpest corners - the
+typesetter checks on the drawing itself (`unmeasured`, `typeset.effects_overflow`) and sets the text smaller where it
+would leave the room, as it does for lines laid in a rectangle (whose layout keeps the lines' height inside it, not
+their ink off the outline); every other drawing keeps within what is measured.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ import functools
 import math
 from dataclasses import dataclass
 
-from . import compose, glyphs, sizing
+from . import compose, filters, glyphs, sizing
 from .settings import Effects
 
 Colour = tuple[int, int, int]
@@ -56,9 +56,20 @@ class Look:
         return glyphs.ramp_scale(self.effects.ramp, t)
 
     @property
+    def wide(self) -> float:
+        """The letters' width as drawn, a share of the font's (`Effects.width`)."""
+        return self.effects.width
+
+    @property
     def largest(self) -> float:
         """The size ramp's largest scale (a line measured where its place is not known)."""
         return max(self.scale(0.0), self.scale(1.0))
+
+    @property
+    def unmeasured(self) -> bool:
+        """Whether the drawing may reach where this measure does not know (an arc bends the whole block; a mitred ring
+        reaches past a sharp corner further than `reach` counts): the typesetter then checks the drawing itself."""
+        return bool(self.effects.warp.arc) or any(s.join == "miter" for s in self.effects.strokes)
 
     def reach(self, size: float) -> float:
         """Pixels the drawing reaches past the letters' ink on any side at *size* (see the module)."""
@@ -66,14 +77,14 @@ class Look:
 
     def rise(self, size: float, height: float) -> float:
         """Pixels the letters reach further above and below their line at *size* (*height*: the line's ink, pixels):
-        the ramp's largest letters grown about their middle, and the baseline wave."""
+        the ramp's largest letters grown about their middle, and the warp's wave."""
         grow = max(0.0, self.largest - 1.0) * height / 2.0
-        return grow + abs(self.effects.baseline) * float(size)
+        return grow + abs(self.effects.warp.wave) * float(size)
 
     def width(self, plain: float, spaces: int, size: float) -> float:
-        """A line's width as drawn at *size* where its place in the text is not known: its plain width (*plain*) with
-        its *spaces* widened, at the ramp's largest scale."""
-        return (plain + spaces * self.room(size)) * self.largest
+        """A line's width as drawn at *size* where its place in the text is not known: its plain width (*plain*) at the
+        letters' width with its *spaces* widened, at the ramp's largest scale."""
+        return (plain * self.wide + spaces * self.room(size)) * self.largest
 
 
 @functools.lru_cache(maxsize=1024)
@@ -93,27 +104,15 @@ def _reach(look: Look, size: float) -> float:
     rings = sum(s.width for s in e.strokes)
     if any(s.join == "miter" for s in e.strokes):
         rings *= math.sqrt(2.0)  # (a square corner's miter; sharper ones are the drawing's check's)
-    behind = 0.0  # (a shadow and an extrude fall from the rings, `compose.word_room`)
+    behind = 0.0  # (a shadow falls from the rings, `compose.word_room`)
     if e.shadow is not None and e.shadow.opacity > 0:
-        behind = max(behind, max(abs(e.shadow.dx), abs(e.shadow.dy)) + e.shadow.blur)
-    if e.extrude is not None and e.extrude.opacity > 0:
-        behind = max(behind, e.extrude.depth)
+        behind = max(abs(e.shadow.dx), abs(e.shadow.dy))
     edge = rings + behind
-    grown = 0.0
-    for f in e.filters:
-        if f.kind == "shake" and f.strength > 0:  # (its ghosts are the letters' own outlines moved: past them, or
-            # the rings where those reach further)
-            edge = max(edge, 0.04 + 0.16 * f.strength + max(0.01, f.scale / 3.0) / 2.0)
-        elif f.kind == "rough":
-            grown += f.strength * f.scale * 0.7
-        elif f.kind == "contrast":
-            grown += f.strength * 0.09 * 1.35
+    grown = sum(filters.reach(f) for f in e.filters)  # (the tremble moves the outline out)
+    lean = math.tan(math.radians(abs(e.skew))) * LETTER_HALF  # (a letter's top and foot moved either way)
     moved = 0.0  # a letter moved, turned (its box's corner: `LETTER_HALF` em off its middle) or scaled
-    j = e.jitter
-    if j.active:
-        moved = j.shift + LETTER_HALF * (math.sin(math.radians(min(90.0, abs(j.rotate)))) + j.scale)
     for a in e.letters:
         mine = (max(abs(a.dx), abs(a.dy)) + LETTER_HALF * (math.sin(math.radians(min(90.0, abs(a.rotate))))
                                                            + max(0.0, max(a.sx, a.sy) - 1.0)))
         moved = max(moved, mine)
-    return (edge + grown + moved) * size
+    return (edge + grown + lean + moved) * size

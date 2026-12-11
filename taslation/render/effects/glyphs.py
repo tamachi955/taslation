@@ -7,22 +7,21 @@ glyphs exactly as the lettering without effects has them (at a supersampling fac
 With them (`Effects.per_letter`) each run is cut into its characters as letter spacing cuts it (`lettering.clusters`,
 a character with the marks that combine with it), each drawn alone at its place in the run - the place the font's own
 ``draw`` gives it, kerning with the letter before it kept - and transformed about its middle: its own adjustment
-(`Letter`), the jitter made up from the seed, the baseline wave, the size ramp (a line's letters spaced out or
-closed up as they grow or shrink, so that they keep their gaps and the spaces between words: `ramp_shifts`) and, for
-text on a path, its place on the curve and the turn of the curve there (each letter upright to the path: the letters
-are moved whole, never bent, as the "type on a path" of drawing programs sets them).
+(`Letter`) and the size ramp (a line's letters spaced out or closed up as they grow or shrink, so that they keep their
+gaps and the spaces between words: `ramp_shifts`).
 
-Word room: rims, a shadow and an extrude grow every letter outward, into the spaces between words, so that two words
+The letters' skew and width (`Effects.skew`, `Effects.width`) shape every piece, whole runs as letters: each leans
+about its own middle - a line's letters all about the line's -, and a line is made wider or narrower about its middle
+(a stacked lettering's cells each about its own, the columns where they were).
+
+Word room: rims and a shadow grow every letter outward, into the spaces between words, so that two words
 drawn with them would run together ("Tothe"). `source` is given how much wider each space is drawn (*room*,
 `compose.word_room`) and moves a line's words apart by it about the line's middle: a run with no per-letter change is
 then drawn word by word (each word as the font draws it, kerning within it kept), a run cut into letters moves each
 letter with its word. Lines without spaces (Japanese, a stacked column) are drawn as they were. The typesetter measures
 a line as it is drawn here (`measure.Look`): it places a line's run where the widened line starts (`plain_runs` moves it
-to where the plain letters start, the line kept centred).
-
-Several lines on a path: each follows its own curve, the path's offset by the line's distance from the line on the
-outside of the bend (`_outer_line`, `Bezier.offset`), spaced by that curve's length, so that the lines stay apart as
-bands of a rainbow; a path too tight for its inner line is flattened for all of them (`_flattened`).
+to where the plain letters start, the line kept centred). The widened spaces are added after the width is applied:
+they are the room the rims take, in pixels, whatever the letters' width.
 
 Coordinates: *output* coordinates are those of the runs (the page's, Pillow's: pixel I covers [I, I + 1)); the working
 resolution is *ss* times finer, and a working pixel's index is its centre's working coordinate, so that output
@@ -40,10 +39,7 @@ import numpy as np
 from PIL import Image
 
 from ..lettering import MARK, _run_length, clusters, split_runs, styled_font
-from . import noise
 from .settings import Effects
-
-JITTER_STREAM = 101  # the streams of the numbers the jitter takes (`noise.unit`)
 
 
 @dataclass(frozen=True)
@@ -65,8 +61,8 @@ class Piece:
     """A run or a letter drawn at the working resolution: its coverage (*patch*, float 0..1) with its top left at
     the working pixel (*left*, *top*); the point it turns and scales about (*pivot*, working coordinates) and its
     advance along the lettering (working pixels); its letter index (-1: a whole run) and the run it came from; and
-    how far along its line the spaces between words, widened, move it (*spread*, working pixels: after the size ramp,
-    which scales the letters and the room the font gave them, not the room the effects take)."""
+    how far along its line the spaces between words, widened, move it (*spread*, working pixels: after the size ramp
+    and the width, which scale the letters and the room the font gave them, not the room the effects take)."""
 
     patch: np.ndarray
     left: int
@@ -84,8 +80,8 @@ class Source:
     """The lettering's coverage before the warp: *image* (float 0..1) with its top left at the working pixel
     (*left*, *top*); the box of its ink (working coordinates, x0, y0, x1, y1); the em-space anchor (*anchor*,
     output coordinates: the top left of the runs as laid out, which every size scales alike); and the middle of each
-    of its lines (*lines*, working points: a line's - a column's - middle across, before the letters were moved), which
-    the warp's arc keeps from crowding (`warp`)."""
+    of its lines (*lines*, working points: a line's - a column's - middle, before the letters were moved), which the
+    warp's arc keeps from crowding (`warp`)."""
 
     image: np.ndarray
     left: int
@@ -270,87 +266,6 @@ def _turn(deg: float) -> np.ndarray:
     return np.array([[c, s], [-s, c]])
 
 
-class Bezier:
-    """A cubic Bezier curve (four points, output coordinates) measured by its length: `at` gives the point and the
-    unit tangent at an arc length (past either end, along that end's tangent)."""
-
-    SAMPLES = 512
-
-    def __init__(self, points: Sequence[tuple[float, float]]):
-        p = np.asarray(points, dtype=np.float64)
-        t = np.linspace(0.0, 1.0, self.SAMPLES)[:, None]
-        self.pts = ((1 - t) ** 3 * p[0] + 3 * (1 - t) ** 2 * t * p[1] + 3 * (1 - t) * t ** 2 * p[2]
-                    + t ** 3 * p[3])
-        seg = np.hypot(*np.diff(self.pts, axis=0).T)
-        self.lengths = np.concatenate(([0.0], np.cumsum(seg)))
-        self.length = float(self.lengths[-1])
-        self.middle = self.length / 2.0
-
-    def _tangent(self, k: int) -> np.ndarray:
-        a, b = self.pts[max(0, k - 1)], self.pts[min(self.SAMPLES - 1, k + 1)]
-        d = b - a
-        n = float(np.hypot(*d))
-        return d / n if n > 1e-9 else np.array([1.0, 0.0])
-
-    def normals(self) -> np.ndarray:
-        """The unit normal at each sample: the tangent turned a quarter (up for a curve running right)."""
-        kept = getattr(self, "_normals", None)
-        if kept is not None:
-            return kept
-        d = np.empty_like(self.pts)
-        d[1:-1] = self.pts[2:] - self.pts[:-2]
-        d[0], d[-1] = self.pts[1] - self.pts[0], self.pts[-1] - self.pts[-2]
-        n = np.hypot(d[:, 0], d[:, 1])
-        d = np.where(n[:, None] > 1e-12, d / np.maximum(n, 1e-12)[:, None], np.array([1.0, 0.0]))
-        self._normals = np.stack([d[:, 1], -d[:, 0]], axis=1)
-        return self._normals
-
-    def offset(self, h: float) -> "Bezier":
-        """The curve *h* away along its normal (a line set that far from the path's own), measured by its own
-        length: a line keeps its letters' spacing on it, whichever side of the path it lies. Its *middle* is where
-        the path's own middle falls on it."""
-        out = Bezier.__new__(Bezier)
-        out.pts = self.pts + h * self.normals()
-        seg = np.hypot(*np.diff(out.pts, axis=0).T)
-        out.lengths = np.concatenate(([0.0], np.cumsum(seg)))
-        out.length = float(out.lengths[-1])
-        k = int(np.clip(np.searchsorted(self.lengths, self.length / 2.0), 1, self.SAMPLES - 1))
-        a, b = self.lengths[k - 1], self.lengths[k]
-        f = (self.length / 2.0 - a) / (b - a) if b > a else 0.0
-        out.middle = float(out.lengths[k - 1] + f * (out.lengths[k] - out.lengths[k - 1]))
-        return out
-
-    def stretch(self, offsets: Sequence[float], lo: float, hi: float) -> list[float]:
-        """For each of *offsets*: the least the curve that far away is as long as this one (a share), over the part
-        of this one from arc length *lo* to *hi* (0 where the offset folds back)."""
-        k0 = int(np.clip(np.searchsorted(self.lengths, lo), 1, self.SAMPLES - 1))
-        k1 = int(np.clip(np.searchsorted(self.lengths, hi), k0 + 1, self.SAMPLES))
-        base = np.diff(self.pts[k0 - 1:k1], axis=0)
-        turn = np.diff(self.normals()[k0 - 1:k1], axis=0)
-        long2 = (base * base).sum(axis=1)
-        ok = long2 > 1e-18
-        if not ok.any():
-            return [1.0 for _ in offsets]
-        bend = (turn[ok] * base[ok]).sum(axis=1) / long2[ok]  # (moved = base + h turn: along = 1 + h bend)
-        return [float(max(0.0, (1.0 + h * bend).min())) for h in offsets]
-
-    def at(self, s: float) -> tuple[np.ndarray, np.ndarray]:
-        if self.length <= 1e-6:
-            return self.pts[0].copy(), np.array([1.0, 0.0])
-        if s <= 0:
-            tan = self._tangent(0)
-            return self.pts[0] + tan * s, tan
-        if s >= self.length:
-            tan = self._tangent(self.SAMPLES - 1)
-            return self.pts[-1] + tan * (s - self.length), tan
-        k = int(np.searchsorted(self.lengths, s)) - 1
-        k = min(max(k, 0), self.SAMPLES - 2)
-        seg = self.lengths[k + 1] - self.lengths[k]
-        f = (s - self.lengths[k]) / seg if seg > 1e-12 else 0.0
-        point = self.pts[k] + (self.pts[k + 1] - self.pts[k]) * f
-        return point, self._tangent(k if f < 0.5 else k + 1)
-
-
 def _pieces(runs: Sequence[Run], effects: Effects, ss: int, room: float = 0.0) -> list[Piece]:
     """The runs drawn at the working resolution: whole, or letter by letter where the settings move letters. With
     *room* (output pixels), each space between two words of a run across (one not turned) is that much wider, the
@@ -378,19 +293,20 @@ def _pieces(runs: Sequence[Run], effects: Effects, ss: int, room: float = 0.0) -
                              wide * ss, -1, line, run.turn))
             continue
         moved = [(w - gaps / 2.0) * spread for w in words] if spread else [0.0] * len(letters)
-        if not per_letter:  # (each word whole, from its first letter's place)
+        if not per_letter:  # (each word whole, from its first letter's place; moved apart by `_adjustments`)
             texts = _word_texts(run.font, run.text)
             for w, text in enumerate(texts):
                 ks = [k for k, n in enumerate(words) if n == w]
                 if not ks:
                     continue
-                dx = letters[ks[0]][1] + moved[ks[0]]
+                dx = letters[ks[0]][1]
                 drawn = draw_patch(run.font, text, run.x + dx, run.y, ss)
                 if drawn is None:
                     continue
                 wide = letters[ks[-1]][1] + letters[ks[-1]][2] - letters[ks[0]][1]
                 out.append(Piece(drawn[0], drawn[1], drawn[2], ((run.x + dx + wide / 2.0) * ss - 0.5,
-                                                                mid_y * ss - 0.5), wide * ss, -1, line, run.turn))
+                                                                mid_y * ss - 0.5), wide * ss, -1, line, run.turn,
+                                 moved[ks[0]] * ss))
             continue
         for (text, dx, adv), shift in zip(letters, moved):
             drawn = draw_patch(run.font, text, run.x + dx, run.y, ss)
@@ -406,71 +322,6 @@ def ramp_scale(ramp: float, t: float) -> float:
     """The size ramp's scale of a letter at the share *t* of the lettering's letters (0 the first, 1 the last): from
     1 / sqrt(*ramp*) to sqrt(*ramp*), geometrically."""
     return ramp ** (t - 0.5) if ramp != 1.0 else 1.0
-
-
-PATH_KEEP = 0.7  # a letter on a path keeps at least this share of its width at its edge across the line (`_flattened`)
-PATH_HALF = 0.5  # em: half a line's height, from its middle to its letters' edge across it
-
-
-def _outer_line(points: Sequence[tuple[float, float]], offsets: set[float]) -> float:
-    """Which of the lines set on the path of *points* (their *offsets* from the block's middle, along the path's
-    normal) the path itself carries: the one on the outside of its bend - the top line under an arch, the bottom one
-    in a bowl - so that the others follow it inside the curve, as a rainbow's bands do (one line: that line; a path
-    without a bend: the middle)."""
-    if len(offsets) < 2:
-        return next(iter(offsets), 0.0)
-    p = np.asarray(points, np.float64)
-    curve = Bezier([tuple(q) for q in p])
-    middle, tan = curve.at(curve.length / 2.0)
-    sag = middle - (p[0] + p[3]) / 2.0  # (from the straight line between its ends to its middle)
-    bend = float(sag @ np.array([tan[1], -tan[0]]))
-    if abs(bend) < 1e-6 * max(1.0, curve.length):
-        return 0.0
-    return max(offsets) if bend > 0 else min(offsets)
-
-
-def _flattened(points: Sequence[tuple[float, float]], lines: dict[float, tuple[float, float]], half: float) -> Bezier:
-    """The path of *points* (working coordinates) as the lines set on it can follow it: *lines* maps each line's
-    offset from the path (working pixels, along its normal) to the arc lengths about the middle its letters take
-    (lowest, highest). Each line keeps its letters' spacing along its own curve (`Bezier.offset`); where a curve is
-    so tight on one side of a line that its letters would lose more than 1 - `PATH_KEEP` of their width at their edge
-    there (*half*: from a line's middle to that edge) - or the line would fold - the whole path is flattened, its sag
-    from the straight line between its ends scaled down as little as that takes (the same direction), and moved so
-    that its middle - where the lettering's middle goes - stays where it was."""
-    p = np.asarray(points, np.float64)
-    chord = [p[0] + (p[3] - p[0]) * k / 3.0 for k in range(4)]
-    middle = Bezier([tuple(q) for q in p]).at(Bezier([tuple(q) for q in p]).length / 2.0)[0]
-
-    def made(k: float) -> Bezier:
-        flat = [chord[i] + k * (p[i] - chord[i]) for i in range(4)]
-        curve = Bezier([tuple(q) for q in flat])
-        moved = middle - curve.at(curve.length / 2.0)[0]
-        return Bezier([tuple(q + moved) for q in flat])
-
-    def holds(curve: Bezier) -> bool:
-        for h, (lo, hi) in lines.items():
-            mine = curve.offset(h)
-            k0 = int(np.searchsorted(mine.lengths, mine.middle + lo))
-            k1 = int(np.searchsorted(mine.lengths, mine.middle + hi))
-            a, b = curve.lengths[min(k0, Bezier.SAMPLES - 1)], curve.lengths[min(k1, Bezier.SAMPLES - 1)]
-            if b <= a:
-                continue  # (all of it past an end: on the end's straight tangent)
-            own, below, above = curve.stretch((h, h - half, h + half), a, b)
-            if own <= 0.2 or min(below, above) < PATH_KEEP * own:
-                return False
-        return True
-
-    curve = made(1.0)
-    if len(lines) < 2 or holds(curve):  # (one line follows the path as drawn, however tight)
-        return curve
-    lo, hi = 0.0, 1.0
-    for _ in range(7):  # (to 1/128 of the sag)
-        mid = (lo + hi) / 2.0
-        if holds(made(mid)):
-            lo = mid
-        else:
-            hi = mid
-    return made(lo)
 
 
 def ramp_shifts(letters: Sequence[tuple[int, float, float]], scales: dict[int, float]) -> dict[int, float]:
@@ -498,20 +349,14 @@ def ramp_shifts(letters: Sequence[tuple[int, float, float]], scales: dict[int, f
     return out
 
 
-def _adjustments(pieces: list[Piece], effects: Effects, em: float, ss: int, vertical: bool,
-                 box: tuple[float, float, float, float] | None) -> list[tuple[np.ndarray, np.ndarray]]:
+def _adjustments(pieces: list[Piece], effects: Effects, em: float, ss: int,
+                 vertical: bool) -> list[tuple[np.ndarray, np.ndarray]]:
     """Each piece's transform: (the 2 x 2 matrix about its pivot, the working point the pivot goes to)."""
     E = em * ss
     letters = [p for p in pieces if p.index >= 0]
     count = len(letters)
     own = {a.index: a for a in effects.letters}
     along = 1 if vertical else 0  # the axis the lettering runs along (y for stacked lettering)
-    lefts = [p.pivot[along] - p.advance / 2.0 for p in pieces]
-    rights = [p.pivot[along] + p.advance / 2.0 for p in pieces]
-    start = min(lefts) if lefts else 0.0
-    mid_along = (min(lefts) + max(rights)) / 2.0 if lefts else 0.0
-    across = [p.pivot[1 - along] for p in pieces]
-    mid_across = (min(across) + max(across)) / 2.0 if across else 0.0
     ramp = effects.ramp
     scales = {}  # the ramp's scale of each letter
     for p in letters:
@@ -523,30 +368,16 @@ def _adjustments(pieces: list[Piece], effects: Effects, em: float, ss: int, vert
             by_line.setdefault(p.line, []).append(p)
         for mine in by_line.values():
             shift_along.update(ramp_shifts([(q.index, q.pivot[0], q.advance) for q in mine], scales))
-    path = None
-    curves: dict[float, Bezier] = {}  # each line's own curve, by its offset from the path
-
-    def offset_of(p: Piece) -> float:  # (a line's - a column's - offset from the path: along its normal, as placed)
-        return round((mid_across - p.pivot[1]) if not vertical else (p.pivot[0] - mid_across), 1)
-
-    if effects.warp.path and box is not None:
-        bx0, by0, bx1, by1 = box
-        pts = effects.warp.path
-        if vertical:  # (a path is drawn for a line across; a column follows it turned a quarter clockwise in the box,
-            # as the warp's arc and wave turn: down the column, its letters upright where it runs straight down - the
-            # "arch" preset's curve laid every letter of a column on its side)
-            pts = tuple(v for k in range(4) for v in (1.0 - pts[2 * k + 1], pts[2 * k]))
-        corners = [((bx0 + pts[2 * k] * (bx1 - bx0)) * ss - 0.5, (by0 + pts[2 * k + 1] * (by1 - by0)) * ss - 0.5)
-                   for k in range(4)]
-        outer = _outer_line(corners, {offset_of(p) for p in pieces})
-        spans: dict[float, tuple[float, float]] = {}
+    # the letters' shape: made wider or narrower, then leant (a positive skew takes their tops to the right)
+    width = effects.width
+    shape = np.array([[1.0, -math.tan(math.radians(effects.skew))], [0.0, 1.0]]) @ np.diag([width, 1.0])
+    middles: dict[int, float] = {}  # each line's middle along it (a line is made wider or narrower about it)
+    if width != 1.0 and not vertical:
+        spans: dict[int, tuple[float, float]] = {}
         for p in pieces:
-            a = p.pivot[along] - mid_along
-            lo, hi = spans.get(offset_of(p) - outer, (a, a))
-            spans[offset_of(p) - outer] = (min(lo, a - p.advance / 2.0), max(hi, a + p.advance / 2.0))
-        path = _flattened(corners, spans, PATH_HALF * E)
-        curves = {h: path.offset(h) for h in spans}
-    jit = effects.jitter
+            lo, hi = spans.get(p.line, (math.inf, -math.inf))
+            spans[p.line] = (min(lo, p.pivot[0] - p.advance / 2.0), max(hi, p.pivot[0] + p.advance / 2.0))
+        middles = {line: (lo + hi) / 2.0 for line, (lo, hi) in spans.items()}
     out = []
     for p in pieces:
         dx = dy = 0.0
@@ -554,26 +385,12 @@ def _adjustments(pieces: list[Piece], effects: Effects, em: float, ss: int, vert
         sx = sy = 1.0
         if p.index >= 0:
             i = p.index
-            if jit.active:
-                r = [noise.unit(effects.seed, JITTER_STREAM + k, i) for k in range(4)]
-                dx += jit.shift * (2 * r[0] - 1) * E
-                dy += jit.shift * (2 * r[1] - 1) * E
-                rot += jit.rotate * (2 * r[2] - 1)
-                sx *= 1 + jit.scale * (2 * r[3] - 1)
-                sy *= 1 + jit.scale * (2 * r[3] - 1)
-            if effects.baseline:
-                s_em = (p.pivot[along] - start) / E
-                wave = effects.baseline * math.sin(2 * math.pi * s_em / effects.baseline_length) * E
-                if vertical:
-                    dx += wave  # (a column's wave goes right and left)
-                else:
-                    dy -= wave  # (a positive amplitude rises first)
             sx *= scales.get(i, 1.0)
             sy *= scales.get(i, 1.0)
             if vertical:
-                dy += shift_along.get(i, 0.0) + p.spread
+                dy += shift_along.get(i, 0.0)
             else:
-                dx += shift_along.get(i, 0.0) + p.spread
+                dx += shift_along.get(i, 0.0)
             mine = own.get(i)
             if mine is not None:
                 dx += mine.dx * E
@@ -582,34 +399,26 @@ def _adjustments(pieces: list[Piece], effects: Effects, em: float, ss: int, vert
                 sx *= mine.sx
                 sy *= mine.sy
         pivot = np.array([p.pivot[0] + dx, p.pivot[1] + dy])
-        if path is not None:  # (on its line's own curve, by its length: its letters spaced as set)
-            a = pivot[along] - mid_along
-            h = (mid_across - pivot[1]) if not vertical else (pivot[0] - mid_across)
-            line = offset_of(p)
-            mine = curves.get(line - outer, path)
-            point, tan = mine.at(mine.middle + a)
-            normal = np.array([tan[1], -tan[0]])  # (up for a line, right for a column: the curve's left side)
-            pivot = point + (h - line) * normal
-            natural = -90.0 if vertical else 0.0
-            rot += math.degrees(math.atan2(-tan[1], tan[0])) - natural
-        matrix = _turn(rot) @ np.diag([sx, sy]) @ _turn(p.turn)
+        if p.line in middles:
+            pivot[0] = middles[p.line] + (pivot[0] - middles[p.line]) * width
+        pivot[along] += p.spread  # (the room the rims take: pixels, whatever the letters' width)
+        matrix = shape @ _turn(rot) @ np.diag([sx, sy]) @ _turn(p.turn)
         out.append((matrix, pivot))
     return out
 
 
-def source(runs: Sequence[Run], effects: Effects, em: float, ss: int, vertical: bool = False,
-           box: tuple[float, float, float, float] | None = None, room: float = 0.0,
+def source(runs: Sequence[Run], effects: Effects, em: float, ss: int, vertical: bool = False, room: float = 0.0,
            line: int | None = None) -> Source | None:
     """The lettering's coverage after the per-letter stage, at *ss* times the size (see the module); None where it
-    draws nothing. *box* is the region's box (output coordinates), the frame of a path's points; *room* (output
-    pixels) widens every space between two words of a line (not in stacked lettering). With *line*, the coverage of
-    that run alone, placed as among all of them (what keeps two lines apart is measured so)."""
+    draws nothing. *room* (output pixels) widens every space between two words of a line (not in stacked lettering).
+    With *line*, the coverage of that run alone, placed as among all of them (what keeps two lines apart is measured
+    so)."""
     pieces = _pieces(runs, effects, ss, 0.0 if vertical else room)
     if not pieces:
         return None
     anchor = (min(r.x for r in runs), min(r.y for r in runs))
     placed: list[tuple[np.ndarray, int, int]] = []
-    for piece, (matrix, target) in zip(pieces, _adjustments(pieces, effects, em, ss, vertical, box)):
+    for piece, (matrix, target) in zip(pieces, _adjustments(pieces, effects, em, ss, vertical)):
         if line is not None and piece.line != line:
             continue
         ph, pw = piece.patch.shape

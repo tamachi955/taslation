@@ -8,19 +8,19 @@ picture and a file's outlines all agree), each rule acting only where the size m
 
 * a screentone, lines or a hatch whose pitch is under `SCREEN_PX` is drawn as the one colour it shows from afar: its
   ink at the share of the area it covers (over its own ground where it has one);
-* a dry brush's streaks fade out as they come under a pixel wide, cracks whose width is under `DETAIL_PX` and a
-  shake whose ghost lines are under `FAINT_PX` are left out, and the thick-and-thin of "contrast" thins a stem
-  (`STEM_EM`) by no more than leaves a pixel of it;
+* a dry brush's streaks fade out as they come under a pixel wide, cracks whose width is under `DETAIL_PX` are left
+  out, and a tremble moves the outline by no more than leaves a pixel of the narrowest stem (`STEM_EM`) were both
+  its sides moved towards each other;
 * the letters are set off from what is round them by their fill (where it stands out from the ground - taken as the
   opposite of the region's text colour, which the lettering chose for it - and no less than their edge does) or else
   by their *edge*, the innermost ring whose colour stands out from the fill's (`CONTRAST`). The edge is drawn at
   least `EDGE_PX` wide. Letters read by a thin edge (under `LABEL_EM`: thicker rims are a look of their own) whose
   counters (`COUNTER_EM` across) that edge would close at this size - or letters with no edge at all, white on a white
   ground - are drawn in their edge's colour instead (the text colour where there is none), the rings up to the edge
-  left out, and a shadow or an extrude then as dark (as light) as the letters, which would only thicken them, too;
+  left out, and a shadow then as dark (as light) as the letters, which would only thicken them, too;
 * rings of the fill's own colour inside the edge, which only make the letters bolder, are left out where they would
-  close the counters at this size but not at a large one; any other ring narrower than `FAINT_PX`, and a shadow or an
-  extrude that moves less than that, is left out.
+  close the counters at this size but not at a large one; any other ring narrower than `FAINT_PX`, and a shadow that
+  moves less than that, is left out.
 
 At the sizes drawn lettering usually has (a large sound effect) nothing changes.
 """
@@ -33,10 +33,12 @@ from typing import Sequence
 
 from .settings import Effects, Filter, Paint, Stroke, colour_rgb
 
+TREMBLE = 0.7  # (`filters.TREMBLE`: the tremble's reach over its scale at strength 1)
+
 Colour = tuple[int, int, int]
 
 EDGE_PX = 1.0  # the edge that sets the letters off is drawn at least this wide (output pixels)
-FAINT_PX = 0.6  # another ring, a shadow's or an extrude's offset under this (output pixels) is left out
+FAINT_PX = 0.6  # another ring or a shadow's offset under this (output pixels) is left out
 SCREEN_PX = 2.5  # a screentone, lines or a hatch finer than this pitch (output pixels) is drawn as one colour
 DETAIL_PX = 1.0  # cracks narrower than this (output pixels) are left out
 STREAK_PX = (0.4, 1.0)  # a dry brush's streaks fade out from the second width down to the first (output pixels)
@@ -89,10 +91,8 @@ def _filters(filters: Sequence[Filter], em: float) -> tuple[Filter, ...]:
             f = replace(f, strength=f.strength * min(1.0, max(0.0, (f.scale * em - low) / (high - low))))
         elif f.kind == "cracks" and (0.02 + 0.05 * f.strength) * em < DETAIL_PX:
             continue
-        elif f.kind == "shake" and max(0.01, f.scale / 3.0) * em < FAINT_PX:  # (`filters.shake`'s ghost lines)
-            continue
-        elif f.kind == "contrast":
-            most = max(0.0, (STEM_EM * em - 1.0) / (0.09 * em))  # (`filters.contrast` thins by strength * 0.09 em)
+        elif f.kind == "tremble":  # (its reach: strength * scale * TREMBLE em)
+            most = max(0.0, (STEM_EM * em - 1.0) / 2.0) / (f.scale * TREMBLE * em)
             f = replace(f, strength=min(f.strength, most))
         if f.strength > 0:
             out.append(f)
@@ -159,17 +159,11 @@ def at_size(effects: Effects, em: float, colour: Colour = (0, 0, 0), rim: Colour
                 kept.append(s)
         elif px >= FAINT_PX:
             kept.append(s)
-    shadow, extrude = effects.shadow, effects.extrude
+    shadow = effects.shadow
     if shadow is not None and math.hypot(shadow.dx, shadow.dy) * em < FAINT_PX:
         shadow = None
-    if extrude is not None and extrude.depth * em < FAINT_PX:
-        extrude = None
     if drawn_in is not None and not any(abs(lightness(ring_rgb(s)) - fill) >= CONTRAST for s in kept):
-        # a shadow or an extrude as dark (as light) as the letters now are, with nothing between: it would only
-        # thicken them
+        # a shadow as dark (as light) as the letters now are, with nothing between: it would only thicken them
         if shadow is not None and abs(lightness(colour_rgb(shadow.colour) or (0, 0, 0)) - fill) < CONTRAST:
             shadow = None
-        if extrude is not None and abs(lightness(colour_rgb(extrude.colour) or (0, 0, 0)) - fill) < CONTRAST:
-            extrude = None
-    return replace(effects, paint=paint, strokes=tuple(reversed(kept)), shadow=shadow, extrude=extrude,
-                   filters=filters)
+    return replace(effects, paint=paint, strokes=tuple(reversed(kept)), shadow=shadow, filters=filters)

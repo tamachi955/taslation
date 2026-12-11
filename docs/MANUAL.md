@@ -451,15 +451,16 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
   putting back lettering whose erase left most of its strokes, and so on).
   "Wider" and "Narrower" widen or narrow what "Flat colour" and "Redraw the picture" take off, by 2 % of the region's height a click (20 % at most; never less than the letters themselves).
   "Erase again" drops what was kept of the region's erase and erases it afresh from the page as it is now (not with "Leave as drawn").
-  "Effects" is how the new lettering looks: "None", or one of 16 presets ("Impact", "Rumble", "Whisper", "Crack", "Brush" and so on).
-  "Adjust..." unfolds the adjustments below it: "Rims" (up to three, outermost first, each with a colour and a width; a width of 0 is none), "Shadow" (checked, a shadow behind the letters, moved right and down by the number beside it),
-  "Fill" (Solid, Gradient, Screentone, Ruled lines, Hatching), "Arc" (the word bent through that many degrees; below 0 it sags) and "Wave" (the word waved up and down),
-  "Jitter" (each letter moved, turned and sized a little at random, in %), and "Filter" (one of Dry brush, Rough edge, Speed lines, Shake, Cracks and Thick and thin, with its strength in % and its direction in degrees, 0 to the right).
+  "Effects" is how the new lettering looks: "None", or one of 11 presets: "White outline", "Hollow" (white letters in a dark outline), "Double outline", "Screentone", "Shadow", "Slanted", "Arch", "Bulge", "Brush", "Tremble" and "Cracked".
+  "Adjust..." unfolds the adjustments below it: "Rims" (up to three, outermost first, each with a colour and a width; a width of 0 is none), "Shadow" (checked, a copy of the letters behind them, moved right (→) and down (↓) by the numbers beside it, in the colour beside them; "Depth" fills the space between the letters and their shadow, as if the letters stood out of the page),
+  "Fill" (Solid, Gradient, Screentone, Ruled lines, Hatching; with Gradient, the two colour boxes beside it choose its first and last colour, down the letters), "Arc" (the word bent through that many degrees; below 0 it sags), "Wave" (the word waved up and down), "Bulge" (its middle swollen, in %; below 0 it is pinched),
+  "Skew" (the letters leant by that many degrees), "Letter width" (the letters made wider or narrower, in %), "Size ramp" (the last letter's size against the first's, in %), and the three treatments of the letters' strokes, "Dry brush", "Tremble" (a trembling, jagged edge) and "Cracks", each as strong as its %.
   A rim's width, the shadow's offset and the wave's height are in hundredths of the letters' size.
+  The lettering is fitted to its region as the effects draw it: the rims, the shadow and the rest stay inside the region, and the spaces between the words stay open. Where the letters are small, the effects are drawn in a lighter form that stays legible (a screentone as its grey, hollow letters dark).
   At the end of Adjust..., "Letter:" moves one letter alone. ◀ and ▶ choose the letter (its number, the count and the letter are shown between them); the arrows move it, ↺ and ↻ turn it, − and + make it smaller or larger.
   Hold Shift to take five steps at once. "Reset this letter" sets the chosen letter back; "Reset all letters" sets every letter back.
   The letters are counted on the text in the translation's box, without spaces; if you change the text, a letter that is no longer there loses its adjustment, and the others keep theirs.
-  Once adjusted, the list shows "Custom", and what was not adjusted stays as the preset had it. "Another variation" draws the same effects with other random marks (not with "None").
+  Once adjusted, the list shows "Custom", and what was not adjusted stays as the preset had it. "Another variation" draws the same effects with other random marks (only where Dry brush, Tremble or Cracks is set).
   A translation on a backing gets no effects.
   As with the rest of the formatting, a change shows in the lettering over the viewer a moment later; "Save" keeps it and "Cancel" drops it, and after a Save, "Edit > Undo" takes it back.
   "Copy format" and "Paste format" carry it to other regions, and "Reset formatting" sets it back to automatic.
@@ -675,7 +676,7 @@ What is imported is saved protected as well.
 * Fonts go in by their family names only, never a font file or a path. The book's detection settings, the reading areas, the series' defaults, the short lines kept for reuse
   ("Reusing short lines") and notes do not go in.
 * For a line read with this version, the file holds the outlines of the place the original lettering took on the page and of the area erased round it (shapes, no pixels), used to put the line in the right place and to erase there.
-  Where you formatted the lettering as drawn (Erase or Effects in the region editor), it holds the lettering as outlines; a glow, a blurred shadow, the shake's ghosts and a fill of tone, lines or hatch go in as their plain shape, and `taslation cache export` says how many lines hold one.
+  Where you formatted the lettering as drawn (Erase or Effects in the region editor), it holds the lettering as outlines (a gradient as a gradient, a fill of screentone, ruled lines or hatching as its pattern).
   The outlines are taken from the lettering as TASlation last drew it on the page, so a line whose formatting or
   translation changed on a page not shown since ("Paste format on every region of this kind...", a formatting set with an
   earlier version) goes in without them; the export says how many, and showing their pages once puts them in.

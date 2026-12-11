@@ -177,7 +177,7 @@ def test_the_erase_key_holds_the_persons_erase_and_nothing_more(settings):
     p = _pipeline(settings)
     page = _page()
     plain = _region(page, None)
-    formatted = _region(page, RegionStyle.make(bold=True, effects=PRESETS["impact"].to_json()))
+    formatted = _region(page, RegionStyle.make(bold=True, effects=PRESETS["shadow"].to_json()))
     automatic = _region(page, RegionStyle.make(erase_grow=0.05))
     assert p.erase_key(page, plain) == p.erase_key(page, formatted) == p.erase_key(page, automatic)
     keys = {p.erase_key(page, _region(page, RegionStyle.make(**kw))) for kw in (
@@ -257,9 +257,12 @@ def test_the_pipeline_uses_the_model_where_it_runs_and_not_for_an_early_look(set
 def test_effects_draw_past_the_box_and_the_changed_part_grows_with_them(settings):
     p = _pipeline(settings)
     page = np.full((600, 800, 3), 255, np.uint8)
-    glow = {"paint": {"colour": "black"}, "glow": {"size": 0.5, "blur": 0.1, "colour": "#ff0000", "opacity": 1.0}}
-    style = RegionStyle.make(effects=glow, erase="fill")
-    r = manual_region(page, (300, 250, 500, 330))
+    # (a wide red rim and a red shadow on stacked lettering, which is fitted as without its effects: lettering across
+    # is fitted as its effects draw it, and one set at a size by hand that overflows is cut at the region)
+    rim = {"paint": {"colour": "black"}, "strokes": [{"colour": "#ff0000", "width": 0.3}],
+           "shadow": {"dx": 0.2, "dy": 0.2, "colour": "#ff0000"}}
+    style = RegionStyle.make(effects=rim, erase="fill", direction="stacked")
+    r = manual_region(page, (360, 200, 440, 380))
     r.status, r.translated_text = "translated", "BAM"
     assert _effects_reach(r, style) > 0 and _effects_reach(r, None) == 0
     window, bare = _around(r, page.shape, style), _around(r, page.shape)
@@ -272,7 +275,7 @@ def test_effects_draw_past_the_box_and_the_changed_part_grows_with_them(settings
     assert xs.size and changed[0] <= xs.min() and xs.max() < changed[2]
     assert changed[1] <= ys.min() and ys.max() < changed[3]
     plain = page.copy()
-    p.letter_region(plain, r, "BAM", RegionStyle.make(erase="fill"))
+    p.letter_region(plain, r, "BAM", RegionStyle.make(erase="fill", direction="stacked"))
     assert not np.array_equal(plain, out) and not ((plain[..., 0] > 200) & (plain[..., 1] < 120)).any()
     _read, bare_write, _erase = p.finish_bounds(page, r, p._display_size())  # (the region's own style: none yet)
     r.style = style
@@ -315,7 +318,7 @@ def test_the_persons_erase_letters_on_every_path_alike(settings, method):
     (`_render`), the person's erase gives the same page."""
     p = _pipeline(settings)
     page = _page()
-    r = _region(page, RegionStyle.make(erase=method, effects=PRESETS["impact"].to_json()))
+    r = _region(page, RegionStyle.make(erase=method, effects=PRESETS["shadow"].to_json()))
     alone = page.copy()
     p.letter_region(alone, r, "BAM")
     whole = page.copy()

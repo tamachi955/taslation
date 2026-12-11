@@ -23,7 +23,7 @@ from taslation.annotations import (
 from taslation.render.effects import PRESETS, Effects
 
 FP = "d" * 80
-IMPACT = PRESETS["impact"].to_json()
+SHADOW = PRESETS["shadow"].to_json()
 
 
 def test_a_style_of_before_reads_as_it_did_and_writes_nothing_new():
@@ -35,18 +35,18 @@ def test_a_style_of_before_reads_as_it_did_and_writes_nothing_new():
 
 
 def test_the_effects_are_kept_in_one_form_and_written_as_an_object():
-    style = RegionStyle.make(effects=IMPACT)
-    assert style.effects and json.loads(style.effects) == IMPACT and effects_of(style) == PRESETS["impact"]
-    shuffled = dict(reversed(list(IMPACT.items())))  # (another key order: the same style)
-    assert RegionStyle.make(effects=shuffled) == style == RegionStyle.make(effects=json.dumps(IMPACT))
-    assert style.to_json() == {"effects": IMPACT} and RegionStyle.from_json(style.to_json()) == style
+    style = RegionStyle.make(effects=SHADOW)
+    assert style.effects and json.loads(style.effects) == SHADOW and effects_of(style) == PRESETS["shadow"]
+    shuffled = dict(reversed(list(SHADOW.items())))  # (another key order: the same style)
+    assert RegionStyle.make(effects=shuffled) == style == RegionStyle.make(effects=json.dumps(SHADOW))
+    assert style.to_json() == {"effects": SHADOW} and RegionStyle.from_json(style.to_json()) == style
     assert not style.is_empty and style.formats_nothing  # (drawn over the lines as laid out: no layout of its own)
     assert RegionStyle.make(effects={"seed": 9}).effects == ""  # (no effect at all: none)
     assert effects_of(None) is None and effects_of(RegionStyle()) is None
 
 
 @pytest.mark.parametrize("hostile", [
-    "x" * (MAX_EFFECTS_TEXT + 1), "{not json", "[1, 2]", 7, None, ["impact"], "  ",
+    "x" * (MAX_EFFECTS_TEXT + 1), "{not json", "[1, 2]", 7, None, ["shadow"], "  ",
     {"strokes": "wide"}, {"seed": "nan"},
 ])
 def test_effects_that_are_none_or_no_object_are_none(hostile):
@@ -58,16 +58,17 @@ def test_hostile_effects_are_brought_within_their_bounds():
     raw = {"seed": 1e30, "strokes": [{"colour": "white", "width": 1e9}] * 40,
            "shadow": {"dx": inf, "dy": -1e9, "blur": nan, "opacity": 5},
            "letters": [{"index": i, "dx": 99} for i in range(10_000)], "jitter": {"shift": "far", "rotate": 1e9},
-           "warp": {"arc": 1e9, "path": [nan] * 8}, "filters": [{"kind": "speed", "strength": 9}] * 20,
-           "unknown": {"deep": [[[[1]]]]}}
+           "warp": {"arc": 1e9, "path": [nan] * 8},
+           "filters": [{"kind": "speed", "strength": 9}] * 20 + [{"kind": "cracks", "strength": 9}] * 20,
+           "skew": nan, "width": inf, "unknown": {"deep": [[[[1]]]]}}
     style = RegionStyle.from_json({"effects": raw})
     effects = effects_of(style)
-    assert effects is not None and len(effects.strokes) == 4 and all(s.width == 0.5 for s in effects.strokes)
+    assert effects is not None and len(effects.strokes) == 3 and all(s.width == 0.5 for s in effects.strokes)
     assert len(effects.letters) == 256 and all(letter.dx == 2.0 for letter in effects.letters)
-    assert effects.warp.arc == 180.0 and len(effects.filters) == 6
+    assert effects.warp.arc == 180.0 and effects.filters == ()  # (the cracks past what is read: kinds it knows not)
     assert effects.shadow.dy == -1.0
-    assert effects.shadow.dx == 0.06 and effects.shadow.blur == 0.0  # (no finite number: the default)
-    assert "unknown" not in json.loads(style.effects)
+    assert effects.shadow.dx == 0.06 and (effects.skew, effects.width) == (0.0, 1.0)  # (no finite number: default)
+    assert "unknown" not in json.loads(style.effects) and "jitter" not in json.loads(style.effects)
     assert RegionStyle.from_json(style.to_json()) == style  # (what it wrote reads back as it was)
 
 
@@ -125,12 +126,12 @@ def test_a_pixel_size_the_person_sets_keeps_the_height_of_the_page_it_was_set_on
 
 
 def test_the_new_fields_travel_through_a_books_annotations(tmp_path):
-    style = RegionStyle.make(size=40, page_height=1170, effects=IMPACT, erase="inpaint", erase_grow=-0.03)
+    style = RegionStyle.make(size=40, page_height=1170, effects=SHADOW, erase="inpaint", erase_grow=-0.03)
     ann = BookAnnotations(tmp_path / "Book.json", "Book")
     ann.page(FP, 0.7).set_style((0.2, 0.2, 0.4, 0.5), style)
     ann.save()
     raw = store_json(tmp_path / "Book.json")
-    assert raw["pages"][0]["notes"][0]["style"] == {"size": 40, "page_height": 1170, "effects": IMPACT,
+    assert raw["pages"][0]["notes"][0]["style"] == {"size": 40, "page_height": 1170, "effects": SHADOW,
                                                     "erase": "inpaint", "erase_grow": -0.03}
     again = BookAnnotations.load(tmp_path / "Book.json").pages[0].note_at((0.2, 0.2, 0.4, 0.5))
     assert again.style == style

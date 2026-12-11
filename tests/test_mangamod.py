@@ -82,7 +82,7 @@ REGIONS = [
     mm.Region(box=(0.6, 0.2, 0.8, 0.5), bubble=CachedBubble(box=(0.6, 0.2, 0.8, 0.5), text="WHAM", sfx=True),
               note=RegionNote(box=(0.6, 0.2, 0.8, 0.5), kind="sfx", style=RegionStyle.make(
                   size=60, letter_spacing=3, page_height=1170, erase="inpaint", erase_grow=0.06,
-                  effects=PRESETS["impact"].to_json()))),
+                  effects=PRESETS["shadow"].to_json()))),
     # a flat colour of the person's over lettering the erase kept, the hole narrowed
     mm.Region(box=(0.1, 0.6, 0.3, 0.7), bubble=CachedBubble(box=(0.1, 0.6, 0.3, 0.7), text="Psst", kept="display"),
               note=RegionNote(box=(0.1, 0.6, 0.3, 0.7), style=RegionStyle.make(erase="fill", erase_colour="#ffeedd",
@@ -119,7 +119,7 @@ def test_the_erase_sizes_and_effects_travel_in_the_format_s_own_fields():
     content, x = mm.region_out(REGIONS[7], fonts)
     assert content["erase"] == {"method": "inpaint", "grow": 180}  # (0.06 of a box 0.3 of the page high)
     assert content["style"]["size"] == 513 and content["style"]["tracking"] == 26  # (60 px, 3 px of 1170)
-    assert content["style"]["effects"] == PRESETS["impact"].to_json()
+    assert content["style"]["effects"] == PRESETS["shadow"].to_json()
     plain = mm.region_in(content, {}, mm.Fonts(fonts.roles), [0]).note.style  # the fields alone
     assert (plain.erase, plain.erase_grow, plain.effects) == ("inpaint", 0.06, REGIONS[7].note.style.effects)
     assert plain.at_height(1170).size == 60 and plain.at_height(2340).size == 120  # (the right size on any page)
@@ -146,8 +146,23 @@ def test_another_programs_page_relative_sizes_letter_at_the_size_of_this_page():
     assert style.at_height(1170).size == 105 and style.at_height(1170).letter_spacing == 5  # (9 % and 0.4 %)
     assert style.at_height(800).size == 72
     e = effects_of(style)
-    assert len(e.strokes) == 4 and e.strokes[0].width == 0.5 and e.warp.arc == 0.0 and e.warp.wave == 0.2
+    assert len(e.strokes) == 3 and e.strokes[0].width == 0.5 and e.warp.arc == 0.0 and e.warp.wave == 0.2
     assert 0 <= e.seed < 2 ** 31
+
+
+def test_effects_a_development_build_wrote_are_imported_without_the_ones_no_longer_offered():
+    """A file from a development build of 2.6.0 may hold effects it no longer offers (a glow, an extrude, a jitter, a
+    path, speed lines, a shake): imported, they are left out without an error, the rest kept as written."""
+    region = _region("BOOM", box=(1000, 1000, 3000, 4000), kind="sfx", style={"effects": {
+        "seed": 5, "paint": {"colour": "black"}, "strokes": [{"colour": "white", "width": 0.08}],
+        "shadow": {"dx": 0.07, "dy": 0.07, "blur": 0.2}, "glow": {"size": 0.1}, "extrude": {"depth": 0.1},
+        "jitter": {"shift": 0.05}, "baseline": 0.1, "warp": {"arc": 30, "path": [0, 1, 0.3, 0, 0.7, 0, 1, 1]},
+        "filters": [{"kind": "speed", "strength": 0.5}, {"kind": "shake"}, {"kind": "cracks", "strength": 0.4}]}})
+    style = mm.read_bytes(_file(_page(region))).pages[0].regions[0].note.style
+    e = effects_of(style)
+    assert e is not None and e.seed == 5 and e.strokes[0].width == 0.08 and (e.shadow.dx, e.shadow.dy) == (0.07, 0.07)
+    assert e.warp.arc == 30.0 and [f.kind for f in e.filters] == ["cracks"]
+    assert set(json.loads(style.effects)) <= {"v", "seed", "paint", "strokes", "shadow", "warp", "filters"}
 
 
 def test_an_x_that_no_longer_fits_the_fields_is_left_aside():

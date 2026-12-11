@@ -1,13 +1,16 @@
-"""The lettering effects (`render.effects`): their settings read from anything a file may hold, the same picture for
-the same seed, the same look at any size, each stage measured (stroke widths, the shadow's offset, a gradient's ends,
-a tone's pitch, an arc's rise, a path followed, one letter moved alone), the picture's bounds, the time it takes, and
-the typesetter's hook: no effect is the lettering as it always was, pixel for pixel. Window-free; the system's font
-(skipped where there is none)."""
+"""The lettering effects (`render.effects`): their settings read from anything a file may hold (a development build's
+fields no longer offered among it), the same picture for the same seed, the same look at any size, each stage
+measured (stroke widths, the shadow's offset and depth, a gradient's ends, a tone's pitch, an arc's rise, the letters'
+skew and width, one letter moved alone), the picture's bounds, the time it takes, and the typesetter's hook: no effect
+is the lettering as it always was, pixel for pixel; every preset keeps its word spaces, is legible when small, and is
+fitted as drawn - in an oval and in a box at 13, 24 and 48 px. Window-free; the system's font (skipped where there is
+none)."""
 
 from __future__ import annotations
 
 import json
 import math
+import re
 import time
 from dataclasses import replace
 
@@ -18,12 +21,15 @@ from PIL import Image
 
 from taslation.regions import TextRegion
 from taslation.render import Lettering, find_font, letter_text, styled_font
-from taslation.render.effects import (MAX_FILTERS, MAX_LETTERS, MAX_STROKES, PRESETS, Effects, Letter, Paint, Run,
-                                      Stroke, Warp, apply, draw_lines, outline_polygons)
+from taslation.render.effects import (MAX_FILTERS, MAX_LETTERS, MAX_STROKES, PRESETS, Effects, Filter, Letter, Paint,
+                                      Run, Shadow, Stroke, Warp, apply, draw_lines, outline_polygons)
 from taslation.render.effects import compose, paint
 from taslation.render.effects.canvas import Canvas, grown, sdf
 from taslation.render.effects.glyphs import letters_of
 from taslation.render.fonts import can_draw
+
+KEPT = ("white-outline", "hollow", "double-outline", "tone", "shadow", "slanted", "arch", "bulge", "brush", "tremble",
+        "cracked")
 
 
 @pytest.fixture(scope="module")
@@ -39,8 +45,8 @@ def _font(path: str, size: int):
 
 
 def _picture(path: str, em: int, effects: Effects, text: str = "WHOOSH", at: tuple[float, float] = (20.0, 30.0),
-             box=None, timings=None):
-    return apply([Run(_font(path, em), text, at[0], at[1])], effects, em, (0, 0, 0), None, box, False, None, timings)
+             timings=None):
+    return apply([Run(_font(path, em), text, at[0], at[1])], effects, em, (0, 0, 0), None, False, None, timings)
 
 
 def _coverage(picture, shape: tuple[int, int]) -> np.ndarray:
@@ -64,13 +70,15 @@ def _on_white(picture, size: tuple[int, int]) -> np.ndarray:
 
 # ------------------------------------------------------------------ settings
 
-def test_every_preset_reads_back_as_it_was_written():
-    assert len(PRESETS) >= 12
+def test_the_presets_are_the_kept_set_and_read_back_as_written():
+    assert tuple(PRESETS) == KEPT
     for name, effects in PRESETS.items():
         text = json.dumps(effects.to_json())
         assert Effects.from_json(json.loads(text)) == effects, name
         assert effects.checked() == effects, name
         assert not effects.plain, name
+    # (only the treatments draw anything random: another variation changes nothing else)
+    assert [n for n, e in PRESETS.items() if e.random] == ["brush", "tremble", "cracked"]
 
 
 def test_defaults_are_left_out_and_no_effect_is_plain():
@@ -80,6 +88,8 @@ def test_defaults_are_left_out_and_no_effect_is_plain():
     assert Effects(seed=12, warp=Warp(wavelength=7.0)).plain  # (a seed or a wavelength alone changes nothing)
     assert not Effects(strokes=(Stroke(),)).plain
     assert not Effects(letters=(Letter(0),)).plain
+    assert not Effects(skew=10.0).plain and not Effects(width=1.2).plain
+    assert Effects(skew=10.0).shaped and not Effects(skew=10.0).per_letter
     assert Effects.from_json({"v": 99, "future": {"thing": 1}, "seed": 4}) == Effects(seed=4)
 
 
@@ -91,11 +101,11 @@ HOSTILE = {
                + [{"width": 0.1}] * 20,
     "letters": [{"index": i, "dx": 1e9, "rotate": -1e9, "sx": 0} for i in range(10_000)]
                + [{"index": -3}, {"index": 1e30}, {"index": "2"}, {"index": True}],
-    "filters": [{"kind": "rough", "strength": 1e9, "scale": -1, "angle": 1e300}] * 20 + [{"kind": "melt"}],
-    "warp": {"arc": 1e9, "wave": -1e9, "wavelength": 0, "corners": [1e9] * 8, "path": [0] * 7},
-    "shadow": [], "glow": "x", "extrude": {"depth": -4, "angle": 900, "colour": None},
-    "jitter": {"shift": 1e9, "rotate": float("-inf"), "scale": "big"},
-    "baseline": float("-inf"), "baseline_length": -2, "ramp": 0,
+    "filters": [{"kind": k, "strength": 1e9, "scale": -1, "angle": 1e300} for k in ("cracks", "tremble", "dry-brush")]
+               * 20 + [{"kind": "melt"}],
+    "warp": {"arc": 1e9, "wave": -1e9, "wavelength": 0, "bulge": "far"},
+    "shadow": {"dx": 1e9, "dy": float("-inf"), "colour": None, "depth": "yes"},
+    "ramp": 0, "skew": 1e9, "width": 0,
 }
 
 
@@ -105,23 +115,44 @@ def test_hostile_settings_are_brought_within_bounds():
     assert e.paint == Paint(pitch=1.0, density=0.05)  # (unknown kind, colour, ground, NaN, a bool: the defaults)
     assert e.paint.stops == ()  # (one good stop is no gradient)
     # (the list cut to its most, then what is no stroke left out: a width past every number is the default's)
-    assert e.strokes == (Stroke(width=0.5), Stroke(width=0.08))
+    assert e.strokes == (Stroke(width=0.5),)
     assert len(Effects.from_json({"strokes": [{"width": 0.1}] * 20}).strokes) == MAX_STROKES
     assert len(e.letters) == MAX_LETTERS
     assert [a.index for a in e.letters] == list(range(MAX_LETTERS))
     assert all(a.dx == 2.0 and a.rotate == -180.0 and a.sx == 0.2 for a in e.letters)
-    assert len(e.filters) == MAX_FILTERS
+    assert [f.kind for f in e.filters] == ["tremble", "dry-brush", "cracks"] and len(e.filters) == MAX_FILTERS
     assert all(f.strength == 1.0 and f.scale == 0.02 and -180.0 <= f.angle <= 180.0 for f in e.filters)
-    assert (e.warp.arc, e.warp.wave, e.warp.wavelength) == (180.0, -0.5, 0.5)
-    assert e.warp.corners == (0.5,) * 8 and e.warp.path == ()
-    assert e.shadow is None and e.glow is None
-    assert e.extrude is not None and e.extrude.depth == 0.0 and e.extrude.angle == -180.0  # (900 degrees: turns)
-    assert (e.jitter.shift, e.jitter.rotate, e.jitter.scale) == (0.5, 0.0, 0.0)
-    assert (e.baseline, e.baseline_length, e.ramp) == (0.0, 0.5, 0.25)
+    assert (e.warp.arc, e.warp.wave, e.warp.wavelength, e.warp.bulge) == (180.0, -0.5, 0.5, 0.0)
+    assert e.shadow == Shadow(dx=1.0, dy=0.06, colour="black", depth=False)  # (-inf no number; "yes" no bool)
+    assert (e.ramp, e.skew, e.width) == (0.25, 45.0, 0.5)
     json.dumps(e.to_json(), allow_nan=False)  # (nothing that is not plain JSON)
     assert Effects.from_json(e.to_json()) == e
     for junk in (None, [], "effects", 3, {"paint": [1]}, {"strokes": {"width": 1}}, {"letters": "abc"}):
         assert Effects.from_json(junk).plain
+
+
+# what a development build of 2.6.0 wrote: effects no longer offered, among the ones kept
+DEV_BUILD = {
+    "v": 1, "seed": 9, "paint": {"colour": "black"}, "strokes": [{"colour": "white", "width": 0.08}],
+    "shadow": {"dx": 0.07, "dy": 0.07, "colour": "black", "blur": 0.15},
+    "glow": {"size": 0.1, "blur": 0.2, "colour": "#ff0000"}, "extrude": {"depth": 0.12, "angle": -45},
+    "jitter": {"shift": 0.04, "rotate": 6}, "baseline": 0.1, "baseline_length": 3.0,
+    "warp": {"arc": 30, "shear": 0.2, "corners": [0.1] * 8, "path": [0, 1, 0.3, 0, 0.7, 0, 1, 1]},
+    "filters": [{"kind": "speed", "strength": 0.6, "angle": 180}, {"kind": "shake", "strength": 0.5},
+                {"kind": "rough", "strength": 0.5, "spatter": 0.7}, {"kind": "contrast", "strength": 0.6},
+                {"kind": "cracks", "strength": 0.5, "spatter": 0.3}],
+}
+
+
+def test_fields_no_longer_offered_are_read_and_left_out():
+    """2.6.0 is the first version with drawn lettering: a development build's settings - a glow, a blurred shadow,
+    an extrude, a jitter, a baseline wave, a shear, a perspective, a path, speed lines, a shake, a rough edge with its
+    splatter, thick and thin - are read without them, no error, the rest as written."""
+    got = Effects.from_json(json.loads(json.dumps(DEV_BUILD)))
+    assert got == Effects(seed=9, paint=Paint(colour="black"), strokes=(Stroke(colour="white", width=0.08),),
+                          shadow=Shadow(dx=0.07, dy=0.07), warp=Warp(arc=30.0),
+                          filters=(Filter(kind="cracks", strength=0.5, scale=0.08),))
+    assert set(got.to_json()) <= {"v", "seed", "paint", "strokes", "shadow", "warp", "filters"}
 
 
 def test_settings_made_in_code_are_drawn_as_a_file_would_have_them():
@@ -141,7 +172,7 @@ def test_hostile_settings_draw_in_bounded_time(font_path):
 # ------------------------------------------------------------------ determinism and size
 
 def test_the_same_seed_gives_the_same_picture(font_path):
-    e = PRESETS["splash"]
+    e = PRESETS["cracked"]
     a, b = _picture(font_path, 80, e), _picture(font_path, 80, e)
     assert (a.x0, a.y0, a.bounds) == (b.x0, b.y0, b.bounds)
     assert np.array_equal(a.premultiplied, b.premultiplied)
@@ -151,14 +182,12 @@ def test_the_same_seed_gives_the_same_picture(font_path):
 
 RESOLUTION_CASES = {
     "dry-brush": {"filters": [{"kind": "dry-brush", "strength": 0.6, "scale": 0.05, "angle": -30}]},
-    "rough": {"filters": [{"kind": "rough", "strength": 0.6, "scale": 0.1}]},
-    "spatter": {"filters": [{"kind": "rough", "strength": 0.5, "scale": 0.12, "spatter": 0.7}]},
-    "speed": {"filters": [{"kind": "speed", "strength": 0.5, "scale": 0.12, "angle": 180}]},
-    "shake": {"filters": [{"kind": "shake", "strength": 0.5, "scale": 0.08}]},
+    "tremble": {"filters": [{"kind": "tremble", "strength": 0.6, "scale": 0.1}]},
     "cracks": {"filters": [{"kind": "cracks", "strength": 0.7, "scale": 0.2, "angle": -60}]},
-    "contrast": {"filters": [{"kind": "contrast", "strength": 0.7, "scale": 0.4, "angle": -30}]},
     "tone": {"paint": {"kind": "tone", "pitch": 0.1, "density": 0.4, "angle": 30}},
-    "warp-and-jitter": {"warp": {"arc": 40, "bulge": 0.3}, "jitter": {"shift": 0.05, "rotate": 8}},
+    "warp": {"warp": {"arc": 40, "bulge": 0.3}},
+    "skew-and-width": {"skew": 15, "width": 1.3, "ramp": 1.2},
+    "depth": {"shadow": {"dx": 0.1, "dy": 0.06, "depth": True}},
 }
 
 
@@ -191,12 +220,11 @@ def _gap(path: str, settings: dict, ems: tuple[int, int], text: str = RESOLUTION
 @pytest.mark.parametrize("ems", [(30, 60), (70, 140)])
 def test_twice_the_size_brought_down_looks_the_same(font_path, name, ems):
     """The lettering at twice the size, averaged down to the size, against the lettering drawn at that size: the
-    filters' noise lies in em space, so their detail is the same detail. The font's own drawing at two sizes differs
-    already (its hinting, its advances in whole pixels), measured with no effect; the effects add little to that."""
+    treatments' noise lies in em space, so their detail is the same detail. The font's own drawing at two sizes
+    differs already (its hinting, its advances in whole pixels), measured with no effect; the effects add little to
+    that."""
     base_diff, base_iou = _gap(font_path, {}, ems)
     diff, iou = _gap(font_path, RESOLUTION_CASES[name], ems)
-    # (measured with four fonts: at most 0.055 more of a mean difference - a warp on a word of a serif face at 30
-    # pixels - and 0.075 less of an overlap - the shake's thin ghost lines)
     assert diff < base_diff + 0.08, (diff, iou, base_diff, base_iou)
     assert iou > base_iou - 0.12, (diff, iou, base_diff, base_iou)
 
@@ -274,6 +302,28 @@ def test_the_shadow_lies_where_it_is_sent(font_path):
     assert ix[0] == bx[0] and iy[0] == by[0]  # (nothing of it up or to the left)
 
 
+def test_a_shadow_with_depth_fills_the_way_to_it(font_path):
+    """Depth: every copy from the letters to the shadow's laid together - a solid drop, one hard colour (an outline
+    in the layer), as far as the shadow alone goes; the shadow alone leaves white between a thin stem and its copy."""
+    em = 100
+    flat = Effects.from_json({"paint": {"colour": "black"}, "shadow": {"dx": 0.3, "dy": 0.0, "colour": "#0000ff"}})
+    deep = Effects.from_json({**flat.to_json(), "shadow": {**flat.shadow.to_json(), "depth": True}})
+    rows = []
+    for e in (flat, deep):
+        rgb = _on_white(_picture(font_path, em, e, "l", (60, 20)), (260, 220))
+        black, blue = rgb.sum(axis=2) < 150, (rgb[..., 2] > 160) & (rgb[..., 0] < 90)
+        y = int(_rows_of(black)[len(_rows_of(black)) // 2])
+        rows.append((black[y], blue[y], np.flatnonzero((black | blue).any(axis=0))))
+    (fb, fs, fx), (db, ds, dx) = rows
+    assert fx[-1] == dx[-1]  # (as far as the shadow alone)
+    right = int(np.flatnonzero(db)[-1])
+    shadow_end = int(np.flatnonzero(ds)[-1])
+    assert ds[right + 2:shadow_end].all()  # (no gap: the drop is solid)
+    assert not fs[right + 2:int(np.flatnonzero(fs)[0])].any() and np.flatnonzero(fs)[0] > right + 3  # (a gap)
+    layers = compose.render([Run(_font(font_path, em), "l", 60, 20)], deep, em).layers
+    assert [la.role for la in layers] == ["shadow", "fill"] and all(la.solid for la in layers)
+
+
 def test_a_gradient_runs_from_its_first_colour_to_its_last(font_path):
     e = Effects.from_json({"paint": {"kind": "gradient", "angle": -90,
                                      "stops": [[0, "#ff0000"], [1, "#0000ff"]]}})
@@ -323,60 +373,44 @@ def test_an_arc_raises_the_middle_and_sinks_the_ends(font_path):
     assert am < al and am < ar
 
 
-def test_a_path_is_followed(font_path):
-    em = 50
-    box = (0.0, 0.0, 600.0, 300.0)
-    e = Effects.from_json({"paint": {"colour": "black"},
-                           "warp": {"path": [0.1, 0.9, 0.4, 0.6, 0.6, 0.4, 0.9, 0.1]}})  # a straight rise
-    a = _coverage(apply([Run(_font(font_path, em), "HHHHHH", 40, 100)], e, em, box=box), (300, 600))
-    ys, xs = np.nonzero(a >= 0.5)
-    assert xs.size
-    values, vectors = np.linalg.eigh(np.cov(np.stack([xs, ys]).astype(np.float64)))
-    dx, dy = vectors[:, int(np.argmax(values))]  # the ink's long axis
-    assert abs(dy / dx - (-0.5)) < 0.1, dy / dx  # (the path rises 240 over 480)
-    assert abs(xs.mean() - 300) < 0.3 * em and abs(ys.mean() - 150) < 0.3 * em  # centred on the path's middle
-
-
-def test_a_column_follows_a_path_turned_a_quarter_with_its_letters_upright(font_path):
-    """A path is drawn for lettering across; a stacked column follows it turned a quarter clockwise in the box, as the
-    arc: a straight line across runs down the column, every letter upright (laid on their side before)."""
+def test_a_stacked_column_is_bent_down_its_length(font_path):
     em = 40
-    box = (0.0, 0.0, 200.0, 400.0)
-    e = Effects.from_json({"paint": {"colour": "black"}, "warp": {"path": [0.1, 0.5, 0.4, 0.5, 0.6, 0.5, 0.9, 0.5]}})
-    runs = [Run(_font(font_path, em), "I", 80, 60 + k * em) for k in range(6)]
-    a = _coverage(apply(runs, e, em, box=box, vertical=True), (400, 200))
-    ys, xs = np.nonzero(a >= 0.5)
-    assert xs.size and np.ptp(ys) > 3 * np.ptp(xs)  # (a column of upright bars down the box)
-    assert abs(xs.mean() - 100) < 0.3 * em and abs(ys.mean() - 200) < 0.3 * em  # (centred on the path's middle)
     arch = PRESETS["arch"]
-    a = _coverage(apply([Run(_font(font_path, em), "I", 80, 60 + k * em) for k in range(4)], arch, em, box=box,
-                        vertical=True), (400, 200))
+    a = _coverage(apply([Run(_font(font_path, em), "I", 80, 60 + k * em) for k in range(4)], arch, em, vertical=True),
+                  (400, 200))
     rows = np.nonzero(a.max(axis=1) >= 0.5)[0]
     assert rows.size and np.ptp(rows) > 2 * em  # (the arch bows the column: it still runs down the box)
 
 
-def test_speed_tails_are_held_to_the_letters_size_in_a_column_as_in_a_line(font_path):
-    """A speed filter's tails reach at most as many em past a stacked column as past a line set across - a tail's
-    length is in the letter's em, whatever the column's length: a column twice as long has tails no longer. (A column
-    across the tails' direction shows a tail beside each of its letters, where a line's run on over the letters before
-    them, so it shows more of them, and the longest of more is longer: 1.3 em against 1.0 em here.)"""
-    em = 40
-    strength = 0.45
-    e = Effects.from_json({"paint": {"colour": "black"},
-                           "filters": [{"kind": "speed", "strength": strength, "scale": 0.12, "angle": 180}]})
-    plain = Effects.from_json({"paint": {"colour": "black"}, "strokes": [{"colour": "black", "width": 0.005}]})
-    # the longest a tail can be (`filters.speed`): (0.3 + 1.7 strength) em, faded to a tenth's cover 1.45 times that
-    cap = (0.3 + 1.7 * strength) * math.log(0.3667) / math.log(0.5) + 0.1
-    reach = []
-    for runs, vertical in (([Run(_font(font_path, em), "HHHH", 300, 100)], False),
-                           ([Run(_font(font_path, em), "H", 300, 100 + k * em) for k in range(4)], True),
-                           ([Run(_font(font_path, em), "H", 300, 100 + k * em) for k in range(8)], True)):
-        tails = _coverage(apply(runs, e, em, vertical=vertical), (500, 600))
-        letters = _coverage(apply(runs, plain, em, vertical=vertical), (500, 600))
-        reach.append((np.nonzero(letters.max(axis=0) >= 0.5)[0].min() - np.nonzero(tails.max(axis=0) >= 0.1)[0].min())
-                     / em)
-    assert all(0.5 < r < cap for r in reach), (reach, cap)
-    assert reach[2] < reach[1] + 0.35, reach  # (twice the column: tails no longer to speak of)
+def _stem_lean(a: np.ndarray, em: float) -> float:
+    """How far right the middle of an upright stem's top third lies of its foot's (pixels)."""
+    ys, xs = np.nonzero(a >= 0.5)
+    top, bottom = ys.min(), ys.max()
+    third = (bottom - top) / 3.0
+    return float(xs[ys <= top + third].mean() - xs[ys >= bottom - third].mean())
+
+
+def test_the_skew_leans_the_letters_and_the_width_widens_them(font_path):
+    """A skew leans each letter about its own middle - the top of an upright stem moved right of its foot by the tan
+    of the angle times the height between them -, the letters staying where they stood; a width ratio makes the
+    letters and the room between them wider about the line's middle, their height as it was."""
+    em = 80
+    plain = Effects.from_json({"paint": {"colour": "black"}})
+    a = _coverage(_picture(font_path, em, plain, "l", (60, 30)), (200, 220))
+    b = _coverage(_picture(font_path, em, replace(plain, skew=20.0), "l", (60, 30)), (200, 220))
+    ys = np.nonzero(b >= 0.5)[0]
+    want = math.tan(math.radians(20.0)) * (ys.max() - ys.min()) * 2.0 / 3.0  # (between the thirds' middles)
+    assert abs(_stem_lean(a, em)) < 1.5
+    assert abs(_stem_lean(b, em) - want) < 0.15 * want + 1.0, (_stem_lean(b, em), want)
+    assert abs(np.nonzero(a >= 0.5)[1].mean() - np.nonzero(b >= 0.5)[1].mean()) < 1.5  # (it leant where it stood)
+    word = "HHHH"
+    flat = _coverage(_picture(font_path, em, plain, word, (200, 30)), (200, 900))
+    wide = _coverage(_picture(font_path, em, replace(plain, width=1.5), word, (200, 30)), (200, 900))
+    cols_f, cols_w = np.flatnonzero((flat >= 0.5).any(axis=0)), np.flatnonzero((wide >= 0.5).any(axis=0))
+    assert abs((cols_w[-1] - cols_w[0]) - 1.5 * (cols_f[-1] - cols_f[0])) <= 3
+    assert abs((cols_w[-1] + cols_w[0]) - (cols_f[-1] + cols_f[0])) <= 3  # (about the line's middle)
+    rows_f, rows_w = _rows_of(flat >= 0.5), _rows_of(wide >= 0.5)
+    assert (rows_f[0], rows_f[-1]) == (rows_w[0], rows_w[-1])
 
 
 def test_one_letter_moved_moves_that_letter_alone(font_path):
@@ -393,8 +427,8 @@ def test_one_letter_moved_moves_that_letter_alone(font_path):
     changed = np.flatnonzero((np.abs(a - b) > 1e-6).any(axis=0))
     assert changed.size
     assert changed.min() >= x0 and changed.max() < x1, (changed.min(), changed.max(), x0, x1)
-    # the letter itself went down by half an em
-    def mid_y(c: np.ndarray) -> float:
+
+    def mid_y(c: np.ndarray) -> float:  # the letter itself went down by half an em
         ys = np.nonzero(c[:, int(at[0] + dx + 2):int(at[0] + dx + adv - 2)] >= 0.5)[0]
         return float(ys.mean())
     assert abs(mid_y(b) - mid_y(a) - 0.5 * em) < 0.12 * em
@@ -402,11 +436,8 @@ def test_one_letter_moved_moves_that_letter_alone(font_path):
 
 def test_the_bounds_hold_all_the_ink(font_path):
     e = Effects.from_json({"seed": 3, "paint": {"colour": "black"}, "strokes": [{"colour": "white", "width": 0.08}],
-                           "shadow": {"dx": 0.3, "dy": 0.2, "blur": 0.1, "opacity": 0.8},
-                           "glow": {"size": 0.1, "blur": 0.2, "colour": "#ff0000"},
-                           "filters": [{"kind": "speed", "strength": 0.6, "angle": 160},
-                                       {"kind": "rough", "spatter": 0.8}],
-                           "warp": {"arc": 50}})
+                           "shadow": {"dx": 0.3, "dy": 0.2, "opacity": 0.8, "depth": True}, "skew": -20,
+                           "filters": [{"kind": "tremble", "strength": 0.8, "scale": 0.1}], "warp": {"arc": 50}})
     picture = _picture(font_path, 70, e, "WHOOSH", (300, 150))
     before = np.full((450, 1000, 3), 128, np.uint8)
     image = Image.fromarray(before)
@@ -423,7 +454,7 @@ def test_the_bounds_hold_all_the_ink(font_path):
 
 
 def test_the_rgba_is_the_premultiplied_picture_unmultiplied(font_path):
-    picture = _picture(font_path, 50, PRESETS["glow"], "BOOM")
+    picture = _picture(font_path, 50, replace(PRESETS["shadow"], shadow=Shadow(opacity=0.5)), "BOOM")
     rgba = picture.rgba.astype(np.float32) / 255.0
     prem = picture.premultiplied
     assert np.abs(rgba[..., 3] - prem[..., 3]).max() <= 0.5 / 255 + 1e-6
@@ -432,28 +463,37 @@ def test_the_rgba_is_the_premultiplied_picture_unmultiplied(font_path):
 
 
 def test_polygons_trace_the_layers(font_path):
+    """Every layer is one colour, a gradient or a screen with hard edges: the polygons carry the whole look - a fill
+    of tone, lines or hatch as its screen (its lattice through the em space's origin) over the area it fills."""
     em = 60
     box = (0.0, 0.0, 400.0, 150.0)
     e = Effects.from_json({"paint": {"colour": "black"}, "strokes": [{"colour": "white", "width": 0.1}],
                            "shadow": {"dx": 0.05, "dy": 0.05, "opacity": 1}})
     out = outline_polygons([Run(_font(font_path, em), "BOO", 30, 30)], e, em, box=box)
-    assert out.exact and out.pictured == ()
     assert [s.role for s in out.shapes] == ["shadow", "stroke", "fill"]
     fill = out.shapes[-1]
-    assert fill.colour == "#000000"
+    assert fill.colour == "#000000" and fill.screen is None and fill.gradient is None
     assert any(len(poly) > 1 for poly in fill.polygons)  # ("B" and "O" have holes)
     xs = [x for poly in fill.polygons for ring in poly for x, _y in ring]
     assert 0.0 < min(xs) and max(xs) < 1.0
-    toned = outline_polygons([Run(_font(font_path, em), "BOO", 30, 30)], PRESETS["tone"], em, box=box)
-    assert not toned.exact and "paint" in toned.pictured
+    for kind, want in (("tone", "dots"), ("lines", "lines"), ("hatch", "hatch")):
+        settings = Effects(paint=Paint(kind=kind, colour="#102030", ground="white", pitch=0.2, density=0.3, angle=30))
+        toned = outline_polygons([Run(_font(font_path, em), "BOO", 30, 30)], settings, em, box=box)
+        screen = toned.shapes[-1].screen
+        assert screen is not None and screen.kind == want and screen.ink == "#102030" and screen.ground == "#ffffff"
+        (ox, oy), (ax, ay) = screen.origin, screen.ends[0]
+        assert math.hypot((ax - ox) * 400.0, (ay - oy) * 150.0) == pytest.approx(0.2 * em, abs=1e-3)  # (its pitch)
+        assert math.degrees(math.atan2(-(ay - oy) * 150.0, (ax - ox) * 400.0)) == pytest.approx(30.0, abs=1e-3)
+        share = math.sqrt(0.3 / math.pi) if kind == "tone" else 0.3
+        assert screen.share == pytest.approx(share, abs=1e-5)
 
 
 def test_effects_take_little_time(font_path):
-    """A word of six letters at 120 pixels with two strokes, one filter and a warp: under 60 ms on the development
+    """A word of six letters at 120 pixels with two strokes, a treatment and a warp: under 60 ms on the development
     computer (the bound here leaves room for slower ones)."""
     e = Effects.from_json({"seed": 1, "paint": {"colour": "black"},
                            "strokes": [{"colour": "black", "width": 0.04}, {"colour": "white", "width": 0.08}],
-                           "filters": [{"kind": "rough", "strength": 0.5, "scale": 0.1}], "warp": {"arc": 30}})
+                           "filters": [{"kind": "tremble", "strength": 0.5, "scale": 0.1}], "warp": {"arc": 30}})
     _picture(font_path, 120, e)  # (the font loaded)
     best = math.inf
     for _ in range(3):
@@ -523,6 +563,9 @@ HOOK_CASES = {
     "stacked": {"text": "ゴゴゴゴ", "mask": (120, 300), "direction": "stacked", "language": "Japanese"},
     "larger-part": {"text": "This is BIG news!", "mask": (240, 200), "large": (8, 11, 1.6)},
 }
+# everything that changes a line's room at once: a rim, a shadow, a lean, a size ramp, an arc
+ALL_AT_ONCE = Effects.from_json({"paint": {"colour": "black"}, "strokes": [{"colour": "white", "width": 0.08}],
+                                 "shadow": {"dx": 0.07, "dy": 0.07}, "skew": 12, "ramp": 1.25, "warp": {"arc": 30}})
 
 
 def _skip_without_glyphs(case: dict) -> None:
@@ -544,13 +587,13 @@ def test_no_effect_is_the_lettering_as_it_always_was(name):
 
 @pytest.mark.parametrize("name", list(HOOK_CASES))
 def test_effects_letter_near_the_plain_size_and_change_the_picture(name):
-    """Drawn lettering is fitted as its effects draw it: about as large as the plain lettering (pop bends the block
-    and its rings reach past the letters; its size ramp sets the first letters smaller); stacked lettering is fitted
-    as without them."""
+    """Drawn lettering is fitted as its effects draw it: about as large as the plain lettering (the arc bends the
+    block and the rings and shadow reach past the letters; the size ramp sets the first letters smaller); stacked
+    lettering is fitted as without them."""
     case = HOOK_CASES[name]
     _skip_without_glyphs(case)
     plain, done = _lettered(case, None)
-    effected, again = _lettered(case, PRESETS["pop"])
+    effected, again = _lettered(case, ALL_AT_ONCE)
     assert 0.7 * done.size <= again.size <= 1.15 * done.size, (name, again.size, done.size)
     if name == "stacked":
         assert (again.size, again.flags, again.won) == (done.size, done.flags, done.won)
@@ -566,7 +609,7 @@ def test_effects_on_a_formatted_text_that_overflows_stay_in_the_region(font_path
     image = Image.new("RGB", (200, 200), (255, 255, 255))
     letter_text(image, region, "Why on earth did you weld the hatch shut?", font_path, 9, 64, 1.12, False,
                 (255, 255, 255), False, "English", None, TextFormat("left", "top", 20, 0.0, None),
-                effects=PRESETS["impact"])
+                effects=PRESETS["shadow"])
     arr = np.asarray(image)
     ys, xs = np.nonzero((arr != 255).any(axis=2))
     assert xs.size
@@ -576,7 +619,7 @@ def test_effects_on_a_formatted_text_that_overflows_stay_in_the_region(font_path
 def test_draw_lines_lays_one_picture(font_path):
     image = Image.new("L", (300, 120), 255)
     font = _font(font_path, 40)
-    changed = draw_lines(image, [Run(font, "BOOM", 20, 20), Run(font, "BANG", 20, 65)], PRESETS["rumble"], 40)
+    changed = draw_lines(image, [Run(font, "BOOM", 20, 20), Run(font, "BANG", 20, 65)], PRESETS["tremble"], 40)
     assert changed is not None
     arr = np.asarray(image)
     assert (arr < 128).sum() > 500
@@ -610,7 +653,7 @@ def _down(a: np.ndarray, ss: int) -> np.ndarray:
 
 
 def _no_specks(ink: np.ndarray, em: float) -> np.ndarray:
-    """*ink* without the bits smaller than a fifth of an em square (a splash's drops)."""
+    """*ink* without the bits smaller than a fifth of an em square (a crack's chips, a brush's flecks)."""
     n, lab, stats, _ = cv2.connectedComponentsWithStats(ink.astype(np.uint8), connectivity=8)
     keep = np.zeros(n, bool)
     keep[1:] = stats[1:, cv2.CC_STAT_AREA] >= (0.2 * em) ** 2
@@ -656,17 +699,18 @@ def _shown(runs, effects, em: float, shape: tuple[int, int]) -> np.ndarray:
 
 
 def _geometry(effects: Effects) -> Effects:
-    """*effects*' placing of the letters alone: where its letters go, with nothing drawn round them."""
-    return Effects(seed=effects.seed, letters=effects.letters, jitter=effects.jitter, baseline=effects.baseline,
-                   baseline_length=effects.baseline_length, ramp=effects.ramp, warp=effects.warp)
+    """*effects*' placing and shaping of the letters alone: where its letters go and how they lean and stretch, with
+    nothing drawn round them."""
+    return Effects(seed=effects.seed, letters=effects.letters, ramp=effects.ramp, skew=effects.skew,
+                   width=effects.width, warp=effects.warp)
 
 
 @pytest.mark.parametrize("name", list(PRESETS))
 def test_every_preset_keeps_the_spaces_between_words(name):
-    """A line "To the Astronomy Club" came out "Tothe": the size ramp packed the letters back to back, and rims, a
-    shadow, an extrude grew the words into their spaces. What shows of the words on a white bubble stands at least
-    three quarters as far apart as the same letters placed the same way with no effect, in Latin and Cyrillic, small
-    and large (the speed tails kept out of the spaces too)."""
+    """A line "To the Astronomy Club" came out "Tothe": the size ramp packed the letters back to back, and rims and a
+    shadow grew the words into their spaces. What shows of the words on a white bubble stands at least three quarters
+    as far apart as the same letters placed and shaped the same way with no effect, in Latin and Cyrillic, small and
+    large."""
     effects = PRESETS[name]
     for script, (text, _language) in SPACED.items():
         path = _spaced_font(script)
@@ -683,10 +727,8 @@ def test_every_preset_keeps_the_spaces_between_words(name):
 
 @pytest.mark.parametrize("name", list(PRESETS))
 def test_every_preset_keeps_the_spaces_between_words_on_a_drawing(name):
-    """On a drawing every ring shows, the white ones too: the words' hard-edged ink (a glow's halo and a shake's
-    ghosts left aside: soft by design) stands at least 0.7 times as far apart as the plain lettering's there - the
-    same letters with its automatic outline (a brush's thick and thin strokes move an edge by up to a tenth of an
-    em, its outline with it)."""
+    """On a drawing every ring shows, the white ones too: the words' ink stands at least 0.7 times as far apart as
+    the plain lettering's there - the same letters with its automatic outline."""
     effects = PRESETS[name]
     outline = ((255, 255, 255), 2)
     for script, (text, _language) in SPACED.items():
@@ -701,8 +743,7 @@ def test_every_preset_keeps_the_spaces_between_words_on_a_drawing(name):
             c = drawn.canvas
             hard = np.zeros(drawn.shape.shape, np.float32)
             for layer in drawn.layers:
-                if layer.role not in ("glow", "ghosts"):
-                    hard = np.maximum(hard, drawn.shape if layer.role == "fill" else layer.alpha)
+                hard = np.maximum(hard, drawn.shape if layer.role == "fill" else layer.alpha)
             ink = _no_specks(_placed(_down(hard, c.ss) >= 0.5, c.left // c.ss, c.top // c.ss, shape), em)
             got = _word_gaps(ink, em, len(want))
             assert want and len(got) == len(want), (name, script, em, got, want)
@@ -710,14 +751,14 @@ def test_every_preset_keeps_the_spaces_between_words_on_a_drawing(name):
 
 
 def test_a_wrapped_line_in_a_bubble_keeps_its_word_spaces():
-    """The line of the report, set in an oval bubble with the presets it was seen with (pop's arc left out: the
-    lines stay straight, to be measured row by row): each lettered line's widest gaps are at least three quarters of
-    the plain letters' of the same lines in the same place (the calls drawn, `render.recorder`, drawn plain)."""
+    """The line of the report, set in an oval bubble with the presets that widen the spaces most (no arc: the lines
+    stay straight, to be measured row by row): each lettered line's widest gaps are at least three quarters of the
+    plain letters' of the same lines in the same place (the calls drawn, `render.recorder`, drawn plain)."""
     text = "To the Astronomy Club—full of balloons and dreams!"
     case = {"text": text, "mask": (230, 200)}
     _skip_without_glyphs(case)
-    for name in ("impact", "pop", "glow", "brush"):
-        effected, again, calls = _recorded(case, replace(PRESETS[name], warp=Warp()))
+    for name in ("double-outline", "shadow", "hollow", "tremble", "cracked"):  # (no ramp: it scales the spaces)
+        effected, again, calls = _recorded(case, PRESETS[name])
         plain = _drawn_plain(calls, effected.shape)
         ink = (plain.astype(int) @ LUMA) < 128
         rows = np.flatnonzero(ink.any(axis=1))
@@ -747,11 +788,12 @@ def test_a_line_without_spaces_is_drawn_as_it_was():
     spec = find_font("", None, "ドドドドーン", "Japanese")
     if spec is None or not spec.path or not can_draw(spec.path, "ドドドドーン"):
         pytest.skip("no Japanese font on this computer")
-    for effects in (PRESETS["impact"], PRESETS["pop"], Effects(strokes=(Stroke(colour="white", width=0.1),))):
+    for effects in (PRESETS["double-outline"], PRESETS["slanted"],
+                    Effects(strokes=(Stroke(colour="white", width=0.1),))):
         runs = [Run(_font(spec.path, 30), "ドドドドーン", 10.0, 10.0)]
         ss = glyphs.supersampling(30, compose.SS_EM)
-        a = glyphs.source(runs, effects.checked(), 30, ss, False, None, 0.0)
-        b = glyphs.source(runs, effects.checked(), 30, ss, False, None, 12.0)
+        a = glyphs.source(runs, effects.checked(), 30, ss, False, 0.0)
+        b = glyphs.source(runs, effects.checked(), 30, ss, False, 12.0)
         assert a.left == b.left and a.top == b.top and np.array_equal(a.image, b.image)
 
 
@@ -768,13 +810,15 @@ def test_the_size_ramp_keeps_the_room_between_letters():
 
 
 def test_word_room_counts_what_shows_on_its_ground():
-    pop = PRESETS["pop"]  # a white rim 0.08 and a black shadow 0.07 to the right
-    assert compose.word_room(pop, (0, 0, 0)) == pytest.approx(0.15)  # on white: the shadow past the rim, one side
-    assert compose.word_room(pop, (0, 0, 0), ((255, 255, 255), 2)) == pytest.approx(0.23)  # on a drawing: the rim too
-    impact = PRESETS["impact"]  # black 0.04 round white 0.09: the black ring shows anywhere
-    assert compose.word_room(impact, (0, 0, 0)) == pytest.approx(0.26)
+    shadow = PRESETS["shadow"]  # a white rim 0.07 and a black shadow 0.08 to the right
+    assert compose.word_room(shadow, (0, 0, 0)) == pytest.approx(0.15)  # on white: the shadow past the rim, one side
+    assert compose.word_room(shadow, (0, 0, 0), ((255, 255, 255), 2)) == pytest.approx(0.22)  # on a drawing: the rim
+    double = PRESETS["double-outline"]  # black 0.05 round white 0.08: the black ring shows anywhere
+    assert compose.word_room(double, (0, 0, 0)) == pytest.approx(0.26)
+    deep = replace(shadow, shadow=replace(shadow.shadow, depth=True))  # (a drop reaches as far as its shadow)
+    assert compose.word_room(deep, (0, 0, 0)) == compose.word_room(shadow, (0, 0, 0))
     assert compose.word_room(Effects(strokes=(Stroke(colour="white", width=0.1),)), (0, 0, 0)) == 0.0
-    assert compose.word_room(Effects(seed=3, ramp=1.5), (0, 0, 0)) == 0.0
+    assert compose.word_room(Effects(seed=3, ramp=1.5, skew=20.0, width=1.4), (0, 0, 0)) == 0.0
 
 
 def test_a_bulge_keeps_upright_strokes_upright(font_path):
@@ -827,13 +871,13 @@ def _legibility(path: str, em: int, effects: Effects) -> tuple[float, float, int
 
 @pytest.mark.parametrize("name", list(PRESETS))
 def test_every_preset_is_legible_small(font_path, name):
-    """At 10, 14, 20 and 32 px every preset's letters stand out from what is round them (no white on white, no halo
-    melting into them), keep most of their counters apart from their ink, and their rings stay thin next to the
-    x-height - where a preset cannot, `sizing.at_size` draws a lighter form of it."""
+    """At 10, 13, 14, 20, 24 and 32 px every preset's letters stand out from what is round them (no white on white),
+    keep most of their counters apart from their ink, and their rings stay thin next to the x-height - where a preset
+    cannot, `sizing.at_size` draws a lighter form of it."""
     from taslation.render.effects import sizing
 
     effects = PRESETS[name]
-    for em in (10, 14, 20, 32):
+    for em in (10, 13, 14, 20, 24, 32):
         interior, around, apart = _legibility(font_path, em, effects)
         assert abs(interior - around) >= 0.3, (name, em, interior, around)
         base = _geometry(effects)  # (the same letters drawn the same way, black, with nothing round them)
@@ -847,20 +891,21 @@ def test_every_preset_is_legible_small(font_path, name):
         assert rings <= 0.5 * x_height, (name, em, rings, x_height)
 
 
-def test_glow_in_a_small_white_bubble_has_dark_letters():
-    """The report's case: white glowing letters with a thin dark edge, at about 12 px in a narrow white bubble, were
-    white on white with a blur round them. Small, they are drawn dark (the edge's colour) and read as the plain
-    lettering does; large, they stay white with their edge."""
+def test_hollow_letters_in_a_small_white_bubble_are_dark():
+    """White letters with a thin dark edge, at about 12 px in a narrow white bubble, would be white on white with a
+    hairline round them: small, they are drawn dark (the edge's colour) and read as the plain lettering does; large,
+    they stay white with their edge."""
     small = {"text": "Look at all the stars tonight!", "mask": (70, 110)}
     _skip_without_glyphs(small)
     for case, white in ((small, False), ({"text": "Stars!", "mask": (260, 150)}, True)):
-        glowing, again, calls = _recorded(case, PRESETS["glow"])
-        plain = _drawn_plain(calls, glowing.shape)  # (the same lines drawn plain)
+        hollow, again, calls = _recorded(case, PRESETS["hollow"])
+        plain = _drawn_plain(calls, hollow.shape)  # (the same lines drawn plain)
         assert (again.size <= 14) != white, again.size
         dark_plain = ((plain.astype(int) @ LUMA) < 100).sum()
-        dark = ((glowing.astype(int) @ LUMA) < 100).sum()
-        if white:
-            assert 0 < dark < 0.8 * dark_plain  # (the edge alone is dark)
+        dark = ((hollow.astype(int) @ LUMA) < 100).sum()
+        if white:  # (the letters' inside white, their edge dark)
+            assert dark > 0 and (((plain.astype(int) @ LUMA) < 100) & ((hollow.astype(int) @ LUMA) > 200)).sum() \
+                >= 0.3 * dark_plain
         else:
             assert dark >= 0.6 * dark_plain
 
@@ -872,16 +917,17 @@ def test_sizing_draws_what_is_too_small_in_a_lighter_form():
         assert sizing.at_size(effects.checked(), 64) == effects.checked(), name
     assert sizing.at_size(PRESETS["tone"], 12).paint.kind == "solid"  # (a 1 px screen is mush: its grey)
     assert sizing.at_size(PRESETS["tone"], 48).paint.kind == "tone"
-    assert not any(f.kind == "shake" for f in sizing.at_size(PRESETS["rumble"], 12).filters)
-    assert any(f.kind == "shake" for f in sizing.at_size(PRESETS["rumble"], 48).filters)
-    glow = sizing.at_size(PRESETS["glow"], 30)
-    assert glow.paint.colour == "white" and glow.strokes[0].width * 30 >= 1.0  # (the edge a pixel at least)
-    small = sizing.at_size(PRESETS["glow"], 12)
+    small = sizing.at_size(PRESETS["tremble"], 13).filters  # (no deeper than keeps a pixel of the narrowest stem)
+    assert small and small[0].strength < PRESETS["tremble"].filters[0].strength
+    assert not sizing.at_size(PRESETS["tremble"], 10).filters
+    hollow = sizing.at_size(PRESETS["hollow"], 30)
+    assert hollow.paint.colour == "white" and hollow.strokes[0].width * 30 >= 1.0  # (the edge a pixel at least)
+    small = sizing.at_size(PRESETS["hollow"], 12)
     assert sizing.lightness(paint.ink_of(small.paint, (0, 0, 0))) < 0.3 and not small.strokes
     assert sizing.at_size(Effects(), 8) == Effects()
 
 
-# --- drawn lettering fitted as its effects draw it; lines on a curve; decorations kept in the bubble ---------------
+# --- drawn lettering fitted as its effects draw it; lines on a curve ---------------------------------------------
 
 FIT_CASES = {  # text, the region's width and height, an oval (else a box), the size cap
     "24 oval": ("I am not so sure it is a good idea to go out in the rain at all.", (190, 150), True, 24),
@@ -891,8 +937,7 @@ FIT_CASES = {  # text, the region's width and height, an oval (else a box), the 
     "13 box": ("Look at all the stars tonight!", (76, 64), False, 13),
     "13 wide oval": ("Look at all the stars tonight!", (90, 60), True, 13),
 }
-DECORATIONS = ("speed",)
-TIGHT_FLAG = "tight"  # the filters that only decorate (the tails); a splash's drops are its spatter
+TIGHT_FLAG = "tight"
 
 
 def _bubble(w: int, h: int, oval: bool, x0: int = 30, y0: int = 40, kind: str = "bubble") -> TextRegion:
@@ -901,12 +946,6 @@ def _bubble(w: int, h: int, oval: bool, x0: int = 30, y0: int = 40, kind: str = 
         region.mask = np.full((h, w), 255, np.uint8)
     region.kind = kind
     return region
-
-
-def _undecorated(effects: Effects) -> Effects:
-    """*effects* without what only decorates them: speed tails, a splash's drops, a glow."""
-    return replace(effects, glow=None, filters=tuple(replace(f, spatter=0.0) for f in effects.filters
-                                                     if f.kind not in DECORATIONS))
 
 
 def _bubble_page(region: TextRegion) -> tuple[Image.Image, np.ndarray, np.ndarray]:
@@ -942,17 +981,16 @@ def _fitted(case: str, effects, font: str, kind: str = "bubble") -> tuple[np.nda
 
 @pytest.mark.parametrize("name", list(PRESETS))
 def test_every_preset_keeps_the_margin_plain_lettering_keeps(font_path, name):
-    """The typesetter measures a line as its effects draw it (the widened spaces, the size ramp, what the rims, a
-    shadow, an extrude, a letter's move reach past the letters, `effects.measure`) and checks the drawing for what it
-    cannot measure (a warp's bend, a path's curve): in an oval and in a box, small and large, the drawn ink keeps the
-    margin the plain lettering keeps (`MARGIN_EM`, `MARGIN_PX` at least, or the plain letters' own where they come
-    nearer), it never touches the bubble's outline, and the size is never larger than what fits so - nor than the
-    plain one, but with a size ramp, which sets the first letters smaller -, a probe without a picture giving the
-    size the drawing has. The tails and drops are left out here: they give way
-    (`test_speed_tails_and_drops_stay_in_their_bubble`)."""
+    """The typesetter measures a line as its effects draw it (the widened spaces, the size ramp, the letters' width,
+    what the rims, a shadow, a lean, a tremble, a letter's move reach past the letters, `effects.measure`) and checks
+    the drawing for what it cannot measure (an arc's bend, a mitred corner): in an oval and in a box, small and
+    large, the drawn ink keeps the margin the plain lettering keeps (`MARGIN_EM`, `MARGIN_PX` at least, or the plain
+    letters' own where they come nearer), it never touches the bubble's outline, and the size is never larger than
+    what fits so - nor than the plain one, but with a size ramp, which sets the first letters smaller -, a probe
+    without a picture giving the size the drawing has."""
     from taslation.render import typeset
 
-    effects = _undecorated(PRESETS[name])
+    effects = PRESETS[name]
     for case in FIT_CASES:
         plain, done, inside, ring = _fitted(case, None, font_path)
         page, again, _inside, _ring = _fitted(case, effects, font_path)
@@ -968,17 +1006,76 @@ def test_every_preset_keeps_the_margin_plain_lettering_keeps(font_path, name):
         assert got >= kept - typeset.EFFECTS_SLACK - 0.5, (name, case, again.size, got, kept)
 
 
-def test_the_size_ramp_and_the_word_room_are_measured_as_drawn(font_path):
+# the preset sheet's samples: one line in a bubble made for it, as large as asked
+SIZED = {"Latin": ("Run away now", "English"), "Cyrillic": ("Беги отсюда", "Russian")}
+
+
+def _sized_bubble(path: str, text: str, size: int, oval: bool) -> TextRegion:
+    """A bubble one line of *text* at *size* fits in with room to spare: an oval half again as wide as the line and
+    four lines high, a box a quarter again as wide and three lines high."""
+    wide = _font(path, size).width(text)
+    w, h = (int(1.5 * wide + 3 * size), int(4 * size)) if oval else (int(1.25 * wide + 3 * size), int(3 * size))
+    return _bubble(w, h, oval)
+
+
+@pytest.mark.parametrize("name", list(PRESETS))
+def test_every_preset_at_13_24_48_px_in_an_oval_and_a_box(name):
+    """Each preset lettered at 13, 24 and 48 px in an oval and in a box made for the line: it is set at the size
+    asked, all of its ink inside the bubble and the margin plain lettering keeps, the outline untouched; legible (the
+    letters stand out from what is right round them, as `_legibility` measures them, on the page itself); and its
+    words keep at least three quarters of the space between them that the same letters placed and shaped alike have
+    with nothing round them."""
+    from taslation.render import recorder, typeset
+
+    effects = PRESETS[name]
+    for script, (text, language) in SIZED.items():
+        spec = find_font("", None, text, language)
+        if spec is None or not spec.path or not can_draw(spec.path, text):
+            continue
+        for size in (13, 24, 48):
+            for oval in (True, False):
+                region = _sized_bubble(spec.path, text, size, oval)
+                image, inside, ring = _bubble_page(region)
+                with recorder.recorded(image) as calls:
+                    done = letter_text(image, region, text, spec.path, size, size, 1.12, False, (255, 255, 255),
+                                       False, language, None, None, effects=effects)
+                where = (name, script, size, oval)
+                page = np.asarray(image).astype(int)
+                assert done.size == size and not done.flags, (where, done.size, done.flags)
+                assert (page[ring] == 0).all(), where
+                lum = page @ LUMA
+                assert not ((lum < 250) & ~inside & ~ring).any(), where  # (nothing past the bubble)
+                depth = _ink_depth(page.astype(np.uint8), inside, ring)
+                assert depth >= max(float(typeset.MARGIN_PX), typeset.MARGIN_EM * size) - typeset.EFFECTS_SLACK \
+                    - 0.5, (where, depth)
+                (call,) = calls
+                drawn = compose.render(call.runs, call.effects, call.em, call.colour, call.contour)
+                c = drawn.canvas
+                sil = _placed(_down(drawn.shape, c.ss), c.left // c.ss, c.top // c.ss, lum.shape)
+                letters = sil >= 0.5
+                around = cv2.dilate(letters.astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool) & ~letters
+                assert abs(float(lum[sil >= 0.9].mean()) - float(lum[around].mean())) >= 0.3 * 255, where
+                runs, em = list(call.runs), call.em
+                geometry = _geometry(call.effects)
+                want = [g for g in _word_gaps(_letters(runs, None if geometry.plain else geometry, em, lum.shape), em,
+                                              text.count(" ")) if g >= 0.25 * em]
+                dark = (lum < (255 + lum[inside].min()) / 2.0) & inside & ~ring
+                got = _word_gaps(_no_specks(dark, em), em, len(want))
+                assert want and len(got) == len(want), (where, got, want)
+                assert min(g / w for g, w in zip(got, want)) >= 0.75, (where, got, want)
+
+
+def test_the_size_ramp_the_width_and_the_word_room_are_measured_as_drawn(font_path):
     """One measure for the fit and the drawing: a line's width as the fit measures it with the effects
     (`typeset._measure`, `StyledFont.width`) is the width of the ink the drawing gives it (its rims aside), within a
-    pixel or two, and never less than it."""
+    pixel or two, and never less than it - with a size ramp, the letters made wider or narrower, the spaces widened."""
     from taslation.render import typeset
     from taslation.render.effects import glyphs
 
     text = "Look at all the stars"
-    for name in ("impact", "pop", "slam", "crack"):
-        effects = replace(PRESETS[name], warp=Warp(), strokes=(), shadow=None, extrude=None, glow=None, filters=(),
-                          jitter=replace(PRESETS[name].jitter, shift=0.0, rotate=0.0, scale=0.0))
+    for effects in (replace(PRESETS["slanted"], skew=0.0, strokes=()), Effects(ramp=1.5, width=1.3),
+                    Effects(width=0.7, shadow=Shadow(dx=0.1)), replace(PRESETS["double-outline"], width=1.2),
+                    Effects(ramp=0.6, strokes=(Stroke(colour="black", width=0.08),))):
         look = typeset._looked(font_path, False, effects, (0, 0, 0), None, False)
         font = styled_font(look, 30)
         pieces = typeset._cut(typeset._words(text, "lgc", False), "lgc", "", 0, lambda _t: False)
@@ -986,22 +1083,21 @@ def test_the_size_ramp_and_the_word_room_are_measured_as_drawn(font_path):
         measured = pieces.cum[-1]
         ss = glyphs.supersampling(30, compose.SS_EM)
         room = compose.word_room(effects.checked(), (0, 0, 0)) * 30
-        src = glyphs.source(glyphs.plain_runs([Run(font, text, 10.0, 10.0)]), effects.checked(), 30, ss, False, None,
-                            room)
+        src = glyphs.source(glyphs.plain_runs([Run(font, text, 10.0, 10.0)]), effects.checked(), 30, ss, False, room)
         drawn = (src.ink[2] - src.ink[0]) / ss  # (the ink: the advances less the first and last side bearings)
-        assert measured >= drawn - 2.0, (name, measured, drawn)
-        assert measured <= drawn + 0.12 * 30, (name, measured, drawn)
+        assert measured >= drawn - 2.0, (effects, measured, drawn)
+        assert measured <= drawn + 0.12 * 30 * max(1.0, effects.width), (effects, measured, drawn)
         assert font.width(text) >= measured - 1.0  # (where its place is not known: the ramp's largest scale)
 
 
-def _line_inks(runs, effects: Effects, em: float, box) -> list[np.ndarray]:
+def _line_inks(runs, effects: Effects, em: float) -> list[np.ndarray]:
     """Each run's ink (working pixels, one frame for all) as the effects place it among all of them: the per-letter
-    stage (a path followed) and the warp (an arc, a wave)."""
+    stage and the warp (an arc, a wave)."""
     from taslation.render.effects import glyphs, warp
 
     eff = effects.checked()
     ss = glyphs.supersampling(em, compose.SS_EM)
-    full = glyphs.source(runs, eff, em, ss, False, box)
+    full = glyphs.source(runs, eff, em, ss, False)
     geom = warp.Geometry(full.ink, False, full.lines)
     px = em * ss
     bent = warp.active(eff.warp)
@@ -1010,7 +1106,7 @@ def _line_inks(runs, effects: Effects, em: float, box) -> list[np.ndarray]:
     shape = (int(math.ceil(y1)) - top + 8, int(math.ceil(x1)) - left + 8)
     out = []
     for k in range(len(runs)):
-        mine = glyphs.source(runs, eff, em, ss, False, box, line=k)
+        mine = glyphs.source(runs, eff, em, ss, False, line=k)
         if bent:
             image = warp.warped(mine.image, mine.left, mine.top, eff.warp, geom, px, left, top, shape)
         else:
@@ -1023,24 +1119,20 @@ def _line_inks(runs, effects: Effects, em: float, box) -> list[np.ndarray]:
 
 CURVED = {
     "arch": PRESETS["arch"],
-    "arch, tighter": replace(PRESETS["arch"], warp=Warp(path=(0.1, 0.95, 0.2, -0.3, 0.8, -0.3, 0.9, 0.95))),
-    "a bowl": replace(PRESETS["arch"], warp=Warp(path=(0.05, 0.15, 0.3, 0.95, 0.7, 0.95, 0.95, 0.15))),
-    "pop": PRESETS["pop"],
+    "arch, slanted": replace(PRESETS["arch"], skew=14.0, ramp=1.3),
     "an arc of 160": Effects(warp=Warp(arc=160.0)),
     "an arc of -120": Effects(warp=Warp(arc=-120.0)),
     "wave": Effects(warp=Warp(wave=0.3)),
-    "wobble": PRESETS["wobble"],
+    "bulge": PRESETS["bulge"],
 }
 
 
 @pytest.mark.parametrize("name", list(CURVED))
 def test_lines_on_a_curve_keep_apart_and_keep_their_letters(font_path, name):
-    """Several lines on a path or an arc: each line on its own curve, the path's offset by the line's distance from
-    it, so that its letters keep their spacing (the inner lines were set by the path's own length and crowded into a
-    blob), and where a curve is too tight for a line the whole block is flattened; an arc's inner line keeps
-    `warp.ARC_KEEP` of its length. Measured: no line's ink meets the next one's, a gap of a twentieth of an em at
-    least between them, and each line keeps at least three quarters of the ink it has set straight (its letters not
-    piled on one another)."""
+    """Several lines on an arc: an arc's inner line keeps `warp.ARC_KEEP` of its length (an arc too tight for it is
+    flattened for the whole block), so that the inner lines are not crowded into a blob. Measured: no line's ink meets
+    the next one's, a gap of a twentieth of an em at least between them, and each line keeps at least three quarters
+    of the ink it has set straight (its letters not piled on one another)."""
     from taslation.render.effects import glyphs
 
     em = 24
@@ -1048,9 +1140,8 @@ def test_lines_on_a_curve_keep_apart_and_keep_their_letters(font_path, name):
     font = _font(font_path, em)
     texts = ["Look at all", "the stars", "tonight!"]
     runs = [Run(font, t, 130.0 - font.width(t) / 2.0, 40.0 + k * em * 1.12) for k, t in enumerate(texts)]
-    box = (40.0, 20.0, 220.0, 150.0)
-    inks = _line_inks(runs, CURVED[name], em, box)
-    straight = _line_inks(runs, Effects(), em, box)
+    inks = _line_inks(runs, CURVED[name], em)
+    straight = _line_inks(runs, Effects(), em)
     for a, b in zip(inks, inks[1:]):
         assert not (a & b).any(), name
         apart = cv2.distanceTransform((~a).astype(np.uint8), cv2.DIST_L2, 5)
@@ -1059,67 +1150,66 @@ def test_lines_on_a_curve_keep_apart_and_keep_their_letters(font_path, name):
         assert got.sum() >= 0.75 * flat.sum(), (name, k, got.sum() / flat.sum())
 
 
-def test_one_line_on_a_path_is_drawn_as_before(font_path):
-    """A single line follows the path as it always did: no flattening, its own curve the path itself."""
-    from taslation.render.effects import glyphs
+def test_the_drawing_is_checked_only_where_the_measure_does_not_know_it(font_path, monkeypatch):
+    """The fit's measure knows a line's drawing - but for an arc's bend and a mitred ring's sharpest corners - so the
+    typesetter draws the effects to check them only for those, or where the text is at its smallest size."""
+    from taslation.render import typeset
 
-    font = _font(font_path, 30)
-    runs = [Run(font, "Over the hill", 40.0, 60.0)]
-    eff = PRESETS["arch"].checked()
-    ss = glyphs.supersampling(30, compose.SS_EM)
-    pieces = glyphs._pieces(runs, eff, ss)
-    box = (20.0, 20.0, 260.0, 140.0)
-    moved = glyphs._adjustments(pieces, eff, 30, ss, False, box)
-    pts = eff.warp.path
-    path = glyphs.Bezier([((box[0] + pts[2 * k] * (box[2] - box[0])) * ss - 0.5,
-                           (box[1] + pts[2 * k + 1] * (box[3] - box[1])) * ss - 0.5) for k in range(4)])
-    mid = (min(p.pivot[0] - p.advance / 2 for p in pieces) + max(p.pivot[0] + p.advance / 2 for p in pieces)) / 2
-    for p, (_matrix, target) in zip(pieces, moved):
-        want, _tan = path.at(path.length / 2.0 + p.pivot[0] - mid)
-        assert np.allclose(target, want, atol=1e-6)
+    drawn = []
+    real = typeset.effects_overflow
+    monkeypatch.setattr(typeset, "effects_overflow", lambda *a, **k: drawn.append(1) or real(*a, **k))
+    for name, checked in (("white-outline", False), ("shadow", False), ("slanted", False), ("tremble", False),
+                          ("tone", False), ("arch", True), ("cracked", True)):
+        drawn.clear()
+        _fitted("24 oval", PRESETS[name], font_path)
+        assert bool(drawn) == checked, name
 
 
-def test_speed_tails_and_drops_stay_in_their_bubble(font_path):
-    """Impact's and zoom's tails and a splash's drops are cut at the bubble the lettering was fitted to (its mask,
-    `typeset.MARGIN_PX` in) - a tail fades faster so that it ends inside -, in an oval and in a box, small and large:
-    no ink of theirs outside the mask, the outline untouched. On a drawing (lettering on the page: no closed shape)
-    they keep their length, as drawn without a bubble."""
-    for name in ("impact", "zoom", "splash"):
-        for case in FIT_CASES:
-            page, done, inside, ring = _fitted(case, PRESETS[name], font_path)
-            lum = page.astype(int) @ LUMA
-            assert not ((lum < 250) & ~inside & ~ring).any(), (name, case)
-            assert (page[ring] == 0).all(), (name, case)
-    # on the page: the tails as long as without a shape, leaving the region
-    text, (w, h), oval, top = "Go, go, go!", (150, 70), True, 24
-    region = _bubble(w, h, oval, kind="text")
-    from taslation.render import recorder
+# ------------------------------------------------------------------ the effects no longer offered
 
-    image = Image.new("RGB", (w + 120, h + 80), (255, 255, 255))
-    with recorder.recorded(image) as calls:
-        letter_text(image, region, text, font_path, 9, top, 1.12, False, (255, 255, 255), False, "English", None,
-                    None, effects=PRESETS["impact"])
-    assert calls and all(c.shape is None for c in calls)
-    again = Image.new("RGB", image.size, (255, 255, 255))
-    c = calls[0]
-    draw_lines(again, list(c.runs), c.effects, c.em, c.colour, c.contour, c.box)
-    assert np.array_equal(np.asarray(again), np.asarray(image))
-    lum = np.asarray(image).astype(int) @ LUMA
-    outside = np.ones(lum.shape, bool)
-    outside[region.y0:region.y1, region.x0:region.x1] = region.mask == 0
-    assert ((lum < 250) & outside).sum() > 20  # (they run on past the region, as long as they are)
+LETTERING_CODE = ("render/effects/*.py", "render/typeset.py", "render/layerdraw.py", "render/recorder.py",
+                  "render/emphasis.py", "render/vertical.py", "render/lettering.py", "drawn_lettering.py",
+                  "ui/dialogs/drawn.py", "locales/features/drawn_lettering.py", "packs.py", "layers.py",
+                  "svglayer/*.py", "annotations.py", "cli.py")  # (the pipeline's words of glow and speed lines are
+# the original page's: a glowing lettering the erase takes off, speed lines among the art)
+# the effects 2.6.0 does not offer (a development build had them): their names in code and in words
+REMOVED = re.compile(r"\b_?(glow\w*|extrud\w*|jitter\w*|spatter\w*|splatter\w*|splash\w*"
+                     r"|speed[ _-]?(lines?|tails?|streaks?)|_quickened|quicken\w*|bubble_shape|approximated|pictured"
+                     r"|ghost\w*|rough[ _-]edge|thick and thin"
+                     r"|shake|shiver\w*|rumble|wobble|whisper|impact|baseline_length|homography|perspective)\b",
+                     re.IGNORECASE)
+REMOVED_KINDS = re.compile(r"[\"'](speed|shake|rough|contrast|glow|extrude|jitter|spatter|shear|corners|baseline|zoom|"
+                           r"pop|slam|bounce|crack|splash|wobble|shiver|rumble|impact|whisper)[\"']")
+REMOVED_WORDS = ("Impact", "Rumble", "Whisper", "Crack", "Glow", "Pop", "Bounce", "Slam", "Wobble", "Shiver", "Zoom",
+                 "Splash", "Rough edge", "Speed lines", "Shake", "Thick and thin", "Jitter:", "Filter:", "Contrast:")
 
 
-def test_tails_ending_inside_their_room_fade_faster():
-    """`filters._quickened`: a row whose tail would run past the room ahead of its lettering fades so much faster
-    that it is gone before the room ends; a row with room enough keeps its fade."""
-    from taslation.render.effects import filters
+def _lettering_files() -> list:
+    from pathlib import Path
 
-    soft = np.zeros((2, 100), np.float32)
-    soft[:, 60:70] = 1.0  # (turned: the tails run to +x from column 69)
-    room = np.ones((2, 100), bool)
-    room[0, 80:] = False  # row 0: ten pixels of room ahead; row 1: all of it
-    lnd = np.full((2, 1), math.log(0.5) / 20.0, np.float32)  # (halved every 20 px: under a third after ~32)
-    got = filters._quickened(lnd, soft, room)
-    assert got[1] == 1.0
-    assert got[0] > 3.0 and math.log(3.0) / (-lnd[0, 0] * got[0]) <= 10.5
+    import taslation
+
+    root = Path(taslation.__file__).parent
+    found = sorted({p for pattern in LETTERING_CODE for p in root.glob(pattern)})
+    assert len(found) > 25
+    return found
+
+
+def test_nothing_in_the_code_or_the_words_names_an_effect_no_longer_offered():
+    """The speed lines, the splash's drops, the shake's ghosts, the glow and the blurred shadow, the filter row, the
+    extrude and what existed only for them are gone from the code that letters, its words and its window - but in a
+    word that reads them as a development build's fields to leave out, which says so without naming them."""
+    hits = []
+    for path in _lettering_files():
+        for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if REMOVED.search(line) or REMOVED_KINDS.search(line):
+                hits.append(f"{path.name}:{n}: {line.strip()}")
+    assert not hits, hits
+    from taslation import drawn_lettering as dl
+    from taslation.locales.features import drawn_lettering as words
+
+    assert not set(REMOVED_WORDS) & set(words.TEXTS)
+    shown = [*dl.PRESET_WORDS.values(), *dl.FILL_WORDS.values(), *dl.TREATMENT_WORDS.values(),
+             *dl.KNOB_LABELS.values(), *dl.KNOB_TIPS.values(), dl.EFFECTS_TIP, dl.ANOTHER_TIP]
+    assert not [w for w in shown if REMOVED.search(w)]
+    assert all(w in words.TEXTS for w in shown)

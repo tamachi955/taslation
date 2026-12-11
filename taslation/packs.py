@@ -116,9 +116,7 @@ class Exported:
     dictionary: its people and terms), the regions left out (a box the file cannot hold), whether the person's facts
     could not be read here (*marks_left_out*: the file has the lines alone), the font families it names, the lines
     with their lettering mask (*masks*), the SVG layers written (*layers*) and those left out past the file's caps
-    (*layers_left_out*), the lettering layers written with a part of the look an outline cannot carry drawn as its
-    plain shape (*approximated*: a glow, a blurred shadow, the shake's ghosts, a fill of tone, lines or hatch), the
-    lettering layers not made because a font they were drawn with is no longer on this computer
+    (*layers_left_out*), the lettering layers not made because a font they were drawn with is no longer on this computer
     (*lettering_fonts_missing*), and the lines formatted as drawn lettering that went without one because no calls
     were kept for their text and formatting as they are now (*lettering_not_kept*: their pages not lettered since,
     `Pipeline._keep_layers`)."""
@@ -138,7 +136,6 @@ class Exported:
     masks: int = 0
     layers: int = 0
     layers_left_out: int = 0
-    approximated: int = 0
     lettering_fonts_missing: int = 0
     lettering_not_kept: int = 0
 
@@ -306,7 +303,7 @@ def _lettering_layers(pages: Sequence[Page], done: Exported, stop: Callable[[], 
                 continue
             _stop_here(stop)
             try:
-                item, approx = layerdraw.lettering_layer(drawn)
+                item = layerdraw.lettering_layer(drawn)
             except FileNotFoundError:
                 done.lettering_fonts_missing += 1
                 continue
@@ -315,8 +312,6 @@ def _lettering_layers(pages: Sequence[Page], done: Exported, stop: Callable[[], 
                 continue
             if item is None:
                 continue
-            if approx:
-                item["approx"] = approx
             region.bubble = copy.copy(line)
             region.bubble.layers = line_layers.with_layer(line.layers, item, "lettering")
     for page in pages:  # (a font named by a path: the layers of the formatting as the file gives it, `_plain_note`)
@@ -402,13 +397,6 @@ def export_translations(stores: Any, book: str, language: str, path: Path | str,
     done.masks = sum(1 for e in entries for r in e["regions"] if "mask" in r.get("erase", {}))
     done.layers_left_out = left[0]
     done.layers = sum(len(r.get("layers", [])) for e in entries for r in e["regions"]) - left[0]
-    for page in pages:
-        for region in page.regions:
-            line = region.bubble
-            item = line_layers.layer(line.layers if line is not None else None, "lettering")
-            style = region.note.style if region.note is not None else None
-            if item and item.get("approx") and item.get("for") == line_layers.made_for(line.text, style):
-                done.approximated += 1
     done.fonts = [f.family for f in required]
     _stop_here(stop)
     done.path = _write(path, data)

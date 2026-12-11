@@ -32,7 +32,7 @@ from taslation.translate import DictTranslator
 H, W = 500, 400
 UNIT = PageUnit((0, 0, W, H), "5c" * 40, 0)
 BOX = (120, 180, 280, 300)
-EFFECTS = {"v": 1, "strokes": [{"colour": "#ffffff", "width": 0.12}], "glow": {"size": 0.1, "colour": "#ff0000"}}
+EFFECTS = {"v": 1, "strokes": [{"colour": "#ffffff", "width": 0.12}], "shadow": {"dx": 0.06, "dy": 0.06}}
 
 
 def _page() -> np.ndarray:
@@ -78,18 +78,18 @@ def test_a_tone_redrawn_and_drawn_lettering_are_kept_with_the_line_and_written_t
     assert layers.layer(line.layers, "lettering") is None  # (made at the export, from the calls kept)
     drawn = line.layers[layers.DRAWN]
     assert drawn["for"] == layers.made_for("Hello there", style) and drawn["content"] == list(UNIT.box)
-    lettering, approx = layerdraw.lettering_layer(drawn)
+    lettering = layerdraw.lettering_layer(drawn)
     for item in (erase, lettering):
         svglayer.check(item["svg"].encode("utf-8"))  # (each through the profile)
     tile, v_u, _c, width, height = layerdraw.stored_tile(erase)
     assert tile.shape == (16, 16) and abs(np.linalg.norm(v_u, axis=1).min() / 10_000 * H - 6.0) < 0.15
     assert "<path" in lettering["svg"] and " C" in lettering["svg"] and "<image" not in lettering["svg"]
-    assert lettering["for"] == layers.made_for("Hello there", style) and approx == ["glow"]
-    # written to a file: the erase, the lettering (one plain glow counted), the mask
+    assert lettering["for"] == layers.made_for("Hello there", style)
+    # written to a file: the erase, the lettering, the mask
     stores = Stores(CacheStore(settings.cache_dir), AnnotationStore(settings.state_dir / "annotations"),
                     GlossaryStore(tmp_path / "glossary"))
     done = packs.export_translations(stores, "Book", "English", tmp_path / "book.mangamod")
-    assert (done.masks, done.layers, done.approximated, done.lettering_fonts_missing) == (1, 2, 1, 0)
+    assert (done.masks, done.layers, done.lettering_fonts_missing) == (1, 2, 0)
     pack = mm.read_bytes(done.path.read_bytes())
     assert pack.layers == 2 and pack.layers_left_out == 0
     (got,) = [r.bubble for p in pack.pages for r in p.regions]
@@ -150,7 +150,7 @@ def test_the_render_and_an_edit_make_no_lettering_layer(settings, monkeypatch, t
     assert line.text == "Goodbye now" and layers.layer(line.layers, "lettering") is None
     assert line.layers[layers.DRAWN]["for"] == layers.made_for("Goodbye now", style)
     monkeypatch.undo()
-    item, _approx = layerdraw.lettering_layer(line.layers[layers.DRAWN])  # (the export's, from the calls kept)
+    item = layerdraw.lettering_layer(line.layers[layers.DRAWN])  # (the export's, from the calls kept)
     assert item is not None and item["for"] == layers.made_for("Goodbye now", style)
 
 
@@ -178,7 +178,7 @@ def test_a_line_of_a_file_is_shown_where_its_mask_lies_erased_and_lettered_from_
     mine = np.asarray(written.image)
     reader = tmp_path / "reader"
     settings.state_dir = reader
-    lettering, _approx = layerdraw.lettering_layer(record[layers.DRAWN])  # (as the export makes it)
+    lettering = layerdraw.lettering_layer(record[layers.DRAWN])  # (as the export makes it)
     shown = _reader(settings, monkeypatch, {"mask": record["mask"], "lock": record["lock"], "hole": record["hole"],
                                             "svg": [lettering]})
     (r,) = shown.regions
@@ -198,7 +198,7 @@ def test_a_line_edited_since_is_lettered_by_the_program(settings, monkeypatch, t
     style = RegionStyle.make(erase="inpaint", effects=EFFECTS)
     cache, _written_page = _written(settings, monkeypatch, style)
     record = cache.pages[0].bubbles[0].layers
-    lettering, _approx = layerdraw.lettering_layer(record[layers.DRAWN])
+    lettering = layerdraw.lettering_layer(record[layers.DRAWN])
     record = layers.with_layer(layers.with_drawn(record, None), lettering, "lettering")
     reader = tmp_path / "reader"
     settings.state_dir = reader
