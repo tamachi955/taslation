@@ -84,6 +84,7 @@ import numpy as np  # noqa: E402
 import openmantra  # noqa: E402
 from taslation import netguard, svglayer  # noqa: E402
 from taslation.render import tone  # noqa: E402  (the tile: the program's own since its layers)
+from taslation.render.linefind import thin  # noqa: E402,F401  (round 3's finder thins with it: the program's own)
 uv_of = tone.uv_of
 tile_from = tone.tile_from
 tile_at = tone.tile_at
@@ -327,29 +328,6 @@ def single_paths(cov: np.ndarray, ink: float, unit: float, tol: float) -> tuple[
     d = lb.svg_path(shape.curves, unit, True)
     return ([f'<path d="{d}" fill="{grey_hex(ink)}" fill-rule="evenodd"/>'] if d else []), \
         sum(3 * len(sp) for sp in shape.curves)
-
-
-def thin(b: np.ndarray) -> np.ndarray:
-    """Zhang-Suen thinning of the binary *b*."""
-    img = np.pad(b.astype(np.uint8), 1)
-    while True:
-        changed = False
-        for step in (0, 1):
-            p = np.pad(img, 1)
-            n = [p[:-2, 1:-1], p[:-2, 2:], p[1:-1, 2:], p[2:, 2:], p[2:, 1:-1], p[2:, :-2], p[1:-1, :-2], p[:-2, :-2]]
-            nb = sum(x.astype(np.int32) for x in n)
-            seq = n + [n[0]]
-            a = sum(((seq[i] == 0) & (seq[i + 1] == 1)).astype(np.int32) for i in range(8))
-            if step == 0:
-                c = (n[0] * n[2] * n[4] == 0) & (n[2] * n[4] * n[6] == 0)
-            else:
-                c = (n[0] * n[2] * n[6] == 0) & (n[0] * n[4] * n[6] == 0)
-            rm = (img == 1) & (nb >= 2) & (nb <= 6) & (a == 1) & c
-            if rm.any():
-                img[rm] = 0
-                changed = True
-        if not changed:
-            return img[1:-1, 1:-1].astype(bool)
 
 
 N8 = ((-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1))

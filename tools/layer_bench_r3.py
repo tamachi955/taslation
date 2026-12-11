@@ -59,13 +59,13 @@ import numpy as np  # noqa: E402
 
 import openmantra  # noqa: E402
 from taslation import netguard  # noqa: E402
+from taslation.render.linefind import (LINE_HI, LINE_LEAST, LINE_LO, find_lines, hysteresis,  # noqa: E402,F401
+                                       tile_dark, tophat)  # (the line finder: the program's own since round 3)
 
 MASTERS3 = ("x0.5", "x1.0", "x2.0", "jpeg60", "shift0.5", "misreg0.3%", "misreg1%", "zoom1%")
 ALIGNED3 = ("x0.5", "x1.0", "x2.0", "jpeg60", "shift0.5")
 OFF3 = ("misreg0.3%", "misreg1%", "zoom1%")
 SHEET3 = ("x0.5", "x1.0", "x2.0", "misreg1%")
-LINE_HI, LINE_LO = 45.0, 25.0  # grey levels of darkness: a line's core, and how far its piece reaches
-LINE_LEAST = 4.0  # px of skeleton a piece needs (at 1.0)
 STUB_IN, STUB_OUT = 1.5, 6.0  # px from the hole (at 1.0): the band a stub is read in
 STUB_ALONG = 0.35  # a line meeting the hole at less than this cosine runs along its edge: no stub
 STUB_ANGLE = 30.0  # degrees two stubs' directions may differ by and still be one line
@@ -74,42 +74,6 @@ PAIR_SLACK = 2.0  # a joining path may be this many times its chord (and 6 px) l
 FIT_ERR = 1.0  # px: a connection's curve within this of the traced path, or two segments
 JOIN_ANGLE = 35.0  # degrees: the reader's own pairing (both ends' directions against the chord)
 PLANT_LINES, PLANT_BUSY = 40, 16
-
-
-# ------------------------------------------------------------------ the line finder
-def tophat(g: np.ndarray, dark_ground: bool, s: float, r: float = 3.5) -> np.ndarray:
-    """How much darker (lighter on a dark ground) each pixel is than the ground closed over a line's width: the
-    grey closed (opened) by a disc of 2 *r* + 1 px at 1.0 (scaled), less the grey."""
-    k = 2 * max(2, int(round(r * s))) + 1
-    disc = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))
-    g = g.astype(np.float32)
-    if dark_ground:
-        return np.maximum(g - cv2.morphologyEx(g, cv2.MORPH_OPEN, disc), 0)
-    return np.maximum(cv2.morphologyEx(g, cv2.MORPH_CLOSE, disc) - g, 0)
-
-
-def find_lines(g: np.ndarray, dark_ground: bool, s: float, d: np.ndarray | None = None
-               ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """The lines of grey *g*: (darkness, the pieces' pixels, their skeleton). A piece is what reaches `LINE_LO` levels
-    joined to a core of `LINE_HI` (hysteresis; both times the scale below 1.0, where a line of one pixel keeps that
-    share of its darkness), kept when its skeleton is `LINE_LEAST` px long or more (scaled)."""
-    if d is None:
-        d = tophat(g, dark_ground, s)
-    weak = (d >= LINE_LO * min(1.0, s)).astype(np.uint8)
-    n, lab = cv2.connectedComponents(weak, connectivity=8)
-    if n <= 1:
-        z = np.zeros(g.shape, bool)
-        return d, z, z
-    core = np.zeros(n, bool)
-    core[np.unique(lab[d >= LINE_HI * min(1.0, s)])] = True
-    core[0] = False
-    keep = core[lab]
-    skel = r2.thin(keep)
-    length = np.bincount(lab[skel], minlength=n)
-    ok = length >= LINE_LEAST * max(s, 1.0)
-    ok[0] = False
-    keep = ok[lab] & keep
-    return d, keep, skel & keep
 
 
 # ------------------------------------------------------------------ stubs: where the ring's lines meet the hole
@@ -281,17 +245,6 @@ def _rot(v: np.ndarray, deg: float) -> np.ndarray:
 def _signed(a: np.ndarray, b: np.ndarray) -> float:
     """The angle from *a* to *b*, degrees."""
     return math.degrees(math.atan2(a[0] * b[1] - a[1] * b[0], float(a @ b)))
-
-
-def tile_dark(g: np.ndarray, fit: tuple[Any, ...], dark_ground: bool) -> np.ndarray:
-    """The darkness of grey *g* against a tile's own prediction (*fit*: tile, lattice, centre, gain, offset as
-    `r2.tile_refit` gives them, in *g*'s pixels): on a tone a line is what is darker than the tile there, and the
-    tone's dots are no line."""
-    tl, v, c, gain, off = fit[:5]
-    hh, ww = g.shape
-    ys, xs = np.mgrid[0:hh, 0:ww]
-    pred = (gain * r2.tile_predict(tl, v, c, xs.ravel(), ys.ravel()) + off).reshape(hh, ww).astype(np.float32)
-    return np.maximum(g - pred, 0) if dark_ground else np.maximum(pred - g, 0)
 
 
 def connections(after_l: np.ndarray, hole: np.ndarray, stubs: list[dict[str, float]], dark_ground: bool,
@@ -880,14 +833,6 @@ def at_res(reg: dict[str, Any], t: np.ndarray) -> float:
 
 
 # ------------------------------------------------------------------ 0: the line measure against the truth
-def hysteresis(d: np.ndarray, lo: float, hi: float) -> np.ndarray:
-    n, lab = cv2.connectedComponents((d >= lo).astype(np.uint8), connectivity=8)
-    core = np.zeros(n, bool)
-    core[np.unique(lab[d >= hi])] = True
-    core[0] = False
-    return core[lab]
-
-
 TRUE_LO, TRUE_HI = 20.0, 35.0  # grey levels of darkness of a true line (lower than the finder's: the truth is generous)
 
 

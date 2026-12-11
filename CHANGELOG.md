@@ -14,8 +14,9 @@ What changed for someone who uses TASlation, newest first. The version is under 
   and "Take back..." undoes one. On the command line: `taslation cache export`, `taslation cache import`,
   `taslation cache imports` and `taslation cache undo`. For a line read with this version, the file also holds the
   outline of what is erased there; lettering formatted as drawn goes in as outlines, and a screentone TASlation's own
-  erase drew again as one period of the tone. An imported line with that outline is shown where the outline lies on
-  the page, also where TASlation finds no bubble there, and keeps the file's lettering until it is edited.
+  erase drew again as one period of the tone, with the lines the inpainting drew through it. An imported line with
+  that outline is shown where the outline lies on the page, also where TASlation finds no bubble there, and keeps the
+  file's lettering until it is edited.
 - Files of the earlier encrypted export still import, with the passphrase they were made with. They are no longer
   written, and the export of several books in one file is gone.
 - The region editor's Formatting has **Erase** and **Effects**, for lettering drawn on the picture such as a sound

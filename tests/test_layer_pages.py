@@ -1,12 +1,15 @@
 """A line's layers made on the writer's page and drawn on the reader's (`render.layerdraw`, `Pipeline._keep_layers`,
-`_layer_erase`, `_layer_lettering`): a tone the program's own erase redrew kept as its tile, the calls that drew the
-lettering of a region the person styled kept, and both written to a translation file (the lettering as outlines, made
-at the export); the page's render and an edit make no lettering layer; on the reader's page a line of such a file
-shown where its mask lies though the reading finds nothing there, erased by its mask and lettered from its layer; a
-line edited since lettered by the program; and nothing of it on a page without lines from a file."""
+`_layer_erase`, `_layer_lines`, `_layer_lettering`): a tone the program's own erase redrew kept as its tile, with the
+lines the inpainting drew in the hole over it, the calls that drew the lettering of a region the person styled kept,
+and both written to a translation file (the lettering as outlines, made at the export); the page's render and an edit
+make no lettering layer; on the reader's page a line of such a file shown where its mask lies though the reading finds
+nothing there, erased by its mask, the file's lines drawn over the tile where its placement is trusted, and lettered
+from its layer; a line edited since lettered by the program; and nothing of it on a page without lines from a
+file."""
 
 from __future__ import annotations
 
+import cv2
 import numpy as np
 import pytest
 from helpers import FakeOcr
@@ -19,7 +22,7 @@ from taslation.annotations import AnnotationStore, BookAnnotations, GlossaryStor
 from taslation.cache import CacheStore, CachedBubble, CachedPage, seal_of
 from taslation.fingerprint import PageUnit
 from taslation.pipeline import Pipeline
-from taslation.render import layerdraw
+from taslation.render import artwork, layerdraw, tone
 from taslation.render.effects import vector
 from taslation.rename import Stores
 from taslation.svglayer import curves
@@ -153,8 +156,10 @@ def test_the_render_and_an_edit_make_no_lettering_layer(settings, monkeypatch, t
     assert item is not None and item["for"] == layers.made_for("Goodbye now", style)
 
 
-def _reader(settings, monkeypatch, record: dict, text: str = "Hello there", intact: bool = True):
-    """The reader's page with one line a file brought (its layers *record*), the reading finding nothing there."""
+def _reader(settings, monkeypatch, record: dict, text: str = "Hello there", intact: bool = True,
+            page: np.ndarray | None = None):
+    """The reader's page (*page*, else `_page`) with one line a file brought (its layers *record*), the reading finding
+    nothing there."""
     _setup(settings, monkeypatch)
     cache = CacheStore(settings.cache_dir).open("Book", "m", "English")
     line = CachedBubble(box=UNIT.normalize(BOX), text=text, layers=record, origin="import:0123456789ab")
@@ -164,7 +169,7 @@ def _reader(settings, monkeypatch, record: dict, text: str = "Hello there", inta
     cache.add(CachedPage(UNIT.fingerprint, UNIT.aspect, [line], seq=0))
     ann = BookAnnotations(settings.state_dir / "annotations" / "Book.json", "Book")
     p = _pipeline(settings, cache, ann)
-    return p.process(Image.fromarray(_page()), complete=True)
+    return p.process(Image.fromarray(_page() if page is None else page), complete=True)
 
 
 def test_a_line_of_a_file_is_shown_where_its_mask_lies_erased_and_lettered_from_its_layer(settings, monkeypatch,
@@ -217,7 +222,7 @@ def test_nothing_of_the_layers_runs_on_a_page_without_lines_from_a_file(settings
         raise AssertionError("a layer's code ran")
 
     for name in ("placed", "placement", "draw_item", "refit_tile", "grown_hole", "flat_colour", "erase_item",
-                 "lettering_item", "lettering_layer"):
+                 "lettering_item", "lettering_layer", "stored_lines", "tone_lines"):
         monkeypatch.setattr(layerdraw, name, never)
     monkeypatch.setattr(Pipeline, "_layer_erase", never)
     monkeypatch.setattr(Pipeline, "_layer_lettering", never)
@@ -227,8 +232,6 @@ def test_nothing_of_the_layers_runs_on_a_page_without_lines_from_a_file(settings
 
 def test_a_stored_tile_is_refitted_to_the_readers_page_shifted_and_scaled():
     from test_tone import lettering
-
-    from taslation.render import tone
 
     truth = halftone(6.0, 30.0)
     hole = lettering()
@@ -249,3 +252,120 @@ def test_a_stored_tile_is_refitted_to_the_readers_page_shifted_and_scaled():
     err = np.abs(reader[taken][:, 0].astype(float) - shifted[taken]).mean()
     plain = np.abs(np.median(shifted[~hole]) - shifted[taken]).mean()
     assert err < 0.6 * plain  # (closer to the tone than its mean grey)
+
+
+LINES = (((60, 120), (340, 380), 10, 2), ((330, 90), (90, 420), 25, 1))  # (from, to, grey, width) across the tone
+HOLE = (140, 180, 260, 310)
+
+
+def _lined() -> np.ndarray:
+    """The dot screentone with two lines drawn across it, through `HOLE` and `BOX`."""
+    page = rgb(halftone(6.0, 30.0, h=H, w=W))
+    for a, b, g, width in LINES:
+        cv2.line(page, a, b, (g, g, g), width, cv2.LINE_AA)
+    return page
+
+
+def _on_lines(hole: np.ndarray) -> np.ndarray:
+    m = np.zeros((H, W), np.uint8)
+    for a, b, _g, width in LINES:
+        cv2.line(m, a, b, 1, width)
+    return (m > 0) & hole
+
+
+def test_lines_an_erase_drew_on_a_tone_ride_over_the_tile_and_hold_nothing_outside_the_hole():
+    """Round 3's lines over a tone: the lines inside a hole the erase drew again are kept as outlines over the tile's
+    pattern in the erase layer, nothing of them outside the hole; the reader's tile with them drawn over it is dark on
+    the lines and unchanged off them; a tone without lines through the hole keeps the tile alone."""
+    page = _lined()
+    hole = np.zeros((H, W), bool)
+    hole[HOLE[1]:HOLE[3], HOLE[0]:HOLE[2]] = True
+    got = tone.ring_tile(page, hole, 1.0)
+    assert got is not None
+    local, (x0, y0, _x1, _y1), _taken = got
+    found = tone.Tile(local.tile, local.v, local.c + np.array([x0, y0], np.float64), local.conf, local.r2_out)
+    lines = layerdraw.tone_lines(page, hole, found, 1.0)  # (as if the inpainting drew the page again)
+    assert lines is not None
+    content = (0, 0, W, H)
+    item = layerdraw.erase_item(found, HOLE, content, lines)
+    svglayer.check(item["svg"].encode("utf-8"))
+    assert layerdraw.stored_tile(item) is not None  # (the tile, as before)
+    only = layerdraw.stored_lines(item)
+    assert only is not None and "url(#p0)" not in only["svg"] and "<path" in only["svg"]
+    box = layerdraw.box_px(only["box"], content)
+    blank = np.full((H, W, 3), 255, np.uint8)
+    assert layerdraw.draw_item(blank, only, box)
+    ink = blank.min(axis=2) < 200
+    assert ink.any() and not (ink & ~tone.grow(hole, 1)).any()  # (nothing of the page round the hole)
+    # the reader: its own tile in the hole, then the file's lines over it
+    reader = page.copy()
+    reader[hole] = 15
+    assert tone.fill(reader, hole, 1.0)
+    tiled = reader.copy()
+    assert layerdraw.draw_item(reader, only, box, hole)
+    on = _on_lines(hole)
+    assert reader[on].mean() < tiled[on].mean() - 80 and reader[on].mean() < page[on].mean() + 40
+    off = hole & ~tone.grow(on, 3)
+    assert np.abs(reader[off].astype(int) - tiled[off]).mean() < 1.0
+    assert (reader[~hole] == tiled[~hole]).all()
+    assert layerdraw.tone_lines(rgb(halftone(6.0, 30.0, h=H, w=W)), hole, found, 1.0) is None
+    assert layerdraw.stored_lines(layerdraw.erase_item(found, HOLE, content)) is None
+
+
+class _Redraw(artwork.ArtEraser):
+    """The model's fill stood in for: the hole drawn again as the page was before its lettering (`_lined`)."""
+
+    def __init__(self, models_dir):
+        super().__init__(models_dir, "on")
+        self.drawn = 0
+
+    def fill_hole(self, image, region, hole):
+        image[hole] = _lined()[hole]
+        self.drawn += 1
+        return "filled"
+
+
+@pytest.mark.parametrize("trusted", [True, False])
+def test_the_persons_inpainting_on_a_tone_keeps_its_lines_and_the_reader_draws_them_over_its_tile(settings,
+                                                                                                    monkeypatch,
+                                                                                                    tmp_path, trusted):
+    """The person's own erase "inpaint" on a sure tone: the erase layer keeps the tile from the ground round the hole
+    and the lines the inpainting drew in it (`Pipeline._keep_redrawn_tone`); on the reader's page the file's lines are
+    drawn over the reader's own tile where the mask's placement is trusted (`_layer_lines`), else the tile alone."""
+    _setup(settings, monkeypatch)
+    page = _lined()
+    for x in (165, 195, 225):
+        page[205:275, x:x + 6] = 15  # (lettering over the lines)
+    cache = CacheStore(settings.cache_dir).open("Book", "m", "English")
+    ann = BookAnnotations(settings.state_dir / "annotations" / "Book.json", "Book")
+    nbox = UNIT.normalize(BOX)
+    ann.add_box(UNIT.fingerprint, UNIT.aspect, nbox, "add")
+    ann.page(UNIT.fingerprint, UNIT.aspect).set_note(nbox, style=RegionStyle.make(erase="inpaint"))
+    ann.save()
+    p = _pipeline(settings, cache, ann)
+    p.art_eraser = _Redraw(tmp_path / "models")
+    p.process(Image.fromarray(page), complete=True)
+    assert p.art_eraser.drawn == 1
+    (line,) = cache.pages[0].bubbles
+    erase = layers.layer(line.layers, "erase")
+    assert layerdraw.stored_tile(erase) is not None and layerdraw.stored_lines(erase) is not None
+    record = {"mask": line.layers["mask"], "lock": line.layers["lock"], "svg": [erase]}
+    real_placement, real_draw = layerdraw.placement, layerdraw.draw_item
+
+    def placement(*a, **k):
+        got = real_placement(*a, **k)
+        got[0].trusted = trusted
+        return got
+
+    drawn: list[dict] = []
+    monkeypatch.setattr(layerdraw, "placement", placement)
+    monkeypatch.setattr(layerdraw, "draw_item", lambda *a, **k: drawn.append(a[1]) or real_draw(*a, **k))
+    settings.state_dir = tmp_path / "reader"
+    shown = _reader(settings, monkeypatch, record, page=page)
+    (r,) = shown.regions
+    assert r.kind == "cached" and r.layers.place.trusted is trusted
+    assert any("url(#p0)" not in i["svg"] and i["role"] == "erase" for i in drawn) is trusted
+    out = np.asarray(shown.image)
+    on = _on_lines(r.layers.frame_hole(out.shape)) & ~tone.grow(page.min(axis=2) < 20, 2)
+    assert on.sum() > 20
+    assert bool(out[on].mean() < 120) is trusted  # (the lines over the tile: about 100; the tile alone: about 140)

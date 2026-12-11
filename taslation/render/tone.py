@@ -504,32 +504,45 @@ def last() -> Tile | None:
 
 
 @analysis.timed("tile_fill")
-def fill(image: np.ndarray, hole: np.ndarray, scale: float = 1.0) -> bool:
-    """Fill *hole* (bool, the page) in place with the tone of the ground round it, where that ground is a sure grey
-    tone (`fit`): the hole taken `TONE_GROW` px wider with what it encloses (the pixels the tone fill,
-    `artwork.fill_tone`, paints), its pixels drawn from the tile as the renderer draws a pattern (`tile_predict`),
-    the grey in every channel. The ground is `TONE_BAND` px round it at the page's *scale*. Whether it was filled
-    (nothing is changed otherwise)."""
-    _LAST.tile = None
+def ring_tile(image: np.ndarray, hole: np.ndarray, scale: float = 1.0
+              ) -> tuple[Tile, tuple[int, int, int, int], np.ndarray] | None:
+    """The tile of the ground round *hole* (bool, the page), where that ground is a sure grey tone (`fit`): the tile
+    with its lattice and origin in the window's px, the window (x0, y0, x1, y1 of the page) and the hole taken there
+    `TONE_GROW` px wider with what it encloses (the pixels the tone fill, `artwork.fill_tone`, paints). The ground is
+    `TONE_BAND` px round it at the page's *scale*, read on *image* (RGB); None where it is no sure grey tone."""
     ys, xs = np.nonzero(hole)
     if not xs.size or image.ndim != 3:
-        return False
+        return None
     h, w = hole.shape[:2]
     band = pagescale.px(TONE_BAND, scale)
     reach = band + TONE_GROW + 2
     x0, y0 = max(0, int(xs.min()) - reach), max(0, int(ys.min()) - reach)
     x1, y1 = min(w, int(xs.max()) + 1 + reach), min(h, int(ys.max()) + 1 + reach)
     if (x1 - x0) * (y1 - y0) > MOST_PX:
-        return False
+        return None
     part = image[y0:y1, x0:x1]
     taken = closed(cv2.dilate(hole[y0:y1, x0:x1].astype(np.uint8), np.ones((2 * TONE_GROW + 1,) * 2, np.uint8)) > 0)
     ground = grow(taken, band) & ~grow(taken, 1)
     if int(ground.sum()) < 300 or not grey_ground(part, ground):
-        return False
+        return None
     found = fit(luma(part), ground)
     if found is None:
         analysis.count("tile_fill.unsure")
+        return None
+    return found, (x0, y0, x1, y1), taken
+
+
+def fill(image: np.ndarray, hole: np.ndarray, scale: float = 1.0) -> bool:
+    """Fill *hole* (bool, the page) in place with the tone of the ground round it, where that ground is a sure grey
+    tone (`ring_tile`): the hole taken `TONE_GROW` px wider with what it encloses, its pixels drawn from the tile as
+    the renderer draws a pattern (`tile_predict`), the grey in every channel. Whether it was filled (nothing is
+    changed otherwise)."""
+    _LAST.tile = None
+    got = ring_tile(image, hole, scale)
+    if got is None:
         return False
+    found, (x0, y0, x1, y1), taken = got
+    part = image[y0:y1, x0:x1]
     ty, tx = np.nonzero(taken)
     pred = tile_predict(found.tile, found.v, found.c, tx, ty)
     grey = np.clip(np.round(pred), 0, 255).astype(np.uint8)

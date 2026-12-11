@@ -6940,7 +6940,8 @@ class Pipeline:
         "fill"), or where the ground round the hole is flat (`layerdraw.flat_colour`); on a sure grey tone the tile
         rebuilt from this page's own ring (`render.tone.fill`); else the file's erase layer, only where the mask's
         placement was trusted: a tile TASlation wrote refitted to this page's ring (`layerdraw.refit_tile`), another
-        drawn as it is inside the hole (`layerdraw.draw_item`)."""
+        drawn as it is inside the hole (`layerdraw.draw_item`). Over either tile the lines the file's layer carries
+        are drawn where the placement was trusted (`_layer_lines`)."""
         lay: layerdraw.Placed | None = region.layers
         if lay is None or lay.hole is None:
             return None
@@ -6963,6 +6964,7 @@ class Pipeline:
         if tone.fill(out, hole, scale):
             tone.last()
             analysis.acted(region, "layer_tile_own")
+            self._layer_lines(out, region, lay, hole)
             return ground
         item = line_layers.layer(lay.record, "erase")
         if item is None or not lay.place.trusted:
@@ -6970,11 +6972,28 @@ class Pipeline:
         box = layerdraw.moved_box(layerdraw.box_px(item["box"], lay.content), lay.place, lay.crop, lay.content)
         if layerdraw.refit_tile(out, hole, item, box, scale):
             analysis.acted(region, "layer_tile_stored")
+            self._layer_lines(out, region, lay, hole)
             return ground
         if layerdraw.draw_item(out, item, box, hole):
             analysis.acted(region, "layer_erase")
             return ground
         return None
+
+    @staticmethod
+    def _layer_lines(out: np.ndarray, region: TextRegion, lay: layerdraw.Placed, hole: np.ndarray) -> None:
+        """The lines a file's erase layer carries over its tile (`layerdraw.stored_lines`: the lines the writer's
+        inpainting drew in the hole on a tone) drawn on *out* over the tile just laid in *hole*, at the layer's box as
+        the mask was placed, only where that placement was trusted: a line drawn a little off would be one the page
+        does not have, where the tile alone leaves a gap."""
+        item = line_layers.layer(lay.record, "erase")
+        if item is None or not lay.place.trusted:
+            return
+        lines = layerdraw.stored_lines(item)
+        if lines is None:
+            return
+        box = layerdraw.moved_box(layerdraw.box_px(item["box"], lay.content), lay.place, lay.crop, lay.content)
+        if layerdraw.draw_item(out, lines, box, hole):
+            analysis.acted(region, "layer_lines")
 
     def _layer_lettering(self, image: Image.Image, region: TextRegion, text: str) -> Lettered | None:
         """*text* lettered from the lettering layer a translation file gave its region (`TextRegion.layers`), drawn at
@@ -7021,8 +7040,9 @@ class Pipeline:
             record = best.layers
             try:
                 if "erase" in got:
-                    found, found_box = got["erase"]
-                    record = line_layers.with_layer(record, layerdraw.erase_item(found, found_box, content), "erase")
+                    found, found_box, *lines = got["erase"]
+                    item = layerdraw.erase_item(found, found_box, content, lines[0] if lines else None)
+                    record = line_layers.with_layer(record, item, "erase")
                 if "lettering" in got:
                     calls, text, style = got["lettering"]
                     kept = recorder.to_json(calls)
@@ -7224,6 +7244,7 @@ class Pipeline:
         eraser = self.art_eraser
         if eraser is not None and not quick and eraser.fill_hole(out, region, hole) == "filled":
             analysis.acted(region, "own_lama")
+            self._keep_redrawn_tone(out, region, hole, scale)
             return ground
         how = own_erase.redraw(out, hole, scale)
         if how:
@@ -7234,6 +7255,26 @@ class Pipeline:
             bounds = (int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1)
             region.made_layers = {**(region.made_layers or {}), "erase": (found, bounds)}
         return ground
+
+    @staticmethod
+    def _keep_redrawn_tone(out: np.ndarray, region: TextRegion, hole: np.ndarray, scale: float) -> None:
+        """(for a translation file's erase layer: `_keep_layers`) Where the inpainting drew *region*'s *hole* again on
+        a sure grey tone: the tone's tile from the ground round the hole (`tone.ring_tile`) and the lines the
+        inpainting drew inside the hole (`layerdraw.tone_lines`), which the layer carries over the tile; nothing
+        where the ground is no sure tone."""
+        got = tone.ring_tile(out, hole, scale)
+        if got is None:
+            return
+        local, (x0, y0, _x1, _y1), _taken = got
+        found = tone.Tile(local.tile, local.v, local.c + np.array([x0, y0], np.float64), local.conf, local.r2_out)
+        try:
+            lines = layerdraw.tone_lines(out, hole, found, scale)
+        except Exception:  # (the tile alone)
+            logging.getLogger(__name__).exception("the lines of a redrawn tone could not be traced")
+            lines = None
+        ys, xs = np.nonzero(hole)
+        bounds = (int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1)
+        region.made_layers = {**(region.made_layers or {}), "erase": (found, bounds, lines)}
 
     def _erase_failed(self, before: np.ndarray, out: np.ndarray, region: TextRegion, window: Box) -> bool:
         """Whether the erase of *region* (lettering set on the page) on *out* failed: of the ink its lettering adds to

@@ -27,7 +27,7 @@ import numpy as np
 from .. import layers as line_layers, svglayer
 from ..regions import TextRegion
 from ..svglayer import curves
-from . import own_erase, pagescale, recorder, register, tone
+from . import linefind, own_erase, pagescale, recorder, register, tone
 
 UNIT = line_layers.UNIT
 MASK_TOL = 0.0004  # of the page's height: how far a mask's outline may lie from the hole's edge (0.47 px at 1170)
@@ -35,6 +35,10 @@ LOCK_MARGIN = 8  # px round the hole in the template the writer registers (the s
 CURVE_TOL = 0.35  # px of the writer's page: how far a lettering layer's curves may lie from the drawn outlines (their
 # own tracing is within 0.35 working px: `effects.vector.SIMPLIFY`)
 ERASE_PAD = 4  # px at 1170 px of page height: an erase layer covers the hole's bounds this much wider every way
+LINES_TOL = 0.0002  # of the page's height (0.23 px at 1170): how far the outlines of the lines an erase drew over a
+# tone may lie from their coverage (round 2's `TOL_FINE`)
+LINE_KEEP = 0.35  # a line's coverage (its darkness against the tile over the 90th percentile's) kept from this on
+LINES_LEAST = (5, 15)  # px of the lines' skeleton within the hole, and of coverage kept, at the least (round 3's)
 HOLE_LEVEL = 0.1  # the reader's hole: where the placed mask's coverage is above this
 HOLE_GROW = 3  # px at 1170: the reader's hole grown this much into the ground ...
 LINE_STOP = 1  # px: ... stopping this far before a line that leaves the hole
@@ -193,11 +197,46 @@ def _origin_px(box: Sequence[int], content: Sequence[int]) -> tuple[float, float
     return bx0 + box[0] / UNIT * (bx1 - bx0), by0 + box[1] / UNIT * (by1 - by0)
 
 
-def erase_item(found: tone.Tile, found_box: Sequence[int], content: Sequence[int]) -> dict[str, Any] | None:
+def tone_lines(image: np.ndarray, hole: np.ndarray, found: tone.Tile, scale: float
+               ) -> tuple[curves.Shape, float, tuple[int, int]] | None:
+    """The lines the program's erase drew again inside *hole* (bool, the frame) on a tone (*image*: the page after the
+    erase; *found*: the tone's tile, lattice and origin in the frame's px), as round 3 of the layer measurement found
+    them (`tools/layer_bench_r3.py`'s `tone_lines`): what is darker than the tile there (`linefind.tile_dark`) in
+    pieces of line (`linefind.find_lines`), as a coverage scaled by the 90th percentile of their darkness and kept
+    from `LINE_KEEP`, inside the hole only - nothing of the page round it -, traced within `LINES_TOL` of the page's
+    height (`curves.vectorise`); with the lines' median grey and the crop's corner in the frame. None where the
+    hole holds less line than `LINES_LEAST`."""
+    ys, xs = np.nonzero(hole)
+    if not xs.size:
+        return None
+    h, w = hole.shape
+    x0, y0 = max(0, int(xs.min()) - 2), max(0, int(ys.min()) - 2)
+    x1, y1 = min(w, int(xs.max()) + 3), min(h, int(ys.max()) + 3)
+    g = tone.luma(image[y0:y1, x0:x1]).astype(np.float32)
+    inside = hole[y0:y1, x0:x1]
+    d = linefind.tile_dark(g, (found.tile, found.v, found.c - np.array([x0, y0], np.float64), 1.0, 0.0), False)
+    d, keep, skel = linefind.find_lines(g, False, scale, d)
+    in_hole = skel & inside
+    if int(in_hole.sum()) < LINES_LEAST[0]:
+        return None
+    ink = float(np.median(g[in_hole]))
+    contrast = float(np.percentile(d[in_hole], 90))
+    cov = np.clip(d / max(contrast, 20.0), 0, 1) * (tone.grow(keep, 1) & inside)
+    if int((cov >= LINE_KEEP).sum()) < LINES_LEAST[1]:
+        return None
+    shape = curves.vectorise(cov, LINES_TOL * pagescale.TUNED_HEIGHT * scale)
+    if not shape.curves:
+        return None
+    return shape, ink, (x0, y0)
+
+
+def erase_item(found: tone.Tile, found_box: Sequence[int], content: Sequence[int],
+               lines: tuple[curves.Shape, float, tuple[int, int]] | None = None) -> dict[str, Any] | None:
     """The erase layer of a tone the program's own erase redrew (`tone.fill`'s tile *found*, its lattice and origin in
     the frame's px) over a hole whose bounds are *found_box* (frame px): one period's tile repeated on its lattice
-    (`svglayer.TilePattern`) over those bounds `ERASE_PAD` wider, the page's content box being *content*. Nothing of
-    the page but the program's own tile."""
+    (`svglayer.TilePattern`) over those bounds `ERASE_PAD` wider, the page's content box being *content*; and over
+    the tile the *lines* the erase drew in the hole (`tone_lines`), filled with their grey. Nothing of the page but
+    the program's own tile and lines."""
     ph = content[3] - content[1]
     pad = pagescale.px(ERASE_PAD, ph / pagescale.TUNED_HEIGHT)
     x0, y0, x1, y1 = found_box
@@ -207,8 +246,20 @@ def erase_item(found: tone.Tile, found_box: Sequence[int], content: Sequence[int
     v = tuple(tuple(float(c) * k for c in row) for row in found.v)
     origin = ((float(found.c[0]) - ox) * k, (float(found.c[1]) - oy) * k)
     square = ((0.0, 0.0), (width, 0.0), (width, height), (0.0, height))
-    svg = svglayer.to_svg(width, height, [svglayer.Outline(contours=(square,),
-                                                           paint=svglayer.TilePattern(tile, v, origin))])
+    items = [svglayer.Outline(contours=(square,), paint=svglayer.TilePattern(tile, v, origin))]
+    if lines is not None:
+        shape, ink, (cx, cy) = lines
+
+        def unit(p: Any) -> tuple[int, int]:
+            return round((float(p[0]) + cx - ox) * k), round((float(p[1]) + cy - oy) * k)
+
+        contours = tuple((unit(sub[0][0]), *(tuple(unit(b[i]) for i in (1, 2, 3)) for b in sub))
+                         for sub in shape.curves if sub)
+        grey = int(np.clip(round(ink), 0, 255))
+        items.append(svglayer.Outline(contours=contours, paint=f"#{grey:02x}{grey:02x}{grey:02x}", rule="evenodd"))
+    svg = svglayer.to_svg(width, height, items)
+    if len(svg) > line_layers.MAX_SVG:  # (lines too many to keep: the tile alone)
+        svg = svglayer.to_svg(width, height, items[:1])
     svglayer.check(svg)
     return {"role": "erase", "box": box, "svg": svg.decode("utf-8")}
 
@@ -431,6 +482,23 @@ def stored_tile(item: dict[str, Any]) -> tuple[np.ndarray, np.ndarray, np.ndarra
     return tile, np.array([[a, b], [c, d]]), np.array([e, f]), float(vb.group(1)), float(vb.group(2))
 
 
+_TILE_PATH = re.compile(r'<path d="[^"]*" fill="url\(#p0\)"/>')
+_DEFS = re.compile(r"<defs>.*?</defs>", re.S)
+
+
+def stored_lines(item: dict[str, Any]) -> dict[str, Any] | None:
+    """The lines an erase layer TASlation wrote carries over its tile (`erase_item`'s *lines*), as a layer of their
+    own at the same box (the tile and its pattern left out); None where the layer is none of TASlation's tiles or
+    holds no lines."""
+    svg = item["svg"]
+    if stored_tile(item) is None or len(_TILE_PATH.findall(svg)) != 1:
+        return None
+    rest = _DEFS.sub("", _TILE_PATH.sub("", svg), count=1)
+    if "<path" not in rest:
+        return None
+    return {"role": "erase", "box": list(item["box"]), "svg": rest}
+
+
 def refit_tile(image: np.ndarray, hole: np.ndarray, item: dict[str, Any], box: Sequence[float], scale: float
                ) -> bool:
     """*hole* (bool, the frame) filled in place from a stored tile (`stored_tile`) placed at *box* (frame px) and
@@ -490,4 +558,4 @@ def draw_item(image: np.ndarray, item: dict[str, Any], box: Sequence[float], cli
 
 __all__ = ["MASK_TOL", "Placed", "box_px", "draw_item", "erase_item", "flat_colour", "grey", "grown_hole",
            "lettering_item", "lettering_layer", "lock_in_px", "mask_record", "moved_box", "placed", "placed_mask",
-           "placement", "reader_hole", "refit_tile", "stored_tile"]
+           "placement", "reader_hole", "refit_tile", "stored_lines", "stored_tile", "tone_lines"]
