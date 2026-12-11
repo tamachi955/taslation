@@ -100,15 +100,23 @@ TILE_SURE = tone.TILE_SURE
 BLOCK = tone.BLOCK
 AREA_SS = tone.AREA_SS
 SOFTEN = tone.SOFTEN
+from taslation.render import register as _register  # noqa: E402  (the registration: the program's own)
+warp = _register.warp
+apply = _register.apply
+_sub = _register._sub
+deviation = _register.deviation
+register = _register.register
+self_register = _register.self_register
+corrected = _register.corrected
+reg_matrix = _register.reg_matrix
+REG_RANGE = _register.REG_RANGE
+REG_SCALE = _register.REG_SCALE
+REG_STEP = _register.REG_STEP
+REG_RATIO = _register.REG_RATIO
+REG_NCC = _register.REG_NCC
+REG_MOVE = _register.REG_MOVE
 
 TILE_PAD = 2  # samples of the tile repeated round its PNG, so that the renderer's interpolation wraps
-REG_RANGE = 0.01  # of the page's height: the registration's search each way
-REG_SCALE = 0.02  # the registration's scale search each way
-REG_STEP = 0.005
-REG_RATIO = 1.1  # the best correlation over the best one 3 px or more away, at the least, for a trusted registration
-REG_NCC = 0.5  # the best correlation at the least (true locks on the trial regions: 0.56 to 0.99; a line-art region
-# whose large erase mask is not the shape of the ink round it locked at 0.33, 13 px off, with a ratio of 9)
-REG_MOVE = 1.0  # px of the file's page: a trusted registration that moves the region less is not used (the box is)
 ISO_LEVELS = (0.12, 0.37, 0.62, 0.87)  # coverage levels traced and stacked
 TOL_FINE = 0.0002  # of the page's height (0.23 px at 1168): the Bezier fit's tolerance of round 2's paths (round 1:
 # `layer_bench.TOL`, 0.0008, 0.93 px - as wide as a thin line itself)
@@ -157,18 +165,6 @@ def true_matrix(m: lb.Master, shape: tuple[int, ...], mx0: int, my0: int) -> np.
     dx, dy = lb.offset_of(m, shape)
     cx, cy = shape[1] / 2, shape[0] / 2
     return np.array([[k, 0, k * (mx0 - cx) + cx + dx - mx0], [0, k, k * (my0 - cy) + cy + dy - my0]], np.float64)
-
-
-def warp(arr: np.ndarray, mat: np.ndarray) -> np.ndarray:
-    if np.allclose(mat, [[1, 0, 0], [0, 1, 0]]):
-        return arr
-    h, w = arr.shape[:2]
-    return cv2.warpAffine(arr.astype(np.float32), mat.astype(np.float32), (w, h), flags=cv2.INTER_LINEAR,
-                          borderMode=cv2.BORDER_CONSTANT, borderValue=0)
-
-
-def apply(mat: np.ndarray, pts: np.ndarray) -> np.ndarray:
-    return pts @ mat[:, :2].T + mat[:, 2]
 
 
 # ------------------------------------------------------------------ SVG
@@ -292,116 +288,6 @@ def squares(work: Path, root: Path, out: Path) -> None:
 
 
 # ------------------------------------------------------------------ B: registration
-def _sub(a: float, b: float, c: float) -> float:
-    den = a - 2 * b + c
-    return 0.0 if abs(den) < 1e-9 else float(np.clip(0.5 * (a - c) / den, -0.5, 0.5))
-
-
-def deviation(win: np.ndarray, tmpl: np.ndarray, r: int) -> np.ndarray:
-    """How far each pixel of the (blurred) window lies from the ground, either way, 0-1: the ground the median of a
-    band of 16 px just past where the placed mask can reach (its growth by the search's reach); scaled by the 98th
-    percentile of the deviation inside that reach."""
-    th, tw = tmpl.shape
-    reach = np.zeros(win.shape, np.uint8)
-    reach[r:r + th, r:r + tw] = tmpl > 0.05
-    inner = cv2.dilate(reach, np.ones((2 * r + 1, 2 * r + 1), np.uint8)) > 0
-    band = (cv2.dilate(reach, np.ones((2 * r + 33, 2 * r + 33), np.uint8)) > 0) & ~inner
-    ground = float(np.median(win[band])) if band.sum() >= 20 else float(np.median(win))
-    dev = np.abs(win - ground)
-    top = float(np.percentile(dev[inner], 98))
-    return np.clip(dev / max(top, 8.0), 0, 1).astype(np.float32)
-
-
-def register(ml: np.ndarray, tmpl: np.ndarray, mx0: int, my0: int, light_letters: bool, s: float
-             ) -> dict[str, float]:
-    """The reader's registration of a region: the placed tight mask's coverage *tmpl* (the crop at mx0, my0 of the
-    master's grey *ml*) correlated (normalised, mean taken out) with the master's ink, over shifts of +-`REG_RANGE` of
-    the page's height and scales +-`REG_SCALE` round the crop's centre. Both are blurred by 1.5 px of the file's
-    page (a screentone's dots, 3 px apart, become their mean grey; the lettering stays); the ink is how far the
-    blurred page lies from its ground either way (`deviation`: dark glyphs and the white round them alike). The peak
-    is refined to a sub-pixel and the scale between its steps by parabolas. Returns the transform of the placed crop
-    (dx, dy, k), the peak's correlation and its ratio to the best other local peak outside the main lobe (the
-    connected pixels round the peak above halfway from the median to it): a repeated shape (two like lines of
-    lettering) gives a second peak near the first, and a low ratio."""
-    th, tw = tmpl.shape
-    r = int(math.ceil(REG_RANGE * ml.shape[0])) + 2
-    sigma = max(1.0, 1.5 * s)
-    # (the template is the mask's box and a little ground round it, not the whole crop: the drawing farther out
-    # would only dilute the correlation)
-    ys, xs = np.nonzero(tmpl > 0.05)
-    if not xs.size:
-        return {"dx": 0.0, "dy": 0.0, "k": 1.0, "ncc": 0.0, "ratio": 0.0}
-    mg = max(3, int(round(4 * s))) + int(math.ceil(REG_SCALE * max(th, tw) / 2)) + int(math.ceil(2 * sigma))
-    bx0, by0 = max(0, xs.min() - mg), max(0, ys.min() - mg)
-    bx1, by1 = min(tw, xs.max() + 1 + mg), min(th, ys.max() + 1 + mg)
-    e = 3 * int(math.ceil(sigma))  # (blurred with its own surroundings, then cut to the search's reach)
-    pad = r + e
-    big = cv2.copyMakeBorder(ml.astype(np.float32), pad, pad, pad, pad, cv2.BORDER_REPLICATE)
-    win = big[my0 + by0:my0 + by1 + 2 * pad, mx0 + bx0:mx0 + bx1 + 2 * pad]
-    win = cv2.GaussianBlur(win, (0, 0), sigma)[e:-e, e:-e]
-    ink = deviation(win, tmpl[by0:by1, bx0:bx1], r)
-    tmpl_b = cv2.GaussianBlur(tmpl.astype(np.float32), (0, 0), sigma)
-    found = []
-    for k in np.arange(1 - REG_SCALE, 1 + REG_SCALE + 1e-9, REG_STEP):
-        t = warp(tmpl_b, np.array([[k, 0, (1 - k) * tw / 2], [0, k, (1 - k) * th / 2]]))[by0:by1, bx0:bx1]
-        if float(t.std()) < 1e-3:
-            found.append((-1.0, float(k), None, 0, 0))
-            continue
-        res = cv2.matchTemplate(ink, t.astype(np.float32), cv2.TM_CCOEFF_NORMED)
-        y, x = np.unravel_index(int(np.argmax(res)), res.shape)
-        found.append((float(res[y, x]), float(k), res, int(x), int(y)))
-    one = int(np.argmin([abs(f[1] - 1.0) for f in found]))
-    at_box = float(found[one][2][r, r]) if found[one][2] is not None else -1.0  # (the box's own place, no scale)
-    i = int(np.argmax([f[0] for f in found]))
-    scale_end = len(found) > 1 and i in (0, len(found) - 1) and found[one][2] is not None
-    if scale_end:
-        # the best scale at the range's end is no maximum: the visible shape is a little larger or smaller than the
-        # mask (a halo, an outline), which pulls every region to the end of the range (on the identity master:
-        # 0.98 or 1.02 and a shift of 1-3 px with it); the scale is then left at 1
-        i = one
-    v, k, res, x, y = found[i]
-    if res is None or not np.isfinite(v):
-        return {"dx": 0.0, "dy": 0.0, "k": 1.0, "ncc": 0.0, "ratio": 0.0}
-    if not scale_end and 0 < i < len(found) - 1 and found[i - 1][0] > -1 and found[i + 1][0] > -1:
-        k = k + REG_STEP * _sub(found[i - 1][0], v, found[i + 1][0])
-    fx = _sub(res[y, x - 1], v, res[y, x + 1]) if 0 < x < res.shape[1] - 1 else 0.0
-    fy = _sub(res[y - 1, x], v, res[y + 1, x]) if 0 < y < res.shape[0] - 1 else 0.0
-    level = 0.5 * (v + float(np.median(res)))
-    _n, lab = cv2.connectedComponents((res >= level).astype(np.uint8), connectivity=8)
-    lobe = lab == lab[y, x]
-    peaks = (res >= cv2.dilate(res, np.ones((5, 5), np.uint8))) & ~lobe
-    second = float(res[peaks].max()) if peaks.any() else float(np.median(res))
-    # a best place on the search's border is no maximum, only the slope's end (seen on a line-art region whose
-    # mask the drawing round it outweighs: a ratio of 9 at 13 px off) - never trusted
-    edge = not (0 < x < res.shape[1] - 1 and 0 < y < res.shape[0] - 1)
-    return {"dx": x + fx - r, "dy": y + fy - r, "k": k, "ncc": v, "ratio": 0.0 if edge else v / max(second, 1e-3),
-            "edge": float(edge), "ncc_box": at_box, "scale_end": float(scale_end)}
-
-
-def self_register(page_l: np.ndarray, mask: np.ndarray, box: tuple[int, int, int, int], light_letters: bool
-                  ) -> dict[str, float]:
-    """The writer's own registration of a region on its own page, where the answer is known to be none: what it
-    finds is the estimator's bias for this region (the visible shape is not centred on the mask: a halo, an
-    outline, a white ground round the glyphs), two numbers the file can hold, and whether the lock is sure at all.
-    The reader subtracts the bias from its own result and registers only the regions the writer found sure."""
-    reg = register(page_l, np.clip(mask.astype(np.float32), 0, 1), box[0], box[1], light_letters, 1.0)
-    reg["sure"] = float(reg["ratio"] >= REG_RATIO and reg["ncc"] >= REG_NCC and not reg.get("edge"))
-    return reg
-
-
-def corrected(reg: dict[str, float], own: dict[str, float], s: float) -> dict[str, float]:
-    """The reader's registration *reg* on a master of scale *s* less the writer's own bias *own*."""
-    out = dict(reg)
-    out["dx"] = reg["dx"] - own["dx"] * s
-    out["dy"] = reg["dy"] - own["dy"] * s
-    out["k"] = reg["k"] / own["k"]
-    return out
-
-
-def reg_matrix(reg: dict[str, float], shape: tuple[int, int]) -> np.ndarray:
-    th, tw = shape
-    k = reg["k"]
-    return np.array([[k, 0, (1 - k) * tw / 2 + reg["dx"]], [0, k, (1 - k) * th / 2 + reg["dy"]]], np.float64)
 
 
 def svg_wrap(mat: np.ndarray, s: float, unit: float) -> str:
