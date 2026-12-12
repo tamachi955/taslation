@@ -1,11 +1,12 @@
 """The subject a Japanese line leaves out, chosen by the reader in the region editor (`taslation.subjects`): I, we,
-you, he, she or they, kept as a fixed key with the region's other facts (the book's notes, its export, Ctrl+Z, a
-formatting pasted across the book), shown in the window's language. The translators get the line with the subject's
-Japanese written before it - PLaMo in its prompt, the chat translator in the bubble's "ja" - and nowhere else: the
-earlier pairs, the glossary and the Japanese around it are the lines as read, and a line without one goes byte for
-byte as before. The line memo keys it, the lines sent as read compare it, a joined run is parted by a later member's.
-The editor's Ask again asks with the subject it shows; Save stores it. Headless: no server, no model; the lines are
-invented."""
+you (familiar or polite), he, she or they, kept as a fixed key with the region's other facts (the book's notes, its
+export, Ctrl+Z, a formatting pasted across the book), shown in the window's language. The translators get the line
+with the subject's Japanese written before it - PLaMo in its prompt, the chat translator in the bubble's "ja" - and
+nowhere else: the earlier pairs, the glossary and the Japanese around it are the lines as read, and a line without
+one goes byte for byte as before. The line memo keys it, the lines sent as read compare it, a joined run is parted
+by a later member's. The editor's Ask again asks with the subject it shows; Save stores it. "you", the one "you"
+before the two forms, is the polite one: kept before, it is asked exactly as then. Headless: no server, no model; the
+lines are invented."""
 
 from __future__ import annotations
 
@@ -39,27 +40,32 @@ LINE = "ミレアといったか"  # (invented) said to Mirea; translated as one
 
 # ------------------------------------------------------------------ the keys, their words and what is written
 def test_the_keys_are_fixed_and_what_each_writes_before_the_line():
-    assert KEYS == ("i", "we", "you", "he", "she", "they") and set(JAPANESE) == set(KEYS)
+    assert KEYS == ("i", "we", "you-familiar", "you", "he", "she", "they") and set(JAPANESE) == set(KEYS)
     assert [written(LINE, k) for k in KEYS] == [
-        "私は" + LINE, "私たちは" + LINE, "あなたは" + LINE, "彼は" + LINE, "彼女は" + LINE, "彼らは" + LINE]
+        "私は" + LINE, "私たちは" + LINE, "君は" + LINE, "あなたは" + LINE, "彼は" + LINE, "彼女は" + LINE,
+        "彼らは" + LINE]
+    assert written("君は" + LINE, "you-familiar") == "君は" + LINE
+    assert written("君は" + LINE, "you") == "あなたは君は" + LINE  # (only exactly that word counts)
     assert written(LINE, "") == LINE and written(LINE, None) == LINE and written(LINE, "it") == LINE  # (no key)
     assert written("あなたは" + LINE, "you") == "あなたは" + LINE  # never written twice
     assert written("  " + LINE, "you") == "あなたは" + LINE  # (the spaces before the line left out)
     assert written("私は待って\nいたんだ", "we") == "私たちは私は待って\nいたんだ"  # (only exactly that word counts)
     assert written("ずっと待って\nいたんだ", "i") == "私はずっと待って\nいたんだ"  # (a joined run: before its first line)
     assert known(" you ") == "you" and known("You") == "" and known("thou") == "" and known(None) == ""
+    assert known("you-familiar") == "you-familiar" and known("you-polite") == "" and known("you familiar") == ""
     assert of({"subject": "he"}) == "he" and of({}) == "" and of(None) == "" and of({"subject": "x"}) == ""
 
 
 def test_the_list_and_its_words_in_the_windows_language():
-    assert choices() == ["(not set)", "I", "We", "You", "He", "She", "They"]
+    assert choices() == ["(not set)", "I", "We", "You (familiar)", "You (polite)", "He", "She", "They"]
     assert [stored(w) for w in choices()] == ["", *KEYS] and stored("typed") == "" and stored("she") == "she"
     set_language("ja")
     try:
-        assert choices() == ["（指定なし）", "私", "私たち", "あなた", "彼", "彼女", "彼ら"]
-        assert stored("あなた") == "you" and stored("You") == "" and shown("they") == "彼ら"
+        assert choices() == ["（指定なし）", "私", "私たち", "あなた（親しい）", "あなた（丁寧）", "彼", "彼女", "彼ら"]
+        assert stored("あなた（丁寧）") == "you" and stored("あなた（親しい）") == "you-familiar"
+        assert stored("あなた") == "" and stored("You (polite)") == "" and shown("they") == "彼ら"
         set_language("de")
-        assert shown("she") != shown("they") != shown("you")  # (sie, sie and Sie told apart)
+        assert len({shown("she"), shown("they"), shown("you")}) == 3  # (sie, sie and Sie told apart)
     finally:
         set_language("en")
 
@@ -71,9 +77,10 @@ def test_every_word_is_in_every_language():
         for code in languages:
             assert TEXTS[english].get(code, "").strip(), (english, code)
             assert CATALOGS[code][english] == TEXTS[english][code]
-    for code in languages:  # each language tells the seven entries of the list apart
+    for code in languages:  # each language tells the eight entries of the list apart
         words = [CATALOGS[code].get(WORDS[k], WORDS[k]) for k in ("", *KEYS)]
-        assert len(set(words)) == 7, (code, words)
+        assert len(set(words)) == len(KEYS) + 1 == 8, (code, words)
+        assert all(len(w) <= 24 for w in words), (code, words)  # (no wider than the Speaker field above it)
     assert WORDS[""] == review.REGION_KIND_WORDS[""]  # (none: the Kind list's word, no new one)
 
 
@@ -86,6 +93,8 @@ def test_a_note_keeps_the_subject_and_a_note_of_before_loads_as_it_did():
     with_it = RegionNote.from_json({**old, "subject": "you"})
     assert with_it.subject == "you" and with_it.to_json() == {**old, "subject": "you"}
     assert RegionNote.from_json({"box": box, "subject": "thou"}).subject == ""  # a key this version does not know
+    familiar = RegionNote.from_json({**old, "subject": "you-familiar"})
+    assert familiar.subject == "you-familiar" and familiar.to_json() == {**old, "subject": "you-familiar"}
     assert not RegionNote(tuple(box), subject="he").is_empty and RegionNote(tuple(box)).is_empty
     page = {"fp": "0" * FINGERPRINT_HEX_LEN, "aspect": 0.7, "add": [], "ignore": [],
             "notes": [old, {"box": [0.5, 0.5, 0.8, 0.7], "subject": "she"}]}
@@ -257,6 +266,25 @@ def test_plamo_writes_the_subject_into_the_line_and_the_history_keeps_it_as_read
     assert plain == empty and plain[1] == caught[1]  # without one: byte for byte as before
 
 
+# the request for LINE after one earlier pair, without a subject, as it was made before "you" had two forms (7d849b92)
+BEFORE = ("<|plamo:bos|><|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>context<|plamo:msg|>Premises."
+          "<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>前<|plamo:tag|>output<|plamo:key|>lang"
+          "<|plamo:val|>en<|plamo:msg|>Before<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>"
+          f"{LINE}<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>en<|plamo:msg|>")
+
+
+def test_plamo_asks_a_line_without_a_subject_and_with_the_polite_you_as_before_and_the_familiar_with_kimi():
+    asked = {}
+    for subject in (None, "", "you", "you-familiar"):
+        tr, caught = _plamo()
+        meta = None if subject is None else [{"subject": subject}]
+        tr.translate_page([LINE], [("前", "Before")], "Premises.", meta=meta)
+        asked[subject] = caught
+    assert asked[None] == asked[""] == [BEFORE]  # byte for byte as before
+    assert asked["you"] == [BEFORE.replace(f">{LINE}<", f">あなたは{LINE}<")]  # (the one "you" of before)
+    assert asked["you-familiar"] == [BEFORE.replace(f">{LINE}<", f">君は{LINE}<")]  # (and no mark of sex)
+
+
 def test_a_joined_run_takes_its_first_lines_subject_and_a_later_ones_parts_it():
     run = ["ずっと待って", "いたんだ"]
     tr, caught = _plamo()
@@ -281,6 +309,9 @@ def test_the_chat_translator_writes_it_into_the_bubbles_japanese_alone():
     assert items == [{"id": 1, "ja": "あなたは" + LINE, "speaker": "Gard"}, {"id": 2, "ja": "次だ"}]
     assert "- 前 => Before" in sent and "- 後だ" in sent  # the bubbles around it as read
     assert content(None) == content([{}, {}]) == content([{"subject": ""}, {}])  # without one: as before
+    familiar = json.loads(next(t for t in content([{"subject": "you-familiar"}, {}]).splitlines()
+                               if t.startswith("[{")))
+    assert familiar == [{"id": 1, "ja": "君は" + LINE}, {"id": 2, "ja": "次だ"}]
 
 
 # ------------------------------------------------------------------ reuse, and the lines sent as read
@@ -288,7 +319,8 @@ def test_the_line_memo_keys_the_subject_only_where_there_is_one():
     assert material("待って！") == "1\x1f待って!\x1f\x1f"  # (the key of before, byte for byte)
     assert material("待って！", {"subject": ""}) == material("待って！")
     keys = {material("待って！", {"subject": k}) for k in KEYS}
-    assert len(keys) == 6 and material("待って！") not in keys
+    assert len(keys) == 7 and material("待って！") not in keys
+    assert material("待って！", {"subject": "you"}) == "1\x1f待って!\x1f\x1f\x1fyou"  # (the polite form keys as "you" did)
     assert material("待って！", {"subject": "you", "speaker": "Rio"}) != material("待って！", {"subject": "you"})
 
 
@@ -331,22 +363,29 @@ def test_the_editors_list_the_key_it_keeps_and_ask_again(hidden_root):
     asked = []
     d = review.EditBubbleDialog(hidden_root, _region(), [], on_save=lambda data: None, on_drop=lambda: None,
                                 on_ask=lambda mode, answer: (asked.append(dict(answer)), True)[1])
-    assert _values(d.subject_box) == ["(not set)", "I", "We", "You", "He", "She", "They"]
+    assert _values(d.subject_box) == ["(not set)", "I", "We", "You (familiar)", "You (polite)", "He", "She", "They"]
     assert str(d.subject_box.cget("state")) == "readonly"
     assert d.subject_var.get() == "(not set)" and d._data()["subject"] == "" and not d.changed()
-    for word, key in zip(("I", "We", "You", "He", "She", "They"), KEYS):
+    for word, key in zip(("I", "We", "You (familiar)", "You (polite)", "He", "She", "They"), KEYS):
         d.subject_var.set(word)
         assert d._data()["subject"] == key and d.changed()
-    d.subject_var.set("You")
+    d.subject_var.set("You (polite)")
     d.ask_btns[0].invoke()  # Ask again: with the subject the list shows, before Save stores it
     assert asked == [{"source": "いい天気", "subject": "you"}]
     d.destroy()
     set_language("ja")
     d = review.EditBubbleDialog(hidden_root, _region("he"), [], on_save=lambda data: None, on_drop=lambda: None)
     assert d.subject_var.get() == "彼" and d._data()["subject"] == "he" and not d.changed()
-    assert _values(d.subject_box) == ["（指定なし）", "私", "私たち", "あなた", "彼", "彼女", "彼ら"]
+    assert _values(d.subject_box) == ["（指定なし）", "私", "私たち", "あなた（親しい）", "あなた（丁寧）", "彼", "彼女",
+                                      "彼ら"]
     d.subject_var.set("（指定なし）")
     assert d._data()["subject"] == "" and d.changed()
+    d.destroy()
+    d = review.EditBubbleDialog(hidden_root, _region("you"), [], on_save=lambda data: None, on_drop=lambda: None)
+    assert d.subject_var.get() == "あなた（丁寧）" and d._data()["subject"] == "you"  # (a "you" kept before)
+    assert not d.changed()
+    d.subject_var.set("あなた（親しい）")
+    assert d._data()["subject"] == "you-familiar" and d.changed()
     d.destroy()
 
 
@@ -401,6 +440,6 @@ def test_the_boxs_label_in_translator_mode_shows_it(hidden_root):
                               _noted_regions=lambda: [], _page_regions=lambda: regions, _ordering=None)
         return [label for _box, _colour, label in LiveViewMixin._overlay_items(app)]
 
-    assert labels() == ["Gard [You]", "[I]", ""]
+    assert labels() == ["Gard [You (polite)]", "[I]", ""]
     set_language("ja")
-    assert labels() == ["Gard [あなた]", "[私]", ""]
+    assert labels() == ["Gard [あなた（丁寧）]", "[私]", ""]

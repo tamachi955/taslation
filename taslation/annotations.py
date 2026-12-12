@@ -7,8 +7,9 @@ the model, which still produces every translation on the reader's machine:
 * **Annotations** per book (``~/.taslation/annotations/<book>.json``). Per page
   (identified by its fingerprint): rectangles marked as text the detector
   misses ("add") or as places where it is wrong ("ignore"); per region a
-  speaker, the subject its line leaves out (`subjects.KEYS`: I, we, you, he,
-  she, they), a kind (speech, thought, shout, narration, sfx, handwritten),
+  speaker, the subject its line leaves out (`subjects.KEYS`: I, we, you
+  familiar or polite, he, she, they), a kind (speech, thought, shout,
+  narration, sfx, handwritten),
   whether its sentence continues in the next bubble, a short remark (a pun,
   who is addressed), and how the reader formatted its lettering in the region
   editor (`RegionStyle`: alignment, font family, size, bold, italic, line and

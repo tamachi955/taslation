@@ -5567,3 +5567,40 @@ lines as read. The chat translator was not asked with a real model; its request 
 **Not shown here.** Lines of real books; target languages other than English; whether a reader finds the lines worth
 a choice; a subject the line has already in another form (僕は, お前は, a name): the reader chose it, so it is written,
 and only exactly the same word is never written twice.
+
+## You, familiar or polite (2026-12-12)
+
+Measured at development time on the sample set, as the section above; the lines labelled by hand, the prompts and the
+answers were scratch files and are not in the repository (the sample set's licence). 174 lines labelled by hand with
+who says them to whom and how the two stand to each other, translated into French, Spanish, Russian and German by
+PLaMo 3 Translate 2B with the app's prompt: 692 requests, judged by one judge who is not a native speaker of these
+languages.
+
+* **Who speaks to whom, told to the model, still changes nothing.** Answers with a wrong meaning, of 692:
+
+  | Told to the model | Wrong meaning |
+  |---|---|
+  | nothing | 131 |
+  | the speaker | 131 |
+  | the speaker and the person spoken to | 132 |
+  | the speaker, the person spoken to and how they stand to each other | 129 |
+  | nothing, asked again with another seed | 136 |
+
+* **The subject written into the line does.** Of the 296 requests whose subject is the person spoken to, 61 had a
+  wrong meaning without a subject written, 45 with あなたは written before the line, and 41 with 君は for a speaker
+  close to the person spoken to and あなたは otherwise.
+* **The familiar or polite "you".** In French and Russian the answer took the wrong one (tu or vous, ты or вы) in 22
+  of 254 with あなたは written, and in 15 of 254 with 君は or あなたは chosen by the relation.
+* **A mark of sex is copied.** Written with the subject, a mark of the person's sex came back in the answer in 278 of
+  the 296.
+
+**Decision: "you" in two forms** (`taslation/subjects.py`). The region editor's Subject list has "You (familiar)",
+written before the line as 君は, and "You (polite)", written as あなたは, as "You" was; the key a region kept for
+"You" before (`you`) is the polite form, so a region, a line memo entry, a backup or a file made before is asked as
+before, and a line without a subject goes byte for byte as before (`tests/test_subjects.py` holds the PLaMo request
+of both to the one made before the change). Neither form carries a mark of sex. The person spoken to and the
+relation are not told to the model and not asked for: only the form chosen is written, and nothing is chosen
+automatically.
+
+**Not shown here.** Lines of real books; Portuguese (Brazil), which goes through the chat translator; a judge who is a
+native speaker.

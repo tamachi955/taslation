@@ -114,6 +114,25 @@ def test_the_format_fields_say_what_they_can_without_x():
     assert plain.note.style.font == "Comic Neue" and plain.note.style.bold and plain.note.style.direction == "stacked"
 
 
+def test_the_familiar_you_travels_as_its_value_and_a_subject_not_known_is_left_out():
+    region = mm.Region(box=(0.1, 0.1, 0.3, 0.2), bubble=CachedBubble(box=(0.1, 0.1, 0.3, 0.2), text="Come here."),
+                       note=RegionNote(box=(0.1, 0.1, 0.3, 0.2), subject="you-familiar"))
+    fonts = mm.Fonts(growing=True)
+    content, x = mm.region_out(region, fonts)
+    assert content["subject"] == "you-familiar" and "subject" not in x.get("note", {})  # (the format's own field)
+    assert mm.region_in(content, {}, mm.Fonts(fonts.roles), [0]).note.subject == "you-familiar"
+    subjects = {}
+    for value in ("you-familiar", "you", "she", "you-plural", "thou", "You"):  # (a file another program wrote)
+        page = mm.read_bytes(_file(_page(_region(subject=value, speaker="Hanako")))).pages[0]
+        note = page.regions[0].note
+        subjects[value] = (note.subject, note.speaker)
+    assert subjects == {"you-familiar": ("you-familiar", "Hanako"), "you": ("you", "Hanako"), "she": ("she", "Hanako"),
+                        "you-plural": ("", "Hanako"), "thou": ("", "Hanako"), "You": ("", "Hanako")}
+    # a file TASlation wrote whose subject was changed by hand to a value not known: the fields alone, no subject
+    content["subject"] = "you-plural"
+    assert mm.region_in(content, x, mm.Fonts(fonts.roles), [0]).note is None
+
+
 def test_the_erase_sizes_and_effects_travel_in_the_format_s_own_fields():
     fonts = mm.Fonts(growing=True)
     content, x = mm.region_out(REGIONS[7], fonts)

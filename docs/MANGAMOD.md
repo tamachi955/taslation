@@ -123,7 +123,7 @@ to 20000. TASlation keeps its own positions as fractions of the same box with fo
 | `kind` | `speech`, `thought`, `shout`, `whisper`, `narration`, `caption`, `sfx`, `sign`, `handwriting`, `title`, `credit`, `note`; another value reads as `speech` |
 | `by` | who wrote the text: `person`, `machine`, `machine-edited` |
 | `text` | runs: `t` (the text), `em` or `strong` (stressed), `scale` (a size as a multiple of the region's, 0.5-3.0), `break: "hard"` (a line break after it); no `text` means a region with nothing written yet, `[]` a region only to be erased |
-| `speaker`, `subject`, `context` | who speaks; the subject a line leaves out (`i`, `we`, `you`, `he`, `she`, `they`); a remark on the region |
+| `speaker`, `subject`, `context` | who speaks; the subject a line leaves out (`i`, `we`, `you-familiar`, `you`, `he`, `she`, `they`: `you-familiar` is the person spoken to by someone close to them, `you` the person spoken to politely, or with no more said; a value a reader does not know leaves the subject out); a remark on the region |
 | `placed` | true: a region a person drew by hand |
 | `container.shape` | the outline of the space the text goes in, a list of points |
 | `erase` | `method` (`fill`, `inpaint`, `none`, ...), `color` (`fill`'s colour; none: the colour right round the lettering), `grow` (a length: the hole taken this much wider every way, below 0 narrower; `fill` and `inpaint`), `mask.shapes`, `mask.lock` and `hole.shapes` (below); `none`: the original lettering stays as drawn; no `method`: the reading program erases as it judges |
@@ -132,10 +132,12 @@ to 20000. TASlation keeps its own positions as fractions of the same box with fo
 | `placement` | `box` (where the text goes: required, else the bounds of the outline or of the mask), `writing_mode` (`horizontal-tb`, `vertical-rl`, `vertical-lr`, `sideways-rl`, `sideways-lr`), `orientation` (`upright`, `sideways`), `align` and `valign` (`start`, `center`, `end`, `justify`), `rotate` (degrees clockwise) |
 
 Fields this version does not know are ignored, wherever they are (a stroke's `width`, `placement.fit`, `ruby`,
-...). TASlation writes `style.size` and `style.tracking` where it knows the height of the page they were set on,
-and reads them as the size on the page they go on, whatever its height; a stroke's `width` it neither writes nor
-reads (its outline's width follows the size, and an effects rim's is in `style.effects`). It writes an `erase` with a
-`method` only where the person chose how a region is erased, or where the lettering stays as drawn.
+...). Later versions may add facts of the scene - who a line is said to, how the people stand to one another, what
+a word the line leaves out refers to - as new optional keys; a reader of 1.0 ignores them. TASlation writes
+`style.size` and `style.tracking` where it knows the height of the page they were set on, and reads them as the size
+on the page they go on, whatever its height; a stroke's `width` it neither writes nor reads (its outline's width
+follows the size, and an effects rim's is in `style.effects`). It writes an `erase` with a `method` only where the
+person chose how a region is erased, or where the lettering stays as drawn.
 
 #### Lettering effects (`style.effects`)
 

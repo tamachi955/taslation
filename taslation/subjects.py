@@ -1,5 +1,5 @@
-"""The subject a Japanese line leaves out, as the reader gives it in the region editor: I, we, you, he, she or they
-(the owner's decision of 2026-12-07).
+"""The subject a Japanese line leaves out, as the reader gives it in the region editor: I, we, you (familiar), you
+(polite), he, she or they (the owner's decisions of 2026-12-07 and 2026-12-12).
 
 Japanese leaves the subject of a line out where the scene tells it, and the translator (PLaMo 3 Translate above all)
 then guesses the person, wrong on about 8 % of such lines of the sample set (a question put to someone translated as
@@ -8,20 +8,28 @@ English or in Japanese), and no judge found the lines (docs/OFFLINE_VERIFICATION
 what mends them is the subject written in the Japanese the model is sent. So the reader, who sees the scene, chooses
 it, and nothing here is automatic.
 
+"You" comes in two forms, for the person addressed: familiar (君は: a friend, a child, someone close) and
+polite (あなたは). Into French and Russian the familiar or polite "you" of the answer (tu or vous, ты or вы) was the
+wrong one in 22 of 254 answers with あなたは written and in 15 of 254 with the form chosen by the relation, the
+meaning no worse (docs/OFFLINE_VERIFICATION.md, "You, familiar or polite"). Neither form says the person's sex: a
+mark of it written into the line came back in nearly every answer.
+
 A region keeps one of `KEYS` as its ``subject`` (`regions.TextRegion.subject`, `annotations.RegionNote.subject`, its
 facts' ``subject``: `regions.region_meta`), the same whatever the window's language, so that a book's notes, its line
 memo and a backup mean the same in every language; "" for none, which every region saved before has. A key this
-version does not know counts as none.
+version does not know counts as none. "you", the one "you" before the two forms, is the polite form: a region, a
+line memo entry, a backup or a file that has it reads and is asked as before (あなたは), and "you-familiar" is the
+familiar one (a version before it reads it as none).
 
 * `shown`: the window's word for a key ("I", "We", ..., and "(not set)" for none, the Kind list's word; through
   `i18n`): the region editor's list (`choices`) and the box's label in translator mode.
 * `stored`: the key of a word of the editor's list ("" for any other text).
 * `written`: the line as a translator is sent it (`plamo.PlamoTranslator._line`, `chat.ChatTranslator.build_messages`):
-  the subject's Japanese (`JAPANESE`: 私は, 私たちは, あなたは, 彼は, 彼女は, 彼らは) put before the line, unless the line
-  already begins with exactly that word. Only the request is written so: the region's reading, the "Read as:" field,
-  the earlier (Japanese, translation) pairs the lines after it get, the glossary looked up, the names learnt and the
-  line memo's key keep the line as read (rewritten lines in the history changed the wording of other lines in the
-  measurement).
+  the subject's Japanese (`JAPANESE`: 私は, 私たちは, 君は, あなたは, 彼は, 彼女は, 彼らは) put before the line,
+  unless the line already begins with exactly that word. Only the request is written so: the region's reading, the
+  "Read as:" field, the earlier (Japanese, translation) pairs the lines after it get, the glossary looked up, the
+  names learnt and the line memo's key keep the line as read (rewritten lines in the history changed the wording of
+  other lines in the measurement).
 
 Nothing here reads the book."""
 
@@ -29,13 +37,15 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
-KEYS = ("i", "we", "you", "he", "she", "they")  # in the order the editor's list has them, after none
-# the window's words (`shown`): none as the Kind list says it, the persons as a pronoun each
-WORDS = {"": "(not set)", "i": "I", "we": "We", "you": "You", "he": "He", "she": "She", "they": "They"}
+KEYS = ("i", "we", "you-familiar", "you", "he", "she", "they")  # in the order the editor's list has them, after none
+# the window's words (`shown`): none as the Kind list says it, the persons as a pronoun each ("you" as its two forms)
+WORDS = {"": "(not set)", "i": "I", "we": "We", "you-familiar": "You (familiar)", "you": "You (polite)", "he": "He",
+         "she": "She", "they": "They"}
 # what is written before the line for the model (`written`): the pronoun and the topic particle, plain and polite
-# enough for any speaker; the measurement put お前は, あなたたちは, 彼は and 僕は before the lines by hand, and each answer
-# took the person written
-JAPANESE = {"i": "私は", "we": "私たちは", "you": "あなたは", "he": "彼は", "she": "彼女は", "they": "彼らは"}
+# enough for any speaker, "you" familiar or polite; the measurement put お前は, あなたたちは, 彼は and 僕は before the
+# lines by hand, and each answer took the person written
+JAPANESE = {"i": "私は", "we": "私たちは", "you-familiar": "君は", "you": "あなたは", "he": "彼は", "she": "彼女は",
+            "they": "彼らは"}
 
 
 def known(subject: Any) -> str:

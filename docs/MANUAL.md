@@ -403,11 +403,14 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
   Thought, Shout, Narration, Sound effect, Handwritten, Erase only), whether the **sentence continues in the next bubble**, the **hint for the model** (a pun, who is addressed),
   and the translation. Enter starts a new line (the lettering keeps that line break too), and Ctrl+Enter saves.
   A line that came from an imported file says so under the header: the translators the file names and the date it was imported, or "From an imported file, changed here" once you have changed it.
-  The **subject** (I, We, You, He, She or They; "(not set)" by default) is for a line whose Japanese leaves out who does what it says and whose translation got the person wrong
+  The **subject** (I, We, You (familiar), You (polite), He, She or They; "(not set)" by default) is for a line whose Japanese leaves out who does what it says and whose translation got the person wrong
   (a question put to someone translated as one about "she"): choose it and press "Ask again", and the model is asked for the line with that subject written before it in Japanese
-  (私は, 私たちは, あなたは, 彼は, 彼女は or 彼らは). On the sample pages this put right each such line tried, where telling the model who speaks to whom changed nothing
+  (私は, 私たちは, 君は, あなたは, 彼は, 彼女は or 彼らは). On the sample pages this put right each such line tried, where telling the model who speaks to whom changed nothing
   (docs/OFFLINE_VERIFICATION.md). "Save" keeps it with the region, and the line is asked with it whenever it is translated again; the Japanese shown, the earlier lines
   the model is given and the other lines stay as read. Nothing is chosen for you, the page does not show it, and "Undo" takes it back.
+  For a line said to the person spoken to, choose "You (familiar)" when the speaker is close to them (a friend, family, a child) and "You (polite)" otherwise:
+  into a language with a familiar and a polite "you" (French tu and vous, Russian ты and вы), the translation then takes that one more often (docs/OFFLINE_VERIFICATION.md).
+  A region given "You" before this version keeps it as "You (polite)", asked as before.
   A **sound effect** is lettered at the slant the drawing gives it, as large as it fits, in the series sheet's lettering for sound effects.
   Where its erase left most of its strokes, and on a page in colour wherever it is drawn on the picture, the original is kept and the translation goes on a backing beside it ("Regions" above).
   TASlation finds the sound words lettered on the drawing itself (from its own list of Japanese sound words): "(not set)" keeps what it found, and another kind turns it off.

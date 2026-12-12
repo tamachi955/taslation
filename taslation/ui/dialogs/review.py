@@ -504,11 +504,11 @@ class EditBubbleDialog(tk.Toplevel):
     typed, or picked from the series sheet's names (*speakers*) and then a woman, a man, a genderless being - someone the
     line does not name -, which the region keeps as fixed keys and the field shows in the window's language
     (`taslation.speakers`: `choices`, `shown`, `stored`). The subject the line leaves out is picked from a list
-    ((not set), I, we, you, he, she, they: `taslation.subjects`), kept as a fixed key too; Ask again asks with the one
-    the list shows (in *on_ask*'s answer as "subject"), and the translator writes it into the line it is sent. The
-    header names the bubble by its place on the page (*place*: its number and how many there are) and its state.
-    While the model is asked, a line says so and the buttons wait (Cancel closes all the same); the line says when
-    the answer came.
+    ((not set), I, we, you familiar or polite, he, she, they: `taslation.subjects`), kept as a fixed key too; Ask again
+    asks with the one the list shows (in *on_ask*'s answer as "subject"), and the translator writes it into the line
+    it is sent. The header names the bubble by its place on the page (*place*: its number and how many there are)
+    and its state. While the model is asked, a line says so and the buttons wait (Cancel closes all the same); the
+    line says when the answer came.
 
     On the screen it stays whole: the header's lines and the buttons under the middle part (`foot`: the line of the
     model, Drop, Ask again, Save, Cancel, Previous and Next, the report) always show, and the middle part (`body`: the
@@ -669,8 +669,9 @@ class EditBubbleDialog(tk.Toplevel):
         tip(_("What sort of text this is; the lettering follows it.") + " " + _(SFX_TIP) + " " + _(ERASE_ONLY_TIP),
             label, self.kind_box)
         self.kind_box.bind("<<ComboboxSelected>>", lambda _e: self._changed())  # (erase only: the page shows it)
-        # the subject the line leaves out (`taslation.subjects`): none, I, we, you, he, she, they in the window's words,
-        # the region keeping a fixed key (`_data`); Ask again asks with the one it shows, Save stores it
+        # the subject the line leaves out (`taslation.subjects`): none, I, we, you (familiar), you (polite), he, she,
+        # they in the window's words, the region keeping a fixed key (`_data`); Ask again asks with the one it shows,
+        # Save stores it
         label = ttk.Label(grid, text=_(SUBJECT_LABEL))
         label.grid(row=1, column=0, sticky="w", pady=(6, 0))
         words = subject_choices()

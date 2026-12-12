@@ -43,6 +43,11 @@ What changed for someone who uses TASlation, newest first. The version is under 
   and the date of the import, or that it was changed here since.
 - At the top of the region editor, the region as TASlation draws it, erased and lettered, is shown to the left of the
   region as the page has it (above it for a wide region), and follows each change a moment later.
+- The region editor's **Subject** has "you" in two forms: "You (familiar)", for a line said to someone the speaker is
+  close to, and "You (polite)". Into a language with a familiar and a polite "you" (French tu and vous, Russian ты
+  and вы) the translation then takes the one the scene wants more often. A region given "You" before keeps it as
+  "You (polite)" and is translated as before; a `.mangamod` file holds the familiar form as the subject
+  `you-familiar`.
 - A fixed text size and letter spacing follow the page's size: when the viewer shows the page larger or smaller, the
   lettering is larger or smaller with it. Before, it kept its size in pixels and came out smaller against a page
   shown larger. A size set before this version is taken as set at the page's height when the region's formatting is

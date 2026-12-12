@@ -58,9 +58,9 @@ What the pipeline hands a translator maps to it like this:
   should change nothing changed the words of 5 of 30 answers (a synonym, a full stop added): a hint can change the
   wording of its own line where it need not;
 * the subject the reader chose for a line Japanese leaves it out of (the facts' ``subject``, `taslation.subjects`)
-  -> its Japanese (私は, 私たちは, あなたは, 彼は, 彼女は, 彼らは) written before the line in that line's request alone
-  (`subjects.written`, `_line`): before a joined run's first line, and a run whose later line has one is asked line
-  by line, as a run whose speakers differ. The pair it leaves for the lines after it holds the line as read, and so
+  -> its Japanese (私は, 私たちは, 君は, あなたは, 彼は, 彼女は, 彼らは) written before the line in that line's request
+  alone (`subjects.written`, `_line`): before a joined run's first line, and a run whose later line has one is asked
+  line by line, as a run whose speakers differ. The pair it leaves for the lines after it holds the line as read, and so
   do its glossary and the names learnt from it: in the measurement, the rewritten lines among the earlier pairs changed
   the wording of 71 other lines of 1,586. Measured on 2026-12-07 on the sample set (docs/OFFLINE_VERIFICATION.md, "The
   subject a line leaves out"): who speaks to whom in ``context``, in English or in Japanese, changed none of the lines
