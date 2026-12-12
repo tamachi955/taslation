@@ -4,6 +4,7 @@
 # It runs for every push to a branch named ci/... and when started by hand. A ci/ branch holds work that is not
 # released yet; it is public like everything here, and is deleted once its run was read. The same push starts
 # gpu-checks.yml, the GPU computer's two checks on these runners, with its own jobs (at most 9 at a time beside these 8).
+# A branch named ci/promo-... is the one exception: it only records the promotional video (promo-record.yml).
 #
 # It keeps nothing between runs: the models and pip's downloads come from the caches a run of gpu-checks.yml on main
 # makes (a branch may read the default branch's caches), and are downloaded here where main has none.
@@ -14,7 +15,7 @@ name: Tests
 
 on:
   push:
-    branches: ['ci/**']
+    branches: ['ci/**', '!ci/promo-**']
   workflow_dispatch:
 
 permissions:

@@ -2023,7 +2023,8 @@ the program folder (as the Intel runtime does). Measure before any figure is wri
 (`windows-2025`: 4 processors, 16 GB, no GPU, so the OCR, the layout model and PLaMo run on the CPU). The GPU computer
 keeps only the timing figures (the stand-in's times from the sharp frame to the finished page, the benchmark's seconds
 per stage and tokens a second); what must hold on any computer is judged on the runners. It runs for every push to a
-branch named `ci/...` (one push starts it and `tests.yml`), for a push to `main` (the caches alone, see below), and
+branch named `ci/...` (one push starts it and `tests.yml`) but `ci/promo-...` (below), for a push to `main` (the
+caches alone, see below), and
 when started by hand (Actions > GPU checks on runners > Run workflow), with inputs: which checks (both, stand-in,
 benchmark or none), the stand-in's groups and the benchmark's titles, the benchmark's `detect_model`
 (`on`, the layout model, as a GPU computer's default has it) and pages, the stand-in's `--wait-done` cap (90 s; 0
@@ -2153,6 +2154,25 @@ is none), as TASlation gives the viewer the foreground, and records to which. On
 still minimised is "tidied" to the keys' look (listed with its moment, not a fault, no evidence taken); any other
 process's window, one of those shown again included, is "other" as before.
 `tests/test_gpu_checks_workflow.py` checks the workflow without running it.
+
+The promotional video's drawn beat can be recorded on a runner when the developer's computer cannot give a recording
+its screen: a push to a branch named `ci/promo-...` starts `.github/workflows/promo-record.yml` alone (`tests.yml`
+and `gpu-checks.yml` leave those branches out; a workflow not on `main` cannot be started by hand). Its one job
+prepares as the stand-in jobs do (main's caches read, nothing saved; the sample pages from their publisher; the
+screen at 1920x1080), prints `--dry`'s plan and runs `promo_video.py features-record --beat drawn` with
+`--standin-monitor 1` (the runner's one monitor; the tool's default stays 2), `--timeout 600` for the window's first
+rest, `--tidy-runner-desktop` (the image's terminal, console and dialog do not count against the stand-in's clean
+1500x900 place, as the run minimises them before its checks begin; any other window there still refuses it) and
+`--evidence-dir` (a picture of the desktop when the place is not clean); then `features --only --with drawn=...
+--stills ... --stills-only` and the MP4. Every wait of the take ends on its state, at the most a slow computer's
+(`DRAWN_WORK_S`, `DRAWN_FOLLOW_S`: the page waited for until it shows the editor's newest change), and the beat shows
+each moment from just before it, so the waits are never on the screen. The MP4 is Media Foundation's, which a
+Windows Server may lack: that step may fail without failing the job, and the MP4 is then made from the recording on
+a developer's computer (the render opens no window). The artifact `promo-drawn` (DRAWN.zip, the stills, the MP4:
+pictures of the public sample pages) is kept for one day: `gh run list --branch ci/promo-1` for the run's id, then
+`gh run download RUN-ID -n promo-drawn -D FOLDER` (a scratch folder); a failed run keeps `promo-drawn-failed` (the
+console output and the evidence), one day too. `tests/test_promo_record_workflow.py` checks the workflow and the
+branches each workflow runs for.
 
 ## Releases
 

@@ -515,6 +515,51 @@ def test_record_refuses_where_another_programs_window_lies_on_the_stand_ins_plac
     assert iv.clean_place(iv.parse(record_args(tmp_path))) == (1920, 0, 3420, 900)
 
 
+def test_on_a_runner_the_windows_its_image_leaves_do_not_count_against_the_place(tmp_path, monkeypatch, capsys):
+    """(.github/workflows/promo-record.yml: one monitor; the terminal, console and dialog the runner image leaves are
+    minimised by the stand-in run's tidy before its checks begin - on GitHub's runners with --tidy-runner-desktop
+    alone: on any other computer every window counts, and none is even looked at for its kind)"""
+    import runner_desktop
+    import runner_evidence
+
+    monkeypatch.setattr(iv, "monitor_areas", lambda: [((0, 0, 1920, 1040), True)])
+    shown = [iv.Shown(11, 5000, (0, 0, 1100, 600)), iv.Shown(12, 5001, (200, 200, 700, 500)),
+             iv.Shown(13, 5002, (1600, 0, 1920, 300))]  # (a terminal and a dialog on the place; one beside it)
+    monkeypatch.setattr(iv, "windows_now", lambda: list(shown))
+    looked: list = []
+    kinds = [{"hwnd": 11, "pid": 5000, "class": "CASCADIA_HOSTING_WINDOW_CLASS", "image": "WindowsTerminal.exe"},
+             {"hwnd": 12, "pid": 5001, "class": "#32770", "image": "SystemPropertiesPerformance.exe"},
+             {"hwnd": 14, "pid": 5003, "class": "Chrome_WidgetWin_1", "image": "chrome.exe"}]
+    monkeypatch.setattr(runner_desktop, "windows_now", lambda table=None: looked.append(1) or list(kinds))
+    pictured: list = []
+    monkeypatch.setattr(runner_evidence, "configure",
+                        lambda folder, own_pid, browser=None: pictured.append(("configure", folder))
+                        or runner_evidence.refusal(folder))
+    monkeypatch.setattr(runner_evidence, "note", lambda kind, why, wait=False: pictured.append((kind, wait)) or True)
+    one = ["--standin-monitor", "1"]
+    asked = [*one, "--tidy-runner-desktop", "--evidence-dir", str(tmp_path / "ev")]
+    # a developer's computer: refused as ever, nothing looked at for its kind, nothing pictured
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    for more in (one, asked):
+        with pytest.raises(SystemExit, match="no clean place .* 2 window"):
+            iv.clean_place(iv.parse(record_args(tmp_path, *more)))
+    assert not looked and pictured == [("configure", tmp_path / "ev")]  # (configured, refused: no picture)
+    # a runner without the switch: the same
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    with pytest.raises(SystemExit, match="2 window"):
+        iv.clean_place(iv.parse(record_args(tmp_path, *one)))
+    assert not looked
+    # a runner with it: the place is clean once the image's windows are left out
+    assert iv.clean_place(iv.parse(record_args(tmp_path, *asked))) == (0, 0, 1500, 900)
+    assert looked and "2 window(s) the image left" in capsys.readouterr().out
+    # ... but a window of another kind there still refuses it, and is pictured
+    shown.append(iv.Shown(14, 5003, (300, 300, 900, 800)))
+    pictured.clear()
+    with pytest.raises(SystemExit, match="1 window.*nothing was started"):
+        iv.clean_place(iv.parse(record_args(tmp_path, *asked)))
+    assert pictured == [("configure", tmp_path / "ev"), ("place", True)]
+
+
 def test_the_stand_ins_place_is_the_top_left_of_its_monitors_work_area():
     areas = [((0, 0, 1920, 1040), True), ((1920, 0, 3840, 1040), False)]
     assert iv.planned_place("1500x900", 2, areas) == (1920, 0, 3420, 900)
@@ -566,6 +611,79 @@ def test_the_e2e_run_places_its_stand_in_where_the_tool_looked():
                                                                           Path("work"))
     seeded = e2e.parse(iv.e2e_argv(iv.parse(["record", "--out", "x.zip", "--state-from", "seed"]), Path("work")))
     assert seeded.state_from == "seed"
+
+
+def test_a_runners_timeout_tidy_and_evidence_are_passed_on_to_the_stand_in_run():
+    """(GitHub's runners: the stand-in run's own --timeout, --tidy-runner-desktop and --evidence-dir, as the stand-in
+    jobs of gpu-checks.yml pass them; nothing of them by default)"""
+    import runner_desktop
+    import runner_evidence
+    import standin_e2e as e2e
+
+    plain = iv.parse(["record", "--out", "x.zip"])
+    argv = iv.e2e_argv(plain, Path("work"))
+    assert not {"--timeout", runner_desktop.SWITCH, runner_evidence.SWITCH} & set(argv)
+    parsed = e2e.parse(argv)
+    assert (parsed.timeout, parsed.tidy_runner_desktop, parsed.evidence_dir) == (180.0, False, None)
+    asked = iv.parse(["record", "--out", "x.zip", "--timeout", "600", runner_desktop.SWITCH,
+                      runner_evidence.SWITCH, "ev"])
+    parsed = e2e.parse(iv.e2e_argv(asked, Path("work")))
+    assert (parsed.timeout, parsed.tidy_runner_desktop, parsed.evidence_dir) == (600.0, True, Path("ev"))
+    assert parsed.editing and parsed.chooser and parsed.standin_draws_covered  # (the rest as before)
+
+
+def test_a_take_given_up_for_another_programs_window_is_pictured_where_the_run_keeps_evidence(tmp_path, monkeypatch):
+    """(`runner_evidence.note`: a picture only where the stand-in run configured it, on GitHub's runners with
+    --evidence-dir; never imported, nothing)"""
+    noted: list = []
+    monkeypatch.setitem(sys.modules, "runner_evidence",
+                        SimpleNamespace(note=lambda kind, why, wait=False: noted.append((kind, why)) or True))
+    shown = [iv.Shown(2, 777, STANDIN)]
+    front = [777]
+    screen_of(monkeypatch, shown, front)
+    for kind, why, change in (("take-foreign", iv.FOREIGN, lambda: shown.append(iv.Shown(5, 4242, (0, 0, 200, 200)))),
+                              ("take-front", iv.TAKEN, lambda: front.__setitem__(0, os.getpid()))):
+        run = iv.Run(tmp_path / f"{kind}.zip")
+        try:
+            run.watch, run.browser = SimpleNamespace(hwnd=5), SimpleNamespace(tree=[777])
+            front[0] = 4242
+            noted.clear()
+            assert run.check_screen() is not None and not noted
+            change()
+            assert run.check_screen() is None and run.failed == why and noted == [(kind, why)]
+        finally:
+            run.writer.abandon()
+        del shown[1:]
+    monkeypatch.delitem(sys.modules, "runner_evidence", raising=False)
+    assert iv.runner_note("take-front", iv.TAKEN) is False
+
+
+def test_a_window_the_runners_tidy_minimised_in_front_is_nobodys_for_the_foregrounds_check(tmp_path, monkeypatch):
+    import standin_viewer as sv
+
+    front = [4242]
+    screen_of(monkeypatch, [iv.Shown(2, 777, STANDIN)], front)
+    tidied = [True]
+    monkeypatch.setattr(iv, "tidied_in_front", lambda: tidied[0])
+    run = iv.Run(tmp_path / "r.zip")
+    try:
+        run.watch, run.browser = SimpleNamespace(hwnd=5), SimpleNamespace(tree=[777])
+        assert run.check_screen() is not None and run.front is None  # (the terminal, minimised, still in front)
+        tidied[0] = False
+        front[0] = 777  # (then the stand-in's: given to it by the tidy, or by TASlation)
+        assert run.check_screen() is not None and not run.failed and run.fronts_taken == 0
+    finally:
+        run.writer.abandon()
+    # nothing is tidied on a developer's computer: nothing in front is looked at for it
+    monkeypatch.undo()
+    asked: list = []
+    monkeypatch.setattr(sv, "foreground", lambda: asked.append(1) or (5, 4242))
+    monkeypatch.setitem(sys.modules, "runner_desktop", SimpleNamespace(tidied_windows=lambda: frozenset()))
+    assert iv.tidied_in_front() is False and not asked
+    monkeypatch.setitem(sys.modules, "runner_desktop", SimpleNamespace(tidied_windows=lambda: frozenset({5})))
+    assert iv.tidied_in_front() is True and asked
+    monkeypatch.delitem(sys.modules, "runner_desktop", raising=False)  # (never imported: nothing tidied)
+    assert iv.tidied_in_front() is False
 
 
 def test_the_e2e_runs_state_may_begin_with_a_scratch_folders_files(tmp_path, monkeypatch):

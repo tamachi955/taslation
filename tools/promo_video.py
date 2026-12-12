@@ -74,7 +74,11 @@ lettered), its region editor opened: Erase set to "Redraw the picture", the tran
 preset DRAWN_PRESET chosen and Adjust...'s number boxes stepped (DRAWN_ADJUST), the page following each change, Save;
 the page held in Reader mode again. Its lists are chosen with their own selection event, its buttons by their own
 actions; what the take did is printed (``drawn_take``: numbers and ids). *--dry* prints the take's steps, the page,
-the word's box and the video's moments, and opens nothing.
+the word's box and the video's moments, and opens nothing. Every wait of the take ends on its state, at the most a
+slow computer's (DRAWN_FIRST_S, DRAWN_WORK_S, DRAWN_FOLLOW_S: the page until it shows the editor's newest change,
+`preview_caught_up`), so that it holds on GitHub's runners, the CPU doing it all (.github/workflows/promo-record.yml,
+with *--standin-monitor 1*, *--timeout*, *--tidy-runner-desktop* and *--evidence-dir*, the last two refused on any
+other computer).
 
 **features** makes the whole video (1280x720, 30 frames a second, an MP4 at 2.5 Mbit/s through Media Foundation's
 own sink writer): the opening (*--assets*, *--speed*), the run of feature beats (`FEATURES`: data, in the order of
@@ -6220,14 +6224,16 @@ class Stage:
                 raise self.iv.SceneFailed(f"timed out: {what}")
             yield self.iv.TICK_S
 
-    def first_page(self) -> Iterator[Any]:
+    def first_page(self, limit: float | None = None) -> Iterator[Any]:
+        """The stand-in's first screen translated and the window at rest, waited for *limit* seconds at the most
+        (the intro tool's FIRST_PAGE_S by default)."""
         iv = self.iv
 
         def ready() -> bool:
             o = self.run.watch.over() if self.run.watch is not None else None
             return o is not None and iv.held(self.director, 1) and iv.page_done(self.director, o)
 
-        yield from self.wait(ready, iv.FIRST_PAGE_S, "the first page translated")
+        yield from self.wait(ready, iv.FIRST_PAGE_S if limit is None else limit, "the first page translated")
 
     def copy_xy(self) -> tuple[int, int]:
         """Where the copy's top left is on the screen."""
@@ -7350,8 +7356,13 @@ DRAWN_ADJUST = (("width", 70, 10), ("skew", 8, 4))  # ... then in Adjust...: eac
 # preset has it to this value by this much (letters narrower and leaning, as the original's are)
 DRAWN_TYPE_S = 0.07  # a letter of the translation typed this often
 DRAWN_STEP_S = 0.6  # a number box stepped this often (the page follows each step: `review.PREVIEW_MS` after it)
-DRAWN_FOLLOW_S = 30.0  # the page waited for so long at the most after a change in the editor (LaMa on the processor
-# takes a few seconds)
+DRAWN_FOLLOW_S = 120.0  # the page waited for so long at the most after a change in the editor until it shows the
+# newest one (`preview_caught_up`; LaMa on the processor takes a few seconds, behind the worker's other jobs more)
+DRAWN_FIRST_S = 600.0  # the stand-in's first screen translated and the window at rest (the models loaded, on a
+# computer without a GPU some minutes: the intro tool's FIRST_PAGE_S doubled)
+DRAWN_WORK_S = 300.0  # the most the take waits for the program's own work - a page or a region read, translated,
+# erased and lettered, the window at rest -, every such wait ending as soon as the state is there: on a computer
+# without a GPU (GitHub's runners: some 20 to 30 s a page, the inpainting after the page) it all comes later
 DRAWN_DROP_SHARE = 0.3  # a region found over the word (this much of its box on the word, or its middle there) is
 # dropped before the word is framed
 DRAWN_HOLD_S = (1.6, 2.0)  # the page held before (as the viewer shows it) and after (saved)
@@ -7442,10 +7453,10 @@ def reader_mode(stage: Stage, on: bool) -> Iterator[Any]:
     yield from iv.click_pane(stage.run, stage.over(), "left", at[1])
     if on:
         yield from stage.wait(lambda: not getattr(stage.over(), "_edit_takes", False) and see_edit.reader_mode(app)
-                              and stage.director.idle(), 15.0, "Reader mode")
+                              and stage.director.idle(), DRAWN_WORK_S, "Reader mode")
     else:
         yield from stage.wait(lambda: not see_edit.reader_mode(app) and iv.edit_ready(stage.director, stage.over()),
-                              iv.PAGE_S, "editing again")
+                              DRAWN_WORK_S, "editing again")
     yield from stage.glide(stage.park(), 0.5)
 
 
@@ -7499,18 +7510,33 @@ def editor_in_sight(stage: Stage, editor: Any, region: Sequence[int], widget: An
     return stage.widget_copy(widget)
 
 
-def page_follows(stage: Stage, before: int | None, step: str, beat: str | None = None) -> Iterator[Any]:
-    """The page shown again after a change in the editor (a set of another serial than *before*: the editor's
-    preview; noted as the moment *beat*), then a moment for the eye; where none comes in DRAWN_FOLLOW_S the take goes
-    on and says so (``not_followed``)."""
+def preview_caught_up(app: Any) -> bool:
+    """Whether the region editor's newest change is on the page: none waiting for its moment
+    (`EditBubbleDialog._changed`'s job, `review.PREVIEW_MS` after the last change) and the newest preview asked for
+    shown (`LivePreview`: its number shown; none, or the editor closed, counts as shown). A preview that waited behind
+    the worker's other jobs takes what the editor shows by then, so the one shown is the newest."""
+    editor = getattr(app, "_editor", None)
+    if editor is not None and getattr(editor, "_preview_job", None) is not None:
+        return False
+    preview = getattr(getattr(app, "_editor_held", None), "preview", None)
+    return preview is None or not getattr(preview, "open", False) or int(preview.shown) >= int(preview.serial)
+
+
+def page_follows(stage: Stage, before: int | None, step: str, beat: str | None = None,
+                 pause: float = 0.5) -> Iterator[Any]:
+    """The page shown again after a change in the editor (a set of another serial than *before*, None: any) with the
+    editor's newest change on it (`preview_caught_up`: on a slow computer the first preview after a change may not
+    be the last), noted as the moment *beat*, then *pause* for the eye; where it does not come in DRAWN_FOLLOW_S the
+    take goes on and says so (``not_followed``)."""
     try:
-        yield from stage.wait(lambda: (lambda s: s is not None and s != before)(stage.serial()), DRAWN_FOLLOW_S,
-                              f"the page after {step}")
+        yield from stage.wait(lambda: (lambda s: s is not None and s != before)(stage.serial())
+                              and preview_caught_up(stage.app), DRAWN_FOLLOW_S, f"the page after {step}")
     except stage.iv.SceneFailed:
         stage.notes.extra.setdefault("drawn", {}).setdefault("not_followed", []).append(step)
     if beat is not None:
         stage.notes.beat(DRAWN_SCENE, beat)
-    yield 0.5
+    if pause > 0:
+        yield pause
 
 
 def picked(box: Any, var: Any, word: str, took: Callable[[], bool], handler: Callable[[], Any], step: str,
@@ -7556,7 +7582,7 @@ def act_drawn(stage: Stage, scene: str) -> Iterator[Any]:
         count = len(stage.boxes())
         yield from stage.select(*hit)
         stage.app._drop_chosen()
-        yield from stage.wait(lambda: len(stage.boxes()) == count - 1 and stage.settled(), iv.PAGE_S,
+        yield from stage.wait(lambda: len(stage.boxes()) == count - 1 and stage.settled(), DRAWN_WORK_S,
                               "a region over the word dropped")
         dropped += 1
         yield 0.5
@@ -7585,7 +7611,7 @@ def act_drawn(stage: Stage, scene: str) -> Iterator[Any]:
     framed = (min(start[0], end[0]), min(start[1], end[1]), max(start[0], end[0]), max(start[1], end[1]))
     notes.box("regions", scene, "added", stage.page_to_copy(framed))
     yield from stage.glide(stage.screen(beside(stage, framed)), 0.4)  # (off the region: its lettering in sight)
-    yield from stage.wait(lambda: len(stage.boxes()) >= count + 1 and stage.lettered_after(before)(), iv.PAGE_S,
+    yield from stage.wait(lambda: len(stage.boxes()) >= count + 1 and stage.lettered_after(before)(), DRAWN_WORK_S,
                           "the framed word read and lettered")
     stage.run.drag_box = None
     notes.beat(scene, "read")
@@ -7674,6 +7700,7 @@ def act_drawn(stage: Stage, scene: str) -> Iterator[Any]:
             d.vars[knob].set(str(v))
             yield DRAWN_STEP_S
         notes.beat(scene, knob)
+        yield from page_follows(stage, None, knob, pause=0.0)  # (a slow computer: the page caught up before the next)
     knobs = dl.knobs_of(d.effects)
     take["adjusted"] = [int(knobs.get(knob, 0)) for knob, _v, _by in DRAWN_ADJUST]
     yield from page_follows(stage, shown, "adjust")
@@ -7694,14 +7721,14 @@ def act_drawn(stage: Stage, scene: str) -> Iterator[Any]:
     notes.beat(scene, "save")
     editor.save_btn.invoke()
     stage.run.down = False
-    yield from stage.wait(lambda: not editor.winfo_exists() and stage.run.watch._editor_window() == 0, 10.0,
+    yield from stage.wait(lambda: not editor.winfo_exists() and stage.run.watch._editor_window() == 0, DRAWN_WORK_S,
                           "the region editor closed")
     try:
-        yield from stage.wait(stage.lettered_after(shown), iv.PAGE_S, "the page lettered")
+        yield from stage.wait(stage.lettered_after(shown), DRAWN_WORK_S, "the page lettered")
         take["saved_new_set"] = 1
     except iv.SceneFailed:
         take["saved_new_set"] = 0
-        yield from stage.wait(stage.settled, iv.PAGE_S, "the page at rest")
+        yield from stage.wait(stage.settled, DRAWN_WORK_S, "the page at rest")
     notes.beat(scene, "done")
     yield from stage.glide(stage.park(), 0.6)
     yield 0.8
@@ -7719,8 +7746,9 @@ def drawn_program(notes: Notes) -> Callable[[Any, Any], Iterator[Any]]:
     def program(director: Any, run: Any) -> Iterator[Any]:
         stage = Stage(director, run, notes)
         iv = stage.iv
-        yield from stage.first_page()
-        yield from stage.wait(lambda: iv.edit_ready(director, stage.over()), iv.PAGE_S, "editing, the page's boxes")
+        yield from stage.first_page(DRAWN_FIRST_S)
+        yield from stage.wait(lambda: iv.edit_ready(director, stage.over()), DRAWN_WORK_S,
+                              "editing, the page's boxes")
         yield 1.0
         run.crop_top = iv.crop_of(director)
         if stage.over().pane_shown("left") is None:
@@ -7751,7 +7779,8 @@ def recorder_page(args: argparse.Namespace) -> tuple[int, int]:
 
 def record_args(out: Path, args: argparse.Namespace, fps: float = RECORD_FPS) -> argparse.Namespace:
     """The intro tool's record options for *out*, from this tool's (the stand-in's size and monitor, the browser,
-    the sample's series and first page - `recorder_page` -, the models)."""
+    the sample's series and first page - `recorder_page` -, the models; on one of GitHub's runners the first rest's
+    timeout, the tidy of the image's windows and the evidence's folder)."""
     series, first = recorder_page(args)
     argv = ["record", "--out", str(out), "--fps", str(fps), "--standin-size", args.standin_size,
             "--standin-monitor", str(args.standin_monitor), "--browser", args.browser, "--series", str(series),
@@ -7764,6 +7793,12 @@ def record_args(out: Path, args: argparse.Namespace, fps: float = RECORD_FPS) ->
         argv += ["--models", args.models]
     if getattr(args, "beside_a_running_one", False):
         argv.append("--beside-a-running-one")
+    if getattr(args, "timeout", None):
+        argv += ["--timeout", f"{float(args.timeout):g}"]
+    if getattr(args, "tidy_runner_desktop", False):
+        argv.append("--tidy-runner-desktop")
+    if getattr(args, "evidence_dir", None) is not None:
+        argv += ["--evidence-dir", str(args.evidence_dir)]
     return intro_tool().parse(argv)
 
 
@@ -7904,6 +7939,15 @@ def recorder_options(p: argparse.ArgumentParser, fps: float = RECORD_FPS) -> Non
     p.add_argument("--beside-a-running-one", action="store_true",
                    help="record while another TASlation runs on this computer: without it the recording does not "
                         "start then (exit code 3)")
+    # (a recording on one of GitHub's runners: .github/workflows/promo-record.yml; the intro tool's own options)
+    p.add_argument("--timeout", type=float, default=None, metavar="S",
+                   help="seconds the stand-in run waits for the window's first rest (more on a computer without a GPU)")
+    p.add_argument("--tidy-runner-desktop", action="store_true",
+                   help="ON GITHUB'S RUNNERS ONLY (refused elsewhere): the windows the runner image leaves minimised "
+                        "as the run begins, not counted against the stand-in's place")
+    p.add_argument("--evidence-dir", type=Path, default=None, metavar="DIR",
+                   help="ON GITHUB'S RUNNERS ONLY (refused elsewhere): pictures of the desktop when the place is not "
+                        "clean or another program's window came in front (at most two)")
 
 
 def back_at(size: str) -> int:

@@ -11,6 +11,7 @@ notes (numbers and ids only)."""
 from __future__ import annotations
 
 import json
+import re
 import struct
 import sys
 import zipfile
@@ -1507,6 +1508,127 @@ def test_the_drawn_recorder_on_the_command_line(tmp_path, capsys):
                             "adjusted": [70, 8], "fallbacks": ["erase"], "not_followed": ["type"],
                             "editor_over_cut": 0, "saved_new_set": 1, "effects_set": 1}
     iv.check_no_text(notes.meta())
+
+
+def test_a_recorder_on_a_runner_passes_its_monitor_timeout_tidy_and_evidence_to_the_stand_in_run(tmp_path):
+    """(.github/workflows/promo-record.yml's command line: the runner's one monitor, the first rest's timeout, the
+    runner image's windows tidied and evidence kept - each passed on through the intro tool to the stand-in run; a
+    developer's command line as before)"""
+    iv = pv.intro_tool()
+    out = str(tmp_path / "d.zip")
+    plain = pv.record_args(tmp_path / "d.zip", pv.parse(["features-record", "--out", out, "--beat", "drawn"]))
+    assert (plain.standin_monitor, plain.timeout, plain.tidy_runner_desktop, plain.evidence_dir) == (2, None, False,
+                                                                                                    None)
+    runner = ["features-record", "--out", out, "--beat", "drawn", "--models", "models", "--standin-monitor", "1",
+              "--timeout", "600", "--tidy-runner-desktop", "--evidence-dir", str(tmp_path / "evidence")]
+    for command in (runner, ["record", *runner[1:3], *runner[5:]], ["opening-record", *runner[1:3], *runner[5:]]):
+        intro = pv.record_args(tmp_path / "d.zip", pv.parse(command))
+        assert (intro.standin_monitor, intro.timeout, intro.tidy_runner_desktop) == (1, 600.0, True), command[0]
+        assert intro.evidence_dir == tmp_path / "evidence" and intro.models == "models"
+        run = standin_e2e.parse(iv.e2e_argv(intro, tmp_path / "work"))
+        assert (run.standin_monitor, run.timeout, run.tidy_runner_desktop, run.evidence_dir) == (
+            1, 600.0, True, tmp_path / "evidence")
+        assert run.standin_size == "1500x900" and run.editing  # (the place it asks for: 1500 x 900, as ever)
+
+
+class SlowEditor:
+    """A made-up window for `page_follows`: the page's set on show (*serial*), the region editor's change waiting for
+    its moment (*job*) and its preview's requests made and shown (`LivePreview.serial`, ``shown``)."""
+
+    def __init__(self) -> None:
+        self.iv = pv.intro_tool()
+        self.notes = pv.Notes()
+        self.page = 5
+        self.preview = SimpleNamespace(serial=0, shown=0, open=True)
+        self.app = SimpleNamespace(_editor=SimpleNamespace(_preview_job=None),
+                                   _editor_held=SimpleNamespace(preview=self.preview))
+
+    wait = pv.Stage.wait
+
+    def serial(self) -> int:
+        return self.page
+
+
+def test_the_page_is_waited_for_until_it_shows_the_editors_newest_change(monkeypatch):
+    """A slow computer (the CPU's preview behind the worker's other jobs): the page's first new set may still show an
+    older change; the moment is noted once the newest one asked for is on the page, the change that waits for its
+    moment counted as not shown."""
+    stage = SlowEditor()
+    app, preview = stage.app, stage.preview
+    assert pv.preview_caught_up(app)  # (nothing asked yet)
+    app._editor._preview_job = "after#1"  # (a change: its preview asked PREVIEW_MS later)
+    assert not pv.preview_caught_up(app)
+    app._editor._preview_job, preview.serial = None, 2  # (two asked ...)
+    assert not pv.preview_caught_up(app)
+    preview.shown = 2  # (... the newest shown: one that waited took what the editor showed by then)
+    assert pv.preview_caught_up(app)
+    preview.open, preview.shown = False, 0  # (the editor closed: nothing more comes)
+    assert pv.preview_caught_up(app) and pv.preview_caught_up(SimpleNamespace())
+    preview.open = True
+    follows = pv.page_follows(stage, 5, "type", "retyped")
+    assert next(follows) == stage.iv.TICK_S  # (the page as it was)
+    stage.page = 6
+    assert next(follows) == stage.iv.TICK_S  # (a new set, but an older change on it)
+    assert "retyped" not in stage.notes.beats.get(pv.DRAWN_SCENE, {})
+    preview.shown = 2
+    assert next(follows) == 0.5  # (the newest on the page: noted, then a moment for the eye)
+    assert "retyped" in stage.notes.beats[pv.DRAWN_SCENE]
+    with pytest.raises(StopIteration):
+        next(follows)
+    # between Adjust...'s number boxes: any set, the newest change on it, no pause, no moment
+    assert list(pv.page_follows(stage, None, "width", pause=0.0)) == []
+    # where it never comes the take goes on and says so
+    monkeypatch.setattr(pv, "DRAWN_FOLLOW_S", 0.0)
+    preview.serial = 3
+    assert list(pv.page_follows(stage, 6, "effects", "styled")) == [0.5]
+    assert stage.notes.extra["drawn"]["not_followed"] == ["effects"] and "styled" in stage.notes.beats["drawn"]
+
+
+def test_no_wait_of_the_drawn_take_ends_on_a_fixed_time_a_slow_computer_would_overrun():
+    """Every wait of the take ends on the state it waits for; the most it is given is a slow computer's (GitHub's
+    runners, the CPU: some 20 to 30 s a page), never the intro tool's PAGE_S, written for a GPU computer."""
+    import inspect
+
+    iv = pv.intro_tool()
+    for function in (pv.act_drawn, pv.drawn_program, pv.reader_mode, pv.page_follows):
+        source = inspect.getsource(function)
+        assert "PAGE_S" not in source and "FIRST_PAGE_S" not in source, function.__name__
+        assert not re.search(r"stage\.wait\([^)]*,\s*\d+(\.\d+)?\s*,", source.replace("\n", " ")), function.__name__
+    assert pv.DRAWN_WORK_S >= 3 * iv.PAGE_S and pv.DRAWN_FIRST_S >= 2 * iv.FIRST_PAGE_S
+    assert pv.DRAWN_FOLLOW_S >= 120
+
+
+def test_a_slow_take_makes_the_same_beat_its_waits_left_out(drawn_run, monkeypatch):
+    """The take on a slow computer: each wait for the program (the word read, the page following the editor, the
+    page saved) 40 s longer. The beat is as long, each moment shown from just before it as on a fast one, and none of
+    the waits is shown."""
+    slow, extra = dict(pv.SAMPLE_DRAWN), 40_000.0
+    waits = ("read", "erased", "retyped", "styled", "adjusted", "done")
+    for name in pv.SAMPLE_DRAWN:  # (every moment from a wait on, later by 40 s for each wait before it)
+        slow[name] += extra * sum(1 for w in waits if pv.SAMPLE_DRAWN[name] >= pv.SAMPLE_DRAWN[w])
+    monkeypatch.setattr(pv, "SAMPLE_DRAWN", slow)
+    monkeypatch.setattr(pv, "SAMPLE_DRAWN_END", pv.SAMPLE_DRAWN_END + extra * len(waits))
+    clips = pv.sample_drawn_source()
+    try:
+        run = pv.FeatureRun(pv.features_of(["drawn"], only=True), None, extra={"drawn": clips})
+        assert len(run) == len(drawn_run) and run.features[0].seconds == drawn_run.features[0].seconds
+        cut, fast = run.drawn["drawn"].page, drawn_run.drawn["drawn"].page
+        beats, fast_beats = cut.clip.beats[pv.DRAWN_SCENE], fast.clip.beats[pv.DRAWN_SCENE]
+        assert beats["done"] - beats["drawing"] > 6 * extra  # (the take: four minutes and more)
+        shown = 0.0
+        for (beat, lead, seconds, _part, _step), (s, d), (fs, fd) in zip(pv.DRAWN_SHOW, cut.segments, fast.segments):
+            assert d == fd == seconds and s >= beats[beat] - lead - 1e-6, beat  # (from just before the moment, ...)
+            assert s - beats[beat] <= fs - fast_beats[beat] + 1e-6, beat  # (... no later than on a fast computer)
+            shown += d
+        assert shown == pytest.approx(pv.drawn_timeline()[1])  # (the moments alone: no second of a wait)
+        for w in waits:  # (from just before the wait's end; the 40 s before it never on the screen)
+            k = [b for b, *_r in pv.DRAWN_SHOW].index(w)
+            assert cut.segments[k][0] == pytest.approx(beats[w] - pv.DRAWN_SHOW[k][1]), w
+            before_end = cut.segments[k - 1][0] + cut.segments[k - 1][1] * 1000
+            assert cut.segments[k][0] - before_end > extra * 0.9, w
+        assert run.drawn["drawn"].facts["word_changed"] > 20
+    finally:
+        clips.close()
 
 
 # ---------------------------------------------------------------------------------------------------- the erase beat

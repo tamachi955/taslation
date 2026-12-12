@@ -44,6 +44,12 @@ browser opens without taking it (as in every stand-in run), what TASlation would
 one of ours (`ForegroundGuard`), Windows' lock on changes of the window in front is asked for every LOCK_EVERY_S (a
 key or click of the person's lifts it), and a take in which the foreground came to a window of ours from another
 program's is given up. ``record`` says what was refused so (``foreground_refused``) and who had the foreground.
+On one of GitHub's runners (.github/workflows/promo-record.yml) ``--tidy-runner-desktop`` and ``--evidence-dir`` are
+passed on to the stand-in run (`runner_desktop`, `runner_evidence`: refused on any other computer): the windows the
+runner image leaves do not count against the stand-in's place, as the run minimises them before its checks begin
+(`image_windows`), one of them in front while minimised is nobody's for the foreground's check (`tidied_in_front`),
+and a place that is not clean is pictured (`place_evidence`); ``--timeout`` gives a computer without a GPU longer for
+the window's first rest.
 
 The frames are copies of the screen in the stand-in's client area (`standin_seethrough.screen_copy`; its sides and
 foot, EDGE px, left out: the window's rounded corners show what lies behind it), RECORD_FPS a second while the scenes
@@ -564,6 +570,33 @@ def front_pid() -> int:
     return int(sv.foreground()[1])
 
 
+def tidied_in_front() -> bool:
+    """Whether the window in front is one that the stand-in run's tidy minimised on one of GitHub's runners
+    (`runner_desktop.tidied_windows`: a window minimised without activation keeps the foreground it had). The
+    foreground's check takes it as nobody's, as the run's watch does ("tidied"). Never on a developer's computer:
+    nothing is tidied there (and nothing is looked at while nothing was)."""
+    rd = sys.modules.get("runner_desktop")
+    tidied = rd.tidied_windows() if rd is not None else frozenset()
+    if not tidied:
+        return False
+    import standin_viewer as sv
+
+    return int(sv.foreground()[0]) in tidied
+
+
+def runner_note(kind: str, why: str) -> bool:
+    """A take given up for another program's window, pictured on one of GitHub's runners: the desktop and a listing
+    of its windows and processes (`runner_evidence.note`, which takes nothing unless the stand-in run configured it
+    with --evidence-dir there - never on a developer's computer). Whether one was started."""
+    evidence = sys.modules.get("runner_evidence")
+    if evidence is None:
+        return False
+    try:
+        return bool(evidence.note(kind, why))
+    except Exception:  # noqa: BLE001 - the take is given up all the same
+        return False
+
+
 def lock_foreground(on: bool) -> bool:
     """Windows' lock on changes of the window in front (`standin_viewer.lock_foreground`): taken only where any
     program could change it now (the person has given no input for a while), and lifted by their next key or click."""
@@ -735,13 +768,15 @@ class Run:
             if len(self.foreign_where) < 10:
                 self.foreign_where.append([int(v) for v in found[0].rect])
             self.fail(FOREIGN)
+            runner_note("take-foreign", FOREIGN)
             return None
         front = front_pid()
         if self.front is not None and self.front not in pids and front in pids:
             self.fronts_taken += 1
             self.fail(TAKEN)
+            runner_note("take-front", TAKEN)
             return None
-        self.front = front
+        self.front = None if tidied_in_front() else front  # (a window the runner's tidy minimised: nobody's)
         now = time.monotonic()
         if now - self.locked_at >= LOCK_EVERY_S:
             self.locked_at = now
@@ -1707,21 +1742,62 @@ def e2e_argv(args: argparse.Namespace, work: Path, plan: RecordPlan | None = Non
         argv += ["--models", args.models]
     if getattr(args, "beside_a_running_one", False):  # (looked at as the recording started: `main`)
         argv.append("--beside-a-running-one")
+    if getattr(args, "timeout", None):  # (a computer without a GPU: the window's first rest comes later)
+        argv += ["--timeout", f"{float(args.timeout):g}"]
+    if getattr(args, "tidy_runner_desktop", False):  # (GitHub's runners alone: `runner_desktop`, refused elsewhere)
+        argv.append("--tidy-runner-desktop")
+    if getattr(args, "evidence_dir", None) is not None:  # (GitHub's runners alone: `runner_evidence`, else refused)
+        argv += ["--evidence-dir", str(args.evidence_dir)]
     # (the stand-in goes on drawing whatever lies over it: where a window of TASlation's own covers it wholly for a
     # moment at the start, its browser stopped drawing and no page was ever read - 330 s, then "timed out")
     return [*argv, "--standin-draws-covered", *(["--editing"] if plan.editing else []),
             *(["--chooser"] if plan.chooser else [])]
 
 
+def image_windows(asked: bool) -> frozenset[int]:
+    """With --tidy-runner-desktop (*asked*) on one of GitHub's runners: the handles of the windows of the kinds the
+    runner image leaves on the desktop (`runner_desktop.left_by_the_image`: a terminal, a console, a dialog), which
+    the stand-in run minimises before its watch and this tool's checks begin (`standin_e2e`'s tidy). None elsewhere,
+    and nothing looked at (`runner_desktop.refusal`): on a developer's computer every window counts."""
+    if not asked:
+        return frozenset()
+    import runner_desktop
+
+    if runner_desktop.refusal(True) is not None:
+        return frozenset()
+    return frozenset(int(w["hwnd"]) for w in runner_desktop.windows_now() if runner_desktop.left_by_the_image(w))
+
+
+def place_evidence(args: argparse.Namespace, why: str) -> None:
+    """With --evidence-dir on one of GitHub's runners: a picture of the desktop and a listing of its windows and
+    processes (`runner_evidence`, refused elsewhere: nothing taken) when the stand-in has no clean place."""
+    folder = getattr(args, "evidence_dir", None)
+    if folder is None:
+        return
+    import runner_evidence
+
+    if runner_evidence.configure(folder, os.getpid()) is None:
+        runner_evidence.note("place", why, wait=True)
+
+
 def clean_place(args: argparse.Namespace) -> Box:
     """The stand-in's place (`planned_place`) when no window of another program lies on it nor within PLACE_MARGIN of
-    it; else SystemExit (nothing has started: no clean place, no recording)."""
+    it; else SystemExit (nothing has started: no clean place, no recording). On one of GitHub's runners with
+    --tidy-runner-desktop the windows its image leaves there are left out (`image_windows`: minimised as the run
+    begins), and a place that is not clean is pictured with --evidence-dir (`place_evidence`)."""
     areas = monitor_areas()
     place = planned_place(args.standin_size, args.standin_monitor, areas)
     found = foreign_windows([margin_box(place, areas[int(args.standin_monitor) - 1][0])], {os.getpid()})
+    left = image_windows(bool(getattr(args, "tidy_runner_desktop", False)))
+    if left and any(w.hwnd in left for w in found):
+        print(f"runner desktop: {sum(w.hwnd in left for w in found)} window(s) the image left lie on the stand-in's "
+              f"place: minimised as the run begins", flush=True)
+        found = [w for w in found if w.hwnd not in left]
     if found:
-        raise SystemExit(f"no clean place for the stand-in: {len(found)} window(s) of other programs lie on its place "
-                         f"{list(place)} (monitor {args.standin_monitor}); nothing was started")
+        why = (f"no clean place for the stand-in: {len(found)} window(s) of other programs lie on its place "
+               f"{list(place)} (monitor {args.standin_monitor})")
+        place_evidence(args, why)
+        raise SystemExit(f"{why}; nothing was started")
     return place
 
 
@@ -2645,6 +2721,17 @@ def parse(argv: Sequence[str] | None = None) -> argparse.Namespace:
     rec.add_argument("--beside-a-running-one", action="store_true",
                      help="record while another TASlation runs on this computer (a person's own window, another run "
                           "of a tool): without it the recording does not start then (exit code 3)")
+    rec.add_argument("--timeout", type=float, default=None, metavar="S",
+                     help="seconds the stand-in run waits for the window's first rest before the scenes begin "
+                          "(`standin_e2e --timeout`; its own default when not given): more on a computer without a GPU")
+    rec.add_argument("--tidy-runner-desktop", action="store_true",
+                     help="ON GITHUB'S RUNNERS ONLY (refused elsewhere): the windows the runner image leaves are "
+                          "minimised as the stand-in run begins (`runner_desktop`, passed on to the run), so they do "
+                          "not count against the stand-in's place (`image_windows`)")
+    rec.add_argument("--evidence-dir", type=Path, default=None, metavar="DIR",
+                     help="ON GITHUB'S RUNNERS ONLY (refused elsewhere): a picture of the desktop and a listing of "
+                          "its windows when the stand-in has no clean place, and the stand-in run's own "
+                          "(`runner_evidence`, at most two)")
     ren = sub.add_parser("render", help="make the GIF of a recording (and delete the recording)")
     ren.add_argument("recording", type=Path, nargs="?", default=None,
                      help="a recording (a ZIP in a scratch folder, made by record); deleted once the GIF is written")
