@@ -298,13 +298,51 @@ purpose, its translation on a plate (`TextRegion.plate`: display lettering on a 
 of a page in colour, an erase judged a failure or refused; `taslation.render.plate`), gets `PLATE` (S4) and no residue
 codes, and its text counts as taken.
 
-`soundwords.RENDERINGS_TEXT` holds an English rendering and a short meaning for the 395 base forms PLaMo 3 Translate
-gets wrong as a sound effect into English, written for the program like the list (no dictionary or site copied);
-`tools/sfx_eval.py words` and `renderings` (after earlier pairs, as the app asks) are how they were found, and
-docs/OFFLINE_VERIFICATION.md, "Sound effects, the kind of a line and PLaMo", has the numbers. A base form gets an
-entry only where the model's own answer is wrong: run `words` and `renderings` again for a model or a list that
-changes, judge the answers by eye, and add or drop entries; `rendering` looks a reading up by its `long_form` (the
-lengthening kept: ガン is a clang, ガーン a shock), so two entries must not share one.
+The renderings of the sound words are tables, one a target language, in `taslation/soundword_tables/<code>.txt` (the
+code is PLaMo's for the languages it writes, pt-br and tr for the other two: `soundwords.table_code`), installed with
+the package (pyproject's package data). Each is plain UTF-8 text that a person who does not program can correct, and its
+header says how: one sound word a line - its base form in katakana as `BASES` writes it (or its `long_form`), a tab or
+two spaces or more, the word to letter, " | " and what the sound means in English -, " | checked" after a line that a
+reader of the language has checked, and `#` before a note. `soundwords.parse_table` reads it: a line that names no
+sound word of the list, a sound an earlier line has, no rendering or no meaning, or a rendering longer than 40
+characters is left out, logged by the app (`table`; never an exception while a page is read) and a failure of
+tests/test_soundword_tables.py, which also holds every table to the script of its language, to the English table's
+sound words and meanings, and to no copy of the English word but the ones it lists. A correction may come as plain
+text through the project's issue tracker - the line as it is and as it should be -: change the line, run that test,
+and end the line with " | checked" when a reader of the language sent it.
+
+`en.txt` holds an English rendering and a short meaning for the 395 base forms PLaMo 3 Translate gets wrong as a sound
+effect into English, written for the program like the list (no dictionary or site copied); `tools/sfx_eval.py words`
+and `renderings` (after earlier pairs, as the app asks) are how they were found, and docs/OFFLINE_VERIFICATION.md,
+"Sound effects, the kind of a line and PLaMo", has the numbers. A base form gets an entry only where the model's own
+answer is wrong: run `words` and `renderings` again for a model or a list that changes, judge the answers by eye, and
+add or drop entries; `rendering` looks a reading up by its `long_form` (the lengthening kept: ガン is a clang, ガーン a
+shock), so two entries must not share one. Until 2.6.0 they were `soundwords.RENDERINGS_TEXT`; the test holds the
+English table to what that gave, reading by reading (tests/fixtures/soundword_renderings_en_before.txt).
+
+The other 19 tables were made for the program on 2026-12-12 from general knowledge of the languages (no dictionary,
+site or book copied), each headed "Machine-made; no native review.": for each word of the English table, the word a
+comic in the language letters for it, and no line where the language has none (most of the words for a look, a mood
+or a feel in the Romance languages, most of all in Arabic and Hebrew), so that the model answers alone there:
+
+| Table | Entries | Table | Entries | Table | Entries | Table | Entries |
+|---|---|---|---|---|---|---|---|
+| es | 174 | it | 168 | tr | 172 | zh-hans | 351 |
+| pt-br | 160 | ru | 233 | id | 140 | zh-hant | 351 |
+| fr | 192 | pl | 218 | vi | 258 | ko | 379 |
+| de | 334 | nl | 289 | th | 254 | ar | 46 |
+| he | 54 | hi | 102 | bn | 119 | | |
+
+Their renderings go to the model only into the languages of `plamo.SOUND_TARGETS` (English alone so far). A language
+joins it once the rendering as glossary is measured into it, on the GPU:
+
+    TASLATION_STATE_DIR=<a folder of its own> python tools/sfx_eval.py renderings --language French --conditions none,table --out sfx_tables_fr.json --show
+
+asks each word of the language's table after ten made-up earlier pairs in that language (`HISTORIES`), with nothing and
+with the table's rendering as the word's glossary entry, as `PlamoTranslator._sound` would send it, and prints per
+condition the answers romanised, those that hold the table's rendering and those that differ from nothing, every
+answer with ``--show`` for a person to judge against nothing. Brazilian Portuguese and Turkish are translated by the
+chat translator, which takes no glossary: the tool skips them, and their tables are not sent.
 
 ## The analysis log
 

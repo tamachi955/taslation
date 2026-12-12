@@ -18,14 +18,24 @@ alone once its look-alikes are read; `find` takes the readers' readings of a reg
 read alike, or - where no two of them read alike - the one that is a sound word, else one a single kana the readers
 mix up in hand lettering (`CONFUSABLE`) makes one, which corrects the reading. Nothing here holds a text of a book;
 it is used on readings in memory only.
+
+What a sound word is in each target language is a table of its own, a plain text file that a person who reads the
+language can correct (``soundword_tables/<code>.txt``: `parse_table`, `table`); `rendering` looks a reading up in the
+table of a language.
 """
 
 from __future__ import annotations
 
+import logging
 import re
 import unicodedata
 from dataclasses import dataclass
-from typing import Iterable, Sequence
+from functools import lru_cache
+from pathlib import Path
+from types import MappingProxyType
+from typing import Any, Iterable, Mapping, NamedTuple, Sequence
+
+LOG = logging.getLogger(__name__)
 
 # The base forms, katakana, by what they sound like. Each stands for its lengthened, repeated, small-tsu and voiced
 # forms (`skeleton`, `_voicings`): ドン is ドーン, ドンッ, ドンドン and トン as well.
@@ -176,413 +186,6 @@ def known(text: str) -> bool:
     return skeleton(text) in KNOWN
 
 
-# The base forms PLaMo 3 Translate gets wrong as a sound effect into English - romanised (Zugan for ズガン) or made
-# another word (Cotton for コトン) -, each with an English rendering and its meaning in a few words, written for
-# TASlation like the list. Measured on 2026-11-28 on every base form of the list lettered as a page letters it
-# (tools/sfx_eval.py, docs/OFFLINE_VERIFICATION.md, "Sound effects, the kind of a line and PLaMo"): the ones it got
-# wrong told that the line is a sound effect drawn on the art, with no earlier pairs, and the ones it got wrong after
-# ten earlier pairs with nothing said, as the app asks; the cries and laughs it romanised as English letters them (Ah,
-# Ahaha, Kyaa) are not here. `rendering` looks a reading up; `plamo.PlamoTranslator._sound` gives a sound effect's
-# rendering to the model as the line's glossary entry.
-RENDERINGS_TEXT = """
-ドゴン Boom | a heavy blow or crash
-ドガン Kaboom | an explosion or a heavy blow
-ガン Clang | a hard hit on metal
-ゴキン Crack | a hard knock, a bone cracking
-キン Clink | a high metallic ring
-カン Clang | a knock on metal or wood
-コン Knock | a light knock
-ポカ Bonk | a light hit on the head
-ボカ Wham | a punch landing
-ボコ Pow | a punch, or bubbling
-ドガ Wham | a heavy kick or blow
-ガシ Grab | a firm grab or block
-ペシ Slap | a light slap
-ビタン Splat | slapping flat against something
-ベタン Splat | falling flat
-ボテ Flop | a soft clumsy fall
-ドム Thud | a heavy dull blow
-ズン Thoom | a heavy deep impact
-バフ Fwump | flopping onto something soft
-ダン Bam | a hard stomp or slam
-タン Tap | a light tap or step
-トン Tap | a light tap
-コトン Clunk | a small thing set down
-ゴトン Clunk | a heavy thing falling
-ガラン Clang | a hollow metal clatter
-カラン Clink | a light hollow ring
-ジャボン Sploosh | a heavy splash
-チャポン Plop | something dropping into water
-パリン Shatter | glass breaking
-バリン Smash | something breaking hard
-ズガン Blam | a heavy shot or blow
-ボガン Kaboom | an explosion
-バゴン Wham | a heavy blow
-ズバン Blam | a sharp heavy hit
-メリ Creak | something giving way
-ミシ Creak | wood creaking under weight
-ドグシャ Crunch | a crushing blow
-ヒュン Whoosh | something flying past
-ブン Whoosh | a swing through the air
-ブオン Vwoom | a heavy swing or an engine
-ヴン Vmmm | a low hum
-ズバ Slash | a swift cut
-ザク Shnk | a stab or a cut into something
-ズシャ Skrsh | a skid or a slash
-ズザ Skid | sliding along the ground
-ザン Slash | a clean cut
-スパ Slice | a clean slice
-スパン Shing | a clean cut or a sharp slap
-シャキン Shing | a blade drawn
-ジャキン Chak | a weapon made ready
-チャキ Chak | a weapon or a tool made ready
-キイン Keeen | a high ringing
-ギン Clang | blades clashing, or a fierce glare
-シュパ Shwip | a swift movement
-シャッ Shak | a swift swish
-ダ Dash | a sudden dash
-タ Tap | a quick step
-ザ Shff | a sudden step or move
-サ Swish | a quick movement
-ス Shh | a smooth quick movement
-ガバ Jolt | springing up suddenly
-ムク Stir | sitting up
-ヌ Loom | appearing suddenly
-ズイ Lean in | pushing forward
-グイ Tug | a firm pull or push
-クル Turn | a quick turn
-クルリ Twirl | turning round
-グル Spin | turning round
-グルン Spin | a full turn
-クルン Twirl | a light turn
-ゴロ Roll | rolling over
-コロ Roll | something small rolling
-コロン Roll | rolling over
-ヒョイ Hup | a light quick move
-ピョン Hop | a hop
-ピョコ Pop | popping up
-ピョコン Boing | a little hop
-スタ Tap | landing on one's feet
-テク Step | walking along
-トコ Pitter | small steps
-トテ Pitter | toddling steps
-バタ Thud | falling over
-パタ Flap | a light flap or fall
-ノシ Stomp | a heavy step
-ソロ Tiptoe | moving quietly
-ウロ Pace | wandering about
-オロ Fluster | at a loss
-ヨロ Stagger | staggering
-ヨタ Totter | tottering
-フラ Woozy | swaying, dizzy
-ユラ Sway | swaying
-グラ Wobble | shaking, about to fall
-ガク Slump | buckling, collapsing
-ブル Shiver | shuddering
-プル Jiggle | trembling, wobbling
-ワナ Tremble | trembling with anger
-フル Shiver | quivering
-ビク Flinch | flinching
-ドキ Ba-dump | the heart skipping a beat
-バク Chomp | a big bite, or a pounding heart
-トクン Thump | a soft heartbeat
-トク Thump | a soft heartbeat
-ザワ Murmur | a stir in a crowd, unease
-ソワ Fidget | restless
-ウズ Itch | itching to act
-ムズ Itch | an itch, restless
-ムカ Grr | getting annoyed
-モヤ Mope | a gloomy, unclear feeling
-ワク Thrill | excitement
-ニ Grin | a grin
-ニカ Grin | a broad grin
-ニパ Beam | a bright smile
-ム Hmph | sulking
-ムス Sulk | a sulky look
-プイ Hmph | turning away in a huff
-ツン Hmph | aloof, turning away
-ジロ Glare | a hard look
-ジロリ Glare | a sidelong glare
-ギロ Glare | a fierce glare
-ギロリ Glare | a fierce glare
-キ Glare | a sharp look
-キョロ Look | looking around
-ジ Stare | a fixed stare
-ジー Stare | a long stare
-パチクリ Blink | blinking in surprise
-ボー Daze | absent-minded, or a fire burning
-ポー Blush | flushed, dazed
-カア Flush | blushing hot
-カ Flash | a sudden flash or flare
-ボ Fwoosh | catching fire
-メラ Flare | flames rising
-ゴウ Roar | a roaring blast
-ゴオ Roar | a roaring fire or wind
-ゴ Rumble | a heavy rumble
-ドド Thunder | many heavy steps, a rush
-ズゴゴ Rumble | a deep menacing rumble
-ダダ Dash | running feet
-パラ Flip | pages turning, a sprinkle
-ガラ Slide | a door sliding open
-ザー Shhhh | pouring rain, static
-シト Pitter | quiet rain
-ピチョン Drip | a drop falling
-チャプ Splish | water lapping
-チャポ Splish | a small splash
-ザバ Splash | water pouring over
-ジャー Whoosh | running water
-ジャバ Splash | water splashing
-チョロ Trickle | a trickle
-ドバ Gush | a gush
-ブク Blub | bubbling
-グツ Bubble | simmering
-ジリ Inch | edging closer
-ビリ Rip | tearing, or a jolt
-ギラ Glint | a fierce gleam
-チカ Flicker | a flicker
-ドロ Ooze | sludge, something thick
-ネバ Sticky | sticky
-ヌル Slime | slimy
-ツル Slip | slipping
-スベ Smooth | smooth
-サラ Silky | smooth, flowing
-モフ Fluff | fluffy
-モコ Puff | fluffy, bulging
-プニ Squish | soft, squishy
-ムニ Squish | soft
-プルン Jiggle | a soft jiggle
-ブルン Jiggle | a jiggle
-ボヨン Boing | a springy bounce
-ポヨン Boing | a light bounce
-ブヨ Squish | flabby
-カチコチ Stiff | frozen stiff
-コチ Tick | a clock ticking
-ピン Ping | something taut, a flash of insight
-ピタ Halt | stopping dead
-ギュウ Squeeze | squeezing tight
-グ Grip | a firm grip, straining
-ググ Nngh | straining
-ギリ Grind | teeth grinding, a bowstring drawn
-ギシ Creak | creaking
-キシ Creak | a creak
-ギイ Creak | a door creaking
-キキー Screech | brakes screeching
-コトリ Click | a small thing set down
-カラ Rattle | a hollow rattle, a door sliding
-ピロ Bleep | an electronic chime
-ピロリン Ding | a cheerful chime
-ピコ Blip | a little beep
-ピポパ Beep | dialling
-ピンポン Ding-dong | a doorbell
-ブー Bzzt | a buzzer
-ブロロ Vroom | an engine
-ブオオ Vrooom | a roaring engine
-ヴォン Vwom | an engine revving
-ドルン Vroom | an engine starting
-キュル Squeal | wheels squealing, a stomach growling
-キュイ Whirr | a small machine
-ウイーン Whirr | a motor
-ウィン Whirr | a motor, an automatic door
-ガー Whirr | a loud machine
-ガガガ Ratatat | drilling, gunfire
-チク Prick | a prick, a sting
-ジリリ Rrring | an alarm bell
-リーン Ring | a bell
-リン Ring | a small bell
-シャラン Jingle | a light jingle
-シャラ Jingle | a light jingle
-ジャラ Jangle | chains or coins
-チャリ Jingle | coins or keys
-コツ Click | footsteps on a hard floor
-ヒタ Pat | quiet bare footsteps
-ズル Slide | slipping, dragging
-ザザ Rustle | rustling, a rush
-モゾ Wriggle | fidgeting
-ゴシ Scrub | rubbing hard
-フキ Wipe | wiping
-スリ Rub | rubbing
-ナデ Pat | patting a head
-ポンポン Pat pat | a light pat
-ビュー Whoosh | a strong wind
-ビュオ Whoosh | a gust
-サワ Rustle | a breeze in the leaves
-ソヨ Breeze | a gentle breeze
-シーン Silence | dead silence
-シン Hush | silence
-ミンミン Chirr | cicadas
-チュン Tweet | a sparrow
-ピヨ Cheep | a chick
-ホー Hoo | an owl, or a sigh of wonder
-ケロ Ribbit | a frog, or acting unbothered
-ゲロ Croak | a frog
-ワン Woof | a dog
-モー Moo | a cow
-メー Baa | a goat or a sheep
-ヒヒーン Neigh | a horse
-ウー Grrr | a growl, or a siren
-チュー Squeak | a mouse, or a kiss
-イ Eek | a squeak of fear or effort
-ン Hm | a hum
-オワ Whoa | a startled cry
-ドワ Whoa | a cry of surprise, a blast
-ウガー Raaargh | a frustrated roar
-ムキー Grrr | fuming
-キー Screech | a screech, a shriek of anger
-ゼエ Huff | panting
-ゼイ Wheeze | panting
-ハフ Huff | puffing, eating something hot
-ホ Phew | relief
-ホウ Ohh | a sigh of admiration
-ヌヌ Grr | frustration
-グヌヌ Grrr | gritting one's teeth
-シク Sob | quiet sobbing
-メソ Sniff | whimpering
-エーン Waaah | crying
-ワーン Waaah | wailing
-ウエーン Waaah | bawling
-ウエエ Bleh | disgust, or a sob
-クシュン Achoo | a small sneeze
-ヘックション Achoo | a big sneeze
-クー Zzz | sleeping, or a coo
-スー Zzz | quiet breathing in sleep
-スピー Zzz | snoring softly
-スヤ Zzz | sleeping peacefully
-グガー Snore | loud snoring
-ムニャ Mumble | talking in one's sleep
-パク Chomp | a quick bite
-モグ Munch | chewing
-ムシャ Munch | eating greedily
-ボリ Crunch | crunching
-ポリ Crunch | nibbling, scratching
-ペロ Lick | a lick
-ペコリ Bow | a quick bow
-ハム Nom | a bite
-アム Nom | a bite
-アーン Say ah | feeding someone, a mouth opened wide
-カプ Nibble | a little bite
-ズキ Throb | a sharp twinge of pain
-ズキン Throb | a stab of pain
-ヒリ Sting | a smarting pain
-ジン Tingle | a tingling, being moved
-ジーン Touched | deeply moved, a ringing ache
-クラ Dizzy | feeling dizzy
-タラ Drip | a drop of sweat
-ダラ Drip | dripping, sloppy
-ジワ Well up | tears welling, seeping
-ツー Trickle | a tear or a drop running down
-ゾゾ Shiver | chills
-ガーン Shock | a crushing shock
-ズーン Gloom | heavy gloom
-ドヨーン Gloom | a dark mood
-ポツン Alone | all alone
-シュン Deflated | crestfallen
-ショボン Sad | downcast
-パンパカパーン Ta-da | a fanfare
-チャンチャン Ta-da | the end
-キラーン Twinkle | a gleam
-ピカーン Flash | a flash of light or of an idea
-ビシ Snap | a sharp pose or point
-ヌウ Loom | looming up
-ニュ Squish | something poking out
-ニュル Slither | sliding out slimily
-ヒョコ Peek | popping into view
-ヒョッコリ Pop | turning up unexpectedly
-ソー Tiptoe | quietly, carefully
-ツツツ Glide | sliding smoothly
-ピーポー Wee-oo | a siren
-ファン Whirr | a fan, a siren
-ピピー Tweet | a whistle
-パタン Flap | a light thud, a door shutting
-ドタン Thud | a heavy fall
-ドテン Thud | falling over
-コテン Flop | toppling over
-ペタン Flop | sitting down flat
-ポテ Flop | a soft fall
-ボト Plop | something dropping
-ドサリ Thud | a heavy thing falling
-ファサ Swish | hair or cloth falling softly
-フサ Fluff | bushy
-ヒラ Flutter | fluttering
-ハラ Flutter | falling lightly
-ヒラリ Flutter | dodging lightly
-ハラリ Flutter | falling softly
-ユサ Sway | swaying heavily
-ブチン Snap | snapping, losing one's temper
-ガヤ Chatter | a noisy crowd
-ワイ Chatter | a lively crowd
-ズボ Shlup | sinking in, pulling out
-スポン Pop | popping out
-ボロン Strum | a guitar
-ポロン Plink | a string plucked
-ピロン Bloop | a notification
-ペラ Flip | turning a page
-ベラ Blab | chattering, a page flipped
-パラリ Flip | a page falling open
-ズラ Line up | lined up
-ゾロ Troop | coming in a crowd
-ゾロリ Troop | in a line
-ギョロ Goggle | eyes rolling, glaring
-ドギャン Kaboom | a dramatic blast
-バギャ Krak | a smashing blow
-グワ Whoosh | surging forward
-ゴワ Stiff | coarse, stiff
-ボワ Fwoom | a burst of flame or aura
-ポワ Glow | a soft glow, blushing
-ホワ Ahh | a warm, gentle feeling
-ヌク Warm | snug and warm
-ホカ Warm | steaming warm
-ジメ Damp | damp, gloomy
-ムシ Muggy | humid, or ignoring someone
-スッキリ Ahh | refreshed
-ハキ Crisp | clear and brisk
-シャン Straight | standing up straight, a ring
-ピョイ Hop | a light hop
-ニョキ Sprout | sticking up
-モク Puff | smoke billowing
-プー Toot | a horn, a pout
-ブス Stab | a stab
-グサ Stab | a stab, a hurtful word
-ズブ Squelch | sinking in
-ジュル Slurp | slurping, drooling
-ジュルリ Slurp | drooling
-コロリ Plop | falling over easily, won over easily
-ドロン Poof | vanishing in smoke
-ポワン Dreamy | a dreamy glow
-ホワン Ahh | a warm daze
-フワン Float | drifting softly
-ムワ Waft | a stuffy waft
-モワ Waft | steam or smoke rising
-ウギャ Yaagh | a scream
-ウギャー Yaaargh | a shriek
-ギャン Yelp | a yelp
-キャン Yelp | a dog's yelp
-キャイン Yipe | a dog yelping in pain
-ワオーン Awooo | a howl
-アオーン Awooo | a howl
-トリャ Hyah | a battle cry
-テヤ Hyah | a battle cry
-デヤ Hyah | a battle cry
-ソリャ Hup | a cry of effort
-ドリャ Hyaah | a battle cry
-ドキン Ba-dump | the heart jumping
-ムグ Mmph | a muffled sound, a mouth full
-クン Sniff | sniffing
-モソ Munch | eating listlessly, rustling
-ゴン Bonk | a hard knock on the head
-バラ Scatter | things scattering
-ジャリ Crunch | grit or gravel underfoot
-ストン Thump | dropping lightly into place
-ギギ Creak | a grinding creak
-ノソ Lumber | moving slowly and heavily
-ゴソ Rustle | rummaging
-プチ Snap | a small snap, a temper snapping
-ヒック Hic | a hiccup
-セイ Hah | a cry of effort
-ポツ Drip | a single drop
-ゴシャ Crunch | a crushing blow
-"""
-
-
 def long_form(text: str) -> str:
     """*text* as `skeleton` folds it but with its lengthening kept, as one long mark (ガァーン, ガアーン: ガーン; ザァァ:
     ザー), and its repeats kept (ドキドキ); "" when it is no kana. ガン and ガーン are one skeleton and two sounds (a
@@ -608,26 +211,155 @@ def long_form(text: str) -> str:
     return "".join(kept)
 
 
-def _renderings() -> dict[str, tuple[str, str]]:
-    out: dict[str, tuple[str, str]] = {}
-    for line in RENDERINGS_TEXT.strip().splitlines():
-        base, rest = line.split(" ", 1)
-        english, meaning = (part.strip() for part in rest.split("|", 1))
-        out.setdefault(long_form(base), (english, meaning))
-    return out
+# The renderings of the sound words, one table a target language: a text file each in TABLES_DIR, named by the
+# language's code (`table_code`), which people who read the language can correct (UTF-8; one sound word a line, its
+# base form in katakana as `BASES` writes it or its `long_form`, a tab or two spaces or more, the word a comic in the
+# language letters for it, " | " and its meaning in English, " | checked" after a line a reader of the language
+# checked; ``#`` begins a note: `parse_table`). en.txt holds the base forms PLaMo 3 Translate gets wrong as a sound
+# effect into English - romanised (Zugan for ズガン) or made another word (Cotton for コトン) -, measured on 2026-11-28
+# on every base form of the list lettered as a page letters it (tools/sfx_eval.py, docs/OFFLINE_VERIFICATION.md,
+# "Sound effects, the kind of a line and PLaMo"): the ones it got wrong told that the line is a sound effect drawn on
+# the art, with no earlier pairs, and the ones it got wrong after ten earlier pairs with nothing said, as the app asks;
+# the cries and laughs it romanised as English letters them (Ah, Ahaha, Kyaa) are not there. The other languages' tables
+# hold those words with a word of their own where the language letters one (written for TASlation from general
+# knowledge of the languages, no dictionary or site copied; not measured yet). `rendering` looks a reading up;
+# `plamo.PlamoTranslator._sound` gives a sound effect's rendering to the model as the line's glossary entry, into the
+# languages of `plamo.SOUND_TARGETS` alone.
+TABLES_DIR = Path(__file__).resolve().parent / "soundword_tables"
+TABLE_SUFFIX = ".txt"
+CHECKED = "checked"  # the mark after a line a reader of the language checked
+MOST_RENDERING_CHARS = 40  # a rendering longer than this is no word to letter (a line pasted into the wrong place)
+# The target languages (the window's names, `ui.constants.LANGUAGES`, lower case, and the other ways a settings file
+# may spell them, as `translate.models` reads them) -> the code a table is named by: PLaMo's code
+# (`translate.models.PLAMO_CODES`) for the languages it writes, pt-br and tr for the two the chat translator writes
+LANGUAGE_CODES: dict[str, str] = {
+    "english": "en", "spanish": "es", "french": "fr", "german": "de", "italian": "it", "russian": "ru", "polish": "pl",
+    "dutch": "nl", "indonesian": "id", "vietnamese": "vi", "thai": "th", "chinese (simplified)": "zh-hans",
+    "simplified chinese": "zh-hans", "chinese": "zh-hans", "chinese (traditional)": "zh-hant",
+    "traditional chinese": "zh-hant", "korean": "ko", "arabic": "ar", "hebrew": "he", "hindi": "hi", "bengali": "bn",
+    "portuguese (brazil)": "pt-br", "portuguese": "pt-br", "brazilian portuguese": "pt-br",
+    "portuguese (brazilian)": "pt-br", "pt": "pt-br", "turkish": "tr",
+}
+_CODES = frozenset(LANGUAGE_CODES.values())
 
 
-RENDERINGS = _renderings()  # the `long_form` of a base form -> (English rendering, meaning)
+class TableLine(NamedTuple):
+    """An entry of a table (`parse_table`): the sound word as the line writes it (*base*: a base form of `BASES` or
+    its `long_form`), its *rendering*, its *meaning* (English), whether a reader of the language *checked* it, and the
+    line's *number* in the file."""
+
+    base: str
+    rendering: str
+    meaning: str
+    checked: bool
+    number: int
 
 
-def rendering(text: str) -> tuple[str, str] | None:
-    """(the English rendering, its meaning) of the sound word *text* when `RENDERINGS_TEXT` gives its base form one:
-    its `long_form` is that base form's, or is once its repeats are said once (ドキドキッ: ドキ); a voicing of a base
-    form is another sound (ガン is not カン). None for any other text."""
+def _base_forms() -> frozenset[str]:
+    bases = BASES.split()
+    return frozenset(bases) | frozenset(long_form(b) for b in bases)
+
+
+def table_code(language: Any) -> str | None:
+    """The code the table of the target *language* is named by (``"French"`` -> ``"fr"``, `LANGUAGE_CODES`); a code
+    itself (``"zh-hant"``) is that code; None for any other."""
+    key = " ".join(str(language or "").split()).lower()
+    if key in LANGUAGE_CODES:
+        return LANGUAGE_CODES[key]
+    return key if key in _CODES else None
+
+
+def parse_table(text: str) -> tuple[list[TableLine], list[str]]:
+    """The entries of a table's *text* (`TableLine`), in order, and what is wrong with each line that is none (its
+    number and why), which is left out: a sound word that is no base form of the list nor its `long_form`, one whose
+    `long_form` an earlier line has (the same sound), no rendering or no meaning, a rendering with a control character
+    or longer than `MOST_RENDERING_CHARS`, a third part that is not `CHECKED`. A line splits at the first space or
+    tab (the sound word has none), the rest at " | ". Blank lines and lines that begin with ``#`` are notes."""
+    known = _base_forms()
+    out: list[TableLine] = []
+    problems: list[str] = []
+    seen: dict[str, int] = {}
+    for number, raw in enumerate(str(text).splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split(None, 1)
+        base = unicodedata.normalize("NFC", parts[0])
+        fields = [f.strip() for f in parts[1].split("|")] if len(parts) > 1 else []
+        why = ""
+        if base not in known:
+            why = "no sound word of the list"
+        elif len(fields) < 2 or not fields[0] or not fields[1]:
+            why = "no rendering or no meaning"
+        elif len(fields) > 3 or (len(fields) == 3 and fields[2].lower() != CHECKED):
+            why = f'a third part other than "{CHECKED}"'
+        elif any(unicodedata.category(ch) == "Cc" for ch in fields[0]) or len(fields[0]) > MOST_RENDERING_CHARS:
+            why = "no word to letter"
+        elif long_form(base) in seen:
+            why = f"the same sound as line {seen[long_form(base)]}"
+        if why:
+            problems.append(f"line {number}: {why}")
+            continue
+        seen[long_form(base)] = number
+        out.append(TableLine(base, fields[0], fields[1], len(fields) == 3, number))
+    return out, problems
+
+
+def table_path(language: Any) -> Path | None:
+    """Where the table of *language* is (there or not), None for a language without a code (`table_code`)."""
+    code = table_code(language)
+    return TABLES_DIR / f"{code}{TABLE_SUFFIX}" if code else None
+
+
+def read_table(language: Any) -> tuple[list[TableLine], list[str]]:
+    """`parse_table` of the table of *language* as its file stands now; ([], []) when it has none. Raises what reading
+    the file raises (the tests and the tools; the app goes through `table`)."""
+    path = table_path(language)
+    if path is None or not path.is_file():
+        return [], []
+    return parse_table(path.read_text("utf-8-sig"))
+
+
+def table_codes() -> list[str]:
+    """The codes of the languages that have a table, sorted."""
+    return sorted(p.stem for p in TABLES_DIR.glob(f"*{TABLE_SUFFIX}") if p.stem in _CODES)
+
+
+@lru_cache(maxsize=None)
+def _table(folder: str, code: str) -> Mapping[str, tuple[str, str]]:
+    path = Path(folder) / f"{code}{TABLE_SUFFIX}"
+    try:
+        lines, problems = parse_table(path.read_text("utf-8-sig"))
+    except FileNotFoundError:
+        return MappingProxyType({})
+    except (OSError, ValueError) as e:  # (UnicodeDecodeError is a ValueError)
+        LOG.warning("sound-word table %s not read: %s", path.name, type(e).__name__)
+        return MappingProxyType({})
+    for problem in problems:
+        LOG.warning("sound-word table %s, %s: left out", path.name, problem)
+    return MappingProxyType({long_form(line.base): (line.rendering, line.meaning) for line in lines})
+
+
+def table(language: Any = "en") -> Mapping[str, tuple[str, str]]:
+    """The table of the target *language* (a name or a code, `table_code`): the `long_form` of each sound word ->
+    (its rendering, its meaning in English); read once, and empty for a language without one. Never raises: a line
+    that is wrong is left out and logged (`parse_table`), a file that cannot be read is an empty table."""
+    code = table_code(language)
+    return _table(str(TABLES_DIR), code) if code else MappingProxyType({})
+
+
+def rendering(text: str, language: Any = "en") -> tuple[str, str] | None:
+    """(the rendering into *language*, its meaning in English) of the sound word *text* when that language's table
+    (`table`) gives its base form one: its `long_form` is that base form's, or is once its repeats are said once
+    (ドキドキッ: ドキ); a voicing of a base form is another sound (ガン is not カン). None for any other text, and for a
+    language without a table."""
     if not candidate(text):
         return None
+    found = table(language)
+    if not found:
+        return None
     form = long_form(text)
-    return RENDERINGS.get(form) or RENDERINGS.get("".join(_once(_morae(form))))
+    return found.get(form) or found.get("".join(_once(_morae(form))))
 
 
 def candidate(text: str) -> bool:

@@ -1,0 +1,284 @@
+# TASlation: sound-word renderings into Vietnamese (vi)
+#
+# Machine-made; no native review.
+#
+# The Japanese sound words of the English table (en.txt), each with the word a comic in
+# Vietnamese would letter for it; a sound word for which Vietnamese has no such word is left
+# out, and the translation model translates it on its own. TASlation can give the
+# translation model this word for a line that is a sound effect.
+#
+# One line per sound word: the sound word in katakana, as TASlation's list of sound words
+# writes it; a tab, or two spaces or more; the word to letter; then " | " and what the sound
+# means, in English, in a few words. For example:
+#
+#     ドゴン	Uỳnh | a heavy blow or crash
+#
+# To correct a line, change the word between the tab and the " | " and leave the rest as
+# it is. To leave a sound word to the translation model, delete its line. A line can only
+# name a sound word of TASlation's list (BASES in taslation/soundwords.py); a line that names
+# another, or that is written otherwise, is skipped. A line that starts with # is a note.
+#
+# A line that a reader of Vietnamese has checked ends with " | checked".
+# Checked by a reader of Vietnamese: no line yet.
+#
+# A correction can be sent as plain text through the project's issue tracker: the line as
+# it is and the line as it should be.
+
+ドゴン	Uỳnh | a heavy blow or crash
+ドガン	Bùm | an explosion or a heavy blow
+ガン	Keng | a hard hit on metal
+ゴキン	Rắc | a hard knock, a bone cracking
+キン	Ting | a high metallic ring
+コン	Cốc | a light knock
+ポカ	Cốp | a light hit on the head
+ボカ	Bốp | a punch landing
+ボコ	Bụp | a punch, or bubbling
+ドガ	Bịch | a heavy kick or blow
+ペシ	Chát | a light slap
+ベタン	Bẹp | falling flat
+ボテ	Phịch | a soft clumsy fall
+ドム	Huỵch | a heavy dull blow
+ズン	Ầm | a heavy deep impact
+バフ	Phịch | flopping onto something soft
+ダン	Rầm | a hard stomp or slam
+トン	Cộc | a light tap
+コトン	Cạch | a small thing set down
+ゴトン	Bịch | a heavy thing falling
+ガラン	Loảng xoảng | a hollow metal clatter
+カラン	Leng keng | a light hollow ring
+ジャボン	Ùm | a heavy splash
+チャポン	Tõm | something dropping into water
+パリン	Choang | glass breaking
+バリン	Xoảng | something breaking hard
+ズガン	Đoàng | a heavy shot or blow
+ボガン	Bùm | an explosion
+バゴン	Bốp | a heavy blow
+メリ	Răng rắc | something giving way
+ミシ	Cót két | wood creaking under weight
+ヒュン	Vút | something flying past
+ブン	Vù | a swing through the air
+ヴン	Ù ù | a low hum
+ズバ	Xoẹt | a swift cut
+ザク	Phập | a stab or a cut into something
+ザン	Xoẹt | a clean cut
+スパ	Xoẹt | a clean slice
+シャキン	Soạt | a blade drawn
+ジャキン	Cạch | a weapon made ready
+チャキ	Cạch | a weapon or a tool made ready
+ギン	Keng | blades clashing, or a fierce glare
+シュパ	Vụt | a swift movement
+シャッ	Xoạt | a swift swish
+サ	Vèo | a quick movement
+ゴロ	Lông lốc | rolling over
+トコ	Lon ton | small steps
+トテ	Lẫm chẫm | toddling steps
+バタ	Huỵch | falling over
+ノシ	Thình thịch | a heavy step
+ソロ	Rón rén | moving quietly
+ウロ	Loanh quanh | wandering about
+オロ	Luống cuống | at a loss
+ヨロ	Loạng choạng | staggering
+ヨタ	Lảo đảo | tottering
+フラ	Chếnh choáng | swaying, dizzy
+ユラ	Đung đưa | swaying
+グラ	Lung lay | shaking, about to fall
+ブル	Run rẩy | shuddering
+プル	Rung rinh | trembling, wobbling
+ワナ	Run run | trembling with anger
+フル	Lẩy bẩy | quivering
+ドキ	Thịch | the heart skipping a beat
+トクン	Thịch | a soft heartbeat
+トク	Thịch thịch | a soft heartbeat
+ザワ	Xôn xao | a stir in a crowd, unease
+ソワ	Bồn chồn | restless
+ムズ	Ngứa ngáy | an itch, restless
+ムカ	Hừ | getting annoyed
+モヤ	Bứt rứt | a gloomy, unclear feeling
+ワク	Háo hức | excitement
+ニ	Hì | a grin
+ニカ	Toe toét | a broad grin
+ム	Hừm | sulking
+ムス	Phụng phịu | a sulky look
+プイ	Hứ | turning away in a huff
+ツン	Hứ | aloof, turning away
+ジロ	Lườm | a hard look
+ギロ	Trừng trừng | a fierce glare
+ギロリ	Trừng | a fierce glare
+キョロ	Dáo dác | looking around
+ジ	Chằm chằm | a fixed stare
+ジー	Chằm chằm | a long stare
+パチクリ	Chớp chớp | blinking in surprise
+カア	Đỏ bừng | blushing hot
+カ	Lóe | a sudden flash or flare
+ボ	Phừng | catching fire
+メラ	Phừng phừng | flames rising
+ゴオ	Ào ào | a roaring fire or wind
+ゴ	Ầm ầm | a heavy rumble
+ドド	Rầm rập | many heavy steps, a rush
+ズゴゴ	Ầm ầm | a deep menacing rumble
+ダダ	Huỳnh huỵch | running feet
+ガラ	Xoạch | a door sliding open
+ザー	Rào rào | pouring rain, static
+シト	Rả rích | quiet rain
+ピチョン	Tách | a drop falling
+チャプ	Ì oạp | water lapping
+チャポ	Bõm | a small splash
+ザバ	Ào | water pouring over
+ジャー	Ào ào | running water
+ジャバ	Bì bõm | water splashing
+チョロ	Róc rách | a trickle
+ドバ	Ồ ạt | a gush
+ブク	Ùng ục | bubbling
+グツ	Lục bục | simmering
+ビリ	Roẹt | tearing, or a jolt
+チカ	Lập lòe | a flicker
+ネバ	Nhớp nháp | sticky
+ヌル	Nhầy nhụa | slimy
+ツル	Tuột | slipping
+サラ	Mượt mà | smooth, flowing
+プルン	Rung rinh | a soft jiggle
+ブルン	Rung rinh | a jiggle
+ボヨン	Tưng | a springy bounce
+ポヨン	Tưng tưng | a light bounce
+ブヨ	Núng nính | flabby
+カチコチ	Cứng đờ | frozen stiff
+コチ	Tích tắc | a clock ticking
+ピン	Ting | something taut, a flash of insight
+ピタ	Khựng | stopping dead
+ググ	Hự | straining
+ギリ	Ken két | teeth grinding, a bowstring drawn
+ギシ	Kẽo kẹt | creaking
+キシ	Cót két | a creak
+ギイ	Kẹt | a door creaking
+キキー	Kít | brakes screeching
+コトリ	Cạch | a small thing set down
+カラ	Lạch cạch | a hollow rattle, a door sliding
+ピロリン	Ting ting | a cheerful chime
+ピコ	Bíp | a little beep
+ピポパ	Tít tít | dialling
+ピンポン	Kính coong | a doorbell
+ブロロ	Brừm brừm | an engine
+ブオオ	Rồ rồ | a roaring engine
+ヴォン	Brừm | an engine revving
+ドルン	Brừm | an engine starting
+チク	Nhói | a prick, a sting
+ジリリ	Reng reng | an alarm bell
+リーン	Reng | a bell
+リン	Leng keng | a small bell
+シャラン	Leng keng | a light jingle
+ジャラ	Xủng xoẻng | chains or coins
+チャリ	Leng keng | coins or keys
+コツ	Cộp cộp | footsteps on a hard floor
+ザザ	Xào xạc | rustling, a rush
+モゾ	Ngọ nguậy | fidgeting
+ナデ	Xoa xoa | patting a head
+ビュー	Vù vù | a strong wind
+ビュオ	Vù | a gust
+サワ	Xào xạc | a breeze in the leaves
+ソヨ	Hiu hiu | a gentle breeze
+シーン	Im phăng phắc | dead silence
+ミンミン	Ve ve | cicadas
+チュン	Chíp chíp | a sparrow
+ピヨ	Chiếp chiếp | a chick
+ケロ	Ộp ộp | a frog, or acting unbothered
+ゲロ	Ộp ộp | a frog
+ワン	Gâu gâu | a dog
+モー	Ụm bò | a cow
+メー	Be be | a goat or a sheep
+ヒヒーン	Hí hí | a horse
+ウー	Gừ gừ | a growl, or a siren
+チュー	Chít chít | a mouse, or a kiss
+ン	Ừm | a hum
+オワ	Oái | a startled cry
+ゼエ	Hộc hộc | panting
+ゼイ	Hổn hển | panting
+ハフ	Phù phù | puffing, eating something hot
+ホ	Phù | relief
+ホウ	Ồ | a sigh of admiration
+シク	Thút thít | quiet sobbing
+メソ	Sụt sịt | whimpering
+エーン	Hu hu | crying
+ワーン	Oa oa | wailing
+ウエーン	Hu hu hu | bawling
+クシュン	Hắt xì | a small sneeze
+ヘックション	Hắt xì | a big sneeze
+スピー	Khì khò | snoring softly
+グガー	Khò khò | loud snoring
+ムニャ	Lẩm bẩm | talking in one's sleep
+モグ	Nhóp nhép | chewing
+ムシャ	Nhồm nhoàm | eating greedily
+ボリ	Rôm rốp | crunching
+ポリ	Rộp | nibbling, scratching
+ハム	Măm | a bite
+ズキ	Nhức nhối | a sharp twinge of pain
+ズキン	Nhói | a stab of pain
+ヒリ	Rát | a smarting pain
+クラ	Choáng váng | feeling dizzy
+ジワ	Rưng rưng | tears welling, seeping
+ゾゾ	Rùng mình | chills
+ズーン	Ủ rũ | heavy gloom
+ドヨーン	Rầu rĩ | a dark mood
+ポツン	Trơ trọi | all alone
+シュン	Ỉu xìu | crestfallen
+ショボン	Buồn thiu | downcast
+パンパカパーン	Tèn tén ten | a fanfare
+チャンチャン	Tèn ten | the end
+キラーン	Lấp lánh | a gleam
+ピカーン	Lóe sáng | a flash of light or of an idea
+ソー	Rón rén | quietly, carefully
+ピーポー	Í o í o | a siren
+ピピー	Tuýt | a whistle
+パタン	Cạch | a light thud, a door shutting
+ドタン	Rầm | a heavy fall
+ドテン	Huỵch | falling over
+コテン	Lăn quay | toppling over
+ペタン	Phịch | sitting down flat
+ボト	Bộp | something dropping
+ドサリ	Bịch | a heavy thing falling
+ヒラ	Phấp phới | fluttering
+ハラ	Lả tả | falling lightly
+ハラリ	Lả tả | falling softly
+ユサ	Lắc lư | swaying heavily
+ブチン	Phựt | snapping, losing one's temper
+ガヤ	Nhao nhao | a noisy crowd
+ワイ	Rôm rả | a lively crowd
+ポロン	Tưng | a string plucked
+ピロン	Ting | a notification
+ペラ	Sột soạt | turning a page
+ゾロ	Lũ lượt | coming in a crowd
+ゾロリ	Lũ lượt | in a line
+ギョロ	Láo liên | eyes rolling, glaring
+ドギャン	Uỳnh | a dramatic blast
+ボワ	Phừng | a burst of flame or aura
+ポワ	Ửng hồng | a soft glow, blushing
+ヌク	Ấm áp | snug and warm
+ホカ	Hôi hổi | steaming warm
+モク	Nghi ngút | smoke billowing
+ブス	Phập | a stab
+グサ	Phập | a stab, a hurtful word
+ジュル	Xì xụp | slurping, drooling
+フワン	Bồng bềnh | drifting softly
+モワ	Nghi ngút | steam or smoke rising
+ウギャ	Á | a scream
+ウギャー	Á á á | a shriek
+ギャン	Ẳng | a yelp
+キャン	Ẳng | a dog's yelp
+キャイン	Ăng ẳng | a dog yelping in pain
+ワオーン	Hú | a howl
+アオーン	Hú | a howl
+トリャ	Hây da | a battle cry
+テヤ	Hây da | a battle cry
+デヤ	Hây da | a battle cry
+ドリャ	Hây da | a battle cry
+ドキン	Thót | the heart jumping
+ムグ	Ưm | a muffled sound, a mouth full
+クン	Hít hít | sniffing
+ゴン	Cốp | a hard knock on the head
+バラ	Tung tóe | things scattering
+ジャリ	Lạo xạo | grit or gravel underfoot
+ギギ	Kèn kẹt | a grinding creak
+ノソ	Ì ạch | moving slowly and heavily
+ゴソ	Sột soạt | rummaging
+プチ	Tách | a small snap, a temper snapping
+ヒック	Hức | a hiccup
+ポツ	Tách | a single drop

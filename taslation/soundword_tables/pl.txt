@@ -1,0 +1,244 @@
+# TASlation: sound-word renderings into Polish (pl)
+#
+# Machine-made; no native review.
+#
+# The Japanese sound words of the English table (en.txt), each with the word a comic in
+# Polish would letter for it; a sound word for which Polish has no such word is left
+# out, and the translation model translates it on its own. TASlation can give the
+# translation model this word for a line that is a sound effect.
+#
+# One line per sound word: the sound word in katakana, as TASlation's list of sound words
+# writes it; a tab, or two spaces or more; the word to letter; then " | " and what the sound
+# means, in English, in a few words. For example:
+#
+#     ドゴン	Łup | a heavy blow or crash
+#
+# To correct a line, change the word between the tab and the " | " and leave the rest as
+# it is. To leave a sound word to the translation model, delete its line. A line can only
+# name a sound word of TASlation's list (BASES in taslation/soundwords.py); a line that names
+# another, or that is written otherwise, is skipped. A line that starts with # is a note.
+#
+# A line that a reader of Polish has checked ends with " | checked".
+# Checked by a reader of Polish: no line yet.
+#
+# A correction can be sent as plain text through the project's issue tracker: the line as
+# it is and the line as it should be.
+
+ドゴン	Łup | a heavy blow or crash
+ドガン	Bum | an explosion or a heavy blow
+ガン	Brzdęk | a hard hit on metal
+ゴキン	Trzask | a hard knock, a bone cracking
+キン	Dzyń | a high metallic ring
+カン	Brzęk | a knock on metal or wood
+コン	Puk | a light knock
+ポカ	Pac | a light hit on the head
+ボカ	Bach | a punch landing
+ボコ	Łup | a punch, or bubbling
+ドガ	Bach | a heavy kick or blow
+ガシ	Łaps | a firm grab or block
+ペシ	Pac | a light slap
+ビタン	Plask | slapping flat against something
+ベタン	Plask | falling flat
+ボテ	Bęc | a soft clumsy fall
+ドム	Łup | a heavy dull blow
+ズン	Bum | a heavy deep impact
+バフ	Bęc | flopping onto something soft
+ダン	Łup | a hard stomp or slam
+タン	Tup | a light tap or step
+トン	Stuk | a light tap
+コトン	Stuk | a small thing set down
+ゴトン	Łup | a heavy thing falling
+ガラン	Brzdęk | a hollow metal clatter
+カラン	Dzyń | a light hollow ring
+ジャボン	Chlup | a heavy splash
+チャポン	Plum | something dropping into water
+パリン	Brzęk | glass breaking
+バリン	Trzask | something breaking hard
+ズガン	Bach | a heavy shot or blow
+ボガン	Bum | an explosion
+バゴン	Łup | a heavy blow
+ズバン	Bach | a sharp heavy hit
+メリ	Trzask | something giving way
+ミシ	Skrzyp | wood creaking under weight
+ドグシャ	Trach | a crushing blow
+ヒュン	Świst | something flying past
+ブン	Świst | a swing through the air
+ズバ	Ciach | a swift cut
+ザク	Dziab | a stab or a cut into something
+ズザ	Szur | sliding along the ground
+ザン	Ciach | a clean cut
+スパ	Ciach | a clean slice
+スパン	Ciach | a clean cut or a sharp slap
+シャキン	Szczęk | a blade drawn
+ジャキン	Szczęk | a weapon made ready
+チャキ	Klik | a weapon or a tool made ready
+キイン	Dzyyyń | a high ringing
+ギン	Szczęk | blades clashing, or a fierce glare
+シュパ	Myk | a swift movement
+シャッ	Szast | a swift swish
+ダ	Śmig | a sudden dash
+タ	Tup | a quick step
+ザ	Szur | a sudden step or move
+サ	Myk | a quick movement
+グイ	Szarp | a firm pull or push
+ヒョイ	Hop | a light quick move
+ピョン	Hyc | a hop
+ピョコ	Hop | popping up
+ピョコン	Hyc | a little hop
+スタ	Tup | landing on one's feet
+テク	Tup tup | walking along
+トコ	Tup tup | small steps
+トテ	Tup tup | toddling steps
+バタ	Bęc | falling over
+パタ	Klap | a light flap or fall
+ノシ	Tup | a heavy step
+ブル	Brr | shuddering
+ドキ	Bum-bum | the heart skipping a beat
+バク	Ham | a big bite, or a pounding heart
+トクン	Bum | a soft heartbeat
+トク	Bum | a soft heartbeat
+ムカ	Grr | getting annoyed
+プイ	Phi | turning away in a huff
+ツン	Phi | aloof, turning away
+ジロ	Łyp | a hard look
+ジロリ	Łyp | a sidelong glare
+ギロ	Łyp | a fierce glare
+ギロリ	Łyp | a fierce glare
+キ	Łyp | a sharp look
+キョロ	Zerk | looking around
+パチクリ	Mrug mrug | blinking in surprise
+ボ	Buch | catching fire
+ドド	Łubudu | many heavy steps, a rush
+ダダ	Tup tup tup | running feet
+ザー	Szszsz | pouring rain, static
+シト	Kap kap | quiet rain
+ピチョン	Kap | a drop falling
+チャプ	Chlup | water lapping
+チャポ	Plum | a small splash
+ザバ	Chlust | water pouring over
+ジャー	Szszsz | running water
+ジャバ	Plusk | water splashing
+ドバ	Chlust | a gush
+ブク	Bul bul | bubbling
+グツ	Bul bul | simmering
+ビリ	Trrr | tearing, or a jolt
+コチ	Tik tak | a clock ticking
+ギリ	Zgrzyt | teeth grinding, a bowstring drawn
+ギシ	Skrzyp | creaking
+キシ	Skrzyp | a creak
+ギイ	Skrzyp | a door creaking
+キキー	Pisk | brakes screeching
+コトリ	Stuk | a small thing set down
+ピロ	Pik | an electronic chime
+ピロリン	Dzyń | a cheerful chime
+ピコ	Pik | a little beep
+ピポパ	Pik pik pik | dialling
+ピンポン	Bim bam | a doorbell
+ブー	Bzzz | a buzzer
+ブロロ	Brum | an engine
+ブオオ	Brrrum | a roaring engine
+ヴォン	Brum | an engine revving
+ドルン	Brum | an engine starting
+キュイ	Wrrr | a small machine
+ウイーン	Wrrr | a motor
+ウィン	Wrr | a motor, an automatic door
+ガー	Wrrr | a loud machine
+ガガガ	Tratatata | drilling, gunfire
+ジリリ	Drrryń | an alarm bell
+リーン	Dzyń | a bell
+リン	Dzyń | a small bell
+シャラン	Dzyń dzyń | a light jingle
+シャラ	Dzyń | a light jingle
+ジャラ	Brzęk | chains or coins
+チャリ	Brzęk | coins or keys
+コツ	Stuk | footsteps on a hard floor
+ヒタ	Człap | quiet bare footsteps
+ズル	Szur | slipping, dragging
+ザザ	Szur | rustling, a rush
+ポンポン	Klep klep | a light pat
+シーン	Cisza | dead silence
+シン	Cisza | silence
+チュン	Ćwir | a sparrow
+ピヨ	Pi pi | a chick
+ホー	Hu hu | an owl, or a sigh of wonder
+ケロ	Kum kum | a frog, or acting unbothered
+ゲロ	Rech rech | a frog
+ワン	Hau | a dog
+モー	Muu | a cow
+メー	Bee | a goat or a sheep
+ヒヒーン	Ihaha | a horse
+ウー	Wrrr | a growl, or a siren
+チュー	Pi | a mouse, or a kiss
+ン	Hm | a hum
+オワ	Ojej | a startled cry
+ゼエ	Sap | panting
+ゼイ	Sap | panting
+ホ	Uff | relief
+ホウ	Och | a sigh of admiration
+シク	Chlip | quiet sobbing
+メソ	Chlip | whimpering
+エーン	Łeee | crying
+ワーン	Buuu | wailing
+ウエーン	Łeee | bawling
+ウエエ	Fuj | disgust, or a sob
+クシュン	Apsik | a small sneeze
+ヘックション	Apsik | a big sneeze
+スピー	Chrrr | snoring softly
+グガー	Chrrr | loud snoring
+パク	Ham | a quick bite
+モグ	Mniam | chewing
+ムシャ	Mlask | eating greedily
+ボリ	Chrup | crunching
+ポリ	Chrup | nibbling, scratching
+ハム	Ham | a bite
+アム	Am | a bite
+カプ	Chaps | a little bite
+タラ	Kap | a drop of sweat
+ダラ	Kap kap | dripping, sloppy
+ゾゾ	Brr | chills
+パンパカパーン	Tadam | a fanfare
+チャンチャン	Tadam | the end
+キラーン	Błysk | a gleam
+ピカーン	Błysk | a flash of light or of an idea
+ヒョッコリ	Hop | turning up unexpectedly
+ピーポー	Eo eo | a siren
+パタン	Klap | a light thud, a door shutting
+ドタン	Łup | a heavy fall
+ドテン	Bęc | falling over
+コテン	Bęc | toppling over
+ペタン	Klap | sitting down flat
+ポテ	Bęc | a soft fall
+ボト	Pac | something dropping
+ドサリ	Łup | a heavy thing falling
+ブチン	Trzask | snapping, losing one's temper
+スポン	Pyk | popping out
+ボロン	Brzdęk | a guitar
+ポロン	Brzdęk | a string plucked
+ピロン	Pik | a notification
+ギョロ	Łyp | eyes rolling, glaring
+ドギャン	Bum | a dramatic blast
+バギャ	Trach | a smashing blow
+ボワ	Buch | a burst of flame or aura
+ピョイ	Hyc | a light hop
+ブス	Dziab | a stab
+グサ	Dziab | a stab, a hurtful word
+ジュル	Siorb | slurping, drooling
+ジュルリ	Siorb | drooling
+ドロン	Puf | vanishing in smoke
+ウギャ	Aaa | a scream
+ウギャー	Aaaa | a shriek
+ワオーン	Auuu | a howl
+アオーン	Auuu | a howl
+ソリャ	Hop | a cry of effort
+ドキン	Bum | the heart jumping
+ムグ	Mmm | a muffled sound, a mouth full
+クン	Niuch | sniffing
+ゴン	Bęc | a hard knock on the head
+ジャリ	Chrzęst | grit or gravel underfoot
+ストン	Klap | dropping lightly into place
+ギギ	Zgrzyt | a grinding creak
+ゴソ	Szur | rummaging
+プチ	Pyk | a small snap, a temper snapping
+ヒック	Hik | a hiccup
+ポツ	Kap | a single drop
+ゴシャ	Trach | a crushing blow

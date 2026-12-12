@@ -1,0 +1,280 @@
+# TASlation: sound-word renderings into Thai (th)
+#
+# Machine-made; no native review.
+#
+# The Japanese sound words of the English table (en.txt), each with the word a comic in
+# Thai would letter for it; a sound word for which Thai has no such word is left
+# out, and the translation model translates it on its own. TASlation can give the
+# translation model this word for a line that is a sound effect.
+#
+# One line per sound word: the sound word in katakana, as TASlation's list of sound words
+# writes it; a tab, or two spaces or more; the word to letter; then " | " and what the sound
+# means, in English, in a few words. For example:
+#
+#     ドゴン	ตูม | a heavy blow or crash
+#
+# To correct a line, change the word between the tab and the " | " and leave the rest as
+# it is. To leave a sound word to the translation model, delete its line. A line can only
+# name a sound word of TASlation's list (BASES in taslation/soundwords.py); a line that names
+# another, or that is written otherwise, is skipped. A line that starts with # is a note.
+#
+# A line that a reader of Thai has checked ends with " | checked".
+# Checked by a reader of Thai: no line yet.
+#
+# A correction can be sent as plain text through the project's issue tracker: the line as
+# it is and the line as it should be.
+
+ドゴン	ตูม | a heavy blow or crash
+ドガン	บึ้ม | an explosion or a heavy blow
+ガン	เคร้ง | a hard hit on metal
+ゴキン	กร๊อบ | a hard knock, a bone cracking
+キン	ติ๊ง | a high metallic ring
+コン	ก๊อก | a light knock
+ポカ	ป๊อก | a light hit on the head
+ボカ	ผัวะ | a punch landing
+ボコ	พลั่ก | a punch, or bubbling
+ドガ	พลั่ก | a heavy kick or blow
+ガシ	หมับ | a firm grab or block
+ペシ	เพียะ | a light slap
+ビタン	เพียะ | slapping flat against something
+ベタン	แผละ | falling flat
+ボテ	ตุ้บ | a soft clumsy fall
+ドム	ตุบ | a heavy dull blow
+ズン	ตึง | a heavy deep impact
+ダン	ปัง | a hard stomp or slam
+トン	ป๊อก | a light tap
+コトン	แก๊ก | a small thing set down
+ゴトン	ตึง | a heavy thing falling
+ガラン	โครมคราม | a hollow metal clatter
+ジャボン	ตูม | a heavy splash
+チャポン	จ๋อม | something dropping into water
+パリン	เพล้ง | glass breaking
+バリン	เพล้ง | something breaking hard
+ズガン	ปัง | a heavy shot or blow
+ボガン	บึ้ม | an explosion
+バゴン	พลั่ก | a heavy blow
+ズバン	เปรี้ยง | a sharp heavy hit
+メリ	เปรี๊ยะ | something giving way
+ミシ	เอี๊ยด | wood creaking under weight
+ヒュン	ฟิ้ว | something flying past
+ブン	วืด | a swing through the air
+ヴン	หึ่ง | a low hum
+ズバ	ฉัวะ | a swift cut
+ザク	ฉึก | a stab or a cut into something
+ズザ	ครืด | sliding along the ground
+ザン	ฉับ | a clean cut
+スパ	ฉับ | a clean slice
+ジャキン	แกร๊ก | a weapon made ready
+チャキ	แกร๊ก | a weapon or a tool made ready
+ギン	เคร้ง | blades clashing, or a fierce glare
+シュパ	ฟึ่บ | a swift movement
+シャッ	ฟึ่บ | a swift swish
+サ	ฟึ่บ | a quick movement
+ガバ	พรวด | springing up suddenly
+クル	ขวับ | a quick turn
+グル	ติ้ว | turning round
+ピョコ	โผล่ | popping up
+トテ	เตาะแตะ | toddling steps
+バタ	ตุ้บ | falling over
+ノシ	ตึง ๆ | a heavy step
+ソロ	ย่อง ๆ | moving quietly
+ウロ	ป้วนเปี้ยน | wandering about
+オロ	ลนลาน | at a loss
+ヨロ	โซเซ | staggering
+ヨタ	ซวนเซ | tottering
+フラ	โงนเงน | swaying, dizzy
+ユラ	โอนเอน | swaying
+グラ	ง่อนแง่น | shaking, about to fall
+ガク	ฮวบ | buckling, collapsing
+ブル	สั่นงันงก | shuddering
+ビク	สะดุ้ง | flinching
+ドキ	ตึกตัก | the heart skipping a beat
+トクン	ตุบ | a soft heartbeat
+トク	ตุบ ๆ | a soft heartbeat
+ザワ	ซุบซิบ | a stir in a crowd, unease
+ニカ	ยิ้มแฉ่ง | a broad grin
+ム	ฮึ่ม | sulking
+ムス	งอน | a sulky look
+プイ	เชอะ | turning away in a huff
+ツン	เชอะ | aloof, turning away
+キョロ	ล่อกแล่ก | looking around
+ジ	จ้อง | a fixed stare
+ジー	จ้อง | a long stare
+パチクリ	ปริบ ๆ | blinking in surprise
+ボー	เหม่อ | absent-minded, or a fire burning
+カ	วาบ | a sudden flash or flare
+ボ	พรึ่บ | catching fire
+ゴ	ครืน | a heavy rumble
+ドド	ตุบตับ | many heavy steps, a rush
+ズゴゴ	ครืน ๆ | a deep menacing rumble
+ダダ	ตึก ๆ | running feet
+ザー	ซ่า | pouring rain, static
+シト	ปรอย ๆ | quiet rain
+ピチョン	ติ๋ง | a drop falling
+ザバ	ซ่า | water pouring over
+ジャー	ซู่ | running water
+ジャバ	จ๋อมแจ๋ม | water splashing
+ブク	ปุด ๆ | bubbling
+グツ	ปุด ๆ | simmering
+ビリ	แคว่ก | tearing, or a jolt
+チカ	วิบวับ | a flicker
+ネバ	หนึบ | sticky
+ツル	ลื่นปรื๊ด | slipping
+モフ	ปุกปุย | fluffy
+モコ	ฟู ๆ | fluffy, bulging
+プニ	นุ่มนิ่ม | soft, squishy
+ムニ	นุ่มนิ่ม | soft
+プルン	ดึ๋ง | a soft jiggle
+ブルン	ดึ๋ง | a jiggle
+ボヨン	ดึ๋ง | a springy bounce
+ポヨン	ดึ๋ง ๆ | a light bounce
+ブヨ	ย้วย | flabby
+カチコチ	แข็งทื่อ | frozen stiff
+コチ	ติ๊กต็อก | a clock ticking
+ピン	ปิ๊ง | something taut, a flash of insight
+ピタ	กึก | stopping dead
+ググ	ฮึบ | straining
+ギリ	กรอด ๆ | teeth grinding, a bowstring drawn
+ギシ	เอี๊ยด | creaking
+キシ	เอี๊ยด | a creak
+ギイ	แอ๊ด | a door creaking
+キキー	เอี๊ยด | brakes screeching
+コトリ	แก๊ก | a small thing set down
+ピロリン	ติ๊ง | a cheerful chime
+ピコ	ติ๊ด | a little beep
+ピポパ	ติ๊ด ๆ | dialling
+ピンポン	ติ๊งต่อง | a doorbell
+ブロロ	บรื้น ๆ | an engine
+ブオオ	บรื้น | a roaring engine
+ヴォン	บรื้น | an engine revving
+ドルン	บรื้น | an engine starting
+ウイーン	หึ่ง ๆ | a motor
+チク	จี๊ด | a prick, a sting
+ジリリ	กริ๊ง | an alarm bell
+リーン	กริ๊ง | a bell
+リン	กรุ๊งกริ๊ง | a small bell
+シャラン	กรุ๊งกริ๊ง | a light jingle
+ジャラ	แกร๊ง | chains or coins
+チャリ	กรุ๊งกริ๊ง | coins or keys
+コツ	ต๊อก ๆ | footsteps on a hard floor
+ヒタ	แปะ ๆ | quiet bare footsteps
+ズル	ครืด | slipping, dragging
+ザザ	สวบ ๆ | rustling, a rush
+モゾ	ยุกยิก | fidgeting
+ポンポン	แปะ ๆ | a light pat
+ビュー	หวือ | a strong wind
+ビュオ	วูบ | a gust
+シーン	เงียบกริบ | dead silence
+シン	เงียบ | silence
+チュン	จิ๊บ ๆ | a sparrow
+ピヨ	เจี๊ยบ ๆ | a chick
+ケロ	อ๊บ ๆ | a frog, or acting unbothered
+ゲロ	อ๊บ ๆ | a frog
+ワン	โฮ่ง ๆ | a dog
+モー	มอ | a cow
+メー	แบ๊ะ | a goat or a sheep
+ヒヒーン	ฮี้ | a horse
+ウー	แฮ่ | a growl, or a siren
+ン	อืม | a hum
+オワ	เฮ้ย | a startled cry
+ウガー	อ๊าก | a frustrated roar
+ムキー	ฮึ่ม | fuming
+キー	กรี๊ด | a screech, a shriek of anger
+ゼエ	แฮ่ก ๆ | panting
+ゼイ	แฮ่ก | panting
+ホ	เฮ้อ | relief
+ホウ	โอ้โห | a sigh of admiration
+ヌヌ	ฮึ่ม | frustration
+グヌヌ	ฮึ่ม ๆ | gritting one's teeth
+シク	ฮึก ๆ | quiet sobbing
+メソ	หงิง ๆ | whimpering
+エーン	แง | crying
+ワーン	โฮ | wailing
+ウエーン	แง ๆ | bawling
+ウエエ	แหวะ | disgust, or a sob
+クシュン	ฮัดชิ่ว | a small sneeze
+ヘックション	ฮัดชิ่ว | a big sneeze
+スヤ	หลับปุ๋ย | sleeping peacefully
+グガー	ครอก ๆ | loud snoring
+ムニャ	งึมงำ | talking in one's sleep
+パク	งับ | a quick bite
+モグ	ง่ำ ๆ | chewing
+ムシャ	หม่ำ ๆ | eating greedily
+ボリ	กร้วม | crunching
+ポリ	กรุบ | nibbling, scratching
+ペロ	แผล็บ | a lick
+ハム	ง่ำ | a bite
+アム	ง่ำ | a bite
+アーン	อ้าม | feeding someone, a mouth opened wide
+カプ	งับ | a little bite
+ズキ	ตุบ ๆ | a sharp twinge of pain
+ズキン	จี๊ด | a stab of pain
+ヒリ	แสบ | a smarting pain
+ジーン	ซึ้ง | deeply moved, a ringing ache
+クラ	มึน | feeling dizzy
+ジワ	คลอ | tears welling, seeping
+ゾゾ	ขนลุก | chills
+ガーン	อึ้ง | a crushing shock
+シュン	ห่อเหี่ยว | crestfallen
+ショボン	หงอย | downcast
+パンパカパーン	แต่นแต๊น | a fanfare
+キラーン	วิ้ง | a gleam
+ピカーン	ปิ๊ง | a flash of light or of an idea
+ヒョコ	โผล่ | popping into view
+ヒョッコリ	โผล่ | turning up unexpectedly
+ソー	ย่อง | quietly, carefully
+ピーポー	หวอ | a siren
+ピピー	ปรี๊ด | a whistle
+パタン	ปัง | a light thud, a door shutting
+ドタン	โครม | a heavy fall
+ドテン	ตุ้บ | falling over
+コテン	ตุ้บ | toppling over
+ペタン	แปะ | sitting down flat
+ポテ	ตุ๊บ | a soft fall
+ボト	ตุ๊บ | something dropping
+ドサリ	ตึง | a heavy thing falling
+ファサ	พลิ้ว | hair or cloth falling softly
+ヒラ	พลิ้ว | fluttering
+ハラ	ปลิว | falling lightly
+ヒラリ	พลิ้ว | dodging lightly
+ハラリ	ร่วง | falling softly
+ユサ	โยกเยก | swaying heavily
+ブチン	ผึง | snapping, losing one's temper
+ガヤ	จอแจ | a noisy crowd
+ワイ	เจี๊ยวจ๊าว | a lively crowd
+スポン	ป๊อก | popping out
+ピロン	ติ๊ง | a notification
+ゾロ	กรู | coming in a crowd
+ギョロ	ล่อกแล่ก | eyes rolling, glaring
+ドギャン	ตูม | a dramatic blast
+バギャ	พลั่ก | a smashing blow
+グワ	พรวด | surging forward
+ボワ	พรึ่บ | a burst of flame or aura
+モク	โขมง | smoke billowing
+プー	ปู๊น | a horn, a pout
+ブス	ฉึก | a stab
+グサ	ฉึก | a stab, a hurtful word
+ジュル	ซู้ด | slurping, drooling
+ドロン	วับ | vanishing in smoke
+ポワン	เคลิ้ม | a dreamy glow
+ホワン	เคลิ้ม | a warm daze
+ウギャ	อ๊าก | a scream
+ウギャー	อ๊ากกก | a shriek
+ギャン	เอ๋ง | a yelp
+キャン	เอ๋ง | a dog's yelp
+キャイン	เอ๋ง ๆ | a dog yelping in pain
+トリャ	ย้าก | a battle cry
+テヤ	ย้าก | a battle cry
+デヤ	ย้าก | a battle cry
+ソリャ	ฮึบ | a cry of effort
+ドリャ	ย้าก | a battle cry
+ドキン	ตึก | the heart jumping
+ムグ	อุ๊บ | a muffled sound, a mouth full
+クン	ฟุดฟิด | sniffing
+ゴン	โป๊ก | a hard knock on the head
+ギギ	เอี๊ยด | a grinding creak
+ノソ	ต้วมเตี้ยม | moving slowly and heavily
+ゴソ	กุกกัก | rummaging
+ヒック	อึ๊ก | a hiccup
+セイ	ฮึบ | a cry of effort
+ポツ	ติ๋ง | a single drop

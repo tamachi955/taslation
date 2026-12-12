@@ -1,0 +1,218 @@
+# TASlation: sound-word renderings into French (fr)
+#
+# Machine-made; no native review.
+#
+# The Japanese sound words of the English table (en.txt), each with the word a comic in
+# French would letter for it; a sound word for which French has no such word is left
+# out, and the translation model translates it on its own. TASlation can give the
+# translation model this word for a line that is a sound effect.
+#
+# One line per sound word: the sound word in katakana, as TASlation's list of sound words
+# writes it; a tab, or two spaces or more; the word to letter; then " | " and what the sound
+# means, in English, in a few words. For example:
+#
+#     ドゴン	Boum | a heavy blow or crash
+#
+# To correct a line, change the word between the tab and the " | " and leave the rest as
+# it is. To leave a sound word to the translation model, delete its line. A line can only
+# name a sound word of TASlation's list (BASES in taslation/soundwords.py); a line that names
+# another, or that is written otherwise, is skipped. A line that starts with # is a note.
+#
+# A line that a reader of French has checked ends with " | checked".
+# Checked by a reader of French: no line yet.
+#
+# A correction can be sent as plain text through the project's issue tracker: the line as
+# it is and the line as it should be.
+
+ドゴン	Boum | a heavy blow or crash
+ドガン	Badaboum | an explosion or a heavy blow
+ガン	Bong | a hard hit on metal
+ゴキン	Crac | a hard knock, a bone cracking
+キン	Cling | a high metallic ring
+カン	Bong | a knock on metal or wood
+コン	Toc | a light knock
+ポカ	Poc | a light hit on the head
+ボカ	Paf | a punch landing
+ボコ	Pif | a punch, or bubbling
+ドガ	Bam | a heavy kick or blow
+ペシ	Clac | a light slap
+ビタン	Splatch | slapping flat against something
+ボテ	Pouf | a soft clumsy fall
+ドム	Poum | a heavy dull blow
+ズン	Boum | a heavy deep impact
+バフ	Pouf | flopping onto something soft
+ダン	Vlan | a hard stomp or slam
+タン	Tac | a light tap or step
+トン	Toc | a light tap
+コトン	Toc | a small thing set down
+ゴトン	Boum | a heavy thing falling
+カラン	Cling | a light hollow ring
+ジャボン	Plouf | a heavy splash
+チャポン	Ploc | something dropping into water
+バリン	Crash | something breaking hard
+ズガン	Vlan | a heavy shot or blow
+ボガン	Badaboum | an explosion
+バゴン	Bam | a heavy blow
+ズバン	Vlan | a sharp heavy hit
+メリ	Cric | something giving way
+ミシ	Cric | wood creaking under weight
+ドグシャ	Crac | a crushing blow
+ヒュン	Fiou | something flying past
+ブオン	Vroum | a heavy swing or an engine
+ヴン	Vrrr | a low hum
+ズバ	Tchac | a swift cut
+ザク	Schlac | a stab or a cut into something
+ザン	Tchac | a clean cut
+スパ	Tchac | a clean slice
+ジャキン	Clac | a weapon made ready
+チャキ	Clic | a weapon or a tool made ready
+キイン	Tiiing | a high ringing
+ギン	Cling | blades clashing, or a fierce glare
+タ	Tac | a quick step
+ヒョイ	Hop | a light quick move
+ピョン	Hop | a hop
+バタ	Boum | falling over
+ブル	Brrr | shuddering
+ビク	Sursaut | flinching
+ドキ	Boum boum | the heart skipping a beat
+バク	Croc | a big bite, or a pounding heart
+トクン	Poum | a soft heartbeat
+トク	Poum | a soft heartbeat
+ムカ	Grrr | getting annoyed
+ム	Hmpf | sulking
+プイ	Pfff | turning away in a huff
+ツン	Hmpf | aloof, turning away
+ジ	Fixe | a fixed stare
+ジー	Fixe | a long stare
+ザー	Chhhh | pouring rain, static
+シト	Plic ploc | quiet rain
+ピチョン	Plic | a drop falling
+チャプ	Flic floc | water lapping
+チャポ	Floc | a small splash
+ザバ	Splash | water pouring over
+ジャバ	Flac | water splashing
+ブク	Bloub | bubbling
+グツ	Bloup | simmering
+ボヨン	Boing | a springy bounce
+ポヨン	Boing | a light bounce
+コチ	Tic tac | a clock ticking
+ギシ	Criiic | creaking
+キシ	Cric | a creak
+ギイ	Criiic | a door creaking
+キキー	Scriiitch | brakes screeching
+コトリ	Tac | a small thing set down
+ピロ	Bip | an electronic chime
+ピロリン	Ding | a cheerful chime
+ピコ	Bip | a little beep
+ピポパ	Bip bip | dialling
+ピンポン	Ding dong | a doorbell
+ブー	Bzzz | a buzzer
+ブロロ	Vroum | an engine
+ブオオ	Vroooum | a roaring engine
+ヴォン	Vroum | an engine revving
+ドルン	Vroum | an engine starting
+ウイーン	Vrrr | a motor
+ウィン	Vrrr | a motor, an automatic door
+ガー	Vrrrr | a loud machine
+ガガガ	Ratatata | drilling, gunfire
+ジリリ	Driiing | an alarm bell
+リーン	Dring | a bell
+リン	Ding | a small bell
+シャラン	Cling cling | a light jingle
+シャラ	Cling cling | a light jingle
+チャリ	Cling | coins or keys
+コツ	Tac | footsteps on a hard floor
+ビュー	Fiouuu | a strong wind
+チュン	Cui cui | a sparrow
+ピヨ	Piou piou | a chick
+ホー	Hou hou | an owl, or a sigh of wonder
+ケロ	Coa coa | a frog, or acting unbothered
+ゲロ	Coâ | a frog
+ワン	Ouaf | a dog
+モー	Meuh | a cow
+メー	Bêê | a goat or a sheep
+ヒヒーン	Hiiiii | a horse
+ウー	Grrr | a growl, or a siren
+チュー	Couic | a mouse, or a kiss
+イ	Hiii | a squeak of fear or effort
+ン	Hum | a hum
+オワ	Ouah | a startled cry
+ドワ	Ouaaah | a cry of surprise, a blast
+ウガー	Rhaaa | a frustrated roar
+ムキー	Grmbl | fuming
+キー	Hiiii | a screech, a shriek of anger
+ゼエ	Pff pff | panting
+ホ	Ouf | relief
+ヌヌ	Grmbl | frustration
+シク	Snif | quiet sobbing
+メソ	Snif snif | whimpering
+エーン	Ouiiin | crying
+ワーン	Bouhouhou | wailing
+ウエーン	Ouiiiin | bawling
+ウエエ	Beurk | disgust, or a sob
+クシュン	Atchoum | a small sneeze
+ヘックション	Atchoum | a big sneeze
+スー	Zzz | quiet breathing in sleep
+スピー	Zzz | snoring softly
+スヤ	Zzz | sleeping peacefully
+グガー	Ron pich | loud snoring
+パク	Croc | a quick bite
+モグ	Miam miam | chewing
+ムシャ	Miam | eating greedily
+ボリ	Crounch | crunching
+ポリ	Croc | nibbling, scratching
+ペロ	Slurp | a lick
+ハム	Miam | a bite
+アム	Miam | a bite
+カプ	Croc | a little bite
+ゾゾ	Brrr | chills
+ガーン	Choc | a crushing shock
+パンパカパーン	Tadam | a fanfare
+チャンチャン	Tadam | the end
+キラーン	Tiiing | a gleam
+ピーポー	Pin pon | a siren
+ピピー	Priiit | a whistle
+パタン	Clac | a light thud, a door shutting
+ドタン	Boum | a heavy fall
+ドテン	Patatras | falling over
+コテン	Pouf | toppling over
+ペタン	Pouf | sitting down flat
+ポテ	Pouf | a soft fall
+ボト	Ploc | something dropping
+ドサリ	Boum | a heavy thing falling
+ブチン	Crac | snapping, losing one's temper
+ガヤ	Bla bla | a noisy crowd
+ワイ	Bla bla | a lively crowd
+スポン	Plop | popping out
+ピロン	Bip | a notification
+ベラ	Bla bla | chattering, a page flipped
+ドギャン	Badaboum | a dramatic blast
+バギャ	Crac | a smashing blow
+ピョイ	Hop | a light hop
+プー	Pouet | a horn, a pout
+グサ	Schlac | a stab, a hurtful word
+ジュル	Slurp | slurping, drooling
+ジュルリ	Slurp | drooling
+ドロン	Pouf | vanishing in smoke
+ウギャ	Aaargh | a scream
+ウギャー	Aaaargh | a shriek
+ギャン	Kaï | a yelp
+キャン	Kaï | a dog's yelp
+キャイン	Kaï kaï | a dog yelping in pain
+ワオーン	Aouuuh | a howl
+アオーン	Aouuuh | a howl
+トリャ	Yaaah | a battle cry
+テヤ	Yaaah | a battle cry
+デヤ	Yaaah | a battle cry
+ソリャ	Hop | a cry of effort
+ドリャ	Yaaah | a battle cry
+ドキン	Badoum | the heart jumping
+ムグ	Mmmf | a muffled sound, a mouth full
+クン	Snif | sniffing
+ゴン	Bong | a hard knock on the head
+ギギ	Criiic | a grinding creak
+プチ	Clic | a small snap, a temper snapping
+ヒック	Hic | a hiccup
+セイ	Han | a cry of effort
+ポツ	Plic | a single drop
+ゴシャ	Crac | a crushing blow

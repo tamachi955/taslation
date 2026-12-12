@@ -1,0 +1,72 @@
+# TASlation: sound-word renderings into Arabic (ar)
+#
+# Machine-made; no native review.
+#
+# The Japanese sound words of the English table (en.txt), each with the word a comic in
+# Arabic would letter for it; a sound word for which Arabic has no such word is left
+# out, and the translation model translates it on its own. TASlation can give the
+# translation model this word for a line that is a sound effect.
+#
+# One line per sound word: the sound word in katakana, as TASlation's list of sound words
+# writes it; a tab, or two spaces or more; the word to letter; then " | " and what the sound
+# means, in English, in a few words. For example:
+#
+#     ドゴン	بوم | a heavy blow or crash
+#
+# To correct a line, change the word between the tab and the " | " and leave the rest as
+# it is. To leave a sound word to the translation model, delete its line. A line can only
+# name a sound word of TASlation's list (BASES in taslation/soundwords.py); a line that names
+# another, or that is written otherwise, is skipped. A line that starts with # is a note.
+#
+# A line that a reader of Arabic has checked ends with " | checked".
+# Checked by a reader of Arabic: no line yet.
+#
+# A correction can be sent as plain text through the project's issue tracker: the line as
+# it is and the line as it should be.
+
+ドゴン	بوم | a heavy blow or crash
+ドガン	بوم | an explosion or a heavy blow
+カン	طق | a knock on metal or wood
+コン	طق طق | a light knock
+ボカ	طاخ | a punch landing
+ドガ	طاخ | a heavy kick or blow
+コトン	طق | a small thing set down
+ズガン	طاخ | a heavy shot or blow
+ボガン	بوم | an explosion
+バゴン	طاخ | a heavy blow
+ズバン	طاخ | a sharp heavy hit
+ブル	بررر | shuddering
+ドキ	دق دق | the heart skipping a beat
+トクン	دق | a soft heartbeat
+トク	دق | a soft heartbeat
+ブク	بق بق | bubbling
+グツ	بق بق | simmering
+コチ	تك تك | a clock ticking
+コトリ	طق | a small thing set down
+ブー	ززز | a buzzer
+ジリリ	ترررن | an alarm bell
+ザザ	خش خش | rustling, a rush
+ピヨ	صو صو | a chick
+ケロ	نق نق | a frog, or acting unbothered
+ゲロ	نق نق | a frog
+ワン	هاو هاو | a dog
+モー	موو | a cow
+メー	ماع | a goat or a sheep
+ウー	غررر | a growl, or a siren
+ン	همم | a hum
+ムキー	غررر | fuming
+ホウ	أوه | a sigh of admiration
+グヌヌ	غررر | gritting one's teeth
+シク	هئ هئ | quiet sobbing
+エーン	واء واء | crying
+ワーン	واء واء | wailing
+クシュン	أتشو | a small sneeze
+ヘックション	أتشو | a big sneeze
+ゾゾ	بررر | chills
+ドギャン	بوم | a dramatic blast
+ウギャ	آآآه | a scream
+ウギャー	آآآآه | a shriek
+ワオーン	عووو | a howl
+アオーン	عووو | a howl
+ドキン	دق دق | the heart jumping
+ゴソ	خش خش | rummaging

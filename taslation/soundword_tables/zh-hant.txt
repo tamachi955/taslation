@@ -1,0 +1,377 @@
+# TASlation: sound-word renderings into Chinese (Traditional) (zh-hant)
+#
+# Machine-made; no native review.
+#
+# The Japanese sound words of the English table (en.txt), each with the word a comic in
+# Chinese (Traditional) would letter for it; a sound word for which Chinese (Traditional) has no such word is left
+# out, and the translation model translates it on its own. TASlation can give the
+# translation model this word for a line that is a sound effect.
+#
+# One line per sound word: the sound word in katakana, as TASlation's list of sound words
+# writes it; a tab, or two spaces or more; the word to letter; then " | " and what the sound
+# means, in English, in a few words. For example:
+#
+#     ドゴン	轟 | a heavy blow or crash
+#
+# To correct a line, change the word between the tab and the " | " and leave the rest as
+# it is. To leave a sound word to the translation model, delete its line. A line can only
+# name a sound word of TASlation's list (BASES in taslation/soundwords.py); a line that names
+# another, or that is written otherwise, is skipped. A line that starts with # is a note.
+#
+# A line that a reader of Chinese (Traditional) has checked ends with " | checked".
+# Checked by a reader of Chinese (Traditional): no line yet.
+#
+# A correction can be sent as plain text through the project's issue tracker: the line as
+# it is and the line as it should be.
+
+ドゴン	轟 | a heavy blow or crash
+ドガン	轟隆 | an explosion or a heavy blow
+ガン	哐 | a hard hit on metal
+ゴキン	喀嚓 | a hard knock, a bone cracking
+キン	叮 | a high metallic ring
+カン	噹 | a knock on metal or wood
+コン	咚 | a light knock
+ポカ	咚 | a light hit on the head
+ボカ	砰 | a punch landing
+ボコ	嘭 | a punch, or bubbling
+ドガ	砰 | a heavy kick or blow
+ガシ	抓 | a firm grab or block
+ペシ	啪 | a light slap
+ビタン	啪嘰 | slapping flat against something
+ベタン	吧唧 | falling flat
+ボテ	噗通 | a soft clumsy fall
+ドム	嘭 | a heavy dull blow
+ズン	咚 | a heavy deep impact
+バフ	噗 | flopping onto something soft
+ダン	砰 | a hard stomp or slam
+タン	嗒 | a light tap or step
+トン	嗒 | a light tap
+コトン	喀噠 | a small thing set down
+ゴトン	咣噹 | a heavy thing falling
+ガラン	哐啷 | a hollow metal clatter
+カラン	噹啷 | a light hollow ring
+ジャボン	噗通 | a heavy splash
+チャポン	咕咚 | something dropping into water
+パリン	嘩啦 | glass breaking
+バリン	喀嚓 | something breaking hard
+ズガン	砰 | a heavy shot or blow
+ボガン	轟 | an explosion
+バゴン	嘭 | a heavy blow
+ズバン	砰 | a sharp heavy hit
+メリ	嘎吱 | something giving way
+ミシ	吱嘎 | wood creaking under weight
+ドグシャ	喀嚓 | a crushing blow
+ヒュン	咻 | something flying past
+ブン	呼 | a swing through the air
+ブオン	呼 | a heavy swing or an engine
+ヴン	嗡 | a low hum
+ズバ	唰 | a swift cut
+ザク	噗哧 | a stab or a cut into something
+ズシャ	嚓 | a skid or a slash
+ズザ	嚓 | sliding along the ground
+ザン	唰 | a clean cut
+スパ	嚓 | a clean slice
+スパン	唰 | a clean cut or a sharp slap
+シャキン	鏘 | a blade drawn
+ジャキン	喀嚓 | a weapon made ready
+チャキ	喀 | a weapon or a tool made ready
+キイン	錚 | a high ringing
+ギン	鏘 | blades clashing, or a fierce glare
+シュパ	咻 | a swift movement
+シャッ	唰 | a swift swish
+ダ	噠 | a sudden dash
+タ	嗒 | a quick step
+ザ	嚓 | a sudden step or move
+サ	唰 | a quick movement
+ス	唰 | a smooth quick movement
+ガバ	噌 | springing up suddenly
+ズイ	湊 | pushing forward
+グイ	拽 | a firm pull or push
+クル	轉 | a quick turn
+クルリ	轉 | turning round
+グル	轉 | turning round
+グルン	轉 | a full turn
+クルン	轉 | a light turn
+ゴロ	咕嚕 | rolling over
+コロ	骨碌 | something small rolling
+コロン	骨碌 | rolling over
+ピョン	蹦 | a hop
+ピョコ	蹦 | popping up
+ピョコン	蹦 | a little hop
+スタ	嗒 | landing on one's feet
+テク	噠 | walking along
+トコ	嗒嗒 | small steps
+トテ	嗒嗒 | toddling steps
+バタ	啪嗒 | falling over
+パタ	吧嗒 | a light flap or fall
+ノシ	咚 | a heavy step
+ソロ	悄悄 | moving quietly
+オロ	慌 | at a loss
+ヨロ	踉蹌 | staggering
+ヨタ	晃 | tottering
+フラ	晃 | swaying, dizzy
+ユラ	搖 | swaying
+グラ	搖晃 | shaking, about to fall
+ブル	抖 | shuddering
+プル	顫 | trembling, wobbling
+ワナ	顫 | trembling with anger
+フル	抖 | quivering
+ビク	驚 | flinching
+ドキ	怦 | the heart skipping a beat
+バク	啊嗚 | a big bite, or a pounding heart
+トクン	噗通 | a soft heartbeat
+トク	怦 | a soft heartbeat
+ザワ	嘈雜 | a stir in a crowd, unease
+ムズ	癢 | an itch, restless
+ムカ	怒 | getting annoyed
+ワク	興奮 | excitement
+ニ	嘻 | a grin
+ニカ	嘿 | a broad grin
+ニパ	笑 | a bright smile
+ム	唔 | sulking
+ムス	嘟 | a sulky look
+プイ	哼 | turning away in a huff
+ツン	哼 | aloof, turning away
+ジロ	瞪 | a hard look
+ジロリ	瞥 | a sidelong glare
+ギロ	瞪 | a fierce glare
+ギロリ	瞪 | a fierce glare
+キ	瞪 | a sharp look
+キョロ	張望 | looking around
+ジ	盯 | a fixed stare
+ジー	盯 | a long stare
+パチクリ	眨 | blinking in surprise
+ボー	呆 | absent-minded, or a fire burning
+ポー	臉紅 | flushed, dazed
+カア	臉紅 | blushing hot
+カ	閃 | a sudden flash or flare
+ボ	呼 | catching fire
+メラ	熊熊 | flames rising
+ゴウ	轟 | a roaring blast
+ゴオ	呼 | a roaring fire or wind
+ゴ	隆 | a heavy rumble
+ドド	咚咚 | many heavy steps, a rush
+ズゴゴ	轟隆隆 | a deep menacing rumble
+ダダ	噠噠 | running feet
+パラ	嘩啦 | pages turning, a sprinkle
+ガラ	嘩啦 | a door sliding open
+ザー	嘩 | pouring rain, static
+シト	淅瀝 | quiet rain
+ピチョン	滴答 | a drop falling
+チャプ	嘩 | water lapping
+チャポ	嘩啦 | a small splash
+ザバ	嘩啦 | water pouring over
+ジャー	嘩嘩 | running water
+ジャバ	嘩啦 | water splashing
+ドバ	嘩 | a gush
+ブク	咕嘟 | bubbling
+グツ	咕嘟 | simmering
+ビリ	嘶啦 | tearing, or a jolt
+ギラ	閃 | a fierce gleam
+チカ	閃 | a flicker
+ネバ	黏 | sticky
+ヌル	滑溜 | slimy
+ツル	哧溜 | slipping
+スベ	滑 | smooth
+モフ	毛茸茸 | fluffy
+プニ	軟 | soft, squishy
+ムニ	軟 | soft
+プルン	彈 | a soft jiggle
+ブルン	晃 | a jiggle
+ボヨン	啵嚶 | a springy bounce
+ポヨン	啵 | a light bounce
+カチコチ	僵 | frozen stiff
+コチ	滴答 | a clock ticking
+ピン	叮 | something taut, a flash of insight
+ピタ	停 | stopping dead
+ギュウ	緊 | squeezing tight
+グ	握 | a firm grip, straining
+ググ	唔 | straining
+ギリ	咯吱 | teeth grinding, a bowstring drawn
+ギシ	嘎吱 | creaking
+キシ	吱 | a creak
+ギイ	吱呀 | a door creaking
+キキー	吱 | brakes screeching
+コトリ	嗒 | a small thing set down
+カラ	喀啦 | a hollow rattle, a door sliding
+ピロ	嗶 | an electronic chime
+ピロリン	叮 | a cheerful chime
+ピコ	嗶 | a little beep
+ピポパ	嗶嗶 | dialling
+ピンポン	叮咚 | a doorbell
+ブー	嘟 | a buzzer
+ブロロ	轟轟 | an engine
+ブオオ	轟 | a roaring engine
+ヴォン	轟 | an engine revving
+ドルン	轟隆 | an engine starting
+キュル	吱 | wheels squealing, a stomach growling
+キュイ	嗡 | a small machine
+ウイーン	嗡 | a motor
+ウィン	嗡 | a motor, an automatic door
+ガー	嗡 | a loud machine
+ガガガ	噠噠噠 | drilling, gunfire
+チク	刺 | a prick, a sting
+ジリリ	叮鈴鈴 | an alarm bell
+リーン	叮鈴 | a bell
+リン	鈴 | a small bell
+シャラン	叮噹 | a light jingle
+シャラ	叮噹 | a light jingle
+ジャラ	嘩啦 | chains or coins
+チャリ	叮 | coins or keys
+コツ	嗒 | footsteps on a hard floor
+ヒタ	啪嗒 | quiet bare footsteps
+ズル	哧溜 | slipping, dragging
+ザザ	沙沙 | rustling, a rush
+モゾ	扭 | fidgeting
+ゴシ	搓 | rubbing hard
+フキ	擦 | wiping
+スリ	蹭 | rubbing
+ナデ	摸 | patting a head
+ポンポン	拍拍 | a light pat
+ビュー	呼呼 | a strong wind
+ビュオ	呼 | a gust
+サワ	沙沙 | a breeze in the leaves
+シーン	靜 | dead silence
+シン	靜 | silence
+ミンミン	唧唧 | cicadas
+チュン	啾 | a sparrow
+ピヨ	嘰嘰 | a chick
+ケロ	呱 | a frog, or acting unbothered
+ゲロ	呱呱 | a frog
+ワン	汪 | a dog
+モー	哞 | a cow
+メー	咩 | a goat or a sheep
+ヒヒーン	嘶 | a horse
+ウー	嗚 | a growl, or a siren
+チュー	吱 | a mouse, or a kiss
+イ	咿 | a squeak of fear or effort
+ン	嗯 | a hum
+オワ	哇 | a startled cry
+ドワ	哇 | a cry of surprise, a blast
+ウガー	嗷 | a frustrated roar
+キー	咿 | a screech, a shriek of anger
+ゼエ	呼哧 | panting
+ゼイ	呼哧 | panting
+ハフ	呼 | puffing, eating something hot
+ホ	呼 | relief
+ホウ	哦 | a sigh of admiration
+ヌヌ	唔 | frustration
+グヌヌ	唔唔 | gritting one's teeth
+シク	嗚 | quiet sobbing
+メソ	嚶嚶 | whimpering
+エーン	嗚哇 | crying
+ワーン	哇 | wailing
+ウエーン	嗚哇 | bawling
+ウエエ	呃 | disgust, or a sob
+クシュン	哈啾 | a small sneeze
+ヘックション	哈啾 | a big sneeze
+クー	呼 | sleeping, or a coo
+スー	呼 | quiet breathing in sleep
+スピー	呼呼 | snoring softly
+スヤ	呼 | sleeping peacefully
+グガー	呼嚕 | loud snoring
+パク	啊嗚 | a quick bite
+モグ	嚼 | chewing
+ムシャ	吧唧 | eating greedily
+ボリ	嘎嘣 | crunching
+ポリ	喀哧 | nibbling, scratching
+ペロ	舔 | a lick
+ペコリ	鞠躬 | a quick bow
+ハム	啊姆 | a bite
+アム	啊姆 | a bite
+アーン	啊 | feeding someone, a mouth opened wide
+カプ	咬 | a little bite
+ズキ	痛 | a sharp twinge of pain
+ズキン	痛 | a stab of pain
+ヒリ	火辣辣 | a smarting pain
+ジーン	感動 | deeply moved, a ringing ache
+クラ	暈 | feeling dizzy
+タラ	滴 | a drop of sweat
+ダラ	滴答 | dripping, sloppy
+ポツン	孤零零 | all alone
+シュン	沮喪 | crestfallen
+ショボン	失落 | downcast
+パンパカパーン	噹噹噹噹 | a fanfare
+チャンチャン	鏘鏘 | the end
+キラーン	閃 | a gleam
+ピカーン	閃 | a flash of light or of an idea
+ビシ	唰 | a sharp pose or point
+ニュル	滋溜 | sliding out slimily
+ソー	悄悄 | quietly, carefully
+ツツツ	唰唰 | sliding smoothly
+ピーポー	喔咿喔咿 | a siren
+ファン	嗡 | a fan, a siren
+ピピー	嗶嗶 | a whistle
+パタン	啪嗒 | a light thud, a door shutting
+ドタン	噗通 | a heavy fall
+ドテン	噗通 | falling over
+コテン	咕咚 | toppling over
+ペタン	啪嗒 | sitting down flat
+ポテ	噗 | a soft fall
+ボト	吧嗒 | something dropping
+ドサリ	咚 | a heavy thing falling
+ファサ	唰 | hair or cloth falling softly
+フサ	蓬鬆 | bushy
+ヒラ	飄 | fluttering
+ハラ	飄 | falling lightly
+ヒラリ	閃 | dodging lightly
+ハラリ	飄落 | falling softly
+ユサ	晃 | swaying heavily
+ブチン	嘣 | snapping, losing one's temper
+ガヤ	吵鬧 | a noisy crowd
+ワイ	喧鬧 | a lively crowd
+ズボ	噗 | sinking in, pulling out
+スポン	啵 | popping out
+ボロン	錚 | a guitar
+ポロン	叮 | a string plucked
+ピロン	叮 | a notification
+ペラ	翻 | turning a page
+パラリ	嘩啦 | a page falling open
+ギョロ	瞪 | eyes rolling, glaring
+ドギャン	轟 | a dramatic blast
+バギャ	嘭 | a smashing blow
+グワ	呼 | surging forward
+ゴワ	硬梆梆 | coarse, stiff
+ボワ	呼 | a burst of flame or aura
+ヌク	暖 | snug and warm
+ホカ	熱呼呼 | steaming warm
+ジメ	濕漉漉 | damp, gloomy
+スッキリ	爽 | refreshed
+ピョイ	蹦 | a light hop
+ニョキ	冒 | sticking up
+モク	滾滾 | smoke billowing
+プー	嘟 | a horn, a pout
+ブス	噗 | a stab
+グサ	刺 | a stab, a hurtful word
+ズブ	咕嘰 | sinking in
+ジュル	吸溜 | slurping, drooling
+ジュルリ	吸溜 | drooling
+ドロン	嘭 | vanishing in smoke
+フワン	飄 | drifting softly
+モワ	騰 | steam or smoke rising
+ウギャ	哇啊 | a scream
+ウギャー	哇啊啊 | a shriek
+ギャン	嗷 | a yelp
+キャン	嗷 | a dog's yelp
+キャイン	嗷嗚 | a dog yelping in pain
+ワオーン	嗷嗚 | a howl
+アオーン	嗷嗚 | a howl
+トリャ	喝 | a battle cry
+テヤ	嘿呀 | a battle cry
+デヤ	哈 | a battle cry
+ソリャ	嘿咻 | a cry of effort
+ドリャ	喝啊 | a battle cry
+ドキン	怦 | the heart jumping
+ムグ	唔 | a muffled sound, a mouth full
+クン	嗅 | sniffing
+ゴン	咣 | a hard knock on the head
+バラ	嘩啦 | things scattering
+ジャリ	嚓 | grit or gravel underfoot
+ストン	咚 | dropping lightly into place
+ギギ	嘎吱 | a grinding creak
+ゴソ	窸窣 | rummaging
+プチ	啪 | a small snap, a temper snapping
+ヒック	嗝 | a hiccup
+セイ	嘿 | a cry of effort
+ポツ	滴 | a single drop
+ゴシャ	喀嚓 | a crushing blow

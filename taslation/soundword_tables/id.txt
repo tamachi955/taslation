@@ -1,0 +1,166 @@
+# TASlation: sound-word renderings into Indonesian (id)
+#
+# Machine-made; no native review.
+#
+# The Japanese sound words of the English table (en.txt), each with the word a comic in
+# Indonesian would letter for it; a sound word for which Indonesian has no such word is left
+# out, and the translation model translates it on its own. TASlation can give the
+# translation model this word for a line that is a sound effect.
+#
+# One line per sound word: the sound word in katakana, as TASlation's list of sound words
+# writes it; a tab, or two spaces or more; the word to letter; then " | " and what the sound
+# means, in English, in a few words. For example:
+#
+#     ドゴン	Bum | a heavy blow or crash
+#
+# To correct a line, change the word between the tab and the " | " and leave the rest as
+# it is. To leave a sound word to the translation model, delete its line. A line can only
+# name a sound word of TASlation's list (BASES in taslation/soundwords.py); a line that names
+# another, or that is written otherwise, is skipped. A line that starts with # is a note.
+#
+# A line that a reader of Indonesian has checked ends with " | checked".
+# Checked by a reader of Indonesian: no line yet.
+#
+# A correction can be sent as plain text through the project's issue tracker: the line as
+# it is and the line as it should be.
+
+ドゴン	Bum | a heavy blow or crash
+ドガン	Duar | an explosion or a heavy blow
+ゴキン	Krek | a hard knock, a bone cracking
+キン	Ting | a high metallic ring
+コン	Tok | a light knock
+ポカ	Pletak | a light hit on the head
+ボカ	Buk | a punch landing
+ボコ	Buk | a punch, or bubbling
+ドガ	Duak | a heavy kick or blow
+ペシ	Plak | a light slap
+ビタン	Plak | slapping flat against something
+ベタン	Bruk | falling flat
+ボテ	Bruk | a soft clumsy fall
+ドム	Bug | a heavy dull blow
+ダン	Brak | a hard stomp or slam
+タン	Tak | a light tap or step
+トン	Tuk | a light tap
+コトン	Tuk | a small thing set down
+ゴトン	Gedebuk | a heavy thing falling
+ガラン	Klontang | a hollow metal clatter
+ジャボン	Byur | a heavy splash
+チャポン	Plung | something dropping into water
+パリン	Prang | glass breaking
+バリン	Praang | something breaking hard
+ズガン	Dor | a heavy shot or blow
+ボガン	Duar | an explosion
+バゴン	Duak | a heavy blow
+メリ	Krek | something giving way
+ミシ	Kriet | wood creaking under weight
+ヒュン	Syut | something flying past
+ブン	Wus | a swing through the air
+ズバ	Sret | a swift cut
+ザク	Jleb | a stab or a cut into something
+ザン	Cras | a clean cut
+スパ	Cras | a clean slice
+ジャキン	Ceklek | a weapon made ready
+チャキ	Ceklek | a weapon or a tool made ready
+キイン	Ngiiing | a high ringing
+ギン	Trang | blades clashing, or a fierce glare
+シュパ	Set | a swift movement
+シャッ	Sret | a swift swish
+サ	Set | a quick movement
+バタ	Bruk | falling over
+ウロ	Mondar-mandir | wandering about
+ブル	Brrr | shuddering
+ドキ	Deg | the heart skipping a beat
+トクン	Deg | a soft heartbeat
+トク	Deg deg | a soft heartbeat
+プイ	Huh | turning away in a huff
+ツン	Huh | aloof, turning away
+キョロ	Celingak-celinguk | looking around
+シト	Tik tik | quiet rain
+ピチョン	Tes | a drop falling
+ザバ	Byur | water pouring over
+ブク	Blup blup | bubbling
+ビリ	Bret | tearing, or a jolt
+コチ	Tik tok | a clock ticking
+ピン	Ting | something taut, a flash of insight
+ギシ	Kriet | creaking
+キシ	Kriet | a creak
+ギイ	Kriiet | a door creaking
+キキー	Ciiit | brakes screeching
+ピロリン	Ting | a cheerful chime
+ピコ	Tit | a little beep
+ピンポン	Ting tong | a doorbell
+ブー	Teeet | a buzzer
+ブロロ	Brem brem | an engine
+ブオオ	Bremmm | a roaring engine
+ヴォン	Brem | an engine revving
+ドルン	Brem | an engine starting
+ジリリ	Kriiing | an alarm bell
+リーン	Kring | a bell
+リン	Ting | a small bell
+シャラン	Krincing | a light jingle
+ジャラ	Krincing | chains or coins
+チャリ	Cring | coins or keys
+ズル	Sret | slipping, dragging
+ザザ	Srek srek | rustling, a rush
+ナデ	Puk puk | patting a head
+ポンポン	Puk puk | a light pat
+ビュー	Wuuus | a strong wind
+ビュオ	Wus | a gust
+シーン	Hening | dead silence
+シン	Hening | silence
+チュン	Cuit cuit | a sparrow
+ピヨ	Ciap ciap | a chick
+ワン	Guk guk | a dog
+メー	Embek | a goat or a sheep
+ウー	Grrr | a growl, or a siren
+チュー	Cit cit | a mouse, or a kiss
+ゼエ	Hosh hosh | panting
+ゼイ	Hosh | panting
+ホ	Fiuh | relief
+シク	Hiks | quiet sobbing
+メソ	Hiks hiks | whimpering
+エーン	Huhu | crying
+ワーン	Huwaaa | wailing
+ウエーン	Huweee | bawling
+クシュン	Hatsyi | a small sneeze
+ヘックション	Haaatsyi | a big sneeze
+スヤ	Zzz | sleeping peacefully
+パク	Hap | a quick bite
+モグ	Nyam nyam | chewing
+ムシャ	Nyam nyam | eating greedily
+ボリ	Krauk | crunching
+ポリ	Kriuk | nibbling, scratching
+アーン	Aaa | feeding someone, a mouth opened wide
+ズキ	Nyut nyut | a sharp twinge of pain
+ズキン	Nyut | a stab of pain
+ガーン	Jeder | a crushing shock
+パンパカパーン	Taraaa | a fanfare
+キラーン	Cling | a gleam
+ピカーン	Ting | a flash of light or of an idea
+ピーポー	Niu niu | a siren
+ピピー	Priiit | a whistle
+ドタン	Gedebuk | a heavy fall
+ドテン	Gubrak | falling over
+コテン	Gubrak | toppling over
+ボト	Pluk | something dropping
+ドサリ	Bruk | a heavy thing falling
+ボロン	Jreng | a guitar
+ピロン	Ting | a notification
+ドギャン	Duar | a dramatic blast
+プー	Tiin | a horn, a pout
+ブス	Jleb | a stab
+グサ	Jleb | a stab, a hurtful word
+キャン	Kaing | a dog's yelp
+キャイン	Kaing kaing | a dog yelping in pain
+ワオーン	Auuu | a howl
+アオーン	Auuu | a howl
+トリャ	Hiaaat | a battle cry
+テヤ	Hiaaat | a battle cry
+デヤ	Hiaaat | a battle cry
+ドリャ	Hiaaat | a battle cry
+ドキン	Deg | the heart jumping
+ゴン	Dug | a hard knock on the head
+ギギ	Krieet | a grinding creak
+ゴソ	Kresek kresek | rummaging
+ヒック	Hik | a hiccup
+ポツ	Tes | a single drop

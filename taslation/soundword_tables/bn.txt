@@ -1,0 +1,145 @@
+# TASlation: sound-word renderings into Bengali (bn)
+#
+# Machine-made; no native review.
+#
+# The Japanese sound words of the English table (en.txt), each with the word a comic in
+# Bengali would letter for it; a sound word for which Bengali has no such word is left
+# out, and the translation model translates it on its own. TASlation can give the
+# translation model this word for a line that is a sound effect.
+#
+# One line per sound word: the sound word in katakana, as TASlation's list of sound words
+# writes it; a tab, or two spaces or more; the word to letter; then " | " and what the sound
+# means, in English, in a few words. For example:
+#
+#     ドゴン	দুম | a heavy blow or crash
+#
+# To correct a line, change the word between the tab and the " | " and leave the rest as
+# it is. To leave a sound word to the translation model, delete its line. A line can only
+# name a sound word of TASlation's list (BASES in taslation/soundwords.py); a line that names
+# another, or that is written otherwise, is skipped. A line that starts with # is a note.
+#
+# A line that a reader of Bengali has checked ends with " | checked".
+# Checked by a reader of Bengali: no line yet.
+#
+# A correction can be sent as plain text through the project's issue tracker: the line as
+# it is and the line as it should be.
+
+ドゴン	দুম | a heavy blow or crash
+ドガン	দুম | an explosion or a heavy blow
+ガン	ঠং | a hard hit on metal
+ゴキン	মট | a hard knock, a bone cracking
+キン	টুং | a high metallic ring
+カン	ঠং | a knock on metal or wood
+コン	ঠক ঠক | a light knock
+ポカ	ঠুক | a light hit on the head
+ペシ	চটাস | a light slap
+ビタン	চটাস | slapping flat against something
+ボテ	ধপ | a soft clumsy fall
+ドム	দুম | a heavy dull blow
+バフ	ধপ | flopping onto something soft
+ダン	দড়াম | a hard stomp or slam
+コトン	খট | a small thing set down
+ガラン	ঝনঝন | a hollow metal clatter
+ジャボン	ঝপাং | a heavy splash
+チャポン	টুপ | something dropping into water
+パリン	ঝনঝন | glass breaking
+ズガン	গুড়ুম | a heavy shot or blow
+ボガン	দুম | an explosion
+メリ	মড়মড় | something giving way
+ミシ	মচমচ | wood creaking under weight
+ヒュン	শাঁই | something flying past
+ブン	শাঁই | a swing through the air
+ズバ	ঘ্যাচ | a swift cut
+ザク	ঘ্যাচ | a stab or a cut into something
+ザン	ঘ্যাচাং | a clean cut
+グル	বনবন | turning round
+グルン	বনবন | a full turn
+ピョン	তিড়িং | a hop
+バタ	ধপাস | falling over
+ヨロ	টলমল | staggering
+ヨタ	টলমল | tottering
+グラ	টলমল | shaking, about to fall
+ブル	থরথর | shuddering
+フル	থরথর | quivering
+ドキ	ধুকপুক | the heart skipping a beat
+トクン	ধুকপুক | a soft heartbeat
+トク	ধুকপুক | a soft heartbeat
+ジロ	কটমট | a hard look
+ジロリ	কটমট | a sidelong glare
+ギロ	কটমট | a fierce glare
+ギロリ	কটমট | a fierce glare
+パチクリ	পিটপিট | blinking in surprise
+メラ	দাউদাউ | flames rising
+ゴ	গুড়গুড় | a heavy rumble
+ドド	ধুপধাপ | many heavy steps, a rush
+ズゴゴ	গুড়গুড় | a deep menacing rumble
+ダダ	দুদ্দাড় | running feet
+シト	টিপটিপ | quiet rain
+ピチョン	টুপ | a drop falling
+チャプ	ছলাৎ ছলাৎ | water lapping
+チャポ	ছলাৎ | a small splash
+ドバ	গলগল | a gush
+ブク	বুড়বুড় | bubbling
+グツ	টগবগ | simmering
+チカ	মিটমিট | a flicker
+コチ	টিক টিক | a clock ticking
+ギシ	ক্যাঁচক্যাঁচ | creaking
+キシ	ক্যাঁচ | a creak
+ギイ	ক্যাঁচ | a door creaking
+キキー	ক্যাঁচ | brakes screeching
+コトリ	খট | a small thing set down
+ジリリ	ক্রিং ক্রিং | an alarm bell
+リン	টুং | a small bell
+シャラン	ঝুনঝুন | a light jingle
+シャラ	ঝুনঝুন | a light jingle
+ジャラ	ঝনঝন | chains or coins
+コツ	খটখট | footsteps on a hard floor
+ザザ	খসখস | rustling, a rush
+ビュー	শনশন | a strong wind
+ビュオ	শনশন | a gust
+ミンミン	ঝিঁঝিঁ | cicadas
+チュン	কিচির মিচির | a sparrow
+ピヨ	চিঁ চিঁ | a chick
+ケロ	ঘ্যাঙর ঘ্যাং | a frog, or acting unbothered
+ゲロ	ঘ্যাঙর ঘ্যাং | a frog
+ワン	ঘেউ ঘেউ | a dog
+モー	হাম্বা | a cow
+メー	ব্যা ব্যা | a goat or a sheep
+ヒヒーン	চিঁহিঁ | a horse
+ウー	গরগর | a growl, or a siren
+ン	হুম | a hum
+ホ	উফ | relief
+ホウ	বাহ | a sigh of admiration
+エーン	ভ্যাঁ | crying
+ワーン	ভ্যাঁ | wailing
+ウエーン	ভ্যাঁ | bawling
+ウエエ	ওয়াক | disgust, or a sob
+クシュン	হ্যাঁচ্চো | a small sneeze
+ヘックション	হ্যাঁচ্চো | a big sneeze
+パク	কপ | a quick bite
+ムシャ	গপগপ | eating greedily
+ボリ	মচমচ | crunching
+カプ	কুটুস | a little bite
+タラ	টপ | a drop of sweat
+ダラ	টপটপ | dripping, sloppy
+ゾゾ	শিরশির | chills
+キラーン	ঝিকমিক | a gleam
+ドタン	ধড়াম | a heavy fall
+ドテン	ধপাস | falling over
+コテン	ধপ | toppling over
+ペタン	ধপ | sitting down flat
+ポテ	ধপ | a soft fall
+ボト	টুপ | something dropping
+ドサリ	ধপাস | a heavy thing falling
+ガヤ	হইচই | a noisy crowd
+ポロン	টুংটাং | a string plucked
+ドギャン	দুম | a dramatic blast
+ピョイ	তিড়িং | a light hop
+ジュル	সুড়ুৎ | slurping, drooling
+キャン	কেঁউ | a dog's yelp
+キャイン	কেঁউ কেঁউ | a dog yelping in pain
+ドキン	ধক | the heart jumping
+ゴン	ঠকাস | a hard knock on the head
+ギギ	ক্যাঁচক্যাঁচ | a grinding creak
+ゴソ	খসখস | rummaging
+ポツ	টুপ | a single drop

@@ -5148,8 +5148,8 @@ anew (`PlamoTranslator._context`), for 8 answers of 675 better on balance. Not s
 
 **Their meaning, then renderings.** For the 395 base forms the model got wrong in English (romanised, or another word:
 "Cotton" for コトン, "Gun" for ガン) with no earlier pairs or after the ten pairs, a rendering and its meaning were
-written (`soundwords.RENDERINGS_TEXT`; the cries and laughs it romanises as English letters them, Ah, Ahaha, Kyaa,
-left out). After the ten pairs, into English (all 395):
+written (`soundwords.RENDERINGS_TEXT` then, `taslation/soundword_tables/en.txt` since 2.6.0; the cries and laughs it
+romanises as English letters them, Ah, Ahaha, Kyaa, left out). After the ten pairs, into English (all 395):
 
 | ``context`` / glossary of the sound word | Romanised | Says the rendering | By eye against nothing |
 |---|---|---|---|

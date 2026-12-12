@@ -48,6 +48,11 @@ What changed for someone who uses TASlation, newest first. The version is under 
   and вы) the translation then takes the one the scene wants more often. A region given "You" before keeps it as
   "You (polite)" and is translated as before; a `.mangamod` file holds the familiar form as the subject
   `you-familiar`.
+- The words TASlation gives the translation model for sound effects are now plain text files, one for each language
+  it translates into (`taslation/soundword_tables`), with one sound word a line, so that someone who reads the
+  language can correct them without programming. English is translated as before. The other languages have a first
+  table, machine-made and not yet checked by a reader of the language; it is not used for translating yet. A
+  correction can be sent as plain text through the project's issue tracker.
 - A fixed text size and letter spacing follow the page's size: when the viewer shows the page larger or smaller, the
   lettering is larger or smaller with it. Before, it kept its size in pixels and came out smaller against a page
   shown larger. A size set before this version is taken as set at the page's height when the region's formatting is

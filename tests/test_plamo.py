@@ -211,6 +211,42 @@ def test_a_sound_effect_the_model_gets_wrong_has_its_rendering_as_glossary_and_n
     assert "Ka-blam" in p and "<|plamo:item|>Blam" not in p  # the sheet's rendering, not the program's
 
 
+def test_every_english_sound_effect_is_asked_as_before_the_tables(stub):
+    """Every sound word the English renderings held before they moved into soundword_tables/en.txt
+    (tests/fixtures/soundword_renderings_en_before.txt) goes into English with that very rendering as its glossary
+    entry: the request byte for byte the one made before."""
+    server, url = stub
+    tr = PlamoTranslator(url, seed=3)
+    lines = (Path(__file__).parent / "fixtures" / "soundword_renderings_en_before.txt").read_text("utf-8").split("\n")
+    for line in filter(None, lines):
+        base, rest = line.split(" ", 1)
+        english = rest.split("|", 1)[0].strip()
+        assert tr._sound({"kind": "sfx"}, base + "ッ") == [(base + "ッ", english)], base
+    for line in filter(None, lines[:40]):
+        word = line.split(" ", 1)[0] + "ッ"
+        server.requests.clear()
+        tr.translate_page([word], meta=[{"kind": "sfx"}])
+        english = line.split(" ", 1)[1].split("|", 1)[0].strip()
+        assert generates(server)[0]["prompt"] == sent(pfml_prompt(word, "en", "", (), [(word, english)])), word
+
+
+def test_another_languages_table_is_sent_only_once_the_language_is_among_the_sound_targets(stub, monkeypatch):
+    """A target language with a table of its own (soundword_tables/fr.txt) gets no rendering while it is not in
+    `plamo.SOUND_TARGETS` (not measured yet), and its own table's - never the English one - once it is."""
+    from taslation import soundwords
+    from taslation.translate import plamo
+
+    server, url = stub
+    french = soundwords.rendering("ズガンッ", "fr")[0]
+    assert french and french != "Blam"
+    PlamoTranslator(url, target_language="French", seed=3).translate_page(["ズガンッ"], meta=[{"kind": "sfx"}])
+    assert "glossary" not in generates(server)[0]["prompt"]
+    server.requests.clear()
+    monkeypatch.setattr(plamo, "SOUND_TARGETS", ("en", "fr"))
+    PlamoTranslator(url, target_language="French", seed=3).translate_page(["ズガンッ"], meta=[{"kind": "sfx"}])
+    assert generates(server)[0]["prompt"] == sent(pfml_prompt("ズガンッ", "fr", "", (), [("ズガンッ", french)]))
+
+
 def test_a_joined_run_carries_no_hint_and_a_bubble_asked_by_itself_carries_its_own(stub):
     """Bubbles whose sentence goes on are one request: one bubble's hint would be the reference of the others too, so
     that request has none. When its answer does not split back, each bubble is asked by itself, and only the hinted

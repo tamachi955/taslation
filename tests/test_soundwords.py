@@ -1,6 +1,7 @@
 """The sound words (`taslation.soundwords`): the list's forms through the normaliser, the readings that are candidates,
 a sound word found among the readers' readings - what they read alike, else one of theirs or one with a kana they mix
-up changed -; and the pipeline's part (`Pipeline._sound_word`): lettering on the page whose short kana reading is one
+up changed -, a reading's English rendering (the tables themselves: tests/test_soundword_tables.py); and the pipeline's
+part (`Pipeline._sound_word`): lettering on the page whose short kana reading is one
 takes it and the kind "sfx", one each reader read otherwise and none matches is left as drawn, a bubble's lettering
 and a reading the gate dropped are as read; and the audit's counts. Fake readers stand in
 (tests/test_judge_at_read.py's way); the measurement on the sample set is in docs/DEVELOPMENT.md ("Sound words")."""
@@ -77,13 +78,11 @@ def test_a_sound_word_s_rendering_is_its_long_form_s_and_another_sound_has_none(
     assert english and meaning
     assert sw.rendering("お前は誰だ") is None and sw.rendering("") is None
     assert sw.rendering("ドカーン") is None  # (one the model renders itself)
-    # every entry: a base form of the list, one line each, its rendering and its meaning
-    lines = sw.RENDERINGS_TEXT.strip().splitlines()
-    assert len(lines) == len(sw.RENDERINGS) and len(lines) >= 300
+    # every entry of the English table: a base form of the list, one line each, its rendering and its meaning
+    lines, problems = sw.read_table("English")
+    assert not problems and len(lines) == len(sw.table("English")) and len(lines) >= 300
     for line in lines:
-        base, rest = line.split(" ", 1)
-        english, meaning = (part.strip() for part in rest.split("|", 1))
-        assert sw.known(base) and english and meaning, line
+        assert sw.known(line.base) and line.rendering and line.meaning, line
     assert "ギリ" in sw.BASES.split() and "ギシ" in sw.BASES.split()
 
 

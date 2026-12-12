@@ -1,0 +1,405 @@
+# TASlation: sound-word renderings into Korean (ko)
+#
+# Machine-made; no native review.
+#
+# The Japanese sound words of the English table (en.txt), each with the word a comic in
+# Korean would letter for it; a sound word for which Korean has no such word is left
+# out, and the translation model translates it on its own. TASlation can give the
+# translation model this word for a line that is a sound effect.
+#
+# One line per sound word: the sound word in katakana, as TASlation's list of sound words
+# writes it; a tab, or two spaces or more; the word to letter; then " | " and what the sound
+# means, in English, in a few words. For example:
+#
+#     ドゴン	쾅 | a heavy blow or crash
+#
+# To correct a line, change the word between the tab and the " | " and leave the rest as
+# it is. To leave a sound word to the translation model, delete its line. A line can only
+# name a sound word of TASlation's list (BASES in taslation/soundwords.py); a line that names
+# another, or that is written otherwise, is skipped. A line that starts with # is a note.
+#
+# A line that a reader of Korean has checked ends with " | checked".
+# Checked by a reader of Korean: no line yet.
+#
+# A correction can be sent as plain text through the project's issue tracker: the line as
+# it is and the line as it should be.
+
+ドゴン	쾅 | a heavy blow or crash
+ドガン	콰광 | an explosion or a heavy blow
+ガン	깡 | a hard hit on metal
+ゴキン	우두둑 | a hard knock, a bone cracking
+キン	챙 | a high metallic ring
+カン	깡 | a knock on metal or wood
+コン	똑 | a light knock
+ポカ	콩 | a light hit on the head
+ボカ	퍽 | a punch landing
+ボコ	빡 | a punch, or bubbling
+ドガ	쾅 | a heavy kick or blow
+ガシ	턱 | a firm grab or block
+ペシ	찰싹 | a light slap
+ビタン	철퍽 | slapping flat against something
+ベタン	철퍼덕 | falling flat
+ボテ	털썩 | a soft clumsy fall
+ドム	퍽 | a heavy dull blow
+ズン	쿵 | a heavy deep impact
+バフ	풀썩 | flopping onto something soft
+ダン	쾅 | a hard stomp or slam
+タン	탁 | a light tap or step
+トン	톡 | a light tap
+コトン	탁 | a small thing set down
+ゴトン	쿵 | a heavy thing falling
+ガラン	와당탕 | a hollow metal clatter
+カラン	댕그랑 | a light hollow ring
+ジャボン	풍덩 | a heavy splash
+チャポン	퐁당 | something dropping into water
+パリン	쨍그랑 | glass breaking
+バリン	와장창 | something breaking hard
+ズガン	탕 | a heavy shot or blow
+ボガン	콰광 | an explosion
+バゴン	쾅 | a heavy blow
+ズバン	빡 | a sharp heavy hit
+メリ	우지끈 | something giving way
+ミシ	삐걱 | wood creaking under weight
+ドグシャ	콰직 | a crushing blow
+ヒュン	슝 | something flying past
+ブン	붕 | a swing through the air
+ブオン	부웅 | a heavy swing or an engine
+ヴン	웅 | a low hum
+ズバ	촥 | a swift cut
+ザク	푹 | a stab or a cut into something
+ズシャ	촤악 | a skid or a slash
+ザン	서걱 | a clean cut
+スパ	싹둑 | a clean slice
+スパン	촥 | a clean cut or a sharp slap
+シャキン	스릉 | a blade drawn
+ジャキン	철컥 | a weapon made ready
+チャキ	철컥 | a weapon or a tool made ready
+キイン	쨍 | a high ringing
+ギン	챙 | blades clashing, or a fierce glare
+シュパ	슉 | a swift movement
+シャッ	샥 | a swift swish
+ダ	탓 | a sudden dash
+タ	탁 | a quick step
+ザ	척 | a sudden step or move
+サ	슥 | a quick movement
+ス	스윽 | a smooth quick movement
+ガバ	벌떡 | springing up suddenly
+ムク	부스스 | sitting up
+ヌ	불쑥 | appearing suddenly
+ズイ	쑥 | pushing forward
+グイ	홱 | a firm pull or push
+クル	홱 | a quick turn
+クルリ	빙그르 | turning round
+グル	빙글 | turning round
+グルン	빙글 | a full turn
+クルン	빙그르 | a light turn
+ゴロ	데굴 | rolling over
+コロ	또르르 | something small rolling
+コロン	뒹굴 | rolling over
+ヒョイ	휙 | a light quick move
+ピョン	폴짝 | a hop
+ピョコ	뿅 | popping up
+ピョコン	깡충 | a little hop
+スタ	착 | landing on one's feet
+テク	뚜벅 | walking along
+トコ	총총 | small steps
+トテ	아장 | toddling steps
+バタ	꽈당 | falling over
+パタ	툭 | a light flap or fall
+ノシ	쿵 | a heavy step
+ソロ	살금 | moving quietly
+ウロ	서성 | wandering about
+オロ	허둥 | at a loss
+ヨロ	비틀 | staggering
+ヨタ	휘청 | tottering
+フラ	비틀 | swaying, dizzy
+ユラ	흔들 | swaying
+グラ	휘청 | shaking, about to fall
+ガク	털썩 | buckling, collapsing
+ブル	부들 | shuddering
+プル	바들 | trembling, wobbling
+ワナ	부들 | trembling with anger
+フル	덜덜 | quivering
+ビク	움찔 | flinching
+ドキ	두근 | the heart skipping a beat
+バク	덥석 | a big bite, or a pounding heart
+トクン	콩닥 | a soft heartbeat
+トク	두근 | a soft heartbeat
+ザワ	웅성 | a stir in a crowd, unease
+ソワ	안절부절 | restless
+ウズ	근질 | itching to act
+ムズ	간질 | an itch, restless
+ムカ	욱 | getting annoyed
+ワク	두근두근 | excitement
+ニ	씩 | a grin
+ニカ	씨익 | a broad grin
+ニパ	방긋 | a bright smile
+ム	흥 | sulking
+ムス	뚱 | a sulky look
+プイ	흥 | turning away in a huff
+ツン	새침 | aloof, turning away
+ジロ	째릿 | a hard look
+ジロリ	흘깃 | a sidelong glare
+ギロ	번뜩 | a fierce glare
+ギロリ	번뜩 | a fierce glare
+キ	째릿 | a sharp look
+キョロ	두리번 | looking around
+ジ	빤히 | a fixed stare
+ジー	빤히 | a long stare
+パチクリ	깜빡 | blinking in surprise
+ボー	멍 | absent-minded, or a fire burning
+ポー	발그레 | flushed, dazed
+カア	화끈 | blushing hot
+カ	번쩍 | a sudden flash or flare
+ボ	화륵 | catching fire
+メラ	활활 | flames rising
+ゴウ	콰아 | a roaring blast
+ゴオ	쿠오오 | a roaring fire or wind
+ゴ	우르릉 | a heavy rumble
+ドド	우다다 | many heavy steps, a rush
+ズゴゴ	쿠구구 | a deep menacing rumble
+ダダ	다다닥 | running feet
+パラ	촤르륵 | pages turning, a sprinkle
+ガラ	드르륵 | a door sliding open
+ザー	쏴아 | pouring rain, static
+シト	부슬 | quiet rain
+ピチョン	똑 | a drop falling
+チャプ	찰랑 | water lapping
+チャポ	찰방 | a small splash
+ザバ	촤아 | water pouring over
+ジャー	콸콸 | running water
+ジャバ	첨벙 | water splashing
+チョロ	졸졸 | a trickle
+ドバ	왈칵 | a gush
+ブク	보글 | bubbling
+グツ	부글 | simmering
+ジリ	슬금 | edging closer
+ビリ	찌익 | tearing, or a jolt
+ギラ	번뜩 | a fierce gleam
+チカ	깜빡 | a flicker
+ドロ	질척 | sludge, something thick
+ネバ	끈적 | sticky
+ヌル	미끈 | slimy
+ツル	미끄덩 | slipping
+スベ	매끈 | smooth
+サラ	찰랑 | smooth, flowing
+モフ	복슬 | fluffy
+モコ	몽실 | fluffy, bulging
+プニ	말랑 | soft, squishy
+ムニ	말캉 | soft
+プルン	탱글 | a soft jiggle
+ブルン	출렁 | a jiggle
+ボヨン	뽀용 | a springy bounce
+ポヨン	퐁 | a light bounce
+ブヨ	물렁 | flabby
+カチコチ	꽁꽁 | frozen stiff
+コチ	째깍 | a clock ticking
+ピン	띵 | something taut, a flash of insight
+ピタ	딱 | stopping dead
+ギュウ	꽉 | squeezing tight
+グ	꾹 | a firm grip, straining
+ググ	끄응 | straining
+ギリ	빠드득 | teeth grinding, a bowstring drawn
+ギシ	삐걱 | creaking
+キシ	끽 | a creak
+ギイ	삐거덕 | a door creaking
+キキー	끼이익 | brakes screeching
+コトリ	달칵 | a small thing set down
+カラ	달그락 | a hollow rattle, a door sliding
+ピロ	띠리 | an electronic chime
+ピロリン	띠리링 | a cheerful chime
+ピコ	삑 | a little beep
+ピポパ	삑삑삑 | dialling
+ピンポン	딩동 | a doorbell
+ブー	부우 | a buzzer
+ブロロ	부릉 | an engine
+ブオオ	부아앙 | a roaring engine
+ヴォン	부앙 | an engine revving
+ドルン	부르릉 | an engine starting
+キュイ	지잉 | a small machine
+ウイーン	위잉 | a motor
+ウィン	위잉 | a motor, an automatic door
+ガー	우웅 | a loud machine
+ガガガ	두두두 | drilling, gunfire
+チク	따끔 | a prick, a sting
+ジリリ	따르릉 | an alarm bell
+リーン	따릉 | a bell
+リン	딸랑 | a small bell
+シャラン	짤랑 | a light jingle
+シャラ	찰랑 | a light jingle
+ジャラ	짤그랑 | chains or coins
+チャリ	짤랑 | coins or keys
+コツ	또각 | footsteps on a hard floor
+ズル	주르륵 | slipping, dragging
+ザザ	사삭 | rustling, a rush
+モゾ	꼼지락 | fidgeting
+ゴシ	박박 | rubbing hard
+フキ	쓱쓱 | wiping
+スリ	부비 | rubbing
+ナデ	쓰담 | patting a head
+ポンポン	토닥토닥 | a light pat
+ビュー	휘잉 | a strong wind
+ビュオ	쌩 | a gust
+サワ	살랑 | a breeze in the leaves
+ソヨ	산들 | a gentle breeze
+シーン	고요 | dead silence
+シン	조용 | silence
+ミンミン	맴맴 | cicadas
+チュン	짹 | a sparrow
+ピヨ	삐약 | a chick
+ケロ	개굴 | a frog, or acting unbothered
+ゲロ	개골 | a frog
+ワン	멍 | a dog
+モー	음매 | a cow
+メー	매애 | a goat or a sheep
+ヒヒーン	히히힝 | a horse
+ウー	으르렁 | a growl, or a siren
+チュー	찍 | a mouse, or a kiss
+イ	히익 | a squeak of fear or effort
+ン	음 | a hum
+オワ	우왓 | a startled cry
+ドワ	와악 | a cry of surprise, a blast
+ウガー	으아아 | a frustrated roar
+ムキー	씩씩 | fuming
+ゼエ	헉헉 | panting
+ゼイ	쌕쌕 | panting
+ハフ	하후 | puffing, eating something hot
+ホ	휴 | relief
+ホウ	호오 | a sigh of admiration
+ヌヌ	으으 | frustration
+グヌヌ	크으윽 | gritting one's teeth
+シク	흑흑 | quiet sobbing
+メソ	훌쩍 | whimpering
+エーン	으앙 | crying
+ワーン	엉엉 | wailing
+ウエーン	으아앙 | bawling
+ウエエ	우웩 | disgust, or a sob
+クシュン	에취 | a small sneeze
+ヘックション	에에취 | a big sneeze
+クー	쿨 | sleeping, or a coo
+スー	새근 | quiet breathing in sleep
+スピー	쿨쿨 | snoring softly
+スヤ	새근새근 | sleeping peacefully
+グガー	드르렁 | loud snoring
+ムニャ	웅얼 | talking in one's sleep
+パク	앙 | a quick bite
+モグ	오물 | chewing
+ムシャ	우걱 | eating greedily
+ボリ	와작 | crunching
+ポリ	오독 | nibbling, scratching
+ペロ	할짝 | a lick
+ペコリ	꾸벅 | a quick bow
+ハム	냠 | a bite
+アム	앙 | a bite
+アーン	아 | feeding someone, a mouth opened wide
+カプ	깨물 | a little bite
+ズキ	욱신 | a sharp twinge of pain
+ズキン	찌릿 | a stab of pain
+ヒリ	얼얼 | a smarting pain
+ジン	찡 | a tingling, being moved
+ジーン	뭉클 | deeply moved, a ringing ache
+クラ	어질 | feeling dizzy
+タラ	주륵 | a drop of sweat
+ダラ	줄줄 | dripping, sloppy
+ジワ	글썽 | tears welling, seeping
+ツー	주르륵 | a tear or a drop running down
+ゾゾ	오싹 | chills
+ガーン	쿠궁 | a crushing shock
+ポツン	덩그러니 | all alone
+シュン	시무룩 | crestfallen
+ショボン	축 | downcast
+パンパカパーン	빠바바밤 | a fanfare
+チャンチャン	짠짠 | the end
+キラーン	반짝 | a gleam
+ピカーン	번쩍 | a flash of light or of an idea
+ビシ	척 | a sharp pose or point
+ヌウ	불쑥 | looming up
+ニュ	쑥 | something poking out
+ニュル	스르륵 | sliding out slimily
+ヒョコ	빼꼼 | popping into view
+ヒョッコリ	불쑥 | turning up unexpectedly
+ソー	살며시 | quietly, carefully
+ツツツ	쪼르르 | sliding smoothly
+ピーポー	삐뽀삐뽀 | a siren
+ファン	위이잉 | a fan, a siren
+ピピー	삐익 | a whistle
+パタン	탁 | a light thud, a door shutting
+ドタン	쿠당 | a heavy fall
+ドテン	꽈당 | falling over
+コテン	콩 | toppling over
+ペタン	털썩 | sitting down flat
+ポテ	툭 | a soft fall
+ボト	뚝 | something dropping
+ドサリ	쿵 | a heavy thing falling
+ファサ	사락 | hair or cloth falling softly
+フサ	북슬 | bushy
+ヒラ	팔랑 | fluttering
+ハラ	나풀 | falling lightly
+ヒラリ	사뿐 | dodging lightly
+ハラリ	스르르 | falling softly
+ユサ	출렁 | swaying heavily
+ブチン	빠직 | snapping, losing one's temper
+ガヤ	왁자지껄 | a noisy crowd
+ワイ	시끌 | a lively crowd
+ズボ	푹 | sinking in, pulling out
+スポン	뽕 | popping out
+ボロン	둥 | a guitar
+ポロン	팅 | a string plucked
+ピロン	띠링 | a notification
+ペラ	팔락 | turning a page
+ベラ	나불 | chattering, a page flipped
+パラリ	팔랑 | a page falling open
+ズラ	쫙 | lined up
+ゾロ	우르르 | coming in a crowd
+ゾロリ	줄줄이 | in a line
+ドギャン	콰앙 | a dramatic blast
+バギャ	빠각 | a smashing blow
+グワ	확 | surging forward
+ゴワ	뻣뻣 | coarse, stiff
+ボワ	화악 | a burst of flame or aura
+ホワ	포근 | a warm, gentle feeling
+ヌク	뜨끈 | snug and warm
+ホカ	따끈따끈 | steaming warm
+ジメ	눅눅 | damp, gloomy
+スッキリ	개운 | refreshed
+シャン	꼿꼿 | standing up straight, a ring
+ピョイ	폴짝 | a light hop
+ニョキ	쑥 | sticking up
+モク	뭉게뭉게 | smoke billowing
+プー	뿌우 | a horn, a pout
+ブス	푹 | a stab
+グサ	콱 | a stab, a hurtful word
+ズブ	푸욱 | sinking in
+ジュル	후루룩 | slurping, drooling
+ジュルリ	츄릅 | drooling
+ドロン	펑 | vanishing in smoke
+フワン	둥실 | drifting softly
+ムワ	훅 | a stuffy waft
+モワ	모락모락 | steam or smoke rising
+ウギャ	으악 | a scream
+ウギャー	으아악 | a shriek
+ギャン	깽 | a yelp
+キャン	깽 | a dog's yelp
+キャイン	깨갱 | a dog yelping in pain
+ワオーン	아우우 | a howl
+アオーン	아우우 | a howl
+トリャ	이얍 | a battle cry
+テヤ	얍 | a battle cry
+デヤ	이얏 | a battle cry
+ソリャ	으랏차 | a cry of effort
+ドリャ	이야압 | a battle cry
+ドキン	두근 | the heart jumping
+ムグ	읍 | a muffled sound, a mouth full
+クン	킁 | sniffing
+ゴン	쿵 | a hard knock on the head
+バラ	우수수 | things scattering
+ジャリ	자박 | grit or gravel underfoot
+ストン	쏙 | dropping lightly into place
+ギギ	끼기긱 | a grinding creak
+ノソ	어기적 | moving slowly and heavily
+ゴソ	부스럭 | rummaging
+プチ	뚝 | a small snap, a temper snapping
+ヒック	딸꾹 | a hiccup
+セイ	핫 | a cry of effort
+ポツ	톡 | a single drop
+ゴシャ	와직 | a crushing blow
