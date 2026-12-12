@@ -124,6 +124,7 @@ from __future__ import annotations
 import contextlib
 import gc
 import logging
+import math
 import sys
 import threading
 import time
@@ -198,6 +199,13 @@ CONTEXT_MIB = 100
 LAMA_MIB = 680
 LAMA_TALL_MIB = 970
 LAMA_SCREEN_PX = 1440
+# LaMa's peak on the GPU for a part of a given size, for an erase asked for in the region editor, which is run at the
+# page's own resolution (`artwork.asked_in_editor`, `lama_peak_mib`): measured 2026-11-28 on the 6 GB card, a hole of a
+# quarter of the part, 576 MiB at 768 x 768 and 1,456 at 1400 x 1400 - on a line, 197 MiB (the weights' 204 and their
+# kernels, near enough) and 642 more a million pixels; a fifth added for sizes and shapes not measured.
+LAMA_BASE_MIB = 197
+LAMA_MPX_MIB = 642
+LAMA_PEAK_SHARE = 1.2
 # the layout model: its weights (175 MiB), blocks and kernels, 356 in all, the same on every frame (each page unit is
 # scaled to 640 px square: 123 MiB while it runs, on every input measured; 346 reserved again on 2026-11-22 through
 # whole pages, two-page frames of 1920x1032; with the readers 668 there and on 2560x1440, below the two figures'
@@ -685,6 +693,26 @@ def tall_screen() -> bool:
 
     height = screen_height_px()
     return height is None or height > LAMA_SCREEN_PX
+
+
+def lama_peak_mib(px: int) -> int:
+    """LaMa's peak on the GPU, weights and all, in MiB, run on a part of *px* pixels as it is (`LAMA_BASE_MIB`,
+    `LAMA_MPX_MIB`, `LAMA_PEAK_SHARE`), rounded up to 10 MiB."""
+    mib = LAMA_PEAK_SHARE * (LAMA_BASE_MIB + LAMA_MPX_MIB * px / 1_000_000)
+    return int(math.ceil(mib / 10) * 10)
+
+
+def lama_room_mib() -> int:
+    """The MiB of the GPU LaMa may take at its peak this session, for an erase the region editor asks for at the
+    page's own resolution (`artwork.ArtEraser._full`): what the judgement at the start counted it at (`LAMA_MIB`, or
+    `LAMA_TALL_MIB`, as `needs` counts it) and what the session's plan left at the peak above `MARGIN_MIB` with
+    everything it put on the GPU (`Plan.left`) - the one rule of the card's memory, nothing of the moment read. Where no
+    plan put LaMa on the GPU or none measured what is left (a test, a tool), what it was counted at alone."""
+    counted = LAMA_TALL_MIB if tall_screen() else LAMA_MIB
+    plan = _plan
+    if plan is None or LAMA not in plan.gpu or plan.left is None:
+        return counted
+    return counted + max(0, plan.left - MARGIN_MIB)
 
 
 def card_total() -> int | None:

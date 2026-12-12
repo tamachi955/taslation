@@ -617,6 +617,7 @@ class EditBubbleDialog(tk.Toplevel):
         self._handed = False  # gone to the region before or after it: the window ends the preview
         self._ready = False  # the controls are set: their changes are the reader's
         self._reading = False  # the Japanese is being read
+        self._drawing = False  # the running bar is the region's drawing's (`show_drawing`)
         self._ask_after: str | None = None  # Ask again pressed with no Japanese yet: asked once it is read
         self._auto_size = int(getattr(region, "font_size", 0) or 0)  # the size the automatic lettering has now
         self._auto_slant = float(getattr(region, "angle", 0.0) or 0.0)  # the slant measured on its lettering
@@ -956,6 +957,28 @@ class EditBubbleDialog(tk.Toplevel):
         tip(_("Read the Japanese of this region from the page again, to see it here and to ask the model again. Nothing of it is kept."),
             self.read_btn)
         self._show_source()
+
+    def show_drawing(self, on: bool) -> None:
+        """The region as TASlation draws it is still being made, a while after the change (*on*; an erase made at the
+        page's own resolution on the processor takes seconds: `artwork.asked_in_editor`): the running bar the reading
+        and the model's question run, alone, no words; off once it is there. Nothing while the reading or the question
+        has the bar (theirs to stop), nor in an editor closed."""
+        if self._closed:
+            return
+        try:
+            if self._reading or str(self.save_btn["state"]) == "disabled":
+                return
+            if on:
+                if not self.busy_bar.winfo_manager():
+                    self.busy_bar.pack(side="left", padx=(0, 8), before=self.busy_label)
+                    self.busy_bar.start(15)
+                self._drawing = True
+            elif self._drawing:
+                self._drawing = False
+                self.busy_bar.stop()
+                self.busy_bar.pack_forget()
+        except tk.TclError:  # (closed meanwhile)
+            pass
 
     def show_lettered(self, picture: Image.Image | None) -> None:
         """The region as TASlation draws it now (the window's cut of the page's preview: `translator.editor_crop`),

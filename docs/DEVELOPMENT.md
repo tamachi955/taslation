@@ -387,7 +387,10 @@ is bounded by it:
   window is never refused for its pixels or its hole. A refused window is filled by OpenCV's inpainting
   (`artwork.telea`, milliseconds, a smoother fill). Each window is scaled down to `LAMA_PART_PX` (768 x 768 on the GPU)
   or `LAMA_PART_CPU_PX` (512 x 640 on the processor) before LaMa and its fill scaled back, only the hole pasted (the
-  hole widened 5 x 5 before the scaling, so the cubic scaling back takes nothing of the lettering into it).
+  hole widened 5 x 5 before the scaling, so the cubic scaling back takes nothing of the lettering into it). An erase
+  the person asked for in the region editor (a rectangle of theirs, "Redraw the picture") is neither scaled nor refused
+  nor charged, and its time is set aside (`budget.aside`): it is run at the part's own size, bounded by memory alone
+  (`artwork.ArtEraser._full`).
 * **The tone fill** looks at no window of more than `TONE_MOST_PX` (900,000 px) and tries `TONE_ROUNDS` (400) rounds of
   shifts at the most.
 * **The shade and grain fill** (`artwork.fill_fine`, with no inpainting model) looks at no window of more than

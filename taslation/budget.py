@@ -14,7 +14,9 @@ page holds ask it before they start (`lama_refused`): LaMa, the erase on the dra
 
 past any of them the lettering on the drawing is filled from round it by OpenCV's inpainting (`artwork.ArtEraser`:
 milliseconds, a smoother fill than LaMa's). A page with no budget (a tool, a test that reads a region alone) refuses
-nothing. Nothing here is written to disk; the analysis log counts what was refused and why."""
+nothing. An erase the person asked for in the region editor is never refused, charges nothing and takes no time from
+the page (`aside`; `artwork.asked_in_editor`). Nothing here is written to disk; the analysis log counts what was
+refused and why."""
 
 from __future__ import annotations
 
@@ -107,6 +109,22 @@ def adopt(page: PageBudget | None) -> Iterator[None]:
         _TL.budget = before
 
 
+@contextmanager
+def aside() -> Iterator[None]:
+    """The time spent meanwhile on this thread is not counted against its page's budget (its start moved on by it):
+    an erase the person asked for in the region editor, run at the page's own resolution
+    (`render.artwork.ArtEraser._full`), takes no time from the page's other regions. Nothing where there is no
+    budget."""
+    page = current()
+    began = time.perf_counter()
+    try:
+        yield
+    finally:
+        if page is not None:
+            with page.lock:
+                page.started += time.perf_counter() - began
+
+
 def lama_refused(window_px: int, hole_px: int, on_gpu: bool) -> str:
     """Why LaMa may not take one more window of *window_px* pixels with a hole of *hole_px* on this thread's page
     ("" where it may, and then it is counted): "time", "windows", "pixels" or "hole" (see the module's notes)."""
@@ -133,4 +151,5 @@ def lama_refused(window_px: int, hole_px: int, on_gpu: bool) -> str:
 
 
 __all__ = ["LAMA_PAGE_CPU_PX", "LAMA_PAGE_HOLE", "LAMA_PAGE_PX", "LAMA_PAGE_WINDOWS", "LAMA_UNTIL", "PAGE_BUDGET_CPU_S",
-           "PAGE_BUDGET_S", "PageBudget", "adopt", "begin", "current", "end", "gpu_up", "lama_refused", "seconds_now"]
+           "PAGE_BUDGET_S", "PageBudget", "adopt", "aside", "begin", "current", "end", "gpu_up", "lama_refused",
+           "seconds_now"]

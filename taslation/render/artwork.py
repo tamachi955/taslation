@@ -46,6 +46,13 @@ it to the processor (`taslation.ocr.place`). It is loaded at the start with the 
 the CPU for the rest of the session (a fallback, not the rule's choice), one on the CPU leaves the regions to
 `erase_region`.
 
+An erase the person asked for in the region editor (`asked_in_editor`: a rectangle of theirs - drawn, resized or
+moved -, or the lettering's picture drawn again as they set it, "Redraw the picture") is made at the page's own
+resolution wherever it is made: its part is never scaled down to the caps a page read along keeps (`LAMA_PART_PX`,
+`LAMA_PART_CPU_PX`, `LATER_PART_PX`), only memory bounds it, and no page's budget refuses it (`ArtEraser._full`; the
+notes at `LAMA_PART_PX`). Where the editor asks for it on a computer without a GPU, it is made at once rather than in
+the pass after the page (`editing`, `ArtEraser._now`).
+
 ``erase_mode = "fill"`` only: "inpaint" and "classic" stay as they are, whole pages of them.
 """
 
@@ -56,6 +63,7 @@ import gc
 import hashlib
 import logging
 import math
+import sys
 import threading
 import time
 from contextlib import contextmanager
@@ -294,12 +302,34 @@ FINE_SURE_BLUR = 1.5  # ... of this sigma (px, at the page's scale, half at the 
 #                       0.0002 to 0.011, every other region the fill would paint 0.028 and more (a sky's tone, a
 #                       gradient's, a figure's shading, hair)
 WINDOW = 512  # px: the part of the page the model sees (at least)
-# The pixels the model is run on at the most, on the GPU and on the processor: a larger part is scaled down to them
-# for the run and its fill scaled back up into the hole alone (`ArtEraser._fill`). Measured 2026-11-28 (GTX 1660
-# Ti, a hole of a quarter of the part): 768 x 768 0.29 s and 576 MiB at the peak on the GPU (LAMA_MIB holds it),
-# 1400 x 1400 0.96 s and 1456 MiB; on the processor 512 x 512 1.1 s, 768 x 768 3.2 s, 1400 x 1400 10.5 s.
+# The pixels the model is run on at the most, on the GPU and on the processor, for a page read along: a larger part is
+# scaled down to them for the run and its fill scaled back up into the hole alone (`ArtEraser._fill`), so that no page
+# waits for a large one. Measured 2026-11-28 (GTX 1660 Ti, a hole of a quarter of the part): 768 x 768 0.29 s and 576
+# MiB at the peak on the GPU (LAMA_MIB holds it), 1400 x 1400 0.96 s and 1456 MiB; on the processor 512 x 512 1.1 s,
+# 768 x 768 3.2 s, 1400 x 1400 10.5 s.
 LAMA_PART_PX = 768 * 768
 LAMA_PART_CPU_PX = 512 * 640
+# An erase the person asked for in the region editor (`asked_in_editor`) has no cap - the owner's decision of
+# 2026-12-12: whoever frames a region there, or has its picture drawn again, waits as long as it takes, and large drawn
+# lettering (across a whole spread) is not drawn again from a picture scaled down. Its part is run at the page's own
+# resolution, bounded by memory alone (`ArtEraser._full`): on the GPU where its peak there (`place.lama_peak_mib`: the
+# two measures above on a line, 197 MiB and 642 more a million pixels, and a fifth more) fits in what the judgement at
+# the start leaves LaMa (`place.lama_room_mib`: what LaMa was counted at and what the plan left above the margin at the
+# peak; a part of LAMA_PART_PX or less runs there as when read along); else, and where the GPU runs out of memory
+# after all, on the processor at its size, for that erase alone (a copy of the model loaded there for it: the GPU's
+# stays, and stays the session's). On the processor its peak grows by LAMA_CPU_MPX_MIB a million pixels: measured
+# 2026-12-12 (the real model, 8 threads, torch 2.14.1, a translation program at work beside it; the process's private
+# bytes over the state before the run, sampled every 2 ms) 575 MiB at 640 x 512, 988 at 768 x 768, 3,270 at 1400 x
+# 1400, 10,268 at 3000 x 2000 and 10,296 at 2997 x 2003 - 1,668 to 1,753 MiB a million pixels, a line through nought;
+# the working set rose by 53 to 70 % of that - in 1.9, 3.7, 12.7, 41.1 and 40.7 s; the largest share, rounded up to
+# 10 MiB. Where the computer's free memory (`free_memory_mib`) less CPU_FLOOR_MIB, left to the rest of the computer,
+# does not hold that, the part is run at the most pixels it holds (`cpu_most`, never fewer than LAMA_PART_CPU_PX) and
+# the log says so; out of memory there all the same, at half as many, down to LAMA_PART_CPU_PX. At 2997 x 2003 (padded
+# to 3000 x 2008 for the network's stride, `lama.MOD`) the fill lies on the part as given: outside its holes it is 3.0
+# grey levels off the part on average, 2.5 in the 8 px along the bottom and right edges where the padding is, and its
+# holes in the bottom right 1024 x 1024 came as near the ground (20.3) as that corner filled on its own.
+LAMA_CPU_MPX_MIB = 1760
+CPU_FLOOR_MIB = 1024
 TELEA_RADIUS = 5  # px: OpenCV's inpainting of a hole LaMa is refused for (`budget.lama_refused`)
 SMALLEST = 256  # px: a page narrower than this is left to the paper fill (the network pads by reflection)
 # On a computer without a GPU, art_erase "auto" with the model installed (`later_here`): the page is shown with the fill
@@ -314,14 +344,19 @@ SMALLEST = 256  # px: a page narrower than this is left to the paper fill (the n
 # 6.3 s a window, three 2.7 s. A turn that stops the wait for the run pauses it after the network's layer at work
 # (`lama.Lama.stepped`: at the most 0.33 s on one thread) until a step asks for that window again; a run paused
 # LATER_PAUSE_S, or when a step asks for another window, is given up (the region stays owed), so that it frees the
-# model and its thread.
+# model and its thread. An erase asked for in the editor (`asked_in_editor`) has no cap in the pass either (it is run
+# at its size, `cpu_most`), and no budget of the pass gives it up; while the editor asks for it (its preview, its Save,
+# a resize or a move: `editing`) it is not owed at all but made at once, on this thread with all the processor's
+# threads the session's torch takes, at normal priority at least (`ArtEraser._now`), a run of the pass paused for a
+# turn given up first (it holds the model's lock while it waits).
 LATER_PART_PX = LAMA_PART_CPU_PX
 LATER_THREADS = 1
 LATER_PAUSE_S = 60.0
 LATER = "later"  # `TextRegion.inpainted` of a region whose fill the model still owes: the page shows its first fill
 DROPPED = "dropped"  # ... and of one the pass gave up on (the page's budget for the model spent, another lettering)
 # ... and of one that shows the model's fill whose pixels are not kept on it: a page kept in memory (`memo.ShownPages`
-# hands out its regions without them) and, after the pass filled it, an erase taken from the session's erases
+# hands out its regions without them) and, after the pass filled it (or the editor had it made at once), an erase
+# taken from the session's erases
 FILLED = "inpainted"
 
 Erase = Callable[..., tuple[int, int, int]]
@@ -2032,6 +2067,94 @@ def _omp_threads(count: int) -> bool:
         return False
 
 
+# ------------------------------------------------------------------ the erase the region editor asks for
+_EDITING = threading.local()  # .region: the region whose erase the region editor asks for on this thread now
+MiB = 1024 * 1024
+
+
+def asked_in_editor(region: TextRegion, style: Any = None) -> bool:
+    """Whether *region*'s erase on the art is one the person asked for in the region editor, made at the page's own
+    resolution (the notes at `LAMA_PART_PX`): a rectangle of theirs (`MANUAL_KINDS`: one they drew, or a region they
+    resized or moved, theirs from then on), or its lettering's picture drawn again as they set it (`RegionStyle.erase`
+    "inpaint"; *style*: the editor's not saved yet, else the region's own). Both are kept with the book's page
+    information, so that the region is erased so whenever it is erased again: a page shown again, in this session or
+    another."""
+    if region.kind in MANUAL_KINDS:
+        return True
+    own = style if style is not None else getattr(region, "style", None)
+    return getattr(own, "erase", "") == "inpaint"
+
+
+@contextmanager
+def editing(region: Any) -> Iterator[None]:
+    """Within, on this thread: *region*'s erase is the one the region editor asks for now - its preview, its Save, a
+    resize or a move (`Pipeline.preview_region`, `Pipeline.move_region`, the editor's Save in `ui.translator`). On a
+    computer without a GPU such an erase (`asked_in_editor`) is then made at once rather than owed to the pass after
+    the page (`ArtEraser._now`); nothing else changes."""
+    before = getattr(_EDITING, "region", None)
+    _EDITING.region = region
+    try:
+        yield
+    finally:
+        _EDITING.region = before
+
+
+def edited_now(region: Any) -> bool:
+    """Whether *region* (the very object) is the one the region editor asks for on this thread now (`editing`)."""
+    return region is not None and getattr(_EDITING, "region", None) is region
+
+
+def free_memory_mib() -> int | None:
+    """The computer's memory a run may take now, in MiB: on Windows the least of the physical memory available and of
+    the commit the system still allows this process (`GlobalMemoryStatusEx`: a run past the first pages the rest out,
+    past the second fails), elsewhere the pages the system calls available (`os.sysconf`); None where neither answers.
+    Read at each erase that asks (`cpu_most`), nothing kept."""
+    try:
+        if sys.platform == "win32":
+            import ctypes
+            from ctypes import wintypes
+
+            class _Status(ctypes.Structure):
+                _fields_ = [("dwLength", wintypes.DWORD), ("dwMemoryLoad", wintypes.DWORD),
+                            ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                            ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                            ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                            ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+
+            status = _Status()
+            status.dwLength = ctypes.sizeof(_Status)
+            if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+                return None
+            return int(min(status.ullAvailPhys, status.ullAvailPageFile) // MiB)
+        import os
+
+        return int(os.sysconf("SC_AVPHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") // MiB)
+    except Exception:  # noqa: BLE001 - not known: the part as it is, its failure for want of memory the net
+        return None
+
+
+def cpu_most(px: int) -> int:
+    """The pixels an erase asked for in the editor (`asked_in_editor`) is run on, on the processor, for a part of *px*:
+    *px* where its peak there (`LAMA_CPU_MPX_MIB` a million pixels) fits in the computer's free memory
+    (`free_memory_mib`) less `CPU_FLOOR_MIB`, or where that cannot be read; else the most that does - never fewer than a
+    page read along takes there (`LAMA_PART_CPU_PX`)."""
+    if px <= LAMA_PART_CPU_PX:
+        return px
+    free = free_memory_mib()
+    if free is None:
+        return px
+    most = int((free - CPU_FLOOR_MIB) * 1_000_000 // LAMA_CPU_MPX_MIB)
+    return px if most >= px else max(LAMA_PART_CPU_PX, most)
+
+
+def _out_of_memory(error: BaseException) -> bool:
+    """Whether *error* is memory running out: the GPU's (`place.out_of_memory`), or the processor's (`MemoryError`, or
+    torch's allocator there: "not enough memory")."""
+    from ..ocr.place import out_of_memory
+
+    return isinstance(error, MemoryError) or out_of_memory(error) or "not enough memory" in str(error).lower()
+
+
 class _GivenUp(Exception):
     """A run of the pass given up between two of the network's layers (`_Forward.between`)."""
 
@@ -2247,11 +2370,13 @@ class ArtEraser:
         self._later_guard = threading.Lock()
         self._later_jobs: dict[bytes, _Forward] = {}  # (the pass's runs of the model, by what they fill)
         self._model: Any = None
+        self._lent: Any = None  # the session's model on the GPU while a copy on the processor fills a part (`_on_cpu`)
         self._checked = False
         self._release_asked = False  # a release that came while the model was at work: done once it is free
         self._lock = threading.Lock()
         self._warming: int | None = None  # the thread that warms it (`warm`), while it does
         self._holder = ""  # what holds the lock now, for a wait's line: "warm_up" (`warm`), else "other"
+        self._oom = False  # (under the lock) the last run `_try` saw fail ran out of memory (`_out_of_memory`)
 
     def ready(self) -> bool:
         """Whether the erase can run as far as can be known without loading it: the weights file is LaMa's (the names
@@ -2269,7 +2394,7 @@ class ArtEraser:
 
     def uses_gpu(self) -> bool:
         """Whether the model runs on the GPU: where it is loaded, else where it would load."""
-        model = self._model
+        model = self._lent if self._lent is not None else self._model
         return (model.device if model is not None else self._device()) != "cpu"
 
     @staticmethod
@@ -2293,9 +2418,11 @@ class ArtEraser:
 
     def _try(self, device: str, part: np.ndarray, hole: np.ndarray,
              between: Callable[[], None] | None = None) -> tuple[np.ndarray | None, str]:
-        """LaMa on *device* (loaded there first when it is not): the filled part, or None and why not. The exception is
-        let go here, before anything is freed: its traceback holds the tensors of the failed step. *between*: called
-        between the network's layers (the pass's run, `_Forward.between`; its `_GivenUp` goes on up)."""
+        """LaMa on *device* (loaded there first when it is not): the filled part, or None and why not (whether it ran
+        out of memory, ``_oom``). The exception is let go here, before anything is freed: its traceback holds the
+        tensors of the failed step. *between*: called between the network's layers (the pass's run, `_Forward.between`;
+        its `_GivenUp` goes on up)."""
+        self._oom = False
         try:
             if self._model is None:
                 self._load(device)
@@ -2309,16 +2436,19 @@ class ArtEraser:
 
             if torchdev.on_experimental(device):  # (an experimental GPU: its error's text in the log, once)
                 torchdev.failed("lama", e)
+            self._oom = _out_of_memory(e)
             return None, type(e).__name__
 
     @analysis.timed("lama")
-    def _fill(self, part: np.ndarray, hole: np.ndarray) -> np.ndarray | None:
+    def _fill(self, part: np.ndarray, hole: np.ndarray, full: bool = False) -> np.ndarray | None:
         """*part* with *hole* filled; None when LaMa cannot do it. A failure on the GPU, loading or running, moves it
         to the CPU for the rest of the session (`ocr.place.failed`); a failure on the CPU leaves the paper fill for the
         session. After a window on the GPU the idle cache is given back (`give_back_idle`). The lock is held at normal
         priority at least, as the layout model's (`threads.at_least_normal`: the start's warm-up loads LaMa under it,
         below normal), and a wait for it is counted on the page (`analysis.lock_wait`: ``lama.wait_ms``, ``.waits``,
-        ``.wait_longest_ms``, ``.waits.warm_up`` / ``.waits.other``)."""
+        ``.wait_longest_ms``, ``.waits.warm_up`` / ``.waits.other``). *full*: an erase asked for in the region editor
+        (`asked_in_editor`), at the part's own size (`_full`); else a part larger than `LAMA_PART_PX` on the GPU, or
+        `LAMA_PART_CPU_PX` on the processor, is run scaled down to it (`scaled_part`) as a page read along runs it."""
         asked = time.perf_counter()
         holder = self._holder  # (what held it as this wait began)
         with self._lock, at_least_normal():
@@ -2327,6 +2457,11 @@ class ArtEraser:
             if self.failed:
                 return None
             device = self._model.device if self._model is not None else self._device()
+            if full:
+                from .. import budget
+
+                with budget.aside():  # (no time of the page's other regions)
+                    return self._full(device, part, hole)
             full_part = part
             part, hole = scaled_part(part, hole, LAMA_PART_PX if device != "cpu" else LAMA_PART_CPU_PX)
             if part is not full_part:
@@ -2359,6 +2494,116 @@ class ArtEraser:
                 filled = cv2.resize(filled, (full_part.shape[1], full_part.shape[0]), interpolation=cv2.INTER_CUBIC)
             return filled
 
+    def _full(self, device: str, part: np.ndarray, hole: np.ndarray) -> np.ndarray | None:
+        """(`_fill` with *full*, under the model's lock) *part* with *hole* filled at the part's own size, bounded by
+        memory alone (the notes at `LAMA_PART_PX`). On the GPU (*device*) where the part is no larger than a page read
+        along runs there (`LAMA_PART_PX`), or where its peak there (`place.lama_peak_mib`) fits in what the judgement
+        at the start leaves LaMa (`place.lama_room_mib`); else - and where the GPU runs out of memory after all
+        (``_oom``: its cache given back, the session's model kept there) - on the processor (`_on_cpu`, with a copy of
+        the model loaded there for this fill alone). Any other failure on the GPU is the net's, as in `_fill`: the
+        processor for the rest of the session. A failure of the session's model on the processor leaves the paper fill
+        for the session, as in `_fill`; one of the copy, this region alone. Said in the log where it leaves the GPU,
+        counted for the analysis log (``lama.full``, ``.full_room``, ``.full_oom``, ``.full_scaled``)."""
+        from ..ocr import place
+
+        h, w = part.shape[:2]
+        px = h * w
+        if analysis.on():  # (the analysis log: as `_fill` counts its windows, and the editor's apart)
+            analysis.count("lama.windows")
+            analysis.count("lama.window_px", px)
+            analysis.count("lama.hole_px", int(np.count_nonzero(hole)))
+            analysis.count("lama.full")
+        filled: np.ndarray | None = None
+        if device != "cpu":
+            need = room = 0
+            if px > LAMA_PART_PX:
+                need, room = place.lama_peak_mib(px), place.lama_room_mib()
+            if px <= LAMA_PART_PX or need <= room:
+                analysis.count("lama.gpu_windows")
+                self._oom = False
+                filled, why = self._try(device, part, hole)
+                if filled is not None:
+                    give_back_idle()
+                elif self._oom:  # (the part's size, not the GPU: this fill on the processor, the rest stays there)
+                    give_back_idle(0)
+                    analysis.count("lama.full_oom")
+                    LOG.info("inpainting: a part of %d x %d px ran out of the GPU's memory: filled on the processor at "
+                             "its size", w, h)
+                else:  # (the net, as `_fill`)
+                    place.failed(place.LAMA, why)
+                    self._drop(device)
+                    device = "cpu"
+            else:
+                analysis.count("lama.full_room")
+                LOG.info("inpainting: a part of %d x %d px takes about %d MiB on the GPU, %d MiB are LaMa's there: "
+                         "filled on the processor at its size", w, h, need, room)
+        if filled is None:
+            if analysis.on() and has_cuda():
+                analysis.count("lama.cpu_windows_with_gpu")  # (moved there for the room, a failure, or the part's size)
+            filled = self._on_cpu(part, hole, own=device == "cpu")
+            if filled is None and device == "cpu":
+                LOG.warning("inpainting failed: the paper fill from now on")
+                self._drop("cpu")
+                self.failed = True
+        if self._release_asked:
+            self._release_asked = False
+            self._drop(device)
+        return filled
+
+    def _on_cpu(self, part: np.ndarray, hole: np.ndarray, own: bool,
+                between: Callable[[], None] | None = None) -> np.ndarray | None:
+        """(under the model's lock) *part* with *hole* filled on the processor at the most pixels the computer's free
+        memory holds (`cpu_most`: the part's own where they fit), out of memory there all the same at half as many,
+        down to `LAMA_PART_CPU_PX` (``_oom``); its fill scaled back where it was run smaller (`scaled_part`, as
+        `_fill`), and the log says so. With the session's model (*own*: it is on the processor) or, where that is on
+        the GPU, a copy loaded on the processor in its place for this fill and let go after it (the GPU's put back).
+        *between*: as `_try`'s (the pass). None when it cannot run."""
+        h, w = part.shape[:2]
+        px = h * w
+        most = cpu_most(px)
+        held = self._model
+        if not own:
+            self._lent, self._model = held, None  # (the copy on the processor is loaded in its place by `_try`)
+        try:
+            while True:
+                small, small_hole = scaled_part(part, hole, most)
+                ran = int(small.shape[0] * small.shape[1])
+                if small is not part:
+                    analysis.count("lama.full_scaled")
+                    LOG.info("inpainting: a part of %d x %d px takes about %d MiB on the processor, %s MiB of the "
+                             "computer's are free: filled at %d x %d", w, h, px * LAMA_CPU_MPX_MIB // 1_000_000,
+                             free_memory_mib(), small.shape[1], small.shape[0])
+                self._oom = False
+                filled, _why = self._try("cpu", small, small_hole, between)
+                if filled is not None:
+                    if small is not part:
+                        filled = cv2.resize(filled, (w, h), interpolation=cv2.INTER_CUBIC)
+                    return filled
+                if not self._oom or ran <= LAMA_PART_CPU_PX:
+                    return None
+                most = max(LAMA_PART_CPU_PX, ran // 2)
+                LOG.info("inpainting: out of the computer's memory at %d x %d: at half as many pixels",
+                         small.shape[1], small.shape[0])
+        finally:
+            if not own:
+                self._model, self._lent = held, None
+                gc.collect()
+
+    def _now(self, part: np.ndarray, hole: np.ndarray) -> np.ndarray | None:
+        """(*later*: the erase the region editor asks for now, `edited_now`) *part* with *hole* filled by the model at
+        once on this thread, at the part's size (`_fill` with *full*): with all the processor's threads the session's
+        torch takes (not `LATER_THREADS`), at normal priority at least - the person waits for exactly this. A run of
+        the pass paused for a turn is given up first: it holds the model's lock while it waits (`_Forward.between`)."""
+        with self._later_guard:
+            for k, other in list(self._later_jobs.items()):
+                if not other.done.is_set() and not other.go.is_set():  # (paused: no step waits for it)
+                    other.abandoned = True
+                    other.go.set()
+                    del self._later_jobs[k]
+                    analysis.count("refine.abandoned")
+        analysis.count("lama.now")
+        return self._fill(part, hole, full=True)
+
     def warm(self) -> bool:
         """Loaded, and run once on a small blank part, ahead of the first page (`Pipeline.warm_page_models`), after the
         gate like any erase. A release asked meanwhile is done once it is over (`release`). Whether it worked. (A page
@@ -2382,16 +2627,19 @@ class ArtEraser:
         ground that repeats itself is painted from it (`fill_tone`) and, where that ground is a tone too fine to copy,
         with its shade and grain where they are surely as good as the model (`fill_fine` with the model's hole,
         `FINE_SURE`): no model run, ``counts`` "tone" and "fine", the region ``toned``. For a bubble the model's hole
-        leaves out the drawing's lines it took far from the glyphs (`_drawing_out`).
+        leaves out the drawing's lines it took far from the glyphs (`_drawing_out`). A rectangle the person drew,
+        resized or moved (`asked_in_editor`) is filled at the part's own size, never refused by the page's budget, and
+        kept apart from a fill of the same part made scaled (`_fill` with *full*).
 
         With *later* (no GPU), where the model would fill a region in (and its memory of it does not hold that very
         window) the region gets the fill there is without the model (`_first_fill`) and the model's fill is owed
         (`owes`); everything before that point is done as with the model, so that the pass, which fills that region
-        from the page as it was (`refining`), comes to what the model gives at once. A model that cannot run, with
-        *later*: every region as with no model."""
+        from the page as it was (`refining`), comes to what the model gives at once. A rectangle of the person's that
+        the region editor asks for now (`editing`) is not owed but filled at once (`_now`). A model that cannot run,
+        with *later*: every region as with no model."""
         app = lambda: self.fallback(image, region, mode, white_threshold, dark_threshold, dark)  # noqa: E731
         region.toned = region.refused = False
-        self._tl.owes = False
+        self._tl.owes = self._tl.made_now = False
         judged = as_judged(region)
         scale = pagescale.of(region)
         if self.failed and self.later:  # (no model for the pass either: the page as with none)
@@ -2440,24 +2688,37 @@ class ArtEraser:
         x0, y0, x1, y1 = box_of(image, region)
         wx0, wy0, wx1, wy1 = window(image.shape, x0, y0, y1 - y0, x1 - x0)
         part, hole = image[wy0:wy1, wx0:wx1], full[wy0:wy1, wx0:wx1]
-        key = hashlib.sha1(np.ascontiguousarray(part).tobytes() + np.packbits(hole).tobytes()).digest()
+        # (a rectangle of the person's, `asked_in_editor` - the picture drawn again as they set it is `fill_hole`'s -:
+        # at the part's own size, never refused; the notes at `LAMA_PART_PX`)
+        whole = region.kind in MANUAL_KINDS
+        key = hashlib.sha1(np.ascontiguousarray(part).tobytes() + np.packbits(hole).tobytes()
+                           + (b"full" if whole else b"")).digest()
         kept = region.inpainted
         refining = getattr(self._tl, "refining", None)
+        now = self.later and refining is None and whole and edited_now(region)  # (the editor waits for it)
         if isinstance(kept, tuple) and kept[0] == key:
             pixels, where = kept[1], kept[2]
+            self._tl.made_now = now
         elif self.later and min(part.shape[:2]) >= SMALLEST:
-            if refining is None:  # (the page shown first: the model's fill comes after it, in the pass)
+            if now:  # (made at once)
+                filled = self._now(part, hole)
+                if filled is None:  # (the model could not run: as with none)
+                    return self._first_fill(image, region, app, dark)
+                self._tl.made_now = True
+            elif refining is None:  # (the page shown first: the model's fill comes after it, in the pass)
                 self.counts["later"] += 1
                 self._tl.owes = True
                 analysis.count("refine.owed")
                 return self._first_fill(image, region, app, dark)
-            filled = self._refine(part, hole, key, refining)
-            if filled is None:  # (refused by the page's budget, or the model could not run: the first fill stays)
-                return self._first_fill(image, region, app, dark)
+            else:
+                filled = self._refine(part, hole, key, refining, full=True) if whole else \
+                    self._refine(part, hole, key, refining)
+                if filled is None:  # (refused by the page's budget, or the model could not run: the first fill stays)
+                    return self._first_fill(image, region, app, dark)
             where, pixels = paste(part, filled, hole)
             region.inpainted = (key, pixels, where)
         else:
-            refused = self._refused(part, hole) if min(part.shape[:2]) >= SMALLEST else ""
+            refused = self._refused(part, hole) if min(part.shape[:2]) >= SMALLEST and not whole else ""
             if refused:  # (the page's budget for LaMa spent: OpenCV's fill, not kept on the region)
                 self.counts["telea"] += 1
                 analysis.count(f"lama.refused.{refused}")
@@ -2466,7 +2727,9 @@ class ArtEraser:
                 where, pixels = paste(part, telea(part, hole), hole)
                 part[where] = pixels
                 return paper_colour(*self._crop_mask(image, region), dark)
-            filled = self._fill(part, hole) if min(part.shape[:2]) >= SMALLEST else None
+            filled = None
+            if min(part.shape[:2]) >= SMALLEST:
+                filled = self._fill(part, hole, full=True) if whole else self._fill(part, hole)
             if filled is None:
                 self.counts["plain"] += 1
                 return app()
@@ -2482,13 +2745,14 @@ class ArtEraser:
         lettering they had taken away, widened or narrowed as they asked) filled in place by the model, in the window
         it sees round the hole (`window`). What came of it: "filled" (the model's fill, or the one kept on the region
         for the very window, `TextRegion.inpainted`); "owed" (*later*, the page shown first: nothing filled here, the
-        model's fill owed, `owes`, as `erase` owes one, and the pass fills it from the page as it was, `refining`);
-        "" (nothing filled: the model failed or cannot run, the page too small for it, `SMALLEST`, or the page's
-        budget refuses it, `_refused`; in the pass, refused there). Where nothing is filled the caller fills the hole
-        without the model (`own_erase.redraw`); a region whose erase the person chose is never put back as drawn
-        (no ``refused``)."""
+        model's fill owed, `owes`, as `erase` owes one, and the pass fills it from the page as it was, `refining`;
+        not while the region editor asks for it, `editing`: then it is filled at once, `_now`); "" (nothing filled:
+        the model failed or cannot run, or the page is too small for it, `SMALLEST`). Where nothing is filled the
+        caller fills the hole without the model (`own_erase.redraw`); a region whose erase the person chose is never
+        put back as drawn (no ``refused``). It is asked for in the editor (`asked_in_editor`): filled at the part's own
+        size, and no page's budget refuses it (`_fill` with *full*)."""
         region.toned = region.refused = False
-        self._tl.owes = False
+        self._tl.owes = self._tl.made_now = False
         if self.failed or not hole.any():
             return ""
         ys, xs = np.nonzero(hole)
@@ -2499,26 +2763,28 @@ class ArtEraser:
             return ""
         key = hashlib.sha1(np.ascontiguousarray(part).tobytes() + np.packbits(sub).tobytes() + b"own").digest()
         kept = region.inpainted
+        refining = getattr(self._tl, "refining", None)
+        now = self.later and refining is None and edited_now(region)  # (the editor waits for it)
         if isinstance(kept, tuple) and kept[0] == key:
             pixels, where = kept[1], kept[2]
+            self._tl.made_now = now
         elif self.later:
-            refining = getattr(self._tl, "refining", None)
-            if refining is None:  # (the page shown first: the model's fill comes after it, in the pass)
+            if now:  # (made at once)
+                filled = self._now(part, sub)
+                self._tl.made_now = filled is not None
+            elif refining is None:  # (the page shown first: the model's fill comes after it, in the pass)
                 self.counts["later"] += 1
                 self._tl.owes = True
                 analysis.count("refine.owed")
                 return "owed"
-            filled = self._refine(part, sub, key, refining)
+            else:
+                filled = self._refine(part, sub, key, refining, full=True)
             if filled is None:
                 return ""
             where, pixels = paste(part, filled, sub)
             region.inpainted = (key, pixels, where)
         else:
-            refused = self._refused(part, sub)
-            if refused:
-                analysis.count(f"lama.refused.{refused}")
-                return ""
-            filled = self._fill(part, sub)
+            filled = self._fill(part, sub, full=True)  # (never refused by the page's budget, at its own size)
             if filled is None:
                 return ""
             where, pixels = paste(part, filled, sub)
@@ -2534,7 +2800,7 @@ class ArtEraser:
 
         if budget.current() is None:  # (no page's budget: a tool, a region erased alone)
             return ""
-        model = self._model
+        model = self._lent if self._lent is not None else self._model
         on_gpu = (model.device if model is not None else self._device()) != "cpu"
         cap = LAMA_PART_PX if on_gpu else LAMA_PART_CPU_PX
         return budget.lama_refused(min(cap, int(part.shape[0] * part.shape[1])), int(np.count_nonzero(hole)), on_gpu)
@@ -2547,6 +2813,14 @@ class ArtEraser:
         owed = bool(getattr(self._tl, "owes", False))
         self._tl.owes = False
         return owed
+
+    def made_now(self) -> bool:
+        """Whether the last `erase` or `fill_hole` on this thread shows the model's fill of an erase the region editor
+        asked for now (*later*: made at once, `_now`, or kept from such a fill), since this was last asked; as
+        `owes`."""
+        made = bool(getattr(self._tl, "made_now", False))
+        self._tl.made_now = False
+        return made
 
     def refines(self) -> bool:
         """Whether the refinement pass may run: *later*, the weights are LaMa's (`ready`), and the model has not
@@ -2573,16 +2847,18 @@ class ArtEraser:
             return toned
         return app()
 
-    def _refine(self, part: np.ndarray, hole: np.ndarray, key: bytes, refining: Refining) -> np.ndarray | None:
+    def _refine(self, part: np.ndarray, hole: np.ndarray, key: bytes, refining: Refining,
+                full: bool = False) -> np.ndarray | None:
         """(the pass) *part* with *hole* filled by the model on the processor (`_fill_later`), or None: refused by the
         page's budget for the pass (`budget.lama_refused` with the GPU's limits - its windows, their pixels at
         `LATER_PART_PX` each, the holes' share of the page; no time limit: nobody waits for the pass), charged once for
         a window however often a turn stopped the wait for it; or the model could not run. ``refining.outcome`` says
-        which."""
+        which. *full*: an erase asked for in the region editor (`asked_in_editor`), at the part's own size and never
+        refused."""
         from .. import budget
 
         page = refining.budget
-        if page is not None and key not in refining.charged:
+        if page is not None and key not in refining.charged and not full:
             with budget.adopt(page):
                 why = budget.lama_refused(min(LATER_PART_PX, int(part.shape[0] * part.shape[1])),
                                           int(np.count_nonzero(hole)), True)
@@ -2592,7 +2868,7 @@ class ArtEraser:
                 analysis.count(f"refine.refused.{why}")
                 return None
             refining.charged.add(key)
-        filled = self._fill_later(part, hole, key, refining.cancel)
+        filled = self._fill_later(part, hole, key, refining.cancel, full)
         if filled is None:
             refining.outcome = "failed"
             return None
@@ -2600,12 +2876,14 @@ class ArtEraser:
         self.counts["refined"] += 1
         return filled
 
-    def _fill_later(self, part: np.ndarray, hole: np.ndarray, key: bytes, cancel: Any = None) -> np.ndarray | None:
-        """(the pass) *part* with *hole* filled by the model, run on a thread of its own (`_forward_later`) and waited
-        for here until it is done or *cancel* is set: then `messages.Cancelled` at once (within 50 ms), the run pauses
-        after the network's layer at work, and the next wait for the same window (*key*: what the model sees) lets it
-        go on, or takes its fill. A wait for another window gives a paused run up first (`_Forward.between`), so that
-        the model is free for it. None: the model could not run."""
+    def _fill_later(self, part: np.ndarray, hole: np.ndarray, key: bytes, cancel: Any = None,
+                    full: bool = False) -> np.ndarray | None:
+        """(the pass) *part* with *hole* filled by the model, run on a thread of its own (`_forward_later`, at the
+        part's own size with *full*) and waited for here until it is done or *cancel* is set: then
+        `messages.Cancelled` at once (within 50 ms), the run pauses after the network's layer at work, and the next
+        wait for the same window (*key*: what the model sees) lets it go on, or takes its fill. A wait for another
+        window gives a paused run up first (`_Forward.between`), so that the model is free for it. None: the model
+        could not run."""
         while True:
             with self._later_guard:
                 job = self._later_jobs.get(key)
@@ -2620,7 +2898,7 @@ class ArtEraser:
                     self._later_jobs[key] = job
                     for old in [k for k, j in self._later_jobs.items() if j.done.is_set() and k != key][:-2]:
                         del self._later_jobs[old]  # (fills a turn left behind, never asked again: the newest two kept)
-                    threading.Thread(target=self._forward_later, args=(job, np.array(part), hole.copy()),
+                    threading.Thread(target=self._forward_later, args=(job, np.array(part), hole.copy(), full),
                                      name="taslation-refine", daemon=True).start()
                 job.go.set()
             started = time.perf_counter()
@@ -2636,21 +2914,26 @@ class ArtEraser:
             if job.why != GIVEN_UP:  # (else paused too long just as this wait began: run afresh)
                 return job.filled
 
-    def _forward_later(self, job: _Forward, part: np.ndarray, hole: np.ndarray) -> None:
+    def _forward_later(self, job: _Forward, part: np.ndarray, hole: np.ndarray, full: bool = False) -> None:
         """(the pass's thread) The model run on the processor for *job*: below normal priority and on `LATER_THREADS`
         of its threads (`_omp_threads`), the window scaled to `LATER_PART_PX` at the most and its fill scaled back
-        (`scaled_part`, as `_fill`), a layer of the network at a time with *job*'s pause between them
-        (`_Forward.between`). Under the model's lock, which no page waits for with *later* (the pages' erases never
-        run it; `release` never waits for it). A model that cannot run ends the pass for the session
-        (`later_failed`): the pages keep their first fills. A run given up leaves *job* done with no fill."""
+        (`scaled_part`, as `_fill`) - with *full* (`asked_in_editor`) at its own size, as far as memory holds it
+        (`_on_cpu`) -, a layer of the network at a time with *job*'s pause between them (`_Forward.between`). Under
+        the model's lock, which no page waits for with *later* (the pages' erases never run it - but the one the region
+        editor asks for now, `_now` -; `release` never waits for it). A model that cannot run ends the pass for the
+        session (`later_failed`): the pages keep their first fills. A run given up leaves *job* done with no fill."""
         try:
             lower_priority()
             _omp_threads(LATER_THREADS)
             with self._lock:
                 if self.failed or self.later_failed:
                     return
-                small, small_hole = scaled_part(part, hole, LATER_PART_PX)
-                filled, why = self._try("cpu", small, small_hole, job.between)
+                if full:
+                    small = part
+                    filled, why = self._on_cpu(part, hole, True, job.between), "failed"
+                else:
+                    small, small_hole = scaled_part(part, hole, LATER_PART_PX)
+                    filled, why = self._try("cpu", small, small_hole, job.between)
                 if filled is None:
                     LOG.warning("inpainting failed in the pass after the page (%s): first fills from now on", why)
                     self.later_failed = why or "failed"
@@ -2705,6 +2988,6 @@ class ArtEraser:
             self._lock.release()
 
 
-__all__ = ["ART_ERASES", "ArtEraser", "around", "art_mask", "available", "drawn_on_art", "fill_ground", "has_cuda",
-           "installed", "is_dash", "on_art", "on_paper", "paste", "plain_ground", "reach_of", "ring_comp", "runs_here",
-           "window", "with_ring"]
+__all__ = ["ART_ERASES", "ArtEraser", "around", "art_mask", "asked_in_editor", "available", "cpu_most", "drawn_on_art",
+           "edited_now", "editing", "fill_ground", "free_memory_mib", "has_cuda", "installed", "is_dash", "on_art",
+           "on_paper", "paste", "plain_ground", "reach_of", "ring_comp", "runs_here", "window", "with_ring"]

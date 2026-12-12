@@ -756,10 +756,10 @@ def child(args: argparse.Namespace) -> int:
     windows: list[list[Any]] = []  # LaMa's windows: [wall s, phase, height, width, hole px, ms, device]
     original_fill = artwork.ArtEraser._fill
 
-    def fill(self: Any, part: Any, hole: Any) -> Any:
+    def fill(self: Any, part: Any, hole: Any, **more: Any) -> Any:  # (*full*: an erase asked for in the editor)
         began = time.perf_counter()
         try:
-            return original_fill(self, part, hole)
+            return original_fill(self, part, hole, **more)
         finally:
             device = str(getattr(getattr(self, "_model", None), "device", "cpu"))
             windows.append([time.time(), phase[0], int(part.shape[0]), int(part.shape[1]), int(hole.sum()),

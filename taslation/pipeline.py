@@ -2364,6 +2364,9 @@ class Pipeline:
         self._owed: OrderedDict[bytes, str] = OrderedDict()
         self._refine_budgets: OrderedDict[bytes, tuple[budget.PageBudget, set[bytes]]] = OrderedDict()
         self._owed_lock = threading.Lock()
+        # the rectangles the person just drew (`add_region`: capture coordinates, when), whose erase the page read
+        # again for them makes as the region editor's (`_erase_one`, `artwork.editing`)
+        self._framed: list[tuple[Box, float]] = []
 
     # ------------------------------------------------------------------
     def forget_shown(self) -> None:
@@ -5004,7 +5007,25 @@ class Pipeline:
         if unit is None:
             return False
         self.annotations.add_box(unit.fingerprint, unit.aspect, unit.normalize(box), "add")
+        with self._owed_lock:  # (its erase is one the person waits for: `_erase_one`)
+            now = time.monotonic()
+            self._framed = [f for f in self._framed if now - f[1] < self.FRAMED_HELD_S][-7:] + [(tuple(box), now)]
         return self._save_store("annotations", self.annotations)
+
+    FRAMED_HELD_S = 300.0  # s: a rectangle just drawn whose page was not read again within it is no longer waited for
+
+    def _framed_now(self, r: TextRegion) -> bool:
+        """Whether *r* is a rectangle the person just drew (`add_region`), whose erase they wait for: taken from those
+        once (a box that matches it, `match_min_iou`), and those older than `FRAMED_HELD_S` let go of."""
+        framed = getattr(self, "_framed", None)
+        if not framed or r.kind not in MANUAL_KINDS:
+            return False
+        with self._owed_lock:
+            now = time.monotonic()
+            held = [f for f in self._framed if now - f[1] < self.FRAMED_HELD_S]
+            hit = next((f for f in held if box_iou(f[0], r.bbox) >= self.settings.match_min_iou), None)
+            self._framed = [f for f in held if f is not hit]
+        return hit is not None
 
     def move_region(self, result: PageResult, region: TextRegion, box: Box, progress: ProgressFn | None = None) -> bool:
         """Translator mode: *region* resized or moved to *box* (capture coordinates). It becomes a rectangle of the
@@ -5101,7 +5122,8 @@ class Pipeline:
                                             sfx=region.tag == "sfx", kept=region.kept, hand=region.hand))
                 self._save_page(page.fingerprint, page.aspect, bubbles, page.incomplete)
                 region.from_cache = True
-        self.rerender(result)
+        with artwork.editing(region):  # (the person waits for its erase: at its own size, at once, `asked_in_editor`)
+            self.rerender(result)
         return True
 
     def _ocr_regions(self, rgb: np.ndarray, regions: list[TextRegion], report: ProgressFn,
@@ -8048,18 +8070,29 @@ class Pipeline:
         given up or was done by the pass (`refine`) is marked so (`TextRegion.inpainted`: `artwork.LATER`,
         `artwork.DROPPED`, `artwork.FILLED`). In a step of the
         refinement pass (`refine`), the first region in order whose inpainting is owed is filled by the model now
-        (`_refine_one`), and a region after it whose erase may read what that fill changed is erased again."""
+        (`_refine_one`), and a region after it whose erase may read what that fill changed is erased again. A region
+        whose erase the person asked for in the region editor (`artwork.asked_in_editor`), when the editor asks for it
+        now (`artwork.editing`: its Save, a resize or a move), does not take a first fill whose inpainting is owed or
+        was given up: it is erased again, and the eraser makes the model's fill at once (`artwork.ArtEraser._now`); so
+        is a rectangle the person just drew (`add_region`, `_framed_now`) in the page read again for it."""
+        later = bool(getattr(self.art_eraser, "later", False))
+        if later and not quick and not artwork.edited_now(r) and self._framed_now(r):
+            with artwork.editing(r):
+                return self._erase_one(out, r, key, takes, quick)
         step: _RefineStep | None = getattr(_REFINE, "step", None)
         if step is not None and takes and not quick:
             if step.done is None and self._owed_state(key) == artwork.LATER:
                 return self._refine_one(out, r, key, step)
             if step.touched and any(_meets(self._erase_reach(out, r), box) for box in step.touched):
                 return self._erase_kept(out, r, key)  # (after the fill, as it would have been erased)
+        if (later and takes and not quick and artwork.edited_now(r) and artwork.asked_in_editor(r)
+                and self._owed_state(key) in (artwork.LATER, artwork.DROPPED)):
+            return self._erase_kept(out, r, key)  # (the person waits for the model's fill: made now, kept in its place)
         kept = self.erased_regions.take(key, out) if takes else None
         if kept is not None:  # erased so before this session: the same erase
             kept.settle(r)
             state = self._owed_state(key)
-            if state:
+            if state and not (state == artwork.FILLED and isinstance(r.inpainted, tuple)):  # (pixels kept: they stay)
                 r.inpainted = state
             return kept.background
         if quick:
@@ -8085,6 +8118,16 @@ class Pipeline:
             while len(self._owed) > self.OWED_HELD:
                 self._owed.popitem(last=False)
         return state
+
+    def _filled_now(self, key: bytes) -> None:
+        """The erase under *key* had the model's fill made at once, for the region editor (`artwork.ArtEraser._now`):
+        kept as filled (`artwork.FILLED`), as the pass keeps what it filled - owed or given up before, it is no longer
+        (its showings from the session's erases say so: `_erase_one`)."""
+        with self._owed_lock:
+            self._owed[key] = artwork.FILLED
+            self._owed.move_to_end(key)
+            while len(self._owed) > self.OWED_HELD:
+                self._owed.popitem(last=False)
 
     def _refine_budget(self, key: bytes, area: int) -> tuple[budget.PageBudget, set[bytes]]:
         """The budget for the inpainting model in the refinement pass of the page kept under *key* in `shown_pages`
@@ -8244,6 +8287,8 @@ class Pipeline:
         background = self._erase_or_plate(out, r)
         if later and eraser.owes():  # (its first fill: the model's owed, `refine`)
             r.inpainted = self._owe(key)
+        elif later and eraser.made_now():  # (the model's fill the region editor waited for: as the pass's; the region
+            self._filled_now(key)          # keeps its pixels, `TextRegion.inpainted`)
         (cx0, cy0, cx1, cy1), part = changed_pixels(before, out[y0:y1, x0:x1])
         box = (x0 + cx0, y0 + cy0, x0 + cx1, y0 + cy1) if part is not None else (0, 0, 0, 0)
         changed = np.packbits(part.ravel()).tobytes() if part is not None else b""
@@ -8293,10 +8338,13 @@ class Pipeline:
         """A copy of *page* (`page_without`) with *region* erased and *text* lettered in it as *style* formats it
         (an empty style: automatic), *part* of it set larger (the editor's: a range of *text* and a ratio, or None;
         by default the region's own while *text* is its translation), and what the lettering did: the region
-        editor's live preview. Nothing is stored, and the region is not changed."""
+        editor's live preview. Nothing is stored, and the region is not changed. Its erase is the one the editor asks
+        for now (`artwork.editing`): one the person asked for there (`artwork.asked_in_editor`) is made at the page's
+        own resolution, and at once on a computer without a GPU."""
         out = page.copy()
         part = locate_large.checked(text, part) if part is not OWN_PART and part is not None else part
-        _box, done = self._letter_region(out, region, text, RegionStyle() if style is None else style, part=part)
+        with artwork.editing(region):
+            _box, done = self._letter_region(out, region, text, RegionStyle() if style is None else style, part=part)
         return out, done
 
 

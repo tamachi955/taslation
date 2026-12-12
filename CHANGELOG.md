@@ -35,6 +35,13 @@ What changed for someone who uses TASlation, newest first. The version is under 
   lettering is fitted to its region as the effects draw it, keeps the spaces between its words, and is drawn in a
   lighter form where it is small. Each change shows on the page a moment later; Save keeps it, Edit → "Undo" takes it
   back, and Copy format and Paste format carry it to other regions.
+- A region set to Redraw the picture, and a rectangle you drew, resized or moved, are drawn again at the page's own
+  resolution, also when the page is shown again later. Before, a part larger than 768 x 768 pixels (512 x 640 without
+  a GPU) was drawn again from a smaller copy and scaled back up, which blurred large lettering drawn across a page.
+  Where the GPU has no room for so large a part, it is drawn again on the CPU, which takes longer (on an 8-thread CPU
+  about 13 seconds for 1400 x 1400 pixels, 41 seconds for 3000 x 2000); where even the computer's memory is short, at
+  the largest size it holds. On a computer without a GPU it is drawn again as you make the change rather than after
+  the page, and the bar at the foot of the region editor runs while you wait. Pages read along are erased as before.
 - In the region editor, Adjust... for drawn lettering moves, turns or sizes one letter alone: ◀ ▶ choose the letter,
   the arrows move it, ↺ ↻ turn it, − + make it smaller or larger (five steps at once with Shift); Reset this letter
   and Reset all letters set them back. When the text changes, a letter that is no longer there loses its own
