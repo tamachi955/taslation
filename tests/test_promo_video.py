@@ -958,16 +958,31 @@ def erase_run():
     behind.close()
 
 
+@pytest.fixture(scope="module")
+def drawn_run():
+    """The drawn beat alone (`features --only --with drawn`), from its made-up recording."""
+    clips = pv.sample_drawn_source()
+    yield pv.FeatureRun(pv.features_of(["drawn"], only=True), None, extra={"drawn": clips})
+    clips.close()
+
+
 def test_the_beats_follow_the_order_of_the_readmes_features_list():
     listed = pv.readme_features((ROOT / pv.README).read_text(encoding="utf-8"))
     assert listed[:3] == ["Real-time translation", "Laid over the viewer", "Background translation"]
-    for features in (pv.FEATURES, pv.features_of(["background"])):
+    for features in (pv.FEATURES, pv.features_of(["background"]), pv.features_of(["drawn"]),
+                     pv.features_of(["background", "drawn"])):
         at = [listed.index(f.place) + 1 if f.place is not None else None for f in features]
         placed = [a for a in at if a is not None]
         assert placed == sorted(placed)  # (no beat stands before one that follows an earlier entry)
         assert at.index(None) == len(placed) and set(at[len(placed):]) == {None}  # (what the list does not name, last)
     assert [f.id for f in pv.FEATURES] == ["not_done", "regions", "editing", "more"]
     assert [f.id for f in pv.features_of(["background"])] == ["background", "not_done", "regions", "editing", "more"]
+    assert [f.id for f in pv.features_of(["drawn"])] == ["not_done", "regions", "drawn", "editing", "more"]
+    # --only: the beats asked for alone, in their order (no opening's erase, no feature run)
+    assert [f.id for f in pv.features_of(["drawn", "background"], only=True)] == ["background", "drawn"]
+    assert [f.id for f in pv.features_of(["drawn"], ["frame"], erase=True, only=True)] == ["drawn"]
+    with pytest.raises(SystemExit, match="--only"):
+        pv.features_of([], only=True)
     assert not any(f.layout == "languages" for f in (*pv.FEATURES, *pv.OPTIONAL_FEATURES))  # (no languages beat)
     # the erase, close: first, before the background beat (the close look of what the opening's ERASE layer shows
     # small, from its assets), the README's entry it follows named; the others in the list's order after it
@@ -1042,8 +1057,8 @@ def test_a_cut_shows_its_moments_in_real_time_and_waits_are_cut(run):
 
 
 def test_every_text_with_a_turn_is_there_dimmed_from_its_beats_first_frame_and_lit_inside_it(run, behind_run,
-                                                                                              erase_run):
-    for each in (run, behind_run, erase_run):
+                                                                                              erase_run, drawn_run):
+    for each in (run, behind_run, erase_run, drawn_run):
         for k, f in enumerate(each.features):
             turns = each.turns(k)
             assert len(turns) == len(f.tiles), f.id
@@ -1058,8 +1073,8 @@ def test_every_text_with_a_turn_is_there_dimmed_from_its_beats_first_frame_and_l
                 assert [at for _t, at in turns] == [pv.TILE_FIRST_S + pv.TILE_STAGGER_S * j for j in range(len(turns))]
 
 
-def test_the_last_half_second_of_every_beat_is_still(run, behind_run, erase_run):
-    for each in (run, behind_run, erase_run):
+def test_the_last_half_second_of_every_beat_is_still(run, behind_run, erase_run, drawn_run):
+    for each in (run, behind_run, erase_run, drawn_run):
         for k, f in enumerate(each.features):
             still = each.beat_image(k, f.seconds - pv.BEAT_STILL_S)
             for u in (f.seconds - pv.BEAT_STILL_S / 2, f.seconds - 1 / each.fps):
@@ -1113,7 +1128,7 @@ def credit_reference(video):
     return ref, box
 
 
-def test_every_frame_of_the_feature_run_carries_the_credit_and_the_end_card_none(run, erase_run):
+def test_every_frame_of_the_feature_run_carries_the_credit_and_the_end_card_none(run, erase_run, drawn_run):
     video = pv.FeaturesVideo(None, run)
     ref, box = credit_reference(video)
     slides = {s + k for s in run.starts for k in range(int(pv.SLIDE_S * run.fps) + 1)}
@@ -1126,6 +1141,11 @@ def test_every_frame_of_the_feature_run_carries_the_credit_and_the_end_card_none
     assert erase_run.features[0].id == "erase"
     for i in range(erase_run.lengths[0]):
         assert np.abs(np.asarray(video.frame(i).crop(box)).astype(int) - ref).max() <= 4, i
+    # the drawn beat alone (`features --only`): the credit on each of its frames, none on its end card's
+    video = pv.FeaturesVideo(None, drawn_run)
+    for i in range(0, len(drawn_run), 9):
+        assert np.abs(np.asarray(video.frame(i).crop(box)).astype(int) - ref).max() <= 4, i
+    assert np.abs(np.asarray(video.frame(len(video) - 1).crop(box)).astype(int) - pv.O_BG).max() <= 4
 
 
 def test_the_beats_slide_in_over_the_one_before(run):
@@ -1302,6 +1322,191 @@ def test_the_features_command_puts_a_beat_of_its_own_recording_in_only_when_aske
             pv.FeatureRun(pv.features_of(["background"]), clips)
     finally:
         clips.close()
+
+
+# ---------------------------------------------------------------------------------------------------- the drawn beat
+def test_the_drawn_beats_texts_and_times():
+    beat = next(f for f in pv.OPTIONAL_FEATURES if f.id == "drawn")
+    assert [t.kind for t in beat.tiles] == list(pv.DRAWN_PARTS) == ["frame", "erase", "type", "effects", "save"]
+    assert (beat.layout, beat.place, beat.before, beat.seconds) == ("drawn", pv.EDITING, "editing", pv.DRAWN_S)
+    assert beat.headline.text == "Lettering drawn on the picture"
+    for said in (beat.headline, beat.sub, *(t.label for t in beat.tiles)):
+        assert said.follows or said.own == pv.LABEL, said.text  # (the documents' own sentences, but one label)
+    assert [t.kind for t in beat.tiles if not t.label.follows] == ["effects"]
+    assert len(pv.DRAWN_COLOURS) == len(beat.tiles) and pv.features_problems() == []
+    assert [part for *_r, part in pv.DRAWN_SHOW if part is not None] == list(pv.DRAWN_PARTS)
+    starts, split_at = pv.drawn_timeline()
+    assert starts[0] == 0.0 and split_at == pytest.approx(sum(s for _b, _l, s, _c, _p in pv.DRAWN_SHOW))
+    assert split_at + pv.DRAWN_SPLIT_IN_S + pv.BEAT_STILL_S <= beat.seconds
+    assert split_at + 2.5 <= beat.seconds  # (the page before and after held a while)
+    assert 20.0 <= beat.seconds + pv.FEATURES_END_S <= 35.0  # (the beat alone with its end card: a post's video)
+    # what the take types and chooses is the product's own: the preset's word, its numbers stepped from where the
+    # preset has them, within its number boxes' bounds, the effects then no longer the preset as made
+    from taslation import drawn_lettering as dl
+    from taslation.ui.dialogs import drawn as dialog
+
+    assert pv.DRAWN_PRESET in dl.PRESET_WORDS and pv.DRAWN_PRESET in dialog.PRESET_KEYS
+    code = dl.preset_effects(pv.DRAWN_PRESET)
+    assert dl.preset_of(code) == pv.DRAWN_PRESET
+    bounds = {"width": dl.WIDTHS, "skew": dl.SKEWS}
+    for knob, value, by in pv.DRAWN_ADJUST:
+        start = dl.knobs_of(code)[knob]
+        steps = pv.stepped(start, value, by)
+        assert steps[-1] == value and len(steps) >= 2, knob  # (the page follows a step or two before the last)
+        assert bounds[knob][0] <= min(steps) and max(steps) <= bounds[knob][1], knob
+        for v in steps:
+            code = dl.adjusted(code, knob, v)
+    assert [dl.knobs_of(code)[k] for k, _v, _by in pv.DRAWN_ADJUST] == [v for _k, v, _by in pv.DRAWN_ADJUST]
+    assert dl.preset_of(code) == "custom"
+    assert pv.DRAWN_WORD.isascii() and pv.DRAWN_WORD.upper() == pv.DRAWN_WORD
+
+
+def test_the_drawn_beat_shows_each_moment_in_real_time_waits_cut_then_the_page_before_and_after(drawn_run):
+    plan = drawn_run.drawn["drawn"]
+    f = drawn_run.features[0]
+    cut = plan.page
+    beats = cut.clip.beats[pv.DRAWN_SCENE]
+    starts, split_at = pv.drawn_timeline()
+    assert plan.split_at == split_at and len(cut.segments) == len(pv.DRAWN_SHOW)
+    for (s0, d0), (s1, _d1) in zip(cut.segments, cut.segments[1:]):
+        assert s1 >= s0 + d0 * 1000 - 1e-6  # (forward, never shown again)
+    for (beat, lead, seconds, part, _step), at, (s, d) in zip(pv.DRAWN_SHOW, starts, cut.segments):
+        assert d == seconds and s >= beats[beat] - lead - 1e-6, beat  # (from just before the moment, or on)
+        assert cut.clock(at) == pytest.approx(s), beat
+        box = plan.editor_at(at + seconds / 2)
+        if part is None:
+            assert box is None, beat  # (no region editor open: none of it shown)
+        else:
+            assert box == cut.clip.need(pv.DRAWN_SCENE, part), beat
+    # the erase's wait left out: the choice, then the page from just before it followed
+    k = [b for b, *_r in pv.DRAWN_SHOW].index("erased")
+    assert cut.clock(starts[k] - 0.01) < beats["erased"] - 1000 and cut.clock(starts[k]) == beats["erased"] - 100
+    times = [cut.clock(i / drawn_run.fps) for i in range(round(split_at * drawn_run.fps))]
+    assert all(b - a > 1000 / drawn_run.fps - 0.01 for a, b in zip(times, times[1:]))  # (real time, forward)
+    # each step from its moment to the next one's, the last to the page before and after
+    assert list(plan.parts) == list(pv.DRAWN_PARTS)
+    assert [at for _text, at in drawn_run.turns(0)] == [plan.parts[p][0] for p in pv.DRAWN_PARTS]
+    assert plan.parts["frame"][0] == starts[1] and plan.parts["save"][1] == split_at
+    for a, b in zip(pv.DRAWN_PARTS, pv.DRAWN_PARTS[1:]):
+        assert plan.parts[a][1] == plan.parts[b][0]
+    # the page before (Reader mode, nothing done) and after (Reader mode, saved), one above the other at the end
+    assert beats["before"] < plan.before_t < beats["editing"] and plan.after_t > beats["done"]
+    top, low = pv.DRAWN_HALVES
+    end = np.asarray(drawn_run.beat_image(0, f.seconds - 0.01)).astype(int)
+    a = end[int(top[1]) + 40:int(top[3]) - 8, int(top[0]) + 8:int(top[2]) - 8]
+    b = end[int(low[1]) + 40:int(low[3]) - 8, int(low[0]) + 8:int(low[2]) - 8]
+    assert np.abs(a - b).mean() > 5  # (the word erased and lettered anew)
+    early = np.asarray(drawn_run.beat_image(0, 0.5)).astype(int)
+    slot = pv.DRAWN_EDITOR_SLOT
+    assert np.abs(early[int(slot[1]):int(slot[3]), int(slot[0]):int(slot[2])] - pv.O_BG).max() <= 4  # (no editor)
+    during = np.asarray(drawn_run.beat_image(0, starts[k] + 0.5)).astype(int)
+    assert np.abs(during[int(slot[1]):int(slot[3]), int(slot[0]):int(slot[2])] - pv.O_BG).max() > 40  # (its part)
+    # what the recording says of the take, numbers and ids only, and whether the word changed at all
+    facts = plan.facts
+    assert facts["word_changed"] > 20 and facts["preset_taken"] == 1 and facts["adjusted"] == [70, 8]
+    pv.intro_tool().check_no_text({"drawn": facts})
+    pv.intro_tool().check_no_text(cut.clip.src.meta)
+
+
+def test_a_drawn_take_that_changed_nothing_says_so_and_one_without_a_moment_makes_no_beat():
+    clips = pv.sample_drawn_source()
+    meta, images = dict(clips.src.meta), clips.src.images
+    clips.close()
+    first = meta["frames"][0][1]
+    still = pv.WindowClips(pv.intro_tool().MemorySource({**meta, "frames": [[t, first] for t, _n in meta["frames"]]},
+                                                        images))
+    try:  # (every picture the first one: the word as drawn before and after)
+        assert pv.drawn_plan(still, pv.DRAWN_S).facts["word_changed"] < 1.0
+    finally:
+        still.close()
+    beats = {pv.DRAWN_SCENE: {k: v for k, v in meta["beats"][pv.DRAWN_SCENE].items() if k != "erased"}}
+    lacking = pv.WindowClips(pv.intro_tool().MemorySource({**meta, "beats": beats}, images))
+    try:
+        with pytest.raises(SystemExit, match="record it again"):
+            pv.drawn_plan(lacking, pv.DRAWN_S)
+    finally:
+        lacking.close()
+
+
+def test_the_word_is_found_on_its_page_of_the_screen_and_the_regions_over_it():
+    spread, single = (100.0, 50.0, 900.0, 550.0), (100.0, 50.0, 400.0, 550.0)
+    shares = (0.25, 0.2, 0.75, 0.4)
+    assert pv.drawn_target(spread, shares) == (600.0, 150.0, 800.0, 250.0)  # (the right page of two)
+    assert pv.drawn_target(spread, shares, "left") == (200.0, 150.0, 400.0, 250.0)
+    assert pv.drawn_target(single, shares) == (175.0, 150.0, 325.0, 250.0)  # (a page alone: all of it)
+    assert pv.drawn_target(None) is None and pv.drawn_target((5.0, 5.0, 5.0, 9.0)) is None
+    word = (100.0, 100.0, 300.0, 160.0)
+    assert pv.over_word((120, 110, 180, 150), word)  # (on it)
+    assert pv.over_word((250, 120, 330, 150), word)  # (more than DRAWN_DROP_SHARE of it on the word)
+    assert pv.over_word((150, 40, 250, 200), word)  # (its middle on the word)
+    assert not pv.over_word((280, 150, 380, 250), word) and not pv.over_word((400, 100, 500, 160), word)
+    assert pv.stepped(100, 70, 10) == [90, 80, 70] and pv.stepped(0, 8, 4) == [4, 8]
+    assert pv.stepped(0, 7, 4) == [4, 7] and pv.stepped(70, 100, 15) == [85, 100] and pv.stepped(5, 5, 1) == []
+
+
+def test_the_drawn_beat_is_rendered_alone_with_its_headline_and_the_end_card(tmp_path, monkeypatch):
+    args = pv.parse(["features", "--sample", "--only", "--with", "drawn", "--out", str(tmp_path / "v.mp4"),
+                     "--stills", str(tmp_path / "s"), "--stills-only"])
+    report = pv.features_command(args)
+    names = [Path(p).name for p in report["stills"]]
+    assert names == [f"beat_1_drawn_{p}.png" for p in pv.DRAWN_PARTS] + ["beat_1_drawn.png", "end_card.png"]
+    assert all(Image.open(p).size == pv.OPENING_SIZE for p in report["stills"])
+    assert report["drawn_take"]["word_changed"] > 20 and report["tiles_left_out"] == []
+    made = []
+
+    def written(video, out, bitrate=pv.FEATURES_BITRATE, profile="baseline"):
+        made.append(video)
+        return {"result": {"path": str(out)}}
+
+    monkeypatch.setattr(pv, "write_features", written)
+    pv.features_command(pv.parse(["features", "--sample", "--only", "--with", "drawn", "--out",
+                                  str(tmp_path / "v.mp4")]))
+    (video,) = made
+    assert video.opening is None and [f.id for f in video.run.features] == ["drawn"]
+    assert video.seconds == pytest.approx(pv.DRAWN_S + pv.FEATURES_END_S)
+    with pytest.raises(SystemExit, match="--only"):  # (nothing to show alone)
+        pv.features_command(pv.parse(["features", "--sample", "--only", "--out", str(tmp_path / "v.mp4")]))
+    with pytest.raises(SystemExit, match="RECORDING"):  # (the beat's own recording, named)
+        pv.features_command(pv.parse(["features", "--only", "--with", "drawn", "--out", str(tmp_path / "v.mp4")]))
+    with pytest.raises(SystemExit, match="no made-up recording"):
+        pv.sample_beat_source("nothing")
+
+
+def test_the_drawn_recorder_on_the_command_line(tmp_path, capsys):
+    iv = pv.intro_tool()
+    args = pv.parse(["features-record", "--out", str(tmp_path / "d.zip"), "--beat", "drawn"])
+    assert pv.recorder_page(args) == (pv.DRAWN_SERIES, pv.DRAWN_FIRST) == (4, 7)
+    intro = pv.record_args(tmp_path / "d.zip", args)
+    assert (intro.series, intro.first) == (4, 7)
+    args = pv.parse(["features-record", "--out", str(tmp_path / "d.zip"), "--beat", "drawn", "--series", "2",
+                     "--first", "9"])
+    intro = pv.record_args(tmp_path / "d.zip", args)
+    assert (intro.series, intro.first) == (2, 9)
+    for command in (["record"], ["opening-record"], ["features-record"], ["features-record", "--beat", "background"]):
+        args = pv.parse([*command, "--out", str(tmp_path / "r.zip")])
+        intro = pv.record_args(tmp_path / "r.zip", args)
+        assert (intro.series, intro.first) == (1, iv.FIRST_PAGE), command  # (as before the drawn beat)
+    # --dry: what the take would do and the video's moments, printed; no window, no recording
+    assert pv.main(["features-record", "--out", str(tmp_path / "d.zip"), "--beat", "drawn", "--dry"]) == 0
+    dry = json.loads(capsys.readouterr().out)
+    assert (dry["series"], dry["first"], dry["side"], dry["box"], dry["typed"], dry["preset"]) == (
+        4, 7, "right", list(pv.DRAWN_BOX), pv.DRAWN_WORD, pv.DRAWN_PRESET)
+    assert [s["step"] for s in dry["steps"]] == [s for s, _does in pv.DRAWN_STEPS]
+    assert [v["moment"] for v in dry["video"][:-1]] == [b for b, *_r in pv.DRAWN_SHOW]
+    assert dry["beat_s"] == pv.DRAWN_S
+    assert dry["video"][-1]["from_s"] + dry["video"][-1]["seconds"] == pytest.approx(pv.DRAWN_S)
+    assert not (tmp_path / "d.zip").exists()
+    with pytest.raises(SystemExit, match="--dry"):
+        pv.features_record(pv.parse(["features-record", "--out", str(tmp_path / "b.zip"), "--beat", "background",
+                                     "--dry"]))
+    with pytest.raises(SystemExit, match="background, drawn"):  # (refused before any window)
+        pv.features_record(pv.parse(["features-record", "--out", str(tmp_path / "b.zip"), "--beat", "nothing"]))
+    # the take's notes are numbers and ids only, as every recorder's
+    notes = pv.Notes()
+    notes.extra["drawn"] = {"dropped": 1, "erase": "inpaint", "preset": pv.DRAWN_PRESET, "preset_taken": 1,
+                            "adjusted": [70, 8], "fallbacks": ["erase"], "not_followed": ["type"],
+                            "editor_over_cut": 0, "saved_new_set": 1, "effects_set": 1}
+    iv.check_no_text(notes.meta())
 
 
 # ---------------------------------------------------------------------------------------------------- the erase beat
