@@ -1597,9 +1597,11 @@ class RecordPlan:
     it yields waits and raises `SceneFailed`), the *scenes* it must act - every one of them, done and not failed, or
     no recording is kept -, the stand-in's *script* (held, turned, ...; the program lets its holds go), whether
     TASlation starts editing (*editing*, else in Reader mode) and asks for the viewer (*chooser*, else the stand-in's
-    window is picked by its token, as in every stand-in run), the scenario's *title*, and *meta*: more facts for the
-    recording, asked for once the run has ended (numbers and ids only: `check_no_text` looks at them). `record` puts
-    its report in *report*. The README's GIF is `readme_plan`; `tools/promo_video.py` records with its own."""
+    window is picked by its token, as in every stand-in run), the scenario's *title*, *meta*: more facts for the
+    recording, asked for once the run has ended (numbers and ids only: `check_no_text` looks at them), and *settings*:
+    settings of the window's session other than its defaults, NAME=VALUE pairs (standin_e2e's ``--set``, in the run's
+    scratch settings; none by default). `record` puts its report in *report*. The README's GIF is `readme_plan`;
+    `tools/promo_video.py` records with its own."""
 
     program: Callable[[Any, Run], Iterator[Any]]
     scenes: tuple[str, ...]
@@ -1609,6 +1611,7 @@ class RecordPlan:
     title: str = "the README's introduction (tools/intro_video.py)"
     meta: Callable[[], dict[str, Any]] | None = None
     report: dict[str, Any] = field(default_factory=dict)
+    settings: tuple[str, ...] = ()
 
 
 def readme_plan() -> RecordPlan:
@@ -1727,9 +1730,10 @@ def remember_viewer(state: Path, hwnd: int) -> bool:
 
 def e2e_argv(args: argparse.Namespace, work: Path, plan: RecordPlan | None = None) -> list[str]:
     """The stand-in run's command line: this tool's scenario, the stand-in sharp at once, its window's size and
-    monitor, TASlation starting editing and asking for the viewer (its flags last; as *plan* asks: without
-    ``--editing`` it starts in Reader mode, without ``--chooser`` the stand-in's window is picked by its token). No
-    port: the translator is the engine TASlation starts itself (standin_e2e's real mode), on a free port of its own."""
+    monitor, *plan*'s settings (``--set``), TASlation starting editing and asking for the viewer (its flags last; as
+    *plan* asks: without ``--editing`` it starts in Reader mode, without ``--chooser`` the stand-in's window is picked
+    by its token). No port: the translator is the engine TASlation starts itself (standin_e2e's real mode), on a free
+    port of its own."""
     plan = plan or readme_plan()
     argv = ["--out", str(work), "--scenario", SCENARIO, "--soft-first", "off", "--standin-size", args.standin_size,
             "--standin-monitor", str(args.standin_monitor), "--browser", args.browser, "--series", str(args.series),
@@ -1748,6 +1752,8 @@ def e2e_argv(args: argparse.Namespace, work: Path, plan: RecordPlan | None = Non
         argv.append("--tidy-runner-desktop")
     if getattr(args, "evidence_dir", None) is not None:  # (GitHub's runners alone: `runner_evidence`, else refused)
         argv += ["--evidence-dir", str(args.evidence_dir)]
+    for pair in plan.settings:  # (the window's session set otherwise than by default: `standin_e2e.set_settings`)
+        argv += ["--set", pair]
     # (the stand-in goes on drawing whatever lies over it: where a window of TASlation's own covers it wholly for a
     # moment at the start, its browser stopped drawing and no page was ever read - 330 s, then "timed out")
     return [*argv, "--standin-draws-covered", *(["--editing"] if plan.editing else []),

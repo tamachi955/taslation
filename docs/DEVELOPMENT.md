@@ -1793,15 +1793,23 @@ rows' languages.
   7 unless `--series`/`--first` say otherwise (page 7, the right one of its screen, has a large word drawn in brush
   strokes with a white rim across a grey wall, outside any bubble; LaMa on the processor redrew the wall whole in an
   offscreen look): the regions found over the word dropped, the page held in Reader mode, a rectangle dragged round
-  the word, its region editor opened, Erase set to "Redraw the picture", the translation typed, the preset Tremble
-  chosen and Adjust...'s Letter width and Skew stepped to 70 and 8, the page following each change, Save, the page held
-  in Reader mode again; `--dry` prints those steps, the page, the word's box (shares of the page) and the video's
-  moments, and opens nothing. `features --only --with drawn=DRAWN.zip --out promo/NAME.mp4` makes that beat alone
-  with its headline and the end card (23.5 s): the page close round the word as each step is taken, the region
-  editor's part in use, then the page before and after; the report's `drawn_take` says what the take did (the erase,
-  whether the preset took, the numbers set, the lists that fell back to their handlers, the changes the page did not
-  follow) and `word_changed` how much the word's place differs between the page before and after (about 0: nothing
-  was done). What the scenes note is moments, boxes and counts (`check_no_text`). `features --recording
+  the word (its lower edge above the figure under it: "Redraw the picture" gives the model the lettering found in the
+  rectangle, followed past its edges, and a figure the edge crosses goes with it), its region editor opened, Erase set
+  to "Redraw the picture", the translation typed, the preset Tremble chosen and Adjust...'s Letter width, Skew and
+  Tremble stepped to 60, 8 and 40, Bold pressed and the size's Auto unticked in the format bar and a size typed that
+  fills the place (0.56 of the region's height: the automatic size is held near the book's usual one), the page
+  following each change, Save, the page held in Reader mode again. The window's session has art_erase "lama"
+  (standin_e2e's `--set`), so that the model fills the word's place as it is erased on a computer without a GPU too,
+  as it does on one with a GPU by default ("auto" without a GPU shows the fill without the model until the window is
+  idle with nothing open). `--dry` prints those steps, the page, the word's box (shares of the page), the session's
+  settings and the video's moments, and opens nothing. `features --only --with drawn=DRAWN.zip --out
+  promo/NAME.mp4` makes that beat alone with its headline and the end card (27.5 s): the page close round the word as
+  each step is taken, the region editor's part in use, then the page before and after; the report's `drawn_take` says
+  what the take did (the erase and what drew the word's place again, `erased_with`: "model", "later" or "none";
+  whether the preset took, the numbers set, the size typed and whether the lettering took it whole, the lists that
+  fell back to their handlers, the changes the page did not follow) and `word_changed` how much the word's place
+  differs between the page before and after (about 0: nothing was done).
+  What the scenes note is moments, boxes and counts (`check_no_text`). `features --recording
   FEATURES.zip --assets ASSETS.zip --speed SPEED.zip --with background=BACKGROUND.zip --out promo/NAME.mp4 --stills
   FOLDER` makes the 1280x720 MP4 at 2.5 Mbit/s (Media Foundation's sink writer) and deletes the recordings
   (`--keep-recording` keeps them); `--erase-from ASSETS.zip` cuts the erase beat from another opening-record's assets

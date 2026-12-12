@@ -1349,7 +1349,7 @@ def test_the_drawn_beats_texts_and_times():
     assert pv.DRAWN_PRESET in dl.PRESET_WORDS and pv.DRAWN_PRESET in dialog.PRESET_KEYS
     code = dl.preset_effects(pv.DRAWN_PRESET)
     assert dl.preset_of(code) == pv.DRAWN_PRESET
-    bounds = {"width": dl.WIDTHS, "skew": dl.SKEWS}
+    bounds = {"width": dl.WIDTHS, "skew": dl.SKEWS, "tremble": dl.STRENGTHS}
     for knob, value, by in pv.DRAWN_ADJUST:
         start = dl.knobs_of(code)[knob]
         steps = pv.stepped(start, value, by)
@@ -1360,6 +1360,21 @@ def test_the_drawn_beats_texts_and_times():
     assert [dl.knobs_of(code)[k] for k, _v, _by in pv.DRAWN_ADJUST] == [v for _k, v, _by in pv.DRAWN_ADJUST]
     assert dl.preset_of(code) == "custom"
     assert pv.DRAWN_WORD.isascii() and pv.DRAWN_WORD.upper() == pv.DRAWN_WORD
+    # the format bar's size: a share of the region's height, a whole number within the size box's bounds
+    from taslation.annotations import STYLE_SIZES
+
+    assert 0.4 <= pv.DRAWN_SIZE_SHARE <= 0.58 and pv.DRAWN_BOLD is True  # (0.59 of it and more: not taken whole)
+    assert pv.drawn_size(98) == 55 and pv.drawn_size(1) == STYLE_SIZES[0] and pv.drawn_size(10_000) == STYLE_SIZES[1]
+    # the session the take runs in: the inpainting model's fill at once (a setting of the program's own, valid)
+    from taslation.config import Settings
+
+    settings = Settings(state_dir=Path("."), models_dir=Path("."))
+    assert standin_e2e.set_settings(settings, pv.DRAWN_SETTINGS) == {"art_erase": "lama"}
+    settings.validate()
+    # the box's lower edge above the figure under the word (at 0.43 its head went into the hole), the word's strokes
+    # within it
+    x0, y0, x1, y1 = pv.DRAWN_BOX
+    assert 0 < x0 < x1 < 1 and 0 < y0 < y1 <= 0.415
 
 
 def test_the_drawn_beat_shows_each_moment_in_real_time_waits_cut_then_the_page_before_and_after(drawn_run):
@@ -1404,7 +1419,8 @@ def test_the_drawn_beat_shows_each_moment_in_real_time_waits_cut_then_the_page_b
     assert np.abs(during[int(slot[1]):int(slot[3]), int(slot[0]):int(slot[2])] - pv.O_BG).max() > 40  # (its part)
     # what the recording says of the take, numbers and ids only, and whether the word changed at all
     facts = plan.facts
-    assert facts["word_changed"] > 20 and facts["preset_taken"] == 1 and facts["adjusted"] == [70, 8]
+    assert facts["word_changed"] > 20 and facts["preset_taken"] == 1 and facts["adjusted"] == [60, 8, 40]
+    assert (facts["erased_with"], facts["art_erase"], facts["bold"], facts["size_kept"]) == ("model", "lama", 1, 1)
     pv.intro_tool().check_no_text({"drawn": facts})
     pv.intro_tool().check_no_text(cut.clip.src.meta)
 
@@ -1492,6 +1508,8 @@ def test_the_drawn_recorder_on_the_command_line(tmp_path, capsys):
     dry = json.loads(capsys.readouterr().out)
     assert (dry["series"], dry["first"], dry["side"], dry["box"], dry["typed"], dry["preset"]) == (
         4, 7, "right", list(pv.DRAWN_BOX), pv.DRAWN_WORD, pv.DRAWN_PRESET)
+    assert (dry["settings"], dry["bold"], dry["size_share"]) == (["art_erase=lama"], True, pv.DRAWN_SIZE_SHARE)
+    assert [a["knob"] for a in dry["adjust"]] == ["width", "skew", "tremble"]
     assert [s["step"] for s in dry["steps"]] == [s for s, _does in pv.DRAWN_STEPS]
     assert [v["moment"] for v in dry["video"][:-1]] == [b for b, *_r in pv.DRAWN_SHOW]
     assert dry["beat_s"] == pv.DRAWN_S
@@ -1504,10 +1522,18 @@ def test_the_drawn_recorder_on_the_command_line(tmp_path, capsys):
         pv.features_record(pv.parse(["features-record", "--out", str(tmp_path / "b.zip"), "--beat", "nothing"]))
     # the take's notes are numbers and ids only, as every recorder's
     notes = pv.Notes()
-    notes.extra["drawn"] = {"dropped": 1, "erase": "inpaint", "preset": pv.DRAWN_PRESET, "preset_taken": 1,
-                            "adjusted": [70, 8], "fallbacks": ["erase"], "not_followed": ["type"],
-                            "editor_over_cut": 0, "saved_new_set": 1, "effects_set": 1}
+    notes.extra["drawn"] = {"dropped": 1, "erase": "inpaint", "erased_with": "model", "art_erase": "lama",
+                            "preset": pv.DRAWN_PRESET, "preset_taken": 1, "adjusted": [60, 8, 40], "bold": 1,
+                            "size": 56, "size_kept": 1, "size_fits": 1, "fallbacks": ["erase"],
+                            "not_followed": ["type"], "editor_over_cut": 0, "saved_new_set": 1, "effects_set": 1}
     iv.check_no_text(notes.meta())
+    # the stand-in run the recorder starts: the session's settings passed on (--set), a developer's other runs as
+    # before (none)
+    intro = pv.record_args(tmp_path / "d.zip", pv.parse(["features-record", "--out", str(tmp_path / "d.zip"),
+                                                         "--beat", "drawn"]))
+    plan = iv.RecordPlan(lambda director, run: iter(()), (pv.DRAWN_SCENE,), settings=pv.DRAWN_SETTINGS)
+    assert standin_e2e.parse(iv.e2e_argv(intro, tmp_path / "work", plan)).set == ["art_erase=lama"]
+    assert standin_e2e.parse(iv.e2e_argv(intro, tmp_path / "work")).set == []
 
 
 def test_a_recorder_on_a_runner_passes_its_monitor_timeout_tidy_and_evidence_to_the_stand_in_run(tmp_path):
@@ -1584,6 +1610,27 @@ def test_the_page_is_waited_for_until_it_shows_the_editors_newest_change(monkeyp
     assert stage.notes.extra["drawn"]["not_followed"] == ["effects"] and "styled" in stage.notes.beats["drawn"]
 
 
+def test_what_drew_the_words_place_again_is_told_by_the_regions_fill():
+    """`erased_with`: the inpainting model's fill new on the region once Erase is "Redraw the picture" ("model"),
+    the one it held before (the program's own erase of the rectangle) not counted; a session where the model fills only
+    after the page ("later": art_erase "auto" without a GPU) or not at all ("none")."""
+    from taslation.render import artwork
+
+    own, auto = (b"own", None, None), (b"auto", None, None)
+    at_once = SimpleNamespace(pipeline=SimpleNamespace(art_eraser=SimpleNamespace(later=False)))
+    after_the_page = SimpleNamespace(pipeline=SimpleNamespace(art_eraser=SimpleNamespace(later=True)))
+    without = SimpleNamespace(pipeline=SimpleNamespace(art_eraser=None))
+    assert pv.erased_with(at_once, SimpleNamespace(inpainted=own), None) == "model"
+    assert pv.erased_with(at_once, SimpleNamespace(inpainted=own), auto) == "model"
+    assert pv.erased_with(at_once, SimpleNamespace(inpainted=auto), auto) == "none"  # (nothing new: not filled)
+    assert pv.erased_with(after_the_page, SimpleNamespace(inpainted=auto), auto) == "later"
+    assert pv.erased_with(after_the_page, SimpleNamespace(inpainted=artwork.LATER), None) == "later"
+    assert pv.erased_with(without, SimpleNamespace(inpainted=None), None) == "none"
+    assert pv.erased_with(SimpleNamespace(), SimpleNamespace(), None) == "none"
+    assert pv.knob_row("tremble") == "treatment_row" and pv.knob_row("width") == pv.knob_row("skew") == "shape_row"
+    assert {pv.knob_row(k) for k, _v, _by in pv.DRAWN_ADJUST} <= {c for *_r, c, _p in pv.DRAWN_SHOW}
+
+
 def test_no_wait_of_the_drawn_take_ends_on_a_fixed_time_a_slow_computer_would_overrun():
     """Every wait of the take ends on the state it waits for; the most it is given is a slow computer's (GitHub's
     runners, the CPU: some 20 to 30 s a page), never the intro tool's PAGE_S, written for a GPU computer."""
@@ -1603,7 +1650,7 @@ def test_a_slow_take_makes_the_same_beat_its_waits_left_out(drawn_run, monkeypat
     page saved) 40 s longer. The beat is as long, each moment shown from just before it as on a fast one, and none of
     the waits is shown."""
     slow, extra = dict(pv.SAMPLE_DRAWN), 40_000.0
-    waits = ("read", "erased", "retyped", "styled", "adjusted", "done")
+    waits = ("read", "erased", "retyped", "styled", "adjusted", "formatted", "done")
     for name in pv.SAMPLE_DRAWN:  # (every moment from a wait on, later by 40 s for each wait before it)
         slow[name] += extra * sum(1 for w in waits if pv.SAMPLE_DRAWN[name] >= pv.SAMPLE_DRAWN[w])
     monkeypatch.setattr(pv, "SAMPLE_DRAWN", slow)

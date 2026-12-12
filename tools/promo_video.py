@@ -71,14 +71,17 @@ from the turn to its lettering: `behind_plan`). *--beat drawn* (`drawn_program`,
 DRAWN_SERIES and DRAWN_FIRST, chosen for a large word drawn into the picture outside any bubble): the regions found
 over the word dropped, the page held in Reader mode, then a rectangle dragged round the word (a region added, read and
 lettered), its region editor opened: Erase set to "Redraw the picture", the translation DRAWN_WORD typed, the effects'
-preset DRAWN_PRESET chosen and Adjust...'s number boxes stepped (DRAWN_ADJUST), the page following each change, Save;
-the page held in Reader mode again. Its lists are chosen with their own selection event, its buttons by their own
-actions; what the take did is printed (``drawn_take``: numbers and ids). *--dry* prints the take's steps, the page,
-the word's box and the video's moments, and opens nothing. Every wait of the take ends on its state, at the most a
-slow computer's (DRAWN_FIRST_S, DRAWN_WORK_S, DRAWN_FOLLOW_S: the page until it shows the editor's newest change,
-`preview_caught_up`), so that it holds on GitHub's runners, the CPU doing it all (.github/workflows/promo-record.yml,
-with *--standin-monitor 1*, *--timeout*, *--tidy-runner-desktop* and *--evidence-dir*, the last two refused on any
-other computer).
+preset DRAWN_PRESET chosen and Adjust...'s number boxes stepped (DRAWN_ADJUST), Bold pressed and a size typed in the
+format bar that fills the place (DRAWN_SIZE_SHARE of the region's height), the page following each change, Save; the
+page held in Reader mode again. The window's session has art_erase "lama" (DRAWN_SETTINGS: the inpainting model's fill
+at once, on a computer without a GPU too, as with one by default), and the take notes what drew the word's place again
+(``erased_with``: "model", "later", "none"). Its lists are chosen with their own selection event, its buttons by their
+own actions; what the take did is printed (``drawn_take``: numbers and ids). *--dry* prints the take's steps, the
+page, the word's box, the session's settings and the video's moments, and opens nothing. Every wait of the take ends
+on its state, at the most a slow computer's (DRAWN_FIRST_S, DRAWN_WORK_S, DRAWN_FOLLOW_S: the page until it shows the
+editor's newest change, `preview_caught_up`), so that it holds on GitHub's runners, the CPU doing it all
+(.github/workflows/promo-record.yml, with *--standin-monitor 1*, *--timeout*, *--tidy-runner-desktop* and
+*--evidence-dir*, the last two refused on any other computer).
 
 **features** makes the whole video (1280x720, 30 frames a second, an MP4 at 2.5 Mbit/s through Media Foundation's
 own sink writer): the opening (*--assets*, *--speed*), the run of feature beats (`FEATURES`: data, in the order of
@@ -4033,8 +4036,9 @@ BACKGROUND = ("**Background translation**: a page you turn past before its trans
 # The drawn beat (`features-record --beat drawn`): a word drawn into the picture of a sample page, outside any bubble,
 # framed with a rectangle on the page's empty ground (a region added), erased with the drawing drawn again ("Redraw
 # the picture"), its translation typed in the region editor and lettered with an effect chosen to look like the
-# original (a preset, then Adjust...), saved; then the page before and after, one above the other (`drawn_plan`).
-DRAWN_S = 20.0  # the beat's seconds (`DRAWN_SHOW` and the before and after after them; `features_problems` checks)
+# original (a preset, then Adjust..., then Bold and a size that fills the place), saved; then the page before and
+# after, one above the other (`drawn_plan`).
+DRAWN_S = 24.0  # the beat's seconds (`DRAWN_SHOW` and the before and after after them; `features_problems` checks)
 DRAWN_MANUAL = ("**Lettering drawn on the picture**: for lettering drawn into the art, such as a sound effect or a "
                 "sign")
 DRAWN_README = "choose how lettering drawn on the picture is erased and the effects of its new lettering"
@@ -5423,9 +5427,12 @@ DRAWN_SHOW: tuple[tuple[str, float, float, str | None, str | None], ...] = (
     ("effects", 550.0, 0.8, "effects", "effects"),  # a preset chosen ...
     ("styled", 100.0, 1.0, "effects", None),  # ... the page followed
     ("adjust_go", 150.0, 0.8, "adjust_btn", None),  # Adjust... pressed
-    ("width_go", 100.0, 2.0, "shape_row", None),  # the letters' width stepped, the page following each step
-    ("skew_go", 100.0, 1.4, "shape_row", None),  # ... their skew
-    ("adjusted", 300.0, 0.6, "shape_row", None),
+    ("width_go", 100.0, 1.9, "shape_row", None),  # the letters' width stepped, the page following each step
+    ("skew_go", 100.0, 1.2, "shape_row", None),  # ... their skew
+    ("tremble_go", 100.0, 1.9, "treatment_row", None),  # ... the tremble's strength
+    ("adjusted", 300.0, 0.5, "treatment_row", None),
+    ("format_go", 100.0, 1.7, "format", None),  # Bold pressed, the size's Auto unticked and the size typed ...
+    ("formatted", 300.0, 0.8, "format", None),  # ... the page followed
     ("save", 450.0, 0.6, "save", "save"),  # Save pressed
     ("done", 100.0, 0.9, None, None),  # the page lettered, the editor closed
 )
@@ -5969,23 +5976,27 @@ SAMPLE_DRAWN = {  # the made-up drawn recording's moments (ms from its start), i
     "before": 1000, "editing": 3000, "drawing": 4000, "drawn": 5050, "read": 6400, "double": 7300, "opened": 8300,
     "erase_go": 8900, "erase": 9400, "erased": 11200, "selected": 12200, "typing": 12600, "typed": 13510,
     "retyped": 14100, "effects_go": 14800, "effects": 15300, "styled": 15700, "adjust_go": 16500, "adjust": 17100,
-    "width_go": 17500, "width": 19300, "skew_go": 19500, "skew": 20700, "adjusted": 21200, "save": 22000,
-    "done": 22800, "after": 24200}
-SAMPLE_DRAWN_END = 26700.0
+    "width_go": 17500, "width": 19900, "skew_go": 20100, "skew": 21300, "tremble_go": 21500, "tremble": 23900,
+    "adjusted": 24400, "format_go": 25300, "format": 26700, "formatted": 27200, "save": 28000, "done": 28800,
+    "after": 30200}
+SAMPLE_DRAWN_END = 32700.0
 SAMPLE_DRAWN_SIZE = (800, 450)
 SAMPLE_DRAWN_BOXES = {  # where the made-up window has the word, the region and the region editor's parts (copy px)
     "page": (250, 30, 550, 440), "wall": (250, 112, 550, 250), "target": (275, 140, 525, 200),
     "added": (268, 132, 532, 208), "editor": (14, 40, 236, 430), "text": (24, 70, 226, 116),
-    "erase": (24, 250, 226, 270), "effects": (24, 278, 226, 298), "adjust_btn": (24, 306, 104, 324),
-    "shape_row": (24, 332, 226, 352), "width": (120, 332, 170, 352), "skew": (60, 332, 110, 352),
+    "format": (24, 222, 226, 242), "bold": (24, 222, 44, 242), "size_auto": (120, 222, 170, 242),
+    "size": (176, 222, 226, 242), "erase": (24, 250, 226, 270), "effects": (24, 278, 226, 298),
+    "adjust_btn": (24, 306, 104, 324), "shape_row": (24, 332, 226, 352), "width": (120, 332, 170, 352),
+    "skew": (60, 332, 110, 352), "treatment_row": (24, 358, 226, 378), "tremble": (120, 358, 170, 378),
     "save": (160, 400, 226, 420), "left": (14, 40, 110, 200), "right": (690, 40, 786, 160)}
 
 
 def sample_drawn_window(t: float) -> tuple[tuple[Any, ...], Callable[[], Image.Image]]:
     """The made-up drawn recording's window *t* ms after its start: what it shows (a key: the same key, the same
     picture) and how to draw it - a drawn page with a word drawn on a grey wall, two boxes of bubbles, the
-    rectangle dragged round the word, the region lettered by itself, erased, typed, given an effect and adjusted, the
-    region editor at the left while it is open; marked MADE-UP FRAMES (no window, no model, no manga page)."""
+    rectangle dragged round the word, the region lettered by itself, erased, typed, given an effect and adjusted, set
+    bold and larger, the region editor at the left while it is open; marked MADE-UP FRAMES (no window, no model, no
+    manga page)."""
     m, b = SAMPLE_DRAWN, SAMPLE_DRAWN_BOXES
     reader = m["before"] - 200 <= t < m["editing"] - 200 or t >= m["after"] - 200
     drag = None
@@ -5999,12 +6010,19 @@ def sample_drawn_window(t: float) -> tuple[tuple[Any, ...], Callable[[], Image.I
     typed = 0 if t < m["typing"] else min(len(DRAWN_WORD), int((t - m["typing"]) // 70) + 1)
     shown_text = DRAWN_WORD if t >= m["retyped"] else ("TEXT" if lettered else "")
     effect = t >= m["styled"]
-    width = 100 - 10 * sum(1 for k in range(3) if t >= m["width_go"] + 600 * k + 400)
+    width = 100 - 10 * sum(1 for k in range(4) if t >= m["width_go"] + 600 * k + 400)
     skew = 4 * sum(1 for k in range(2) if t >= m["skew_go"] + 600 * k + 400)
+    tremble = 80 - 10 * sum(1 for k in range(4) if t >= m["tremble_go"] + 600 * k + 400)
+    bold = t >= m["format_go"] + 500
+    sized = t >= m["format_go"] + 1300  # (the size typed)
+    formatted = t >= m["formatted"]  # (the page followed)
     editor = m["opened"] - 600 <= t < m["save"] + 200
     adjust = editor and t >= m["adjust"]
-    key = (reader, drag, region, lettered, erased, typed if editor else -1, shown_text, effect, width, skew, editor,
-           adjust)
+    key = (reader, drag, region, lettered, erased, typed if editor else -1, shown_text, effect, width, skew, tremble,
+           bold and editor, sized and editor, formatted, editor, adjust)
+
+    def middle_of(box: Sequence[float]) -> tuple[float, float]:
+        return (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
 
     def draw() -> Image.Image:
         w, h = SAMPLE_DRAWN_SIZE
@@ -6029,11 +6047,14 @@ def sample_drawn_window(t: float) -> tuple[tuple[Any, ...], Callable[[], Image.I
                 d.rectangle((x0 + 4, y0 + 4, x1 - 4, y1 - 4), fill=(236, 236, 236))
             letters = Image.new("RGBA", (x1 - x0, y1 - y0), (0, 0, 0, 0))
             ld = ImageDraw.Draw(letters)
-            face = font(30 if effect else 24, bold=True)
+            face = font(34 if formatted else 30 if effect else 24, bold=True)
             mid = ((x1 - x0) / 2, (y1 - y0) / 2)
             rim = 5 if effect else 2
             ld.text(mid, shown_text, font=face, fill=(10, 10, 10), anchor="mm", stroke_width=rim,
                     stroke_fill=(255, 255, 255))
+            if formatted:  # (bold: the strokes heavier)
+                ld.text(mid, shown_text, font=face, fill=(10, 10, 10), anchor="mm", stroke_width=1,
+                        stroke_fill=(10, 10, 10))
             if width != 100 or skew:
                 k = width / 100.0
                 letters = letters.transform(letters.size, Image.AFFINE,
@@ -6059,6 +6080,15 @@ def sample_drawn_window(t: float) -> tuple[tuple[Any, ...], Callable[[], Image.I
             d.rectangle(b["text"], fill=(250, 250, 250))
             d.text((b["text"][0] + 6, b["text"][1] + 6), DRAWN_WORD[:typed] if typed else "TEXT", fill=(0, 0, 0),
                    font=font(15))
+            d.rectangle(b["format"], fill=(60, 62, 70))  # (the format bar: B, the size and its Auto)
+            d.rectangle(b["bold"], fill=(72, 160, 255) if bold else (90, 94, 104))
+            d.text(middle_of(b["bold"]), "B", fill=(255, 255, 255), font=font(12, bold=True), anchor="mm")
+            ax, ay = b["size_auto"][0] + 4, middle_of(b["size_auto"])[1]  # (Auto ticked until the size is typed)
+            d.rectangle((ax, ay - 5, ax + 10, ay + 5), outline=(200, 200, 206), fill=None if sized else (72, 160, 255))
+            d.text((ax + 14, ay), "Auto", fill=(230, 230, 236), font=font(12), anchor="lm")
+            d.rectangle(b["size"], fill=(250, 250, 250))
+            d.text((b["size"][0] + 6, middle_of(b["size"])[1]), "34" if sized else "24", fill=(0, 0, 0),
+                   font=font(12), anchor="lm")
             rows = (("erase", "Erase: " + ("Redraw the picture" if t >= m["erase"] else "Automatic")),
                     ("effects", "Effects: " + ("Custom" if t >= m["width_go"] + 400 else "Tremble" if t >= m["effects"]
                                                else "None")))
@@ -6072,6 +6102,9 @@ def sample_drawn_window(t: float) -> tuple[tuple[Any, ...], Callable[[], Image.I
             if adjust:
                 d.rectangle(b["shape_row"], fill=(60, 62, 70))
                 d.text((b["shape_row"][0] + 6, b["shape_row"][1] + 10), f"Skew: {skew}   Width: {width}",
+                       fill=(230, 230, 236), font=font(12), anchor="lm")
+                d.rectangle(b["treatment_row"], fill=(60, 62, 70))
+                d.text((b["treatment_row"][0] + 6, b["treatment_row"][1] + 10), f"Tremble: {tremble} %",
                        fill=(230, 230, 236), font=font(12), anchor="lm")
             d.rectangle(b["save"], fill=(72, 120, 200))
             d.text(((b["save"][0] + b["save"][2]) / 2, b["save"][1] + 10), "Save", fill=(255, 255, 255),
@@ -6113,7 +6146,12 @@ def sample_drawn_source() -> WindowClips:
             (m["adjust_go"], middle(b["effects"]), 0), (m["adjust"] - 100, middle(b["adjust_btn"]), 1),
             (m["adjust"], middle(b["adjust_btn"]), 0), (m["width_go"], middle(b["width"]), 0),
             (m["width"], middle(b["width"]), 0), (m["skew_go"], middle(b["skew"]), 0),
-            (m["save"] - 600, middle(b["skew"]), 0), (m["save"] - 100, middle(b["save"]), 1),
+            (m["skew"], middle(b["skew"]), 0), (m["tremble_go"], middle(b["tremble"]), 0),
+            (m["tremble"], middle(b["tremble"]), 0), (m["format_go"] + 250, middle(b["bold"]), 0),
+            (m["format_go"] + 350, middle(b["bold"]), 1), (m["format_go"] + 470, middle(b["bold"]), 0),
+            (m["format_go"] + 750, middle(b["size_auto"]), 0), (m["format_go"] + 800, middle(b["size_auto"]), 1),
+            (m["format_go"] + 920, middle(b["size_auto"]), 0), (m["format_go"] + 1200, middle(b["size"]), 0),
+            (m["save"] - 600, middle(b["size"]), 0), (m["save"] - 100, middle(b["save"]), 1),
             (m["save"], middle(b["save"]), 0), (m["done"] + 300, (60, 62), 0), (m["after"] - 300, (30, 62), 1),
             (m["after"] - 200, (30, 62), 0), (SAMPLE_DRAWN_END, (60, 62), 0)]
     pointer = []
@@ -6131,9 +6169,10 @@ def sample_drawn_source() -> WindowClips:
                                             ("region", "added", "read"))],
         "cuts": [{"t": t0 + m["opened"], "what": what, "box": list(b[what]), "scene": DRAWN_SCENE}
                  for what in ("editor", "text", "erase", "effects", "adjust_btn", "shape_row", "width", "skew",
-                              "save")],
-        "drawn": {"made_up": 1, "dropped": 0, "erase": "inpaint", "preset": DRAWN_PRESET, "preset_taken": 1,
-                  "adjusted": [70, 8], "fallbacks": []}}
+                              "treatment_row", "tremble", "format", "save")],
+        "drawn": {"made_up": 1, "dropped": 0, "erase": "inpaint", "erased_with": "model", "art_erase": "lama",
+                  "preset": DRAWN_PRESET, "preset_taken": 1, "adjusted": [v for _k, v, _by in DRAWN_ADJUST],
+                  "bold": 1, "size": 34, "size_kept": 1, "size_fits": 1, "fallbacks": []}}
     return WindowClips(iv.MemorySource(meta, images))
 
 
@@ -7347,14 +7386,32 @@ def behind_program(notes: Notes) -> Callable[[Any, Any], Iterator[Any]]:
 # any bubble, over the drawing; LaMa redraws the wall and the drawing under it whole (seen offscreen on the processor).
 DRAWN_SERIES, DRAWN_FIRST = 4, 7  # --series and --first of the drawn beat when they are not given
 DRAWN_SIDE = "right"  # the page --first opens on, on a screen of two (the stand-in puts the first of a pair right)
-DRAWN_BOX = (0.355, 0.30, 0.91, 0.43)  # the word's box on that page (x0, y0, x1, y1: shares of the page's width and
-# height): the rectangle dragged round it
+DRAWN_BOX = (0.355, 0.30, 0.91, 0.414)  # the word's box on that page (x0, y0, x1, y1: shares of the page's width and
+# height): the rectangle dragged round it. "Redraw the picture" gives the model the lettering found in the rectangle
+# (`own_erase.lettering_hole`: the dark strokes and their white rim, followed past its edges), not the rectangle: the
+# strokes and rims are some 60 % of this one. Its lower edge clears the figure under the word and takes the word's
+# lowest stroke whole: at 0.43 the edge crossed the figure's head, which was followed as a stroke and taken into the
+# hole (some 600 px of a page 859 px high); at 0.414 nothing of it at page heights of 760 to 1170 px, nor anything of
+# that stroke left out (at 0.41 the end of the stroke, cut off by a speed line, stayed: some 10 px; at 0.416 the head
+# went in again from 960 px on; looked at offscreen)
+DRAWN_SETTINGS = ("art_erase=lama",)  # the window's session for the take (standin_e2e --set): the inpainting model
+# fills a region as it is erased, on a computer without a GPU too, as it does by default on one with a GPU ("auto"
+# without a GPU leaves the page and the region editor showing the fill without the model until the window is idle with
+# nothing open, `ui.refine`); its fill, not the one before it, is what the editor's page shows (`erased_with`)
 DRAWN_WORD = "RIBBIT RIBBIT"  # the translation typed in its place
 DRAWN_PRESET = "tremble"  # the effects' preset chosen (`drawn_lettering.PRESET_WORDS`: "Tremble", a white rim and a
 # jagged edge, as the brush strokes and their rim are drawn) ...
-DRAWN_ADJUST = (("width", 70, 10), ("skew", 8, 4))  # ... then in Adjust...: each number box stepped from where the
-# preset has it to this value by this much (letters narrower and leaning, as the original's are)
+DRAWN_ADJUST = (("width", 60, 10), ("skew", 8, 4), ("tremble", 40, 10))  # ... then in Adjust...: each number box
+# stepped from where the preset has it to this value by this much: the letters narrower and leaning, as the original's
+# are, and trembling half as much - the original's strokes are solid with a rough edge, and at 80 % the narrow
+# letters' strokes came apart (an I in two)
+DRAWN_BOLD = True  # ... then in the format bar: Bold (heavy strokes, as the brush's), and the size's Auto unticked ...
+DRAWN_SIZE_SHARE = 0.56  # ... and this share of the region's height typed as the size (px of the page as shown):
+# the line across the whole box, as the word it replaces, where the automatic size is held near the book's usual one (a
+# third of the box). With these effects the largest size the typesetter takes whole there is 0.59 to 0.60 of it at
+# page heights of 700 to 1040 px (its fit line says nothing: `size_fits`; looked at offscreen); this leaves some 3 px
 DRAWN_TYPE_S = 0.07  # a letter of the translation typed this often
+DRAWN_DIGIT_S = 0.12  # a digit of the size typed this often (the page follows the last: `review.PREVIEW_MS` after it)
 DRAWN_STEP_S = 0.6  # a number box stepped this often (the page follows each step: `review.PREVIEW_MS` after it)
 DRAWN_FOLLOW_S = 120.0  # the page waited for so long at the most after a change in the editor until it shows the
 # newest one (`preview_caught_up`; LaMa on the processor takes a few seconds, behind the worker's other jobs more)
@@ -7376,10 +7433,13 @@ DRAWN_STEPS = (  # what the take does, in its order (`features-record --beat dra
     ("frame", "a rectangle dragged round the word from a corner on the empty ground: a region added, read, lettered"),
     ("open", "its region editor opened with a double click, moved over the stand-in on the side away from the word"),
     ("formatting", "Formatting unfolded where it is folded"),
-    ("erase", "Erase: Redraw the picture (its list's own selection); the page follows"),
+    ("erase", "Erase: Redraw the picture (its list's own selection); the page follows, the word's strokes drawn again "
+              "by the inpainting model (DRAWN_SETTINGS; what drew them is noted: erased_with)"),
     ("type", "the translation selected and typed again a letter at a time; the page follows"),
     ("effects", "Effects: the preset (its list's own selection); the page follows"),
     ("adjust", "Adjust... pressed (its own action), its number boxes stepped; the page follows each step"),
+    ("format", "in the format bar Bold pressed and the size's Auto unticked (their own actions), the size typed "
+               "(DRAWN_SIZE_SHARE of the region's height); the page follows"),
     ("save", "Save (its own action): the editor closed, the page lettered"),
     ("after", "Reader mode checked: the page with the new lettering, held"),
 )
@@ -7426,8 +7486,9 @@ def drawn_dry(args: argparse.Namespace) -> dict[str, Any]:
     series, first = recorder_page(args)
     starts, split_at = drawn_timeline()
     return {"beat": DRAWN_SCENE, "series": series, "first": first, "side": DRAWN_SIDE, "box": list(DRAWN_BOX),
-            "typed": DRAWN_WORD, "preset": DRAWN_PRESET,
+            "settings": list(DRAWN_SETTINGS), "typed": DRAWN_WORD, "preset": DRAWN_PRESET,
             "adjust": [{"knob": k, "to": v, "by": by} for k, v, by in DRAWN_ADJUST],
+            "bold": DRAWN_BOLD, "size_share": DRAWN_SIZE_SHARE,
             "steps": [{"step": s, "does": what} for s, what in DRAWN_STEPS],
             "video": [{"from_s": round(at, 2), "seconds": show, "moment": beat, "editor_part": cut, "step": part}
                       for (beat, _lead, show, cut, part), at in zip(DRAWN_SHOW, starts)]
@@ -7561,6 +7622,42 @@ def spin_of(drawn: Any, knob: str) -> Any:
                  and str(w.cget("textvariable")) == str(var)), None)
 
 
+def check_of(parent: Any, var: Any) -> Any:
+    """The check box under *parent* whose variable *var* is (the format bar's Auto beside the size)."""
+    return next((w for w in walk(parent) if w.winfo_class() == "TCheckbutton"
+                 and str(w.cget("variable")) == str(var)), None)
+
+
+def knob_row(knob: str) -> str:
+    """The cut of Adjust...'s row that holds *knob*'s number box: a treatment's (dry brush, tremble, cracks) or the
+    letters' shape's."""
+    from taslation import drawn_lettering as dl
+
+    return "treatment_row" if knob in dl.TREATMENT_WORDS else "shape_row"
+
+
+def drawn_size(height: float) -> int:
+    """The size typed for the region *height* px high (the page's pixels as shown): DRAWN_SIZE_SHARE of it, within
+    the size box's bounds."""
+    from taslation.annotations import STYLE_SIZES
+
+    return max(STYLE_SIZES[0], min(STYLE_SIZES[1], int(round(DRAWN_SIZE_SHARE * float(height)))))
+
+
+def erased_with(app: Any, region: Any, before: Any) -> str:
+    """What drew the picture again where the word was, as the editor's page shows it once Erase is set to "Redraw the
+    picture" (`artwork.ArtEraser.fill_hole`): "model" - the inpainting model's fill, new on the region
+    (`TextRegion.inpainted` holds it, not *before*, what it held before: the program's own erase of the rectangle),
+    "later" - the model fills only after the page is shown and the window is idle with nothing open (art_erase "auto" on
+    a computer without a GPU: the page shows the fill without it, `own_erase.redraw`), "none" - no model here (none
+    installed, art_erase "off", it failed) or nothing filled."""
+    now = getattr(region, "inpainted", None)
+    if isinstance(now, tuple) and now is not before:
+        return "model"
+    eraser = getattr(getattr(app, "pipeline", None), "art_eraser", None)
+    return "later" if eraser is not None and getattr(eraser, "later", False) else "none"
+
+
 def act_drawn(stage: Stage, scene: str) -> Iterator[Any]:
     """The drawn beat's take (`DRAWN_STEPS`)."""
     from taslation import drawn_lettering as dl
@@ -7640,11 +7737,14 @@ def act_drawn(stage: Stage, scene: str) -> Iterator[Any]:
     yield 0.3
     notes.beat(scene, "erase_go")
     shown = stage.serial()
+    held = getattr(editor.region, "inpainted", None)  # (the program's own erase of the rectangle, or none)
     yield from stage.click_widget(d.erase_box, 0.5, picked(
         d.erase_box, d.erase_var, _(dl.ERASE_WORDS["inpaint"]), lambda: d.erase == "inpaint", d._erase_picked,
         "erase", notes))
     notes.beat(scene, "erase")
     yield from page_follows(stage, shown, "erase", "erased")
+    take["erased_with"] = erased_with(stage.app, editor.region, held)
+    take["art_erase"] = str(getattr(getattr(getattr(stage.app, "pipeline", None), "settings", None), "art_erase", ""))
     # the translation typed
     notes.box("cuts", scene, "text", editor_in_sight(stage, editor, found, editor.text))
     yield from stage.glide(iv.middle(iv.widget_box(editor.text) or (0, 0, 0, 0)), 0.5)
@@ -7680,15 +7780,15 @@ def act_drawn(stage: Stage, scene: str) -> Iterator[Any]:
     yield 0.7  # (the editor grown: kept on the screen, `EditBubbleDialog._keep_on_screen`)
     notes.beat(scene, "adjust")
     shown = stage.serial()
-    row_noted = False
+    rows_noted: set[str] = set()
     for knob, value, by in DRAWN_ADJUST:
         spin = spin_of(d, knob)
         if spin is None:
             raise iv.SceneFailed(f"no number box for {knob} in Adjust...")
         box = editor_in_sight(stage, editor, found, spin)
-        if not row_noted:
-            notes.box("cuts", scene, "shape_row", stage.widget_copy(spin.master))
-            row_noted = True
+        if knob_row(knob) not in rows_noted:
+            notes.box("cuts", scene, knob_row(knob), stage.widget_copy(spin.master))
+            rows_noted.add(knob_row(knob))
         notes.box("cuts", scene, knob, box)
         yield from stage.glide(iv.middle(iv.widget_box(spin) or (0, 0, 0, 0)), 0.35)
         notes.beat(scene, f"{knob}_go")
@@ -7706,6 +7806,44 @@ def act_drawn(stage: Stage, scene: str) -> Iterator[Any]:
     yield from page_follows(stage, shown, "adjust")
     notes.beat(scene, "adjusted")
     yield 0.6
+    # the format bar: Bold, and a size that fills the place (the automatic one is held near the book's usual size)
+    auto = check_of(editor.bar, editor.size_auto)
+    if auto is None:
+        raise iv.SceneFailed("no Auto beside the size in the format bar")
+    height = int(getattr(editor.region, "y1", 0) or 0) - int(getattr(editor.region, "y0", 0) or 0)
+    if height <= 0:
+        raise iv.SceneFailed("the region has no height to size its lettering by")
+    size = drawn_size(height)
+    bold = editor.face_boxes["bold"]
+    spin = editor.size_spin
+    editor_in_sight(stage, editor, found, spin.master)
+    notes.box("cuts", scene, "format", union(stage.widget_copy(bold.master), stage.widget_copy(spin.master)))
+    yield 0.3
+    notes.beat(scene, "format_go")
+    shown = stage.serial()
+    for _press in range(2):  # (B forced on: pressed again where the first press forced it off, the sheet's being on)
+        if not DRAWN_BOLD or editor._faces.get("bold") is True:
+            break
+        yield from stage.click_widget(bold, 0.35)
+    if editor.size_auto.get():
+        yield from stage.click_widget(auto, 0.3)
+    spin_box = iv.widget_box(spin)
+    if spin_box is None:
+        raise iv.SceneFailed("the size's box is gone")
+    yield from stage.glide(iv.middle(spin_box), 0.25)
+    spin.selection_range(0, "end")
+    yield 0.1
+    spin.delete(0, "end")
+    for digit in str(size):
+        spin.insert("end", digit)
+        yield DRAWN_DIGIT_S
+    notes.beat(scene, "format")
+    yield from page_follows(stage, shown, "format", "formatted")
+    take["bold"] = int(editor._faces.get("bold") is True)
+    take["size"] = size
+    take["size_kept"] = int(not editor.size_auto.get() and editor.style().size == size)
+    take["size_fits"] = int(not str(editor.fit_var.get()).strip())  # (its fit line says nothing it could not do)
+    yield 0.4
     take["erase"] = str(d.erase or "auto")
     take["effects_set"] = int(bool(d.effects))
     # Save
@@ -7880,7 +8018,8 @@ def features_record(args: argparse.Namespace) -> int:
                              meta=notes.meta)
     elif args.beat == DRAWN_SCENE:
         plan = iv.RecordPlan(drawn_program(notes), (DRAWN_SCENE,), script=("h1",), editing=True, chooser=False,
-                             title="the promotional video's drawn beat (tools/promo_video.py)", meta=notes.meta)
+                             title="the promotional video's drawn beat (tools/promo_video.py)", meta=notes.meta,
+                             settings=DRAWN_SETTINGS)
     else:
         plan = iv.RecordPlan(feature_program(notes), FEATURE_NEEDED, script=("h1",), editing=True, chooser=False,
                              title="the promotional video's features (tools/promo_video.py)", meta=notes.meta)
