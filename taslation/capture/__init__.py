@@ -174,13 +174,18 @@ def share_again() -> None:
     """(the person chose the viewer in the window's list: `ui.viewers`) In a Wayland session the window to read is
     shared anew - the desktop's dialog asks which, whatever ended the share before (stopped, declined, refused) -
     (`capture.wayland.stream.share_again`), unless a window is shared or the dialog is up: the share in use is kept
-    (another window is shared once the person has stopped this share). Nothing on another system, whose window part
-    reads any window."""
+    (another window is shared once the person has stopped this share). A window shared that is not on show - not full
+    screen, no screen shared with it - has the screen it is on asked for as well, in a dialog of its own, where the
+    portal can share one (`capture.wayland.stream.share_screen`: the viewer's place is then found on it). Nothing on
+    another system, whose window part reads any window."""
     if _wayland.ON_WAYLAND:
-        from .wayland import stream
+        from .wayland import desktop, stream
 
-        if stream.sharing()[0] not in (stream.SHARING, stream.ASKING):
+        state = stream.sharing()[0]
+        if state not in (stream.SHARING, stream.ASKING):
             stream.share_again()
+        elif state == stream.SHARING and desktop.viewer_state(stream.SHARED_WINDOW) != "":
+            stream.share_screen()
 
 
 def frames_anew(hwnd: int) -> bool:
@@ -198,8 +203,9 @@ def frames_anew(hwnd: int) -> bool:
 
 
 def forget_share() -> bool:
-    """(Wayland) The kept permission to share the same window again without the desktop's dialog dropped
-    (`capture.wayland.stream.forget_share`): whether there was one. False on another system."""
+    """(Wayland) The kept permissions to share the same window - and the screen beside it - again without the
+    desktop's dialog dropped (`capture.wayland.stream.forget_share`): whether none is kept now. False on another
+    system."""
     if not _wayland.ON_WAYLAND:
         return False
     from .wayland import stream
@@ -227,8 +233,10 @@ def wayland_lacks() -> dict[str, object]:
 def wayland_report() -> list[str]:
     """(a Wayland session: `taslation doctor`) The facts of the session worth a bug report, one line each, only
     looked at: the see-through surfaces' kind and the layer shell's version, XWayland's display, the portal's
-    ScreenCast (its version, the sources and cursor modes it offers), whether a permission to share again without the
-    dialog is kept, the format the last share's frames came in and whether it carries an alpha (`stream.kept_format`),
+    ScreenCast (its version, the sources and cursor modes it offers, whether a viewer that does not fill the screen
+    can be found on a screen shared beside it, in the window's dialog or a dialog of its own), whether a permission
+    to share again without the dialog is kept, the window's and the screen's, the format the last share's frames came
+    in and whether it carries an alpha (`stream.kept_format`),
     GStreamer's pieces, the outputs with their scales. No desktop or compositor is named: none is asked."""
     import os
 
@@ -251,12 +259,19 @@ def wayland_report() -> list[str]:
                                           (4, "virtual")) if facts["sources"] & bit]
         lines.append(f"ScreenCast portal: version {facts['version']}, sources {', '.join(sources) or 'none'}, cursor "
                      f"modes {facts['cursors']}")
+        if facts["sources"] & portal.SOURCE_MONITOR and facts["sources"] & portal.SOURCE_WINDOW:
+            how = ("in the window's dialog" if facts["version"] >= portal.BOTH_FROM else "in a dialog of its own")
+            lines.append(f"a viewer that does not fill the screen: found on the screen shared {how}")
+        else:
+            lines.append("a viewer that does not fill the screen: not read (no screen to share beside the window)")
     except portal.Refused as e:
         lines.append(f"ScreenCast portal: none ({e})")
     except OSError as e:
         lines.append(f"ScreenCast portal: no session bus ({e})")
     lines.append("sharing again without the dialog: " + ("kept" if portal.load_token(stream._state_dir()) else
                                                          "not kept"))
+    lines.append("sharing the screen again without the dialog: " + (
+        "kept" if portal.load_token(stream._state_dir(), portal.SCREEN_TOKEN_FILE) else "not kept"))
     kept = stream.kept_format()  # (what the last share's frames came in: the running program keeps it)
     lines.append(f"the last share's frames: {kept} - {stream.alpha_line(kept)}" if kept else
                  "the last share's frames: none yet (no window shared on this computer)")

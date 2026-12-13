@@ -72,6 +72,12 @@ PARAMS: dict[str, tuple[str, ...]] = {
     "viewer.wayland_no_portal": (),
     "viewer.wayland_no_window_source": (),
     "viewer.wayland_share_failed": (),
+    # capture/wayland/desktop.py: stage 2 - the viewer's window found on the screen shared with it
+    "viewer.wayland_asking_both": (),
+    "viewer.wayland_asking_screen": (),
+    "viewer.wayland_fill_or_share": (),
+    "viewer.wayland_not_found": (),
+    "viewer.wayland_screen_only": (),
     # pipeline: the stages of a page (the progress callback)
     "pipeline.stage_finding": (),
     "pipeline.stage_reading": ("done", "total"),
@@ -161,6 +167,16 @@ TEMPLATES: dict[str, str] = {
                                        "needs under Wayland."),
     "viewer.wayland_share_failed": ("The desktop did not share the window. Choose the viewer again in TASlation to "
                                    "try again."),
+    "viewer.wayland_asking_both": ("Choose the viewer's window in the desktop's sharing dialog, and the screen it is on "
+                                  "as well unless the viewer is to fill the whole screen."),
+    "viewer.wayland_asking_screen": ("Choose the screen the viewer is on in the desktop's sharing dialog: TASlation "
+                                    "only looks there for where its window is."),
+    "viewer.wayland_fill_or_share": ("Let the viewer fill the whole screen, or choose the viewer again in TASlation to "
+                                    "share the screen it is on as well: TASlation then finds its window there."),
+    "viewer.wayland_not_found": ("TASlation cannot find the viewer's window on the shared screen. Check that it is on "
+                                "that screen and that nothing covers it."),
+    "viewer.wayland_screen_only": ("Only a screen was shared, not the viewer's window. Choose the viewer again in "
+                                  "TASlation and choose its window in the dialog."),
     "pipeline.stage_finding": "Finding bubbles...",
     "pipeline.stage_reading": "Reading text {done}/{total}...",
     "pipeline.stage_translating": "Translating {bubbles} bubble(s) with {translator}...",

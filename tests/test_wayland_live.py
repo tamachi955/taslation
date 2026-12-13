@@ -17,7 +17,15 @@ viewer, full screen:
   running pipeline next to no frame, the test asks for one made anew where none came: `frame_after`), with the facts
   it is drawn from -, the keeper handing over the page left whole, and the share's end ending the session (STOPPED);
 * on every leg, `taslation doctor`'s Wayland lines and what the window's part lacks (`capture.wayland_report`,
-  `capture.wayland_lacks`) as the program reads them in that session.
+  `capture.wayland_lacks`) as the program reads them in that session;
+* (GNOME, KWin where its output's stream sends frames) stage 2: the window a normal one, its stream and its output's
+  shared together (`CompositorWindowAndScreen`, test-only, as the portal's dialog shares both), its place found on the
+  screen against the compositor's frame rect, the page read there, a lettered patch where the layer puts it read on
+  the compositor's screenshot, the place kept under it, then moved (hidden, found at the new place), maximised,
+  covered in part by another window (hidden, the capture's line) and uncovered (back), full screen (the whole output;
+  with the screen's stream ended, stage 1's rule) - each match's and check's numbers printed; and a viewer that is an
+  X11 client under XWayland (the same GTK window, GDK_BACKEND=x11): not listed by itself in a Wayland session, shared
+  as a window with its screen, found, lettered there and found again moved.
 
 What needs the compositor's pixels - a screenshot of its own, a window stream - is skipped with the reason where the
 compositor gives none at all (the KWin 6 container: "Unsupported compositing type", round 6); the rest runs there too.
@@ -597,3 +605,442 @@ def test_doctor_s_wayland_lines_and_what_the_window_s_part_lacks_in_this_session
                                                          f"{stream.alpha_line(kept)}"], frames
     else:
         assert frames == ["the last share's frames: none yet (no window shared on this computer)"], frames
+
+
+# ------------------------------------------------------------------ stage 2: a window that does not fill the screen
+# (GNOME Shell's Eval, unsafe mode, and a KWin script, both test-only: a window moved as a person drags it)
+GNOME_MOVE_JS = """(function (title, x, y) {
+const w = global.get_window_actors().map(a => a.meta_window).find(m => (m.get_title() || '').indexOf(title) >= 0);
+if (!w) return null;
+w.move_frame(true, x, y);
+const r = w.get_frame_rect();
+return {x: r.x, y: r.y, w: r.width, h: r.height};
+})(%s, %d, %d)"""
+KWIN_MOVE_JS = """(function () {
+  var list = (typeof workspace.windowList === "function") ? workspace.windowList() : workspace.clientList();
+  for (var i = 0; i < list.length; i++) {
+    var w = list[i];
+    if (("" + w.caption).indexOf(%s) >= 0) {
+      var g = w.frameGeometry;
+      w.frameGeometry = {x: %d, y: %d, width: g.width, height: g.height};
+    }
+  }
+})();
+"""
+FOUND_WAIT_S = 12.0  # (a place found, lost or found again: waited for this long at most)
+PATCH = (200, 160, 120, 80)  # (x, y, width, height) of a lettered patch in the page's own pixels
+XNATIVE_TITLE = "WaylandProbe XNative"  # (the same GTK window as an X11 client under XWayland)
+COVER_TITLE = "WaylandProbe Cover"
+
+
+def until(predicate: Any, timeout: float, every: float = 0.05) -> Any:
+    end = time.monotonic() + timeout
+    while True:
+        got = predicate()
+        if got or time.monotonic() >= end:
+            return got
+        time.sleep(every)
+
+
+def window_of(probe: Any, title: str) -> dict[str, Any] | None:
+    """The compositor's word on the window of *title*: its id, its frame rect (x, y, w, h), its buffer rect."""
+    return next((w for w in probe.cast_windows() if title in str(w.get("title"))), None)
+
+
+def frame_rect(win: dict[str, Any]) -> tuple[int, int, int, int]:
+    return int(win["x"]), int(win["y"]), int(win["x"]) + int(win["w"]), int(win["y"]) + int(win["h"])
+
+
+def buffer_rect(win: dict[str, Any]) -> tuple[int, int, int, int]:
+    return int(win["bx"]), int(win["by"]), int(win["bx"]) + int(win["bw"]), int(win["by"]) + int(win["bh"])
+
+
+def near_rect(a: Any, b: Any, within: int = 2) -> bool:
+    return a is not None and b is not None and all(abs(int(p) - int(q)) <= within for p, q in zip(a, b))
+
+
+def kwin_script(probe: Any, code: str) -> None:
+    """A KWin script run once (its scripting interface, as the probe's `kwin_windows` runs one)."""
+    import wayland_probe as wp
+
+    script = probe.runtime / f"stage2-{time.monotonic_ns()}.js"
+    script.write_text(code, "utf-8")
+    plugin = f"stage2{time.monotonic_ns()}"
+    try:
+        number = probe.bus.call(*wp.KWIN_SCRIPTING, "loadScript", "(ss)", (str(script), plugin), "(i)")[0]
+        for path in (f"/Scripting/Script{number}", f"/{number}"):
+            try:
+                probe.bus.call("org.kde.KWin", path, "org.kde.kwin.Script", "run")
+                break
+            except Exception:  # noqa: BLE001 - KWin 5's path, then 6's
+                continue
+        time.sleep(0.5)
+    finally:
+        try:
+            probe.bus.call(*wp.KWIN_SCRIPTING, "unloadScript", "(s)", (plugin,), "(b)")
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def move_window(probe: Any, title: str, x: int, y: int) -> None:
+    import json
+
+    if COMPOSITOR == "kwin":
+        kwin_script(probe, KWIN_MOVE_JS % (json.dumps(title), x, y))
+    else:
+        probe.shell_eval(GNOME_MOVE_JS % (json.dumps(title), x, y))
+
+
+def monitor_of(probe: Any) -> tuple[str, Any]:
+    """The output's stream as the compositor's own interface names it: KWin's first output; Mutter's monitor by its
+    connector (DisplayConfig), else the output's area."""
+    import wayland_probe as wp
+
+    if COMPOSITOR == "kwin":
+        return "monitor", None
+    try:
+        state = probe.bus.call(*wp.DISPLAY_CONFIG, "GetCurrentState", timeout=10)
+        return "monitor", str(state[1][0][0][0])
+    except Exception:  # noqa: BLE001 - the area of the output stands in
+        return "area", (0, 0, 1280, 1024)
+
+
+class CompositorWindowAndScreen(CompositorWindowSource):
+    """TEST-ONLY: the window's stream and its output's stream in one session of the compositor's own interface, in
+    place of the portal's dialog where the person chooses the window and the screen it is on: `portal.Shared` with its
+    `screen`, as the portal's answer with both kinds gives it (`portal.ScreenCast.start`)."""
+
+    def __init__(self, probe: Any, title: str) -> None:
+        super().__init__(probe)
+        self.title = title
+        self.streams: list[dict[str, Any]] = []
+
+    def start(self, stop: Any = None) -> Any:
+        from taslation.capture.wayland import portal
+
+        if self.shared is not None and not self.stopped:
+            return self.shared
+        self.stopped = False
+        win = window_of(self.probe, self.title)
+        if not win:
+            raise portal.Refused(portal.FAILED, f"{self.title!r} is not among the compositor's windows")
+        self.session, self.streams = self.probe.cast_session([("window", win["id"]), monitor_of(self.probe)])
+        node = self.streams[0].get("node") if self.streams else None
+        if node is None:
+            raise portal.Refused(portal.FAILED, f"no window stream's node within 10 s ({self.streams})")
+        monitor = self.streams[1].get("node") if len(self.streams) > 1 else None
+        screen = portal.Screen(int(monitor), (1280, 1024), (0, 0)) if monitor is not None else None
+        self.shared = portal.Shared(int(node), -1, screen=screen, screens=True)
+        return self.shared
+
+
+def lettered_where(probe: Any, overlay: Any, name: str) -> dict[str, Any]:
+    """A lettered patch put where the see-through layer puts the page's lettering (its own `_viewer_boxes`, `_peek` and
+    `wgc.crop_box`, the origin `seethrough.SeeThrough._look` takes) and told to the covers as the layer tells them; the
+    compositor's screenshot read inside the patch (magenta) and just outside it (the page's own pixel there, from the
+    window's frame): the facts, the patch hidden again after."""
+    import numpy as np
+
+    from taslation.capture import wgc
+    from taslation.capture.wayland import layer, place, stream, wire
+
+    see = layer.SeeThrough()
+    client, bounds = see._viewer_boxes(stream.SHARED_WINDOW)
+    frame = see._peek(stream.SHARED_WINDOW)
+    box = wgc.crop_box(frame.size, bounds, client)
+    if box is None:
+        return {"error": f"no crop box ({frame.size}, {bounds}, {client})"}
+    origin = (bounds[0] + box[0], bounds[1] + box[1])
+    width, height = box[2] - box[0], box[3] - box[1]
+    px, py, pw, ph = PATCH
+    picture = np.zeros((height, width, 4), np.uint8)
+    picture[py:py + ph, px:px + pw] = MAGENTA_BGRA
+    overlay.place(wire.outputs()[0])
+    place.COVERS.put("lettering", origin, picture[:, :, 3])
+    shown = overlay.show(picture, origin)
+    time.sleep(1.0)
+    shot = probe.screenshot(name)
+    overlay.hide()
+    place.COVERS.drop("lettering")
+    out: dict[str, Any] = {"client": client, "bounds": bounds, "box": box, "origin": origin, "shown": shown}
+    if shot is None:
+        out["error"] = "no screenshot"
+        return out
+    page = frame.bgra[box[1]:box[3], box[0]:box[2]]
+    inside_points = [(px + 4, py + 4), (px + pw - 5, py + ph - 5), (px + pw // 2, py + ph // 2)]
+    outside_points = [(px - 4, py + ph // 2), (px + pw + 3, py + ph // 2), (px + pw // 2, py - 4),
+                      (px + pw // 2, py + ph + 3)]
+
+    def screen_rgb(p: tuple[int, int]) -> tuple[int, ...]:
+        return tuple(int(v) for v in shot[origin[1] + p[1], origin[0] + p[0]][:3])
+
+    def page_rgb(p: tuple[int, int]) -> tuple[int, ...]:
+        b, g, r = (int(v) for v in page[p[1], p[0]][:3])
+        return r, g, b
+
+    out["magenta inside"] = sum(1 for p in inside_points if (lambda c: c[0] > 200 and c[1] < 60 and c[2] > 200)(
+        screen_rgb(p)))
+    out["page outside"] = sum(1 for p in outside_points
+                              if max(abs(a - b) for a, b in zip(screen_rgb(p), page_rgb(p))) <= 24)
+    out["points"] = (len(inside_points), len(outside_points))
+    return out
+
+
+@live
+@pytest.mark.skipif(COMPOSITOR not in ("gnome", "kwin"),
+                    reason="a window's stream and its screen's without the portal: the compositor's own interface, "
+                           "GNOME's and KWin's (sway's portal shares whole screens only)")
+def test_stage_2_a_window_not_filling_the_screen_found_on_it_lettered_there_and_followed(session, no_pixels,
+                                                                                         monkeypatch):
+    """Stage 2 (docs/DEVELOPMENT.md, "Other operating systems", item 6) in the compositor's session: the native window
+    a normal window, its stream and its screen's shared together (`CompositorWindowAndScreen`, test-only), its place
+    found on the screen (`screen.tracker`) against the compositor's frame rect, the page read there, a lettered patch
+    put where the layer puts it read on the compositor's screenshot, the place kept while the patch is on show (the
+    covers); moved: hidden, then found at its new place; maximised; partly covered by another window: hidden;
+    uncovered: back; full screen: found as the whole output, and with the screen's stream ended stage 1's rule. Facts
+    first, the checks at the end; the measured numbers printed: each match's time, share equal, lead and pixels, the
+    checks' count and times."""
+    from taslation.capture.windowinfo import CaptureError
+    from taslation.capture.wayland import desktop, place, screen, shell, stream, wire
+
+    if no_pixels:
+        pytest.skip(f"no pixels of the compositor's: {no_pixels}")
+    import wayland_probe as wp
+
+    native = session.native
+    window = stream.SHARED_WINDOW
+    output = wire.outputs()[0]
+    checks: dict[str, Any] = {}
+    seen: list[tuple[float, str, str]] = []  # (moment, the tracker's state, the window's state) at each change told
+
+    def told() -> None:
+        tracker = screen.tracker()
+        seen.append((time.monotonic(), tracker.state() if tracker is not None else "none",
+                     desktop.viewer_state(window)))
+
+    def found_at(rect: Any = None, other_than: Any = None) -> Any:
+        """The place once found (at *rect* within 2 px, or anywhere but *other_than*), FOUND_WAIT_S at most."""
+        def ready() -> Any:
+            tracker = screen.tracker()
+            got = tracker.place() if tracker is not None else None
+            if got is None or (rect is not None and not near_rect(got.rect, rect)) or \
+                    (other_than is not None and near_rect(got.rect, other_than, 0)):
+                return None
+            return got
+        return until(ready, FOUND_WAIT_S)
+
+    for command in ("unfullscreen", "unmaximize"):
+        native.ask(command, f"did {command}", 5)
+    native.ask("pattern", "did pattern", 5)
+    time.sleep(1.5)
+    source = CompositorWindowAndScreen(session, wp.NATIVE_TITLE)
+    monkeypatch.setattr(stream, "SOURCE", lambda: source)
+    screen.add_listener(told)
+    overlay = shell.overlay_class(shell.overlay_kind())("TASlation see-through")
+    cover = None
+    try:
+        first = stream.latest(window, timeout=20.0)
+        assert first is not None, f"no frame ({stream.sharing()}, {getattr(stream._session, 'error', '')})"
+        fact("stage 2 the streams", f"{[{k: s.get(k) for k in ('kind', 'node')} for s in source.streams]}; the "
+                                    f"window's frames {stream.source_format()} {first.size}")
+        tracker = until(screen.tracker, FOUND_WAIT_S)
+        if tracker is None:
+            facts = screen.facts()
+            if COMPOSITOR == "kwin":
+                pytest.skip(f"the screen's stream sent no frame within {FOUND_WAIT_S:g} s ({facts}): KWin's headless "
+                            "output on the runner sends its output's stream none (the Wayland probe)")
+            assert tracker is not None, f"the screen's stream sent no frame: {facts}"
+
+        # a normal window: found where the compositor has it, the page read there, the lettering put there
+        win = window_of(session, wp.NATIVE_TITLE)
+        normal = found_at()
+        fact("stage 2 a normal window, the compositor's frame rect / buffer rect / the place found",
+             f"{frame_rect(win)} / {buffer_rect(win)} / {normal.rect if normal else None}; the match "
+             f"{tracker.last.facts() if tracker.last else None}")
+        assert normal is not None, f"the normal window not found: {tracker.facts()}; {tracker.matches}"
+        checks["normal"] = near_rect(normal.rect, frame_rect(win))
+        try:
+            page = desktop.capture_window(window)
+            checks["page"] = (page.size, (normal.rect[2] - normal.rect[0], normal.rect[3] - normal.rect[1]))
+        except CaptureError as e:
+            checks["page"] = e.message.code
+        fact("stage 2 the page read / the window's rect, the desktop's answers",
+             f"{checks['page']}; window_rect {desktop.window_rect(window)}, client "
+             f"{desktop.client_rect_on_screen(window)}"
+             f", full screen {desktop.is_fullscreen(window)}, state {desktop.viewer_state(window)!r}")
+        failed = tracker.checks["failed"]
+        lettered = lettered_where(session, overlay, "stage2-lettered")
+        fact("stage 2 the lettered patch where the layer puts it", lettered)
+        checks["lettered"] = (lettered.get("magenta inside"), lettered.get("page outside"))
+        checks["kept under the lettering"] = (tracker.state(), tracker.checks["failed"] - failed)
+        fact("stage 2 the place while the patch was on show (told to the covers)", checks["kept under the lettering"])
+
+        # moved as a person drags it: hidden at once, found again at its new place
+        old = normal.rect if normal else None
+        seen.clear()
+        moved_at = time.monotonic()
+        move_window(session, wp.NATIVE_TITLE, int(win["x"]) + 150, int(win["y"]) + 60)
+        moved = found_at(other_than=old)
+        came = time.monotonic() - moved_at
+        win_moved = window_of(session, wp.NATIVE_TITLE)
+        fact("stage 2 moved: the compositor's frame rect / the place found / after / the states told",
+             f"{frame_rect(win_moved)} / {moved.rect if moved else None} / {came:.2f} s / "
+             f"{[(round(t - moved_at, 3), s, v) for t, s, v in seen]}")
+        checks["moved"] = (near_rect(moved.rect if moved else None, frame_rect(win_moved)),
+                           any(v != "" for _t, _s, v in seen))
+
+        # maximised: of another size, found again
+        seen.clear()
+        native.ask("maximize", "did maximize", 5)
+        time.sleep(1.0)
+        win_max = window_of(session, wp.NATIVE_TITLE)
+        maximised = found_at(rect=frame_rect(win_max))
+        fact("stage 2 maximised: the compositor's frame rect / the place found / the states told",
+             f"{frame_rect(win_max)} / {maximised.rect if maximised else None} / {[(s, v) for _t, s, v in seen]}")
+        checks["maximised"] = maximised is not None
+
+        # covered in part by another window: hidden; uncovered: back
+        cover = session.child("cover", "child-native", dict(session.wayland_env(), WAYLANDPROBE_TITLE=COVER_TITLE))
+        assert cover.wait_line("ready", 30), f"no cover window: {cover.tail()}"
+        cover.ask("unmaximize", "did unmaximize", 5)
+        time.sleep(2.0)
+        covered = (tracker.state(), tracker.why(), desktop.viewer_state(window))
+        fact("stage 2 covered in part by another window (the compositor's rect of it): the place, why, the state",
+             f"{frame_rect(window_of(session, COVER_TITLE) or {'x': 0, 'y': 0, 'w': 0, 'h': 0})}: {covered}")
+        checks["covered"] = covered[0] != place.FOUND and covered[2] != ""
+        try:
+            desktop.capture_window(window)
+            checks["covered read"] = "a page read"
+        except CaptureError as e:
+            checks["covered read"] = e.message.code
+        uncovered_at = time.monotonic()
+        cover.stop()
+        session.children.pop("cover", None)
+        cover = None
+        back = found_at(rect=frame_rect(win_max))
+        fact("stage 2 uncovered: the place found / after", f"{back.rect if back else None} / "
+                                                           f"{time.monotonic() - uncovered_at:.2f} s")
+        checks["uncovered"] = back is not None
+
+        # full screen: the whole output, found on the screen; with the screen's stream ended, stage 1's rule
+        native.ask("fullscreen", "did fullscreen", 5)
+        whole = found_at(rect=output.box)
+        frame = stream.peek(window)
+        where = desktop.placement(frame)
+        checks["full screen"] = (whole is not None, where.rect if where else None, desktop.is_fullscreen(window))
+        screen.end()
+        time.sleep(0.5)
+        frame = stream.peek(window)
+        where = desktop.placement(frame)
+        checks["full screen, no screen"] = (where.rect if where else None, where.found if where else None)
+        fact("stage 2 full screen: found / the placement / full screen; the screen's stream ended: the placement",
+             f"{checks['full screen']}; {checks['full screen, no screen']}")
+
+        for i, match in enumerate(tracker.matches):
+            fact(f"stage 2 match {i + 1}", match)
+        fact("stage 2 the checks of the screen's frames", tracker.facts()["checks"])
+        fact("stage 2 the place's states", [(round(t - tracker.transitions[0][0], 2), s)
+                                            for t, s in tracker.transitions])
+
+        assert checks["normal"], "the normal window's place is not the compositor's frame rect"
+        assert checks["page"][0] == checks["page"][1], checks["page"]
+        assert checks["lettered"] == (3, 4), lettered
+        assert checks["kept under the lettering"] == (place.FOUND, 0)
+        assert checks["moved"] == (True, True), "moved: not hidden, or not found at the new place"
+        assert checks["maximised"]
+        assert checks["covered"] and checks["covered read"] == "viewer.wayland_not_found", (covered,
+                                                                                             checks["covered read"])
+        assert checks["uncovered"]
+        assert checks["full screen"] == (True, output.box, True)
+        assert checks["full screen, no screen"] == (output.box, False)
+    finally:
+        screen.remove_listener(told)
+        if cover is not None:
+            cover.stop()
+            session.children.pop("cover", None)
+        overlay.close()
+        screen.end()
+        stream.close(wait=True)
+        stream.close_share()
+        stream._set_state(stream.IDLE)
+        native.ask("plain", "did plain", 5)
+
+
+@live
+@pytest.mark.skipif(COMPOSITOR not in ("gnome", "kwin"),
+                    reason="an X11 client's window stream without the portal: the compositor's own interface, GNOME's "
+                           "and KWin's")
+def test_stage_2_a_viewer_under_xwayland_in_a_wayland_session(session, no_pixels, monkeypatch):
+    """A viewer that is an X11 client under XWayland in a Wayland session (the same GTK window with GDK_BACKEND=x11):
+    what the program's window list holds (the shared window alone - X11's desktop is not asked of the viewer in a
+    Wayland session), and the viewer shared as a window with its screen as a native one is (its window stream by the
+    compositor's own interface, test-only): a normal window found, lettered where the layer puts it, moved once and
+    found again by the same offset the compositor moved it."""
+    from taslation import capture
+    from taslation.capture.wayland import desktop, screen, shell, stream
+    from taslation.capture.x11 import desktop as x11desktop
+
+    if no_pixels:
+        pytest.skip(f"no pixels of the compositor's: {no_pixels}")
+    if not session.display:
+        pytest.skip("no XWayland in this session")
+    window = stream.SHARED_WINDOW
+    for command in ("unfullscreen", "unmaximize"):  # (the native window a normal one behind the X11 viewer)
+        session.native.ask(command, f"did {command}", 5)
+    viewer = session.child("xnative", "child-native", dict(session.x_env(), GDK_BACKEND="x11",
+                                                           WAYLANDPROBE_TITLE=XNATIVE_TITLE))
+    overlay = shell.overlay_class(shell.overlay_kind())("TASlation see-through")
+    source = CompositorWindowAndScreen(session, XNATIVE_TITLE)
+    monkeypatch.setattr(stream, "SOURCE", lambda: source)
+    checks: dict[str, Any] = {}
+    try:
+        assert viewer.wait_line("ready", 30), f"no X11 window: {viewer.tail()}"
+        viewer.ask("unmaximize", "did unmaximize", 5)
+        viewer.ask("pattern", "did pattern", 5)
+        time.sleep(1.5)
+        win = window_of(session, XNATIVE_TITLE)
+        fact("XWayland viewer: the compositor's word", win)
+        listed = [w.title for w in desktop.list_windows()]
+        try:
+            x11_listed = [w.title for w in x11desktop.list_windows()]
+        except Exception as e:  # noqa: BLE001 - what X11's desktop would see, said
+            x11_listed = [f"{type(e).__name__}: {e}"]
+        fact("XWayland viewer: the program's window list in this session (its desktop service) / X11's desktop "
+             "asked directly", f"{capture.SERVICES['desktop']}: {listed} / {x11_listed}")
+        checks["listed"] = (capture.SERVICES["desktop"], XNATIVE_TITLE in " ".join(listed))
+        first = stream.latest(window, timeout=20.0)
+        assert first is not None, f"no frame ({stream.sharing()}, {getattr(stream._session, 'error', '')})"
+        tracker = until(screen.tracker, FOUND_WAIT_S)
+        if tracker is None:
+            pytest.skip(f"the screen's stream sent no frame within {FOUND_WAIT_S:g} s ({screen.facts()})")
+        found = until(tracker.place, FOUND_WAIT_S)
+        fact("XWayland viewer: the frames / the compositor's frame rect, buffer rect / the place found / the match",
+             f"{stream.source_format()} {first.size} / {frame_rect(win)}, {buffer_rect(win)} / "
+             f"{found.rect if found else None} / {tracker.last.facts() if tracker.last else None}")
+        assert found is not None, f"the X11 viewer not found: {tracker.facts()}; {tracker.matches}"
+        fr = frame_rect(win)
+        checks["found"] = fr[0] - 2 <= found.rect[0] and fr[1] - 2 <= found.rect[1] and \
+            found.rect[2] <= fr[2] + 2 and found.rect[3] <= fr[3] + 2
+        lettered = lettered_where(session, overlay, "stage2-xwayland-lettered")
+        fact("XWayland viewer: the lettered patch where the layer puts it", lettered)
+        checks["lettered"] = (lettered.get("magenta inside"), lettered.get("page outside"))
+        move_window(session, XNATIVE_TITLE, int(win["x"]) + 120, int(win["y"]) + 50)
+        old = found.rect
+        moved = until(lambda: (lambda p: p if p is not None and p.rect != old else None)(tracker.place()), FOUND_WAIT_S)
+        win_moved = window_of(session, XNATIVE_TITLE)
+        shift = (int(win_moved["x"]) - int(win["x"]), int(win_moved["y"]) - int(win["y"]))
+        got = (moved.rect[0] - old[0], moved.rect[1] - old[1]) if moved else None
+        fact("XWayland viewer moved: the compositor's shift / the place's", f"{shift} / {got}")
+        checks["moved"] = got is not None and near_rect(got, shift, 1)
+        assert checks["listed"][1] is False, "the X11 viewer is listed by itself in a Wayland session"
+        assert checks["found"], "the X11 viewer's place is not inside its frame rect"
+        assert checks["lettered"] == (3, 4), lettered
+        assert checks["moved"], "moved: not found again by the compositor's shift"
+    finally:
+        overlay.close()
+        screen.end()
+        stream.close(wait=True)
+        stream.close_share()
+        stream._set_state(stream.IDLE)
+        viewer.stop()
+        session.children.pop("xnative", None)

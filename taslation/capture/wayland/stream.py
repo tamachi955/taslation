@@ -29,6 +29,11 @@ the very bytes of the one before is `Frame.same`, the counts, the arrivals, the 
   window source, or none, REFUSED (`sharing`). In those states no session is started and no dialog shown again until
   the person asks for it (`share_again`). A session that ended for another reason (the stream's pipeline) is started
   again after RETRY_S on the share still open.
+* The screen shared with the window (stage 2, `screen`): begun with each new share (`screen.begin`: the screen of the
+  same dialog, or the screen's own session restored), ended with it (`screen.end`), each window frame handed to the
+  place's tracker before it is handed on (`screen.window_frame`: a frame of another size or drawn box loses the place
+  before the layer looks); `share_screen` is the person's asking for the screen where the window was shared without
+  one.
 * Only the latest frame is kept, in memory; nothing of a frame is written to a file (the format's name alone is kept,
   FORMAT_FILE), and nothing is sent to the window.
 
@@ -64,7 +69,7 @@ from ..frames import (  # noqa: F401 - the names the window's part asks of the s
     remove_listener,
     same_bytes,
 )
-from . import gst, portal
+from . import gst, portal, screen
 
 LOG = logging.getLogger(__name__)
 
@@ -231,10 +236,27 @@ def shared() -> portal.Shared | None:
         return _shared if _state == SHARING else None
 
 
+def asking_both() -> bool:
+    """Whether the dialog up asks for the screen as well as the window (`portal.ScreenCast.both`)."""
+    with _share_lock:
+        source = _source
+    return bool(getattr(source, "both", False))
+
+
+def share_screen() -> bool:
+    """(the person's asking: the viewer chosen again while it is shared and not on show) The screen it is on shared as
+    well, in a session of its own (`screen.ask`: the desktop's dialog), where the window was shared without one and
+    the portal can share one: whether it was asked."""
+    if sharing()[0] != SHARING:
+        return False
+    return screen.ask()
+
+
 def share_again() -> None:
     """(the person's asking) A new share: the one before dropped by the next session's thread, which asks the portal
     again - the dialog, or none where a kept token is taken -, whatever ended the one before."""
     global _fresh, _restarted
+    screen.end()
     with _share_lock:
         _fresh = True
     _set_state(IDLE)
@@ -246,7 +268,8 @@ def share_again() -> None:
 
 
 def forget_share() -> bool:
-    """The kept restore token dropped (`portal.forget_token`): the next share asks the person in the dialog."""
+    """The kept restore tokens dropped - the window's share's and the screen's own session's (`portal.forget_token`):
+    the next share asks the person in the dialog."""
     return portal.forget_token(_state_dir())
 
 
@@ -257,6 +280,7 @@ def _take_source() -> Any:
         old, fresh = _source, _fresh
         _fresh = False
     if fresh and old is not None:
+        screen.end()
         old.close()
         old = None
     if old is None:
@@ -269,6 +293,7 @@ def _take_source() -> Any:
 def close_share() -> None:
     """The share ended and let go (the portal's session closed): at exit, after the session's thread has ended."""
     global _source, _shared
+    screen.end()
     with _share_lock:
         source, _source, _shared = _source, None, None
     if source is not None:
@@ -309,9 +334,12 @@ class _Session(onesession.Session):
             return f"no window shared ({e})"
         with _share_lock:
             _shared = got
-            if _share_of is not got:  # (a new share: its format and its compositor's alpha learnt anew)
+            new = _share_of is not got
+            if new:  # (a new share: its format and its compositor's alpha learnt anew)
                 _share_of, _no_alpha, _fd_taken, _format, _format_noted = got, "", False, "", False
         _set_state(SHARING)
+        if new:  # (the screen of the same dialog read, or the screen's own session restored)
+            screen.begin(got, source)
         while not self._stop.is_set():
             alpha = not _no_alpha
             fd, own = _connection(source, got)
@@ -347,6 +375,7 @@ class _Session(onesession.Session):
             if not told:  # (the format before the frame: `source_format` holds it when the frame is judged)
                 told = True
                 _note_format(getattr(pipeline, "source_format", lambda: "")() or "")
+            screen.window_frame(bgra)  # (before it is handed on: a frame of another size loses the place first)
             self._arrived(bgra)
 
         while not self._stop.is_set():
@@ -370,6 +399,7 @@ class _Session(onesession.Session):
             why = pipeline.ended()
             if source.closed() or (why and _closed_soon(source)):
                 _set_state(STOPPED)
+                screen.end()
                 return "the window is no longer shared"
             if alpha and last_at is None and (why or (now - made_at >= NEGOTIATE_S and not _negotiated(pipeline))):
                 _refuse_alpha(why or f"no format negotiated within {NEGOTIATE_S:g} s")

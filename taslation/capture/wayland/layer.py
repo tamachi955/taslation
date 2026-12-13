@@ -4,20 +4,25 @@
 * The surfaces: the lettering's and the two side panes', all three of the one kind the session gives
   (`shell.overlay_kind`: layer-shell surfaces where the compositor offers the layer shell, else the X11 overlay under
   XWayland, nudged after each change of its input region - `shell.NudgedOverlay`). Each is placed on the output the
-  shared window is full screen on (`desktop.placed`), at the factor 1: the page is read at the output's logical size
-  (`desktop.logical`), so a picture's pixels are the output's logical units.
+  shared window is on (`desktop.placement`: the place found on the screen shared, or the output it is full screen
+  on), at the factor 1: the page is read at its place's logical size (`desktop.view`), so a picture's pixels are the
+  output's logical units.
 * The viewer is the shared window (`desktop.SHARED_WINDOW`), on the screen only while it is shared and its newest
-  frame shows it full screen (`desktop.viewer_state`): otherwise the lettering and the panes hide - the window made
-  smaller, the share stopped or declined, the person asked to choose in the desktop's dialog. Whether its frames stop
-  says nothing: a still page sends none.
+  frame is placed (`desktop.viewer_state`): otherwise the lettering and the panes hide - the window moved until its
+  place is found again, covered, on another screen, made smaller without a screen shared, the share stopped or
+  declined, the person asked to choose in the desktop's dialog. Whether its frames stop says nothing: a still page
+  sends none. A change of the place wakes the look at once (`screen.add_listener`).
+* The pictures on show - the lettering's, the panes' - are told to the place's covers as they are shown, moved and
+  hidden (`place.COVERS`): the screen's picture holds them, and they are left out of every match and check.
 * Every question the layer asks of the viewer is this module's (`_viewer_state`, `_viewer_boxes`, `_peek`,
   `_frames`, `_cursor`, `_button`, `_in_front`, `_dpi_of`, `_covers_of`, `_wake_viewer`, `_sizing_tick`): X11's would
   ask the X server of the shared window, which it has not - every look would end there, the lettering left hidden
   (ci/linux-53) -, or wait for X11's frames (tests/test_wayland_desktop.py).
 * What cannot be known, and the answer: the pointer over the viewer and its buttons (`_cursor` None, `_button`
   False: the hover modes and the panes' hiding while the viewer is sized have nothing to go by), the windows over the
-  viewer (none: a window stream keeps sending the window's own pixels while another window covers it, so the
-  lettering stays on show over a window that covers the viewer - a known limit, docs/DEVELOPMENT.md), the viewer in
+  viewer (none: a window stream keeps sending the window's own pixels while another window covers it; where the
+  screen is shared the lettering hides then, as the place is not seen; otherwise the lettering stays on show over a
+  window that covers the viewer - a known limit, docs/DEVELOPMENT.md), the viewer in
   front (`_in_front`: one of TASlation's own surfaces has the keyboard; see the keys). The viewer is never activated by
   TASlation here (`_wake_viewer`: never asked).
 * The keys of the actions on the page: a Wayland client is given no key wherever the keyboard's focus is. So they work
@@ -41,7 +46,8 @@ from ..x11 import layer as _x11layer
 from ..x11 import xlib
 from ..x11.keys import x_modifiers
 from ..x11.overlay import NO_KEY
-from . import desktop, shell, stream
+from . import desktop, screen, shell, stream
+from .place import COVERS
 
 LOG = logging.getLogger(__name__)
 
@@ -122,33 +128,64 @@ class SeeThrough(_x11layer.SeeThrough):
         return made
 
     def _place(self, overlay: Any) -> None:
-        """The surface put on the output the shared window is full screen on (at the factor 1: see the module)."""
-        output = desktop.placed(stream.peek(desktop.SHARED_WINDOW))
-        if output is not None:
-            self._output = output
+        """The surface put on the output the shared window is on (at the factor 1: see the module)."""
+        where = desktop.placement(stream.peek(desktop.SHARED_WINDOW))
+        if where is not None:
+            self._output = where.output
         if self._output is not None:
             overlay.place(self._output, 1.0)
 
+    def _run(self) -> None:
+        """X11's thread, woken at once by each change of the place (`screen.add_listener`); the covers of its pictures
+        let go at its end."""
+        screen.add_listener(self._poke)
+        try:
+            super()._run()
+        finally:
+            screen.remove_listener(self._poke)
+            for name in ("lettering", *_x11layer.PANES):
+                COVERS.drop(name)
+
     def _put(self, dc: int, pixels: np.ndarray, origin: tuple[int, int], size: tuple[int, int], first: bool,
              moved: bool) -> bool:
+        """X11's, the picture told to the place's covers before it shows (see the module)."""
         lettering = self._overlays.get("lettering")
         if lettering is not None:
             self._place(lettering)
-        return super()._put(dc, pixels, origin, size, first, moved)
+        if moved and lettering is not None and lettering.shown:
+            COVERS.move("lettering", origin)
+        else:
+            COVERS.put("lettering", origin, pixels[:, :, 3])
+        ok = super()._put(dc, pixels, origin, size, first, moved)
+        if not ok:
+            COVERS.drop("lettering")
+        return ok
+
+    def _unput(self) -> None:
+        super()._unput()
+        COVERS.drop("lettering")
 
     def _pane_put(self, side: str, hwnd: int, bgra: np.ndarray, at: tuple[int, int], size: tuple[int, int],
                   new: bool, first: bool) -> None:
         pane = self._overlays.get(side)
         if pane is not None:
             self._place(pane)
+            if not new and pane.shown:
+                COVERS.move(side, at)
+            else:
+                COVERS.put(side, at, bgra[:, :, 3])
         super()._pane_put(side, hwnd, bgra, at, size, new, first)
+
+    def _pane_unput(self, side: str, hwnd: int) -> None:
+        super()._pane_unput(side, hwnd)
+        COVERS.drop(side)
 
     # ------------------------------------------------------------------ what a Wayland program can know
     def _viewer_state(self, viewer: int) -> str:
         return desktop.viewer_state(viewer)
 
     def _viewer_boxes(self, viewer: int) -> tuple[tuple[int, int, int, int], st.Box]:
-        """The shared window's area and its frames' rectangle: its output's (`desktop.viewer_boxes`); viewer.gone
+        """The shared window's area and its frames' rectangle: its place's (`desktop.viewer_boxes`); viewer.gone
         where there is none. (X11's would ask the X server of a window it has not: every look would end there.)"""
         found = desktop.viewer_boxes(viewer)
         if found is None:
@@ -159,10 +196,10 @@ class SeeThrough(_x11layer.SeeThrough):
         return stream
 
     def _peek(self, viewer: int) -> Any:
-        """The shared window's newest frame at its output's logical size (`desktop.logical`)."""
+        """The shared window's newest frame's drawn part at its place's logical size (`desktop.view`)."""
         frame = stream.peek(viewer)
-        output = desktop.placed(frame) if frame is not None else None
-        return desktop.logical(frame, output) if output is not None else frame
+        where = desktop.placement(frame) if frame is not None else None
+        return desktop.view(frame, where) if where is not None else frame
 
     def _cursor(self) -> tuple[int, int] | None:
         return None

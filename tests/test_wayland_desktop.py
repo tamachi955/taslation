@@ -178,6 +178,17 @@ def test_doctor_s_wayland_lines_say_what_the_last_share_s_frames_came_in(monkeyp
     lines = capture.wayland_report()
     assert lines[0] == f"see-through surfaces: {shell.LAYER_SHELL} (layer shell version 4)"
     assert "ScreenCast portal: version 5, sources monitor, window, cursor modes 7" in lines
+    # (stage 2: the screen beside the window, asked in the window's dialog from version 3; its token kept apart)
+    assert "a viewer that does not fill the screen: found on the screen shared in the window's dialog" in lines
+    assert "sharing the screen again without the dialog: not kept" in lines
+    portal.save_token(tmp_path, "screen-1", portal.SCREEN_TOKEN_FILE)
+    assert "sharing the screen again without the dialog: kept" in capture.wayland_report()
+    monkeypatch.setattr(portal.ScreenCast, "facts", lambda self: {"version": 2, "sources": 3, "cursors": 7})
+    assert "a viewer that does not fill the screen: found on the screen shared in a dialog of its own" in \
+        capture.wayland_report()
+    monkeypatch.setattr(portal.ScreenCast, "facts", lambda self: {"version": 5, "sources": 2, "cursors": 7})
+    assert "a viewer that does not fill the screen: not read (no screen to share beside the window)" in \
+        capture.wayland_report()
     assert "the last share's frames: none yet (no window shared on this computer)" in lines
     stream._keep_format("BGRA")
     assert ("the last share's frames: BGRA - with an alpha: the full-screen rule looks at the window's edges too"

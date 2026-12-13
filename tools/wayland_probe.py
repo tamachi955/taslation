@@ -2093,7 +2093,9 @@ def child_native(_args: argparse.Namespace) -> int:
     css = Gtk.CssProvider()
     css.load_from_data(b"window, window.background { background-color: #00c800; background-image: none; }")
     Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_USER)
-    win = Gtk.Window(title=NATIVE_TITLE)
+    # (a second window of the kind - one that covers the first, the same window as an X11 client under XWayland with
+    # GDK_BACKEND=x11: tests/test_wayland_live.py's stage 2 legs - is told apart by its title)
+    win = Gtk.Window(title=os.environ.get("WAYLANDPROBE_TITLE") or NATIVE_TITLE)
     win.set_default_size(900, 700)
     area = Gtk.DrawingArea()
     win.add(area)

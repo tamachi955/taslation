@@ -100,7 +100,10 @@ def test_a_window_shared_with_the_cursor_hidden_and_kept_for_the_next_start(tmp_
     assert os.read(got.fd, 1) == b"x"  # (the portal's descriptor itself)
     calls = {member: body for _i, member, body in bus.calls}
     options = calls["SelectSources"][1]
-    assert options["types"] == ("u", portal.SOURCE_WINDOW) and options["multiple"] == ("b", False)
+    # (stage 2: the window and the screen it is on asked in one dialog - the portal offers both, version 5 -; the
+    # answer a window alone: stage 1's share, the screen asked for only by the person's act)
+    assert options["types"] == ("u", portal.SOURCE_WINDOW | portal.SOURCE_MONITOR)
+    assert options["multiple"] == ("b", True) and got.screen is None and got.screens
     assert options["cursor_mode"] == ("u", portal.CURSOR_HIDDEN)
     assert options["persist_mode"] == ("u", portal.PERSIST_KEPT) and options["restore_token"] == ("s", "token-1")
     assert calls["Start"][1] == ""  # (no parent window)

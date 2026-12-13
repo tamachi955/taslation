@@ -2586,8 +2586,10 @@ third under way:
 
    * **The shared window** is the one window listed (`desktop.SHARED_TITLE`, a number no X window has); choosing it
      shares it (`capture.share_again`: the portal's dialog, or none where a kept permission is taken - a share in use
-     or a dialog up is kept). `taslation windows --forget-share` drops the kept permission (`capture.forget_share`).
-   * **Full screen only** (`desktop.full_screen_output`): a frame is the window full screen where its size is one of
+     or a dialog up is kept; chosen again while it is shared and not on show, the screen it is on is asked for: item
+     6). `taslation windows --forget-share` drops the kept permissions (`capture.forget_share`).
+   * **Full screen only** where no screen is shared beside the window (item 6: where one is, the window's place is
+     found on it) (`desktop.full_screen_output`): a frame is the window full screen where its size is one of
      an output's sizes - its mode's pixels (turned with its transform) or its logical size at its integer scale - and,
      where the frames carry an alpha (`stream.carries_alpha` of `stream.source_format`), its last row and its last
      column each hold a pixel that is not clear. Of several outputs of that size the portal's position chooses, else
@@ -2652,7 +2654,8 @@ third under way:
      (`layer.EVDEV_CODES`: a letter at its place on a US keyboard). Under XWayland the overlay windows are never
      focused: no action key, the pane's buttons and the menus do it all.
    * **Known limits** (nothing generic tells them): no stacking information - a window stream keeps sending the
-     window's own pixels while another window covers it, so the lettering stays over a window put over the viewer;
+     window's own pixels while another window covers it, so where no screen is shared (item 6) the lettering stays
+     over a window put over the viewer;
      the pointer over the viewer and its buttons are not seen (no hover modes); frames stopping says nothing (a still
      page sends none, measured), so only the not-full-screen frame, the share's end and the session's end hide the
      lettering - a window made smaller keeps the lettering until its next frame comes; a compositor whose window
@@ -2701,6 +2704,88 @@ third under way:
    the patches are (against a screenshot of the stand-in before the window started), the side panes beside the page,
    Translate (the runner's "translate", `translate_now`: the pipeline made anew, its first frame, the same page lettered
    again), and the close. Each line of the runner's says the faults the layer's looks ended with.
+6. **Wayland, stage 2 in the program (in work): a viewer that does not fill the screen.** A window stream tells nothing
+   of the window's place (Mutter's frames are the output's size with the rest clear, KWin's the window's own size), so
+   where the person shares the screen the viewer is on as well, the window's place is found in the screen's picture and
+   kept watched there (`capture.wayland.place`, `capture.wayland.screen`). The window stream stays the one source of
+   what is read. The screen's picture is the person's whole desktop: its frames are only compared, never read for the
+   page, kept, written, logged or reported - a copy in memory only while a match is due, dropped once the place is
+   found or `place.SCREEN_KEPT_S` (3 s) after it came; the facts kept (`place.Match`, `Tracker.facts`) are numbers.
+
+   * **Sharing: nothing opens by itself.** Where the portal offers both kinds and tells each stream's kind (version 3
+     on), the window's dialog asks for the window and the screen it is on in one (`types` window and monitor,
+     `multiple` true; the line while it is up: `viewer.wayland_asking_both`); the streams are sorted by their
+     `source_type` (`portal.sort_streams`), the first window read, the first screen the place's (`Shared.screen`). A
+     result without a screen is stage 1's share exactly; a screen alone is refused with a line
+     (`viewer.wayland_screen_only`). Where the window was shared alone, the person's own act - choosing the viewer
+     again while it is shared and not on show (`capture.share_again`, `stream.share_screen`) - opens a second session
+     for the screen alone (`portal.ScreenCast(screen=True)`; `viewer.wayland_asking_screen` while its dialog is up);
+     its restore token is kept apart (`wayland-screen.token`) and taken without a dialog at the window's next share.
+     `taslation windows --forget-share` drops both tokens. The screen's session ends with the window's.
+   * **The match** (`place.find`): the window frame's drawn part (the box of its opaque pixels, alpha 250 or more,
+     where the frames carry an alpha; else the whole frame) looked for in the screen's picture at one common scale (the
+     ratios the output gives, `place.ratios_for`: 1, the screen frame's pixels to the output's logical units, and that
+     over the output's scale), each pixel TASlation's own pictures cover left out (`place.Covers`: the lettering and
+     the side panes as the layer shows, moves and hides them, kept 0.5 s after each as the screen's frames lag;
+     TASlation's X11 windows with a 48-pixel margin) and every pixel of the window not opaque. Coarse first (a masked
+     sum of squared differences at every place by Fourier transforms, both pictures at most 400 pixels a side), the six
+     best places apart from each other refined on the window's edges at the full scale, the best compared pixel by
+     pixel. NumPy and Pillow only (the runner's system Python has no OpenCV); no package added.
+   * **One strike and out**: a place only beyond doubt - at least 95 % of the compared pixels equal (no channel more
+     than 32 apart), 85 % of its edges, a lead of 0.35 over the edges' share at the best other place farther than 12
+     pixels (two places alike: neither is taken), at least 4,000 pixels and half of the window's opaque ones compared,
+     300 edges among them (a blank window is found nowhere: it would be found everywhere). Otherwise no place: no
+     capture, the lettering hidden, one line - `viewer.wayland_not_found` ("TASlation cannot find the viewer's window
+     on the shared screen. Check that it is on that screen and that nothing covers it."); with no screen shared and the
+     window not full screen `viewer.wayland_fill_or_share` where the portal can share one ("Let the viewer fill the
+     whole screen, or choose the viewer again in TASlation to share the screen it is on as well: TASlation then finds
+     its window there."), else stage 1's line. The five new lines are in every window language (machine-made, not
+     reviewed).
+   * **Keeping it right** (`place.Tracker`: searching, found, lost, not found): each frame of the screen is checked at a
+     sample of the window's points (at most 400 edges and 200 others of 4,000 drawn once for the place, taken among
+     those TASlation's own pictures leave free: lettering over 90 % of the window still leaves it its points) against
+     the window's last frames (8 within 1 s: the screen's picture lags the window's by 16 to 18 ms, measured by the
+     Wayland probe on GNOME); a check that fails - moved, sized, covered, gone from that screen - loses the place at
+     once (the lettering hides) and a new match is made, as does a window frame of another size or drawn box. A miss
+     is tried again when either stream sends a new frame, 0.15 s after it and twice that after each miss, 2 s at most.
+     A window full screen
+     on the very screen shared but seen covered there (the place lost, or the screen unlike the window) is not placed;
+     full screen with no screen shared, on another screen, or where the match cannot tell (a blank page's few edges),
+     is stage 1's.
+   * **Everything else sees an ordinary window rectangle** (`desktop.placement`, `desktop.view`): the window's rect, its
+     client rect, the viewer's boxes, the frame's drawn part at its place's logical size; the layer is placed by it and
+     woken by each change of the place (`screen.add_listener`). While the screen's stream has sent no frame, stage 1's
+     rule holds.
+   * **What the thresholds stand on**: the Wayland probe (GNOME on the runner, Mutter's own streams of a native window
+     and of its monitor): the drawn part found in the monitor's frame at Mutter's buffer origin exactly, 79 % of the
+     pixels equal with the see-through layer over a part of it and not left out (hence the covers: the layer is in a
+     monitor stream and nothing keeps it out); the monitor stream 29.9 frames a second while the window drew 30, none
+     while still. Made-up frames (tests/test_wayland_place.py, a 900 x 700 window of 16-pixel blocks on a 1280 x 1024
+     desktop): the window found compares equal at 1.0 of its pixels and edges, the best other place at 0.0 (lead 1.0),
+     in 130 ms on the development computer's processor (1920 x 1080: 230 ms, 3840 x 2160: 0.7 s, once for each move);
+     shown twice a lead of 0 (not alone); another picture there 0.02 equal, another window over 38 % of it 0.62
+     (unlike); a check 0.3 ms, 0.5 at most. Wayland core's legs print every match's and check's numbers on a real
+     compositor (`wayland-core: <compositor> stage 2 ...`).
+   * **Known limits**: a window over less than 5 % of the viewer is not seen (the lettering stays); a window partly off
+     its screen is not found; the first window and the first screen of a share are used; at another scale than the
+     window stream's the thresholds are of made-up frames alone; the screen's stream on KDE Plasma is not seen working
+     (the runner's KWin sends its output's stream no frame at all: the leg skips there, saying so) - unverified on a
+     real KDE Plasma, which may well differ; sway's portal shares no window (stage 1's refusal).
+   * **A viewer under XWayland in a Wayland session** is not listed, captured or lettered by the X11 path in any state:
+     in a Wayland session the seam's services are Wayland's, whose window list holds the shared window alone
+     (TASlation's own X windows beside it); an X11 viewer is read only by sharing it through the portal as a window -
+     full screen as stage 1 has it, as a normal window with its screen as stage 2 has it.
+
+   Wayland core's stage 2 legs (tests/test_wayland_live.py; GNOME must pass, KWin as far as its streams allow, sway
+   skipped: its portal shares no window): the native window a normal one, its stream and its output's started together
+   by the compositor's own interface (`CompositorWindowAndScreen`, test-only, as the portal's dialog shares both), its
+   place found against the compositor's frame rect, the page read there, a lettered patch put where the layer puts it
+   read on the compositor's screenshot (magenta inside, the page's own pixels just outside) and the place kept under
+   it; moved by the compositor's test-only interface (hidden, then found at the compositor's new frame rect),
+   maximised, covered in part by a second GTK window (hidden, the capture's line `viewer.wayland_not_found`),
+   uncovered (back), full screen (found as the whole output; with the screen's stream ended, stage 1's rule); and the
+   same GTK window as an X11 client under XWayland (GDK_BACKEND=x11): not in the program's window list by itself,
+   shared as a window with its screen, found, lettered there, moved once and found again by the compositor's shift.
 
 What the probe on GitHub's runners found (`tools/port_probe.py` on the branch `port-probe`, not merged): on Linux
 with X11 (an Xvfb of the job's own) another process's window is found and captured, a borderless always-on-top
