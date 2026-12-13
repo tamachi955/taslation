@@ -1880,29 +1880,42 @@ rows' languages.
   lists that fell back to their handlers, the changes the page did not follow) and `word_changed` how much the word's
   place differs between the page before and after (about 0: nothing was done).
   `features-record --out COMPARE.zip --beat compare` takes the compare beat, editing, in the drawn beat's session
-  (art_erase "lama"), on series 5 from page 43 unless `--series`/`--first` say otherwise: on the right page of that
-  screen a tall bubble (`COMPARE_BOX`, shares of the page) whose line leaves out its subject, which the program
-  translated with the person spoken to where the speaker means himself (looked at without a window on 2026-12-13 at
-  screen heights of 760, 807 and 860 px, on the GPU as the program places it by default and on the processor: the
-  same line before, the row of "I" a translation with the speaker as its subject, Compare 0.8 s on the GPU and 3.4 to
-  3.6 s on the processor). The take holds the page in Reader mode with the line as translated, opens the line's
-  region editor with a double click on its box, presses Compare and waits for its rows (the model asked once with
-  each subject), holds them 4.2 s, clicks the row of `COMPARE_SUBJECT` ("i") on its translation (the row's button's
-  own action: the translation goes into the box, the Subject list to "I"), waits for the page to follow, presses Save
-  and checks Reader mode: the finished page with no box. A take whose rows have no row of that subject with a
-  translation other than the program's line fails and says to choose another line; one whose rows did not come
-  (the model not asked, or no answer) fails too. `--dry` prints the steps, the page, the line's box, the subject and
-  the video's moments, and opens nothing. `features --only --with compare=COMPARE.zip --out promo/NAME.mp4` makes the
-  beat alone with its headline and the end card (24 s): the page close round the line (ringed while its step is on),
-  the steps beside it with the region editor's part in use under them (the Subject row, Compare's rows, the box with
-  the translation taken, Save; shown 1.5 times its size on the screen), then the line before and after side by side;
-  the wait for the model is left out, as the page's following is shown from just before it came. The report's
-  `compare_take` says what the take did - the line's answer before (`answer_before`), the rows' count and the subjects
-  of each row (`rows`, `row_subjects`), the seconds Compare took (`compare_s`), the row taken and its answer
-  (`row_taken`, `answer_taken`, `answer_wanted`), whether the box and the Subject list changed (`box_changed`,
-  `subject_changed`, `subject_after`), whether the page followed (`page_followed`), the line and the subject saved
-  (`answer_after`, `subject_saved`) and `reader_mode`; answers printable ASCII only, cut at 40 characters - and
-  `line_changed` how much the line's place differs between the page before and after.
+  (art_erase "lama"), on series 5 from page 18 unless `--series`/`--first` say otherwise: on the right page of that
+  screen a bubble (`COMPARE_BOX`, shares of the page) whose line leaves out its subject, which the program translated
+  as speaking of a third person where the speaker addresses the one before him (looked at without a window on
+  2026-12-13 at screen heights of 760, 807 and 860 px and on either side of a spread, on the GPU as the program places
+  it by default, and at 807 px on the processor: the same line before, the row of "you" a translation that addresses
+  him, its subject and the possessive at its end changed; Compare 1.3 to 1.4 s on the GPU, 5.8 s on the processor).
+  The take holds the page in Reader mode with the line as translated, opens the line's region editor with a double
+  click on its box, presses Compare and waits for its rows (the model asked once with each subject), holds them 4.2 s,
+  clicks the row of `COMPARE_SUBJECT` ("you-familiar", on the row of both "you") on its translation (the row's
+  button's own action: the translation goes into the box, the Subject list to "You (familiar)") and holds the rows
+  1.3 s more with that row marked and the pointer on it, then brings the box into sight, waits for the page to follow,
+  presses Save and checks Reader mode: the finished page with no box. It notes every lettered region of the screen
+  (`lettered`): the video's cuts of the page run through none of them (`clean_crop`: of the cut's shape, as near its
+  size and place as can be, larger to take a neighbour whole or smaller to leave it out), and the editor is kept off
+  the cut as the video makes it. A take whose rows have no row of that subject with a translation other than the
+  program's line fails and says to choose another line; one whose rows did not come (the model not asked, or no
+  answer) fails too. `--dry` prints the steps, the page, the line's box, the subject and the video's moments, and
+  opens nothing. `features --only --with compare=COMPARE.zip --out promo/NAME.mp4` makes the beat alone with its
+  headline and the end card (24 s): the page close round the line (ringed while its step is on), the steps beside it
+  with the region editor's part in use under them (the Subject row, Compare's rows - held 1.2 s with the row taken
+  marked -, the box with the translation taken, Save; shown 1.5 times its size on the screen), the words that changed
+  set over the page's cut once the page has followed (`changed_words`, `changed_gist`: before in red, after in green),
+  then the line before and after side by side with each line set large under its picture, the words that differ
+  coloured and underlined; the wait for the model is left out, as the page's following is shown from just before it
+  came. The report's `compare_take` says what the take did - the line's answer before (`answer_before`), the rows'
+  count and the subjects of each row (`rows`, `row_subjects`), the seconds Compare took (`compare_s`), the row taken
+  and its answer (`row_taken`, `answer_taken`, `answer_wanted`), whether the box and the Subject list changed
+  (`box_changed`, `subject_changed`, `subject_after`), whether the page followed (`page_followed`), the line and the
+  subject saved (`answer_after`, `subject_saved`) and `reader_mode`; answers printable ASCII only, cut at 100
+  characters - and `line_changed` how much the line's place differs between the page before and after, `close_cuts`
+  and `half_cuts` how many lettered regions the cuts still run through (0 where one could be found that runs through
+  none). The line was chosen on 2026-12-13 among those of series 5 whose translation names another person than the
+  dataset's English, under the beat's conditions on the GPU (every screen of the series): the first take's (from page
+  43) changes one word only; page 12's was already translated with the right person when the session starts at its
+  screen, on either side of a spread; page 11's came out wrong-then-right on the right of a spread only, and it and
+  the line beside it with the most words changing are on pages not shown in a public video.
   What the scenes note is moments, boxes and counts (`check_no_text`). `features --recording
   FEATURES.zip --assets ASSETS.zip --speed SPEED.zip --with background=BACKGROUND.zip --out promo/NAME.mp4 --stills
   FOLDER` makes the 1280x720 MP4 at 2.5 Mbit/s (Media Foundation's sink writer) and deletes the recordings

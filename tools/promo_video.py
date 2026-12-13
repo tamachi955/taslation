@@ -85,12 +85,13 @@ layout model with it, here on the processor), and the take notes what drew the w
 own actions; what the take did is printed (``drawn_take``: numbers and ids). *--dry* prints the take's steps, the
 page, the word's box, the session's settings and the video's moments, and opens nothing. *--beat compare*
 (`compare_program`, editing, in the drawn beat's session; its page by default COMPARE_SERIES and COMPARE_FIRST, chosen
-for a line whose translation the program gives with the wrong person and whose right one Compare lists - looked at
-without a window, the translator on the processor): the page held in Reader mode with that line on it as the program
-translated it (``answer_before``), the line's region editor opened with a double click (its Subject row and Compare
-in sight), Compare pressed and its rows waited for (``rows``, ``row_subjects``, ``compare_s``: the take fails where
-no row of the subject COMPARE_SUBJECT holds a translation other than the line's own), that row clicked - its
-translation in the box, the Subject list set to it (``answer_taken``, ``subject_after``) -, the page following, Save
+for a line whose translation the program gives with the wrong person and whose right one Compare lists, more than one
+word changing - looked at without a window, the translator on the GPU and on the processor): the page held in Reader
+mode with that line on it as the program translated it (``answer_before``), the line's region editor opened with a
+double click (its Subject row and Compare in sight), Compare pressed and its rows waited for (``rows``,
+``row_subjects``, ``compare_s``: the take fails where no row of the subject COMPARE_SUBJECT holds a translation other
+than the line's own), that row clicked - its translation in the box, the Subject list set to it (``answer_taken``,
+``subject_after``), the rows held with it marked -, the page following, Save
 (``answer_after``), then Reader mode checked, held; printed as ``compare_take``. Every wait of either take ends on its
 state, at the most a slow computer's (DRAWN_FIRST_S, DRAWN_WORK_S, DRAWN_FOLLOW_S: the page until it shows the
 editor's newest change, `preview_caught_up`), so that it holds on GitHub's runners, the CPU doing it all
@@ -4410,6 +4411,11 @@ class WindowClips:
             return None
         return tuple(float(v) for v in (found[-1] if last else found[0])["box"])  # type: ignore[return-value]
 
+    def boxes_of(self, scene: str, what: str) -> list[tuple[float, float, float, float]]:
+        """Every box (the copy's pixels) the scene noted as *what*, in the order noted."""
+        return [tuple(float(v) for v in n["box"]) for n in self.cut_notes + self.region_notes  # type: ignore[misc]
+                if n.get("what") == what and n.get("scene", scene) == scene]
+
     def need(self, scene: str, what: str, last: bool = True) -> tuple[float, float, float, float]:
         got = self.box(scene, what, last)
         if got is None:
@@ -4701,6 +4707,7 @@ class FeatureRun:
         self.drawn = {f.id: drawn_plan(self.extra[f.id], f.seconds) for f in self.features if f.layout == "drawn"}
         self.compare = {f.id: compare_plan(self.extra[f.id], f.seconds) for f in self.features
                         if f.layout == "compare"}
+        self._compare_words: dict[str, tuple[list[tuple[str, bool]], list[tuple[str, bool]]]] = {}
         self.size, self.fps = (int(size[0]), int(size[1])), float(fps)
         w, h = self.size
         self.s = min(w / OPENING_SIZE[0], h / OPENING_SIZE[1])
@@ -5082,6 +5089,7 @@ class FeatureRun:
         rest = 1.0 - split  # (what the before and after come in over goes as they come)
         turns = [plan.parts[part][0] for part in COMPARE_PARTS]
         now = max((i for i, at in enumerate(turns) if u >= at), default=-1)
+        before, after = self.compare_words(f.id)
         if split < 1.0:
             x0, y0, x1, y1 = COMPARE_PAGE_SLOT
             self.draw_cut(c, plan.page, COMPARE_PAGE_SLOT, u)
@@ -5098,6 +5106,18 @@ class FeatureRun:
                 b = slot_point(plan.page, COMPARE_PAGE_SLOT, plan.mark[2:])
                 c.round_box((a[0] - 8, a[1] - 8, b[0] + 8, b[1] + 8), 12, None, COMPARE_COLOURS[0],
                             4.0 + 2.0 * pulse(u, turns[0]), ring * rest)
+            shown = ease(ramp(u, COMPARE_CHANGED_AT, COMPARE_CHANGED_AT + 0.3)) * rest
+            if shown > 0 and any(changed for _w, changed in before + after):  # what changed, over the page's cut
+                mark = plan.mark
+                low = mark is not None and slot_point(plan.page, COMPARE_PAGE_SLOT, mark[2:])[1] \
+                    > y1 - COMPARE_CHANGE_H - 8
+                band = (x0, y0, x1, y0 + COMPARE_CHANGE_H) if low else (x0, y1 - COMPARE_CHANGE_H, x1, y1)
+                c.round_box(band, 0, (14, 16, 20), alpha=0.88 * shown)
+                for row, (words, colour) in enumerate(((before, O_NO), (after, O_GREEN))):
+                    top = band[1] + 5 + row * (COMPARE_CHANGE_H - 10) / 2
+                    gist = changed_gist(words, band[2] - band[0] - 20, COMPARE_CHANGE_SIZES)
+                    self.said(c, gist, colour, (band[0] + 10, top, band[2] - 10, top + (COMPARE_CHANGE_H - 10) / 2),
+                              shown, COMPARE_CHANGE_SIZES, 1, dim=row == 0)
             box = plan.editor_at(u)
             if box is not None and split <= 0.0:  # the region editor's part in use
                 self.draw_cut(c, replace(plan.page, box=box, within=None, zoom=COMPARE_PART_ZOOM),
@@ -5126,6 +5146,39 @@ class FeatureRun:
                 c.round_box((slot[0] + 10, slot[1] + 10, slot[0] + 30 + tw, slot[1] + 42), 8, (14, 16, 20),
                             alpha=0.9 * split)
                 c.text((slot[0] + 20, slot[1] + 26), word, 18, bold=True, colour=colour, alpha=split, anchor="lm")
+            # under each the line as the program translated it, the words that differ coloured and underlined
+            for words, colour, slot in ((before, O_NO, COMPARE_HALVES[0]), (after, O_GREEN, COMPARE_HALVES[1])):
+                self.said(c, words, colour, (slot[0] + 12, COMPARE_SAID_Y[0], slot[2] - 12, COMPARE_SAID_Y[1]), split)
+
+    def compare_words(self, fid: str) -> tuple[list[tuple[str, bool]], list[tuple[str, bool]]]:
+        """The compare beat's line before and after as the take noted them, word by word (`changed_words`)."""
+        if fid not in self._compare_words:
+            facts = self.compare[fid].facts
+            self._compare_words[fid] = changed_words(str(facts.get("answer_before") or ""),
+                                                     str(facts.get("answer_after") or ""))
+        return self._compare_words[fid]
+
+    def said(self, c: Canvas, words: Sequence[tuple[str, bool]], colour: Sequence[int], box: Sequence[float],
+             alpha: float, sizes: Sequence[int] | None = None, most: int = 2, dim: bool = False) -> None:
+        """*words* (`changed_words`) set in the middle of *box* (`said_lines`): the words that changed bold, in
+        *colour* and underlined, the others in the ink (*dim*: greyed)."""
+        if not words:
+            return
+        size, lines = said_lines(words, box[2] - box[0], sizes or COMPARE_SAID_SIZES, most)
+        step = size * 1.3
+        y = (box[1] + box[3]) / 2 - step * len(lines) / 2
+        space = text_width(" ", font(size))
+        for line in lines:
+            widths = [text_width(w, font(size, bold=changed)) for w, changed in line]
+            x = (box[0] + box[2]) / 2 - (sum(widths) + space * (len(line) - 1)) / 2
+            for (word, changed), w in zip(line, widths):
+                ink = colour if changed else (O_DIM if dim else O_INK)
+                c.text((x, y + step / 2), word, size, bold=changed, colour=ink, alpha=alpha, anchor="lm")
+                if changed:
+                    c.round_box((x, y + step / 2 + size * 0.52, x + w, y + step / 2 + size * 0.52 + 3), 1, colour,
+                                alpha=alpha)
+                x += w + space
+            y += step
 
     # the beats of tiles
     def draw_row(self, c: Canvas, f: Feature, u: float) -> None:
@@ -5609,7 +5662,8 @@ def drawn_plan(clips: Any, seconds: float) -> DrawnPlan:
 def editor_beat_plan(clips: Any, seconds: float, scene: str, moments: Sequence[DrawnMoment], steps: Sequence[str],
                      page_slot: Sequence[float], close_pad: tuple[float, float], half_slot: Sequence[float],
                      half_pad: tuple[float, float], changed: str,
-                     part_box: Callable[[Any, str], tuple[float, float, float, float]] | None = None) -> DrawnPlan:
+                     part_box: Callable[[Any, str], tuple[float, float, float, float]] | None = None,
+                     lettered: str = "") -> DrawnPlan:
     """A beat of the region editor (the drawn beat's, `drawn_plan`, and the compare beat's, `compare_plan`) from its
     recording *clips* (the scene *scene*), *seconds* in all: each of *moments* in real time from the moment the
     recording noted (where it would show again what the one before showed, from where that one ends), with the box of
@@ -5617,7 +5671,9 @@ def editor_beat_plan(clips: Any, seconds: float, scene: str, moments: Sequence[D
     steps *steps* each from its moment to the next one's, the last to the page before and after; the page close round
     the region the recording noted (*close_pad*, shaped as *page_slot*, kept on the page), the pictures before (the
     moment ``before``) and after (``after``) cut alike round it (*half_pad*, shaped as *half_slot*), and the take's
-    facts with *changed*: how much the region's place differs between them (0-255: nothing done, about 0). A recording
+    facts with *changed*: how much the region's place differs between them (0-255: nothing done, about 0). Where the
+    recording noted the page's lettered regions (*lettered*: what they were noted as), both cuts are made so that none
+    of them is cut through (`clean_crop`; the facts say how many still are: ``close_cuts``, ``half_cuts``). A recording
     that noted none of a moment it needs makes no beat."""
     beats = clips.beats.get(scene, {})
 
@@ -5645,12 +5701,152 @@ def editor_beat_plan(clips: Any, seconds: float, scene: str, moments: Sequence[D
         parts[p] = (parts[p][0], end)
     close = shaped(grown(region, *close_pad), (page_slot[2] - page_slot[0], page_slot[3] - page_slot[1]))
     half = kept_in(shaped(grown(region, *half_pad), (half_slot[2] - half_slot[0], half_slot[3] - half_slot[1])), page)
+    others = clips.boxes_of(scene, lettered) if lettered else []
+    if others:
+        close = clean_crop(kept_in(close, page), region, others, page, (page_slot[2] - page_slot[0]) / MAX_ZOOM)
+        half = clean_crop(half, region, others, page, (half_slot[2] - half_slot[0]) / COMPARE_HALF_MOST_ZOOM)
     before_t, after_t = m("before") + 300.0, m("after") + 300.0
     facts = dict(clips.src.meta.get(scene) or {})
     a, b = small_grey(clips, before_t, region), small_grey(clips, after_t, region)
     facts[changed] = round(float(np.abs(a - b).mean()), 1)
+    if others:
+        facts["close_cuts"], facts["half_cuts"] = (sum(cuts_through(box, o) for o in others_of(region, others))
+                                                   for box in (close, half))
     return DrawnPlan(Cut(clips, close, forward(segments), within=page), editor, parts, split_at, before_t, after_t,
                      half, facts, region)
+
+
+def others_of(region: Sequence[float], lettered: Sequence[Sequence[float]]) -> list[Sequence[float]]:
+    """The lettered regions but *region* itself (a box sharing more than half of the smaller one with it)."""
+    def area(b: Sequence[float]) -> float:
+        return max(0.0, b[2] - b[0]) * max(0.0, b[3] - b[1])
+
+    out = []
+    for b in lettered:
+        shared = area((max(b[0], region[0]), max(b[1], region[1]), min(b[2], region[2]), min(b[3], region[3])))
+        if shared <= 0.5 * max(1.0, min(area(b), area(region))):
+            out.append(b)
+    return out
+
+
+def cuts_through(crop: Sequence[float], box: Sequence[float]) -> bool:
+    """Whether the edge of *crop* runs through *box* (a lettered region): more than CLEAN_TOUCH of it on each side."""
+    inside = all(box[k] >= crop[k] - CLEAN_TOUCH for k in (0, 1)) and all(box[k] <= crop[k] + CLEAN_TOUCH
+                                                                         for k in (2, 3))
+    apart = (box[2] <= crop[0] + CLEAN_TOUCH or box[0] >= crop[2] - CLEAN_TOUCH or box[3] <= crop[1] + CLEAN_TOUCH
+             or box[1] >= crop[3] - CLEAN_TOUCH)
+    return not inside and not apart
+
+
+CLEAN_SCALES = (1.0, 0.94, 1.08, 0.88, 1.16, 0.82, 1.25, 0.76, 1.35, 1.5, 1.7, 1.9)  # `clean_crop` tries these sizes
+CLEAN_SHIFTS = (0.0, -0.08, 0.08, -0.16, 0.16, -0.24, 0.24, -0.32, 0.32)  # ... moved this much of its size
+
+
+def clean_crop(crop: Sequence[float], region: Sequence[float], lettered: Sequence[Sequence[float]],
+               bounds: Sequence[float] | None, least_w: float = 0.0) -> tuple[float, float, float, float]:
+    """*crop* (a cut of the page round *region*, the copy's pixels) made one that runs through no other lettered
+    region of *lettered* (`cuts_through`: its edge through the region's text): of *crop*'s shape, as near its size and
+    place as can be - larger to take such a region whole, smaller or moved to leave it out (CLEAN_SCALES,
+    CLEAN_SHIFTS) -, kept on *bounds* (one no larger than them first), *region* in it with CLEAN_MARGIN round it,
+    never narrower than *least_w*. Where every one tried still cuts one, the one that cuts the fewest."""
+    others = others_of(region, lettered)
+    x0, y0, x1, y1 = (float(v) for v in crop)
+    w0, h0, cx, cy = x1 - x0, y1 - y0, (x0 + x1) / 2, (y0 + y1) / 2
+    need = grown(region, CLEAN_MARGIN)
+    best: tuple[tuple[int, int, float], tuple[float, float, float, float]] | None = None
+    for scale in CLEAN_SCALES:
+        w, h = w0 * scale, h0 * scale
+        if w < least_w - 1e-6:
+            continue
+        for dx in CLEAN_SHIFTS:
+            for dy in CLEAN_SHIFTS:
+                box = kept_in((cx + dx * w - w / 2, cy + dy * h - h / 2, cx + dx * w + w / 2, cy + dy * h + h / 2),
+                              bounds)
+                if not (box[0] <= need[0] and box[1] <= need[1] and box[2] >= need[2] and box[3] >= need[3]):
+                    continue
+                beyond = bounds is not None and (box[2] - box[0] > bounds[2] - bounds[0] + 1e-6
+                                                 or box[3] - box[1] > bounds[3] - bounds[1] + 1e-6)
+                key = (sum(cuts_through(box, o) for o in others), int(beyond),
+                       abs(math.log(scale)) + 0.6 * math.hypot(dx, dy))
+                if best is None or key < best[0]:
+                    best = (key, box)
+    return best[1] if best is not None else (x0, y0, x1, y1)
+
+
+def changed_words(before: str, after: str) -> tuple[list[tuple[str, bool]], list[tuple[str, bool]]]:
+    """The words of the line *before* and *after*, each with whether it is one that differs between them (compared a
+    word at a time, case and the marks at a word's ends aside: `difflib.SequenceMatcher`)."""
+    import difflib
+
+    a, b = str(before or "").split(), str(after or "").split()
+
+    def key(word: str) -> str:
+        return word.strip(".,!?;:\"'()[]-").lower()
+
+    marks_a, marks_b = [True] * len(a), [True] * len(b)
+    match = difflib.SequenceMatcher(None, [key(w) for w in a], [key(w) for w in b], autojunk=False)
+    for tag, i1, i2, j1, j2 in match.get_opcodes():
+        if tag == "equal":
+            marks_a[i1:i2] = [False] * (i2 - i1)
+            marks_b[j1:j2] = [False] * (j2 - j1)
+    return list(zip(a, marks_a)), list(zip(b, marks_b))
+
+
+def changed_span(words: Sequence[tuple[str, bool]]) -> list[tuple[str, bool]]:
+    """*words* (`changed_words`) from the first that changed to the last that did (none where none did)."""
+    at = [i for i, (_w, changed) in enumerate(words) if changed]
+    return list(words[at[0]:at[-1] + 1]) if at else []
+
+
+def changed_gist(words: Sequence[tuple[str, bool]], width: float, sizes: Sequence[int]) -> list[tuple[str, bool]]:
+    """What of *words* (`changed_words`) the band over the page's cut shows on its one line *width* wide: the span
+    from the first word that changed to the last (`changed_span`) where it fits at the last of *sizes*; else the words
+    that changed each with the word just before it, "..." for the others between them (so that no word that changed
+    is the one left out at the line's end)."""
+    span = changed_span(words)
+    size = sizes[-1]
+
+    def width_of(line: Sequence[tuple[str, bool]]) -> float:
+        return sum(text_width(w, font(size, bold=c)) for w, c in line) + text_width(" ", font(size)) * (len(line) - 1)
+
+    if width_of(span) <= width:
+        return span
+    kept = {i for i, (_w, changed) in enumerate(span) if changed}
+    kept |= {i - 1 for i in kept if i > 0}
+    gist: list[tuple[str, bool]] = []
+    for i, word in enumerate(span):
+        if i in kept:
+            gist.append(word)
+        elif not gist or gist[-1] != ("...", False):
+            gist.append(("...", False))
+    return gist
+
+
+def said_lines(words: Sequence[tuple[str, bool]], width: float, sizes: Sequence[int] | None = None,
+               most: int = 2) -> tuple[int, list[list[tuple[str, bool]]]]:
+    """*words* (`changed_words`: the words that changed bold) set in lines *width* wide: the first of *sizes*
+    (COMPARE_SAID_SIZES) that takes them in *most* lines, else the last with the words that do not fit left out and
+    "..." at the end."""
+    def lines_at(size: int) -> list[list[tuple[str, bool]]]:
+        lines: list[list[tuple[str, bool]]] = [[]]
+        used, space = 0.0, text_width(" ", font(size))
+        for word, changed in words:
+            w = text_width(word, font(size, bold=changed))
+            if lines[-1] and used + space + w > width:
+                lines.append([])
+                used = 0.0
+            used += (space if lines[-1] else 0.0) + w
+            lines[-1].append((word, changed))
+        return lines
+
+    for size in sizes or COMPARE_SAID_SIZES:
+        lines = lines_at(size)
+        if len(lines) <= most:
+            return size, lines
+    sizes = sizes or COMPARE_SAID_SIZES
+    lines = lines_at(sizes[-1])[:most]
+    lines[-1] = [*lines[-1][:-1], ("...", False)]
+    return sizes[-1], lines
 
 
 def slot_point(cut: Cut, slot: Sequence[float], point: Sequence[float]) -> tuple[float, float]:
@@ -5667,8 +5863,17 @@ def slot_point(cut: Cut, slot: Sequence[float], point: Sequence[float]) -> tuple
 # can be read in the video; at the end the line before and after side by side, over all of it.
 COMPARE_SCENE = "compare"
 COMPARE_PAGE_SLOT = (40.0, 132.0, 400.0, 660.0)  # the cut of the page close round the line fills this
-COMPARE_HALVES = ((40.0, 132.0, 630.0, 660.0), (650.0, 132.0, 1240.0, 660.0))  # ... the line before and after, at the
-# end (as large as the frame leaves room for: what the beat is about)
+COMPARE_HALVES = ((40.0, 132.0, 630.0, 548.0), (650.0, 132.0, 1240.0, 548.0))  # ... the line before and after, at the
+# end (as large as the frame leaves room for: what the beat is about), ...
+COMPARE_SAID_Y = (562.0, 664.0)  # ... and under each the line as the program translated it, set large, the words that
+# differ between them in the half's colour (`changed_words`)
+COMPARE_SAID_SIZES = (32, 30, 28, 26, 24, 22, 20)  # ... the first of these sizes that sets it in two lines at the most
+COMPARE_CHANGE_H = 64.0  # once the page has followed the row taken: a band this high over the page's cut, the words
+# that changed, before and after, a line each (`changed_gist`) ...
+COMPARE_CHANGE_SIZES = (22, 20, 18, 16)  # ... at the first of these sizes that takes it
+COMPARE_HALF_MOST_ZOOM = 2.5  # the pictures before and after shown at most this much larger than the copy
+CLEAN_MARGIN = 6.0  # a cut of the page keeps this many pixels round the line at the least ...
+CLEAN_TOUCH = 2.0  # ... and counts a lettered region as cut where more than this of it is on either side of an edge
 COMPARE_STEPS_X, COMPARE_STEPS_Y, COMPARE_STEPS_W, COMPARE_STEPS_GAP = 432.0, 146.0, 764.0, 14.0  # the steps: where,
 # their words wrapped this wide, this far apart
 COMPARE_EDITOR_SLOT = (432.0, 368.0, 1240.0, 664.0)  # the region editor's part in use, under the steps
@@ -5690,12 +5895,15 @@ COMPARE_SHOW: tuple[DrawnMoment, ...] = (
     ("opened", 150.0, 1.0, "subject", None),  # its editor open: the Subject row, "(not set)", and Compare
     ("compare", 700.0, 1.2, "subject", "compare"),  # Compare pressed ...
     ("compared", 150.0, 4.0, "rows", None),  # ... its rows under the Subject row, held to be read
-    ("picked", 800.0, 1.3, "pick_rows", "pick"),  # the right subject's row clicked: marked, the Subject list set to it
-    ("taken", 0.0, 1.3, "text", None),  # its translation in the box (lit a moment)
-    ("followed", 100.0, 1.4, "text", None),  # the page followed: the line lettered anew
+    ("picked", 800.0, 2.0, "pick_rows", "pick"),  # the right subject's row clicked: its button marked, the Subject list
+    # set to its subject, the pointer on it, held (COMPARE_PICKED_S) before the box is shown
+    ("taken", 0.0, 1.0, "text", None),  # its translation in the box
+    ("followed", 100.0, 1.4, "text", None),  # the page followed: the line lettered anew (what changed set over it)
     ("save", 450.0, 0.6, "save", "save"),  # Save pressed
-    ("done", 100.0, 1.4, None, None),  # the editor closed, Reader mode: the finished page with no box on it
+    ("done", 100.0, 1.0, None, None),  # the editor closed, Reader mode: the finished page with no box on it
 )
+COMPARE_CHANGED_AT = drawn_timeline(COMPARE_SHOW)[0][[b for b, *_r in COMPARE_SHOW].index("followed")]  # what changed
+# is set over the page's cut from here (seconds into the beat) to the line before and after
 
 
 def compare_part(clips: Any, cut: str) -> tuple[float, float, float, float]:
@@ -5713,10 +5921,12 @@ def compare_plan(clips: Any, seconds: float) -> DrawnPlan:
     """The compare beat's moments in its recording *clips* (`WindowClips`; `features-record --beat compare`),
     *seconds* in all: each of `COMPARE_SHOW` in real time from the moment the recording noted, the page close round the
     line (COMPARE_CLOSE), the region editor's parts (`compare_part`), then the line before (Reader mode, before
-    anything was done) and after (Reader mode, saved) side by side to the beat's end; ``line_changed`` says how much
-    the line's place differs between them (`editor_beat_plan`)."""
+    anything was done) and after (Reader mode, saved) side by side to the beat's end, both cuts running through no
+    other lettered region the take noted (``lettered``); ``line_changed`` says how much the line's place differs
+    between them (`editor_beat_plan`)."""
     return editor_beat_plan(clips, seconds, COMPARE_SCENE, COMPARE_SHOW, COMPARE_PARTS, COMPARE_PAGE_SLOT,
-                            COMPARE_CLOSE, COMPARE_HALVES[0], COMPARE_HALF_PAD, "line_changed", compare_part)
+                            COMPARE_CLOSE, COMPARE_HALVES[0], COMPARE_HALF_PAD, "line_changed", compare_part,
+                            "lettered")
 
 
 class FeaturesVideo:
@@ -5854,6 +6064,12 @@ def features_problems() -> list[str]:
                 problems.append(f"{f.id}'s steps run into the region editor's part under them")
             if COMPARE_STEPS_X + 44 + COMPARE_STEPS_W > OPENING_SIZE[0] - 36 or COMPARE_PART_ZOOM > MAX_ZOOM:
                 problems.append(f"{f.id}'s steps or the editor's part go past what the frame shows well")
+            if not (COMPARE_HALVES[0][3] + 10 <= COMPARE_SAID_Y[0] < COMPARE_SAID_Y[1] <= 664
+                    and COMPARE_SAID_Y[1] - COMPARE_SAID_Y[0] >= 2 * 1.3 * COMPARE_SAID_SIZES[-1]):
+                problems.append(f"{f.id}'s lines under the pictures before and after do not fit under them")
+            if COMPARE_CHANGED_AT + 1.0 > split_at or COMPARE_CHANGE_H < 2 * 1.3 * COMPARE_CHANGE_SIZES[-1] + 8:
+                problems.append(f"{f.id}'s words that changed are not shown a second before the line before and "
+                                f"after, or do not fit their band")
         if 56 + text_width(filled(f.headline.text), font(HEADLINE_SIZE, bold=True)) > OPENING_SIZE[0] - 40:
             problems.append(f"{f.id}'s headline is too wide")
         if f.sub is not None and 58 + text_width(f.sub.text, font(SUB_LINE_SIZE)) > OPENING_SIZE[0] - 40:
@@ -6416,18 +6632,21 @@ def sample_drawn_source() -> WindowClips:
 SAMPLE_COMPARE = {  # the made-up compare recording's moments (ms from its start), in the order `compare_program`
     # notes them
     "before": 1000, "translated": 1600, "editing": 4400, "double": 5800, "opened": 6700, "compare_go": 7700,
-    "compare": 8300, "compared": 9900, "pick_go": 14300, "picked": 14900, "taken": 15400, "followed": 15900,
-    "save": 18700, "saved": 19300, "done": 20500, "after": 21100}
-SAMPLE_COMPARE_END = 23600.0
+    "compare": 8300, "compared": 9900, "pick_go": 14300, "picked": 14900, "taken": 16300, "followed": 16400,
+    "save": 19400, "saved": 20000, "done": 21200, "after": 21800}
+SAMPLE_COMPARE_END = 24300.0
+SAMPLE_COMPARE_FOLLOWS = 400  # the made-up page shows the row taken this many ms after the click (during the hold)
 SAMPLE_COMPARE_ROWS = (  # the made-up model's answers, a row each (`subjects.grouped`: the subjects that gave the same
     # one on one row); made-up words, none of a page's
-    (("i",), "I made it in time."), (("we",), "We made it in time."),
-    (("you-familiar", "you"), "You made it in time."), (("he",), "He made it in time."),
-    (("she",), "She made it in time."), (("they",), "They made it in time."))
-SAMPLE_COMPARE_BEFORE = "You made it in time."  # the made-up program's line: the wrong person
-SAMPLE_COMPARE_BOXES = {  # where the made-up window has the page, the line and the region editor's parts (copy px)
-    "page": (250, 30, 550, 440), "bubble": (436, 96, 534, 264), "region": (440, 100, 530, 260),
-    "other": (270, 280, 340, 400), "editor": (14, 40, 300, 430), "subject": (20, 50, 294, 68),
+    (("i",), "Did I lose my key?"), (("we",), "Did we lose our key?"),
+    (("you-familiar", "you"), "Did you lose your key?"), (("he",), "Did he lose his key?"),
+    (("she",), "Did she lose her key?"), (("they",), "Did they lose their key?"))
+SAMPLE_COMPARE_TAKEN = 2  # the row of COMPARE_SUBJECT, which the made-up take clicks
+SAMPLE_COMPARE_BEFORE = "Did he lose his key?"  # the made-up program's line: the wrong person (two words change)
+SAMPLE_COMPARE_BOXES = {  # where the made-up window has the page, the line and the region editor's parts (copy px;
+    # the editor beside the page, as the take keeps it off the page's cut)
+    "page": (320, 30, 620, 440), "bubble": (506, 96, 604, 264), "region": (510, 100, 600, 260),
+    "other": (350, 200, 420, 320), "editor": (14, 40, 300, 430), "subject": (20, 50, 294, 68),
     "subject_box": (78, 50, 160, 68), "compare_btn": (214, 50, 294, 68), "frame": (20, 72, 294, 182),
     "text": (20, 300, 294, 350), "save": (230, 400, 294, 420), "left": (14, 40, 110, 200),
     "right": (690, 40, 786, 160)}
@@ -6436,7 +6655,8 @@ SAMPLE_ROW_Y = (74, 90, 106, 134, 150, 166)  # each made-up row's top (the third
 
 def sample_compare_window(t: float) -> tuple[tuple[Any, ...], Callable[[], Image.Image]]:
     """The made-up compare recording's window *t* ms after its start: what it shows (a key: the same key, the same
-    picture) and how to draw it - a drawn page with a tall bubble lettered with a made-up line, another bubble, the
+    picture) and how to draw it - a drawn page with a tall bubble lettered with a made-up line, another bubble
+    lettered beside it (where a cut of the page round the line made without the lettered regions runs through it), the
     region editor at the left while it is open (its Subject row, Compare, the rows once the made-up model answered,
     the translation's box lit a moment when a row is taken, Save), the line lettered anew when the page follows, then
     Reader mode; marked MADE-UP FRAMES (no window, no model, no manga page)."""
@@ -6449,7 +6669,7 @@ def sample_compare_window(t: float) -> tuple[tuple[Any, ...], Callable[[], Image
     rows = editor and t >= m["compared"]
     picked = t >= m["picked"]
     lit_box = editor and m["picked"] <= t < m["picked"] + 1200  # (`review.FLASH_MS`)
-    followed = t >= m["followed"]
+    followed = t >= m["picked"] + SAMPLE_COMPARE_FOLLOWS
     key = (reader, editor, asking, rows, picked, lit_box, followed)
 
     def draw() -> Image.Image:
@@ -6462,8 +6682,11 @@ def sample_compare_window(t: float) -> tuple[tuple[Any, ...], Callable[[], Image
             y = b["page"][1] + 30 + 66 * k
             d.line((b["page"][0] + 10, y, b["page"][0] + 160, y + 40), fill=(150, 150, 156), width=3)
         d.ellipse(b["bubble"], fill=(252, 252, 252), outline=(20, 20, 20), width=3)
-        d.ellipse(b["other"], fill=(252, 252, 252), outline=(20, 20, 20), width=3)
-        words = (SAMPLE_COMPARE_ROWS[0][1] if followed else SAMPLE_COMPARE_BEFORE).upper().split()
+        d.ellipse(grown(b["other"], 4), fill=(252, 252, 252), outline=(20, 20, 20), width=3)
+        for k, word in enumerate(("WAIT", "FOR", "ME!")):  # (the other bubble's made-up lettering)
+            d.text(((b["other"][0] + b["other"][2]) / 2, (b["other"][1] + b["other"][3]) / 2 + 22 * (k - 1)), word,
+                   fill=(10, 10, 10), font=font(17, bold=True), anchor="mm")
+        words = (SAMPLE_COMPARE_ROWS[SAMPLE_COMPARE_TAKEN][1] if followed else SAMPLE_COMPARE_BEFORE).upper().split()
         mid = ((b["region"][0] + b["region"][2]) / 2, (b["region"][1] + b["region"][3]) / 2)
         for k, word in enumerate(words):  # (the line lettered a word a row, as in a tall bubble)
             d.text((mid[0], mid[1] + 22 * (k - (len(words) - 1) / 2)), word, fill=(10, 10, 10),
@@ -6485,14 +6708,14 @@ def sample_compare_window(t: float) -> tuple[tuple[Any, ...], Callable[[], Image
             sy = (b["subject"][1] + b["subject"][3]) / 2
             d.text((b["subject"][0] + 2, sy), "Subject:", fill=ink, font=font(12), anchor="lm")
             d.rectangle(b["subject_box"], fill=field_bg)
-            d.text((b["subject_box"][0] + 6, sy), subjects.WORDS["i" if picked else ""], fill=ink, font=font(12),
-                   anchor="lm")
+            d.text((b["subject_box"][0] + 6, sy), subjects.WORDS[COMPARE_SUBJECT if picked else ""], fill=ink,
+                   font=font(12), anchor="lm")
             d.rectangle(b["compare_btn"], fill=(56, 58, 64) if asking else (90, 94, 110))
             d.text(((b["compare_btn"][0] + b["compare_btn"][2]) / 2, sy), "Compare",
                    fill=(130, 132, 140) if asking else ink, font=font(12), anchor="mm")
             if rows:  # Compare's rows: a button, the subjects, the translation
                 for k, ((keys, said), y) in enumerate(zip(SAMPLE_COMPARE_ROWS, SAMPLE_ROW_Y)):
-                    on = picked and k == 0
+                    on = picked and k == SAMPLE_COMPARE_TAKEN
                     d.ellipse((24, y + 2, 34, y + 12), outline=ink, width=1, fill=(72, 160, 255) if on else None)
                     who = " / ".join(subjects.WORDS[key] for key in keys)
                     if len(keys) > 1:
@@ -6503,7 +6726,8 @@ def sample_compare_window(t: float) -> tuple[tuple[Any, ...], Callable[[], Image
                 d.rectangle((20, 196 + 40 * k, 294, 212 + 40 * k), fill=field_bg)
             d.rectangle(b["text"], fill=(255, 236, 150) if lit_box else (250, 250, 250))
             d.text((b["text"][0] + 6, b["text"][1] + 6),
-                   SAMPLE_COMPARE_ROWS[0][1] if picked else SAMPLE_COMPARE_BEFORE, fill=(0, 0, 0), font=font(13))
+                   SAMPLE_COMPARE_ROWS[SAMPLE_COMPARE_TAKEN][1] if picked else SAMPLE_COMPARE_BEFORE, fill=(0, 0, 0),
+                   font=font(13))
             d.rectangle(b["save"], fill=(72, 120, 200))
             d.text(((b["save"][0] + b["save"][2]) / 2, b["save"][1] + 10), "Save", fill=(255, 255, 255),
                    font=font(12, bold=True), anchor="mm")
@@ -6532,7 +6756,7 @@ def sample_compare_source() -> WindowClips:
     def middle(box: Sequence[float]) -> tuple[float, float]:
         return (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
 
-    line, row = middle(b["region"]), (200, SAMPLE_ROW_Y[0] + 6)
+    line, row = middle(b["region"]), (200, SAMPLE_ROW_Y[SAMPLE_COMPARE_TAKEN] + 6)
     ways = [(0, (60, 230), 0), (m["before"] - 600, (30, 62), 0), (m["before"] - 300, (30, 62), 1),
             (m["before"] - 200, (30, 62), 0), (m["before"] + 300, (60, 230), 0), (m["editing"] - 600, (30, 62), 0),
             (m["editing"] - 300, (30, 62), 1), (m["editing"] - 200, (30, 62), 0), (m["editing"] + 300, (60, 230), 0),
@@ -6556,20 +6780,24 @@ def sample_compare_source() -> WindowClips:
         "page": list(b["page"]),
         "scenes": [{"id": COMPARE_SCENE, "t0": t0, "t1": t0 + SAMPLE_COMPARE_END, "failed": ""}],
         "beats": {COMPARE_SCENE: beats}, "pointer": pointer, "frames": frames, "panes": [], "foot": [],
-        "regions": [{"t": t0 + m["before"], "what": what, "box": list(b["region"]), "scene": COMPARE_SCENE}
-                    for what in ("target", "region")],
+        "regions": [{"t": t0 + m["before"], "what": what, "box": list(box), "scene": COMPARE_SCENE}
+                    for what, box in (("target", b["region"]), ("region", b["region"]), ("lettered", b["other"]),
+                                      ("lettered", b["region"]))],
         "cuts": [{"t": t0 + m[when], "what": what, "box": list(box), "scene": COMPARE_SCENE}
                  for what, box, when in (("editor", b["editor"], "opened"), ("subject", b["subject"], "opened"),
                                          ("rows", rows, "compared"), ("pick_rows", rows, "pick_go"),
                                          ("text", b["text"], "taken"), ("save", b["save"], "followed"))],
         COMPARE_SCENE: {
-            "made_up": 1, "index": 1, "answer_before": answer_of(SAMPLE_COMPARE_BEFORE), "subject_before": "",
-            "rows": len(SAMPLE_COMPARE_ROWS), "row_subjects": [list(keys) for keys, _t in SAMPLE_COMPARE_ROWS],
-            "wanted": COMPARE_SUBJECT, "answer_wanted": answer_of(SAMPLE_COMPARE_ROWS[0][1]), "compare_s": 1.6,
-            "row_taken": 0, "answer_taken": answer_of(SAMPLE_COMPARE_ROWS[0][1]), "box_changed": 1,
-            "subject_after": COMPARE_SUBJECT, "subject_changed": 1, "page_followed": 1, "saved_new_set": 1,
-            "answer_after": answer_of(SAMPLE_COMPARE_ROWS[0][1]), "subject_saved": COMPARE_SUBJECT,
-            "reader_mode": 1}}
+            "made_up": 1, "index": 1, "answer_before": answer_of(SAMPLE_COMPARE_BEFORE, COMPARE_ANSWER_MOST),
+            "subject_before": "", "rows": len(SAMPLE_COMPARE_ROWS),
+            "row_subjects": [list(keys) for keys, _t in SAMPLE_COMPARE_ROWS], "wanted": COMPARE_SUBJECT,
+            "answer_wanted": answer_of(SAMPLE_COMPARE_ROWS[SAMPLE_COMPARE_TAKEN][1], COMPARE_ANSWER_MOST),
+            "compare_s": 1.6, "row_taken": SAMPLE_COMPARE_TAKEN,
+            "answer_taken": answer_of(SAMPLE_COMPARE_ROWS[SAMPLE_COMPARE_TAKEN][1], COMPARE_ANSWER_MOST),
+            "box_changed": 1, "subject_after": COMPARE_SUBJECT, "subject_changed": 1, "page_followed": 1,
+            "saved_new_set": 1,
+            "answer_after": answer_of(SAMPLE_COMPARE_ROWS[SAMPLE_COMPARE_TAKEN][1], COMPARE_ANSWER_MOST),
+            "subject_saved": COMPARE_SUBJECT, "reader_mode": 1}}
     return WindowClips(iv.MemorySource(meta, images))
 
 
@@ -8087,11 +8315,20 @@ def erased_with(app: Any, region: Any, before: Any) -> str:
     return "later" if eraser is not None and getattr(eraser, "later", False) else "none"
 
 
+ASCII_MARKS = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2026": "...",
+                             "\u2013": "-", "\u2014": "-", "\xa0": " "})  # (typographic marks an answer may have)
+
+
 def answer_of(text: Any, most: int = 40) -> str:
     """The program's own translation *text* as the take notes it (``auto_text``): on one line, its printable ASCII as
-    it is and every other character a "?" (nothing of the page's Japanese goes into the notes,
-    `intro_video.check_no_text`), *most* characters at the most."""
-    return "".join(c if " " <= c <= "~" else "?" for c in " ".join(str(text or "").split()))[:most]
+    it is, the typographic quotes, dashes and ellipsis as their ASCII and every other character a "?" (nothing of the
+    page's Japanese goes into the notes, `intro_video.check_no_text`), *most* characters at the most."""
+    plain = " ".join(str(text or "").translate(ASCII_MARKS).split())
+    return "".join(c if " " <= c <= "~" else "?" for c in plain)[:most]
+
+
+COMPARE_ANSWER_MOST = 100  # the compare take's answers are noted this long (the video sets the line before and after
+# in full; `check_no_text` takes strings of 120 characters at the most)
 
 
 def kind_cut(stage: Stage, editor: Any) -> tuple[float, float, float, float] | None:
@@ -8388,30 +8625,36 @@ def drawn_program(notes: Notes) -> Callable[[Any, Any], Iterator[Any]]:
 
 # The compare beat's take (`features-record --beat compare`): its page, the line on it and what is done to it. The
 # line is chosen among the public sample set's (the series by its place in the sorted list only, as everywhere in this
-# tool) where the program's translation has the wrong person and Compare lists the right one: looked at without a
-# window on 2026-12-13 (2.7.0, English, the drawn beat's session, the screen as the stand-in shows it at heights of
-# 760, 807 and 860 px; the translator on the GPU as the program places it by default, Compare 0.8 s, and on the
-# processor, 3.4 to 3.6 s) - the program's line had the person spoken to where the speaker means himself, the row of
-# "I" held the line with the speaker as its subject, the other rows the other persons (six or seven rows), each of the
-# three heights and both places alike, and so on the screen one page earlier (the page on its left); two other lines
-# first thought of were put right by the reading itself under these conditions, or not fit to be shown.
-COMPARE_SERIES, COMPARE_FIRST = 5, 43  # --series and --first of the compare beat when they are not given
+# tool) where the program's translation has the wrong person, Compare lists the right one and more than one word
+# changes between them: looked at without a window on 2026-12-13 (2.7.0, English, the drawn beat's session, the screen
+# as the stand-in shows it at heights of 760, 807 and 860 px; the translator on the GPU as the program places it by
+# default, Compare 1.3 to 1.4 s, and on the processor at 807 px, 5.8 s) - the program's line spoke of a third person
+# where the speaker addresses the one before him, the row of "you" (the familiar and the polite one alike) addressed
+# him, its subject and the possessive at the line's end changed, the other rows the other persons (six rows), each of
+# the three heights and both places alike (the page on the right of the screen of --first, on the left of the one a
+# page earlier). Lines looked at before it: the first take's (series 5 from page 43) changes one word only; others
+# with a wrong person were put right by the reading itself under these conditions, came out wrong-then-right on one
+# side of a spread only, or are on pages not fit to be shown (a scan of the series' screens on the GPU, 2026-12-13).
+COMPARE_SERIES, COMPARE_FIRST = 5, 18  # --series and --first of the compare beat when they are not given
 COMPARE_SIDE = "right"  # the page --first opens on, on a screen of two (the stand-in puts the first of a pair right)
-COMPARE_BOX = (0.69, 0.413, 0.886, 0.653)  # the line's bubble on that page (x0, y0, x1, y1: shares of the page's width
-# and height), as the program found it at those heights (within 0.001)
-COMPARE_SUBJECT = "i"  # the subject whose row is clicked (`subjects.KEYS`): the one the line leaves out
+COMPARE_BOX = (0.414, 0.126, 0.598, 0.341)  # the line's bubble on that page (x0, y0, x1, y1: shares of the page's
+# width and height), as the program found it at those heights (within 0.002)
+COMPARE_SUBJECT = "you-familiar"  # the subject whose row is clicked (`subjects.KEYS`): the one the line leaves out
 COMPARE_SETTINGS = DRAWN_SETTINGS  # the window's session for the take: the drawn beat's (the page as a computer with
 # a GPU erases it by default), in which the line was chosen
 COMPARE_HOLD_S = (1.8, 2.0)  # the page held with the line as the program translated it (Reader mode), and after
 COMPARE_OPEN_S = 1.2  # the editor's Subject row and Compare in sight this long before Compare is pressed
 COMPARE_ROWS_S = 4.2  # Compare's rows on the screen this long before the row is clicked (the video holds them 4 s)
+COMPARE_PICKED_S = 1.3  # the rows held this long after the click, the row taken marked, before the box is shown (the
+# video shows 1.2 s of it)
 COMPARE_AFTER_S = 0.8  # the page with the line lettered anew in sight this long more before Save at the least ...
 COMPARE_SAVE_GO_S = 0.82  # ... Save's press this long after the pointer sets off for it (`editor_saved`: its glide,
 # then the button down)
 COMPARE_STEPS = (  # what the take does, in its order (`features-record --beat compare --dry` lists it)
     ("first_page", "the stand-in's first screen translated (the models loaded), editing, the page's boxes at rest"),
     ("target", "the line's box: COMPARE_BOX on --first's page of the screen (the right one of a spread); Edit's box "
-               "over it and its region, translated (noted: answer_before)"),
+               "over it and its region, translated (noted: answer_before), and every lettered region of the screen "
+               "(noted: lettered, the boxes the video's cuts run through none of)"),
     ("before", "Reader mode checked in the left pane (no boxes): the page as the viewer shows it, the line as the "
                "program translated it, held"),
     ("editing", "Reader mode unchecked: editing again"),
@@ -8420,9 +8663,10 @@ COMPARE_STEPS = (  # what the take does, in its order (`features-record --beat c
     ("compare", "Compare pressed (its own action) and its rows waited for: the line asked once with each subject "
                 "(noted: rows, row_subjects, compare_s); no row of COMPARE_SUBJECT with a translation other than the "
                 "program's line fails the take (noted: answer_wanted)"),
-    ("pick", "the row of COMPARE_SUBJECT clicked (its button's own action): its translation in the box, the Subject "
-             "list set to it (noted: row_taken, answer_taken, box_changed, subject_after, subject_changed); the page "
-             "follows (page_followed)"),
+    ("pick", "the row of COMPARE_SUBJECT clicked on its translation (its button's own action): its translation in "
+             "the box, the Subject list set to it (noted: row_taken, answer_taken, box_changed, subject_after, "
+             "subject_changed); the rows held with the row marked (COMPARE_PICKED_S), then the box brought into "
+             "sight; the page follows (page_followed)"),
     ("save", "Save (its own action): the editor closed, the page lettered (noted: answer_after, subject_saved)"),
     ("done", "Reader mode checked in the left pane: the finished page as a reader sees it (no box, no selection), "
              "held: the last moment and the picture after"),
@@ -8452,11 +8696,16 @@ def compare_dry(args: argparse.Namespace) -> dict[str, Any]:
             "beat_s": COMPARE_S, "end_card_s": FEATURES_END_S}
 
 
-def compare_close(line: Sequence[float]) -> tuple[float, float, float, float]:
-    """The compare beat's cut of the page round the region *line* (the copy's pixels; `compare_plan`, before it is
-    kept on the page)."""
-    return shaped(grown(line, *COMPARE_CLOSE), (COMPARE_PAGE_SLOT[2] - COMPARE_PAGE_SLOT[0],
-                                                COMPARE_PAGE_SLOT[3] - COMPARE_PAGE_SLOT[1]))
+def compare_close(line: Sequence[float], lettered: Sequence[Sequence[float]] = (),
+                  bounds: Sequence[float] | None = None) -> tuple[float, float, float, float]:
+    """The compare beat's cut of the page round the region *line* (the copy's pixels) as `compare_plan` makes it:
+    with the page's *lettered* regions, the cut that runs through none of them, kept on the page *bounds*
+    (`clean_crop`); without, before it is kept on the page."""
+    slot = (COMPARE_PAGE_SLOT[2] - COMPARE_PAGE_SLOT[0], COMPARE_PAGE_SLOT[3] - COMPARE_PAGE_SLOT[1])
+    close = shaped(grown(line, *COMPARE_CLOSE), slot)
+    if lettered:
+        close = clean_crop(kept_in(close, bounds), line, lettered, bounds, slot[0] / MAX_ZOOM)
+    return close
 
 
 def line_box(boxes: Sequence[Sequence[int]], line: Sequence[float]) -> tuple[int, Sequence[int]] | None:
@@ -8521,8 +8770,16 @@ def act_compare(stage: Stage, scene: str) -> Iterator[Any]:
     index, box = hit
     before = str(getattr(region, "translated_text", "") or "").strip()
     take["index"] = index
-    take["answer_before"] = answer_of(before)
+    take["answer_before"] = answer_of(before, COMPARE_ANSWER_MOST)
     notes.box("regions", scene, "region", stage.page_to_copy(box))
+    lettered = [stage.page_to_copy(r.bbox) for r in stage.regions()]  # (the cuts of the page run through none of them:
+    # `clean_crop`; the editor is kept off the page's cut as the video makes it)
+    for each in lettered:
+        notes.box("regions", scene, "lettered", each)
+
+    def close_of(line: Sequence[float]) -> tuple[float, float, float, float]:
+        return compare_close(line, [b for b in lettered if b is not None], notes.page)
+
     yield from stage.glide(stage.park(), 0.5)
     # the page as the viewer shows it, the line as the program translated it
     yield from reader_mode(stage, True)
@@ -8544,7 +8801,7 @@ def act_compare(stage: Stage, scene: str) -> Iterator[Any]:
         raise iv.SceneFailed("the region editor has no Compare")
     subject_before = editor._subject()
     take["subject_before"] = subject_before
-    editor_in_sight(stage, editor, box, editor.subject_box, compare_close, COMPARE_SCENE)
+    editor_in_sight(stage, editor, box, editor.subject_box, close_of, COMPARE_SCENE)
     yield 0.4
     notes.box("cuts", scene, "editor", stage.widget_copy(editor))
     notes.box("cuts", scene, "subject", subject_cut(stage, editor))
@@ -8570,14 +8827,14 @@ def act_compare(stage: Stage, scene: str) -> Iterator[Any]:
     take["row_subjects"] = [list(keys) for keys, _text, _large in rows]
     take["wanted"] = COMPARE_SUBJECT
     wanted, answer = wanted_row(rows, before)
-    take["answer_wanted"] = answer_of(answer)
+    take["answer_wanted"] = answer_of(answer, COMPARE_ANSWER_MOST)
     if not rows:
         take["model_error"] = int(bool((getattr(editor, "answer", None) or {}).get("error")))
         raise iv.SceneFailed("Compare listed no rows: the model was not asked or gave no answer")
     if wanted is None:
         raise iv.SceneFailed(f"Compare gave the subject {COMPARE_SUBJECT} no translation other than the program's "
                              f"line: choose another line (COMPARE_BOX)")
-    editor_in_sight(stage, editor, box, editor.compare_frame, compare_close, COMPARE_SCENE)
+    editor_in_sight(stage, editor, box, editor.compare_frame, close_of, COMPARE_SCENE)
     notes.box("cuts", scene, "rows", rows_cut(stage, editor))
     notes.beat(scene, "compared")
     yield COMPARE_ROWS_S
@@ -8592,14 +8849,13 @@ def act_compare(stage: Stage, scene: str) -> Iterator[Any]:
     notes.beat(scene, "picked")
     now = editor.text.get("1.0", "end").strip()
     take["row_taken"] = wanted
-    take["answer_taken"] = answer_of(now)
+    take["answer_taken"] = answer_of(now, COMPARE_ANSWER_MOST)
     take["box_changed"] = int(now != in_box)
     take["subject_after"] = editor._subject()
     take["subject_changed"] = int(take["subject_after"] != subject_before)
-    yield 0.5
-    # the translation's box (lit a moment, `review.FLASH_MS`), scrolled into sight only now where the editor is too
-    # short to show it with the rows
-    notes.box("cuts", scene, "text", editor_in_sight(stage, editor, box, editor.text, compare_close, COMPARE_SCENE))
+    yield COMPARE_PICKED_S  # (the row marked, the Subject list showing its subject, the pointer on it: seen)
+    # the translation's box, scrolled into sight only now where the editor is too short to show it with the rows
+    notes.box("cuts", scene, "text", editor_in_sight(stage, editor, box, editor.text, close_of, COMPARE_SCENE))
     notes.beat(scene, "taken")
     yield from page_follows(stage, shown, "pick", "followed", scene=COMPARE_SCENE)
     take["page_followed"] = int("pick" not in take.get("not_followed", []))
@@ -8611,7 +8867,8 @@ def act_compare(stage: Stage, scene: str) -> Iterator[Any]:
     # Save, then the finished page as a reader sees it
     yield from editor_saved(stage, editor, scene, take)
     after = region_at(stage, box) or getattr(editor, "region", None)  # (the page's region, else the editor's)
-    take["answer_after"] = answer_of(getattr(after, "translated_text", "") if after is not None else "")
+    take["answer_after"] = answer_of(getattr(after, "translated_text", "") if after is not None else "",
+                                     COMPARE_ANSWER_MOST)
     take["subject_saved"] = str(getattr(after, "subject", "") or "") if after is not None else ""
     yield from finished_page(stage, scene, take, COMPARE_HOLD_S[1])
 

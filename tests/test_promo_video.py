@@ -1694,6 +1694,9 @@ def test_what_drew_the_words_place_again_is_told_by_the_regions_fill():
     # the program's own answer as the take notes it: printable ASCII on one line, short, nothing else as it is
     assert pv.answer_of("  Ribbit\n ribbit ") == "Ribbit ribbit" and pv.answer_of(None) == ""
     assert pv.answer_of(chr(0x3042) * 3 + "!") == "???!" and len(pv.answer_of("x" * 100)) == 40
+    # (typographic marks as their ASCII)
+    assert pv.answer_of("I\u2019ve \u201cdone\u201d it\u2026 \u2014 ok") == "I've \"done\" it... - ok"
+    assert len(pv.answer_of("x" * 200, pv.COMPARE_ANSWER_MOST)) == pv.COMPARE_ANSWER_MOST <= 120
     # the editor's Kind as a cut: its list and its label left of it
     label = object()
     master = SimpleNamespace(grid_slaves=lambda row, column: [label] if (row, column) == (0, 2) else [])
@@ -1784,10 +1787,13 @@ def test_the_compare_beats_texts_and_times():
     assert shown["compared"][1] >= 4.0 and shown["compared"][2] == "rows"  # (the rows held to be read)
     assert pv.COMPARE_ROWS_S >= shown["compared"][1] - shown["compared"][0] / 1000  # (... and the take holds them)
     assert shown["picked"][2] == "pick_rows" and shown["taken"][2] == shown["followed"][2] == "text"
+    # the row taken seen marked (its button, the Subject list, the pointer on it) about 1.2 s before the box is shown
+    assert shown["picked"][1] - shown["picked"][0] / 1000 >= 1.2 and pv.COMPARE_PICKED_S >= 1.2
+    assert pv.COMPARE_S + pv.FEATURES_END_S <= 24.0 + 1e-9  # (the beat with its end card: about 24 s)
     assert shown["before"][2] is None and shown["done"][2] is None  # (no editor open: none of it shown)
     # the take's line, subject and session: the product's own keys and settings, the box within its page
-    assert pv.COMPARE_SUBJECT in subjects.KEYS and pv.COMPARE_SUBJECT == "i"
-    assert (pv.COMPARE_SERIES, pv.COMPARE_FIRST, pv.COMPARE_SIDE) == (5, 43, "right")
+    assert pv.COMPARE_SUBJECT in subjects.KEYS and pv.COMPARE_SUBJECT == "you-familiar"
+    assert (pv.COMPARE_SERIES, pv.COMPARE_FIRST, pv.COMPARE_SIDE) == (5, 18, "right")
     x0, y0, x1, y1 = pv.COMPARE_BOX
     assert 0 < x0 < x1 < 1 and 0 < y0 < y1 < 1
     from taslation.config import Settings
@@ -1856,6 +1862,31 @@ def test_the_compare_beat_shows_each_moment_in_real_time_waits_cut_then_the_line
     a = end[int(left[1]) + 40:int(left[3]) - 8, int(left[0]) + 8:int(left[2]) - 8]
     b = end[int(right[1]) + 40:int(right[3]) - 8, int(right[0]) + 8:int(right[2]) - 8]
     assert a.shape == b.shape and (np.abs(a - b).max(axis=2) > 60).sum() > 200  # (the line lettered anew)
+    # under each the line set large, the words that differ in the half's colour (two of them here: he/his, you/your)
+    for slot, colour in ((left, pv.O_NO), (right, pv.O_GREEN)):
+        said = end[int(pv.COMPARE_SAID_Y[0]):int(pv.COMPARE_SAID_Y[1]), int(slot[0]):int(slot[2])]
+        assert (np.abs(said - np.array(colour)).max(axis=2) <= 30).sum() > 300, colour
+        assert (np.abs(said - np.array(pv.O_INK)).max(axis=2) <= 30).sum() > 100  # (the words that stay, in ink)
+    # what changed set over the page's cut once the page has followed, not before
+    inner = (slice(int(page[1]) + 8, int(page[3]) - 8), slice(int(page[0]) + 8, int(page[2]) - 8))
+
+    def green(u):
+        picture = np.asarray(compare_run.beat_image(0, u)).astype(int)[inner]
+        return int((np.abs(picture - np.array(pv.O_GREEN)).max(axis=2) <= 30).sum())
+
+    assert green(pv.COMPARE_CHANGED_AT - 0.05) < 20 and green(pv.COMPARE_CHANGED_AT + 0.5) > 150
+    # the cuts of the page run through no other lettered region: the neighbour, which the cut made without them
+    # runs through, taken whole; the take keeps the editor off the cut the video makes
+    clip = cut.clip
+    region, lettered = clip.need(pv.COMPARE_SCENE, "region"), clip.boxes_of(pv.COMPARE_SCENE, "lettered")
+    others = pv.others_of(region, lettered)
+    assert len(lettered) == 2 and len(others) == 1
+    assert plan.facts["close_cuts"] == plan.facts["half_cuts"] == 0
+    assert not any(pv.cuts_through(box, o) for box in (plan.half, cut.box) for o in others)
+    plain = pv.kept_in(pv.shaped(pv.grown(region, *pv.COMPARE_HALF_PAD), (left[2] - left[0], left[3] - left[1])),
+                       clip.page)
+    assert pv.cuts_through(plain, others[0])  # (as the before and after were cut before)
+    assert cut.box == pv.compare_close(region, lettered, clip.page)
     done = [b for b, *_r in pv.COMPARE_SHOW].index("done")
     last = np.asarray(compare_run.beat_image(0, starts[done] + 0.6)).astype(int)
     orange = (np.abs(last[int(page[1]) + 8:int(page[3]) - 8, int(page[0]) + 8:int(page[2]) - 8] - np.array(pv.O_KEY))
@@ -1863,7 +1894,8 @@ def test_the_compare_beat_shows_each_moment_in_real_time_waits_cut_then_the_line
     assert orange.sum() < 20  # (no box nor number on the finished page)
     # what the recording says of the take, numbers, keys and ASCII answers only, and whether the line changed
     facts = plan.facts
-    assert facts["line_changed"] > 1 and facts["rows"] == 6 and facts["wanted"] == "i" and facts["row_taken"] == 0
+    assert facts["line_changed"] > 1 and facts["rows"] == 6 and facts["wanted"] == pv.COMPARE_SUBJECT
+    assert facts["row_taken"] == pv.SAMPLE_COMPARE_TAKEN and pv.COMPARE_SUBJECT in facts["row_subjects"][2]
     assert (facts["box_changed"], facts["subject_changed"], facts["page_followed"]) == (1, 1, 1)
     assert facts["answer_before"] != facts["answer_after"] == facts["answer_taken"] == facts["answer_wanted"]
     assert ["you-familiar", "you"] in facts["row_subjects"]  # (the subjects that gave one translation: one row)
@@ -1871,13 +1903,64 @@ def test_the_compare_beat_shows_each_moment_in_real_time_waits_cut_then_the_line
     pv.intro_tool().check_no_text(cut.clip.src.meta)
 
 
+def test_the_words_that_changed_are_found_and_set_in_two_lines_at_the_most():
+    before, after = pv.changed_words("He has fed his cat at noon.", "I have fed my cat at noon.")
+    assert [w for w, changed in before if changed] == ["He", "has", "his"]
+    assert [w for w, c in after if c] == ["I", "have", "my"]
+    assert [w for w, _c in pv.changed_span(before)] == ["He", "has", "fed", "his"]
+    before, after = pv.changed_words("You've got the map, right?", "I've got the map, right?")
+    assert [w for w, c in before if c] == ["You've"] and [w for w, c in after if c] == ["I've"]
+    assert pv.changed_span(before) == [("You've", True)]
+    same, _ = pv.changed_words("Hello!", "hello")  # (case and the marks at a word's ends aside)
+    assert same == [("Hello!", False)] and pv.changed_span(same) == []
+    assert pv.changed_words("", "I did.") == ([], [("I", True), ("did.", True)])
+    words = [(w, False) for w in "a line long enough to need more than one line at the largest size".split()]
+    size, lines = pv.said_lines(words, 560)
+    assert size in pv.COMPARE_SAID_SIZES and 1 <= len(lines) <= 2 and sum(len(line) for line in lines) == len(words)
+    size, lines = pv.said_lines(words * 6, 560)  # (too long for two lines: the last size, cut, "..." at the end)
+    assert size == pv.COMPARE_SAID_SIZES[-1] and len(lines) == 2 and lines[-1][-1] == ("...", False)
+
+
+def test_the_band_shows_every_word_that_changed_on_its_one_line():
+    sizes = pv.COMPARE_CHANGE_SIZES
+    before, after = pv.changed_words("Is he ever going to find the old brass key of the garden gate he lost?",
+                                     "Are you ever going to find the old brass key of the garden gate you lost?")
+    assert pv.changed_gist(before, 1000.0, sizes) == pv.changed_span(before)  # (room enough: the span)
+    gist = pv.changed_gist(before, 200.0, sizes)  # (too long: the words that changed, each with the one before it)
+    assert gist == [("Is", True), ("he", True), ("...", False), ("gate", False), ("he", True)]
+    assert [w for w, c in pv.changed_gist(after, 200.0, sizes) if c] == ["Are", "you", "you"]
+    assert pv.changed_gist([("same", False)], 10.0, sizes) == []
+
+
+def test_a_cut_of_the_page_is_made_to_run_through_no_lettered_region():
+    page, line = (0.0, 0.0, 1000.0, 800.0), (500.0, 100.0, 600.0, 300.0)
+    crop = (400.0, 60.0, 700.0, 340.0)
+    neighbour = (380.0, 200.0, 450.0, 330.0)  # (the crop's left edge through it)
+    assert pv.cuts_through(crop, neighbour) and not pv.cuts_through(crop, line)
+    assert not pv.cuts_through(crop, (720.0, 100.0, 800.0, 200.0))  # (beside it)
+    assert not pv.cuts_through(crop, (399.0, 100.0, 450.0, 200.0))  # (within CLEAN_TOUCH of its edge: not cut)
+    clean = pv.clean_crop(crop, line, [neighbour, line], page)
+    assert not pv.cuts_through(clean, neighbour)
+    w, h = clean[2] - clean[0], clean[3] - clean[1]
+    assert w / h == pytest.approx(300 / 280) and clean[0] <= line[0] - pv.CLEAN_MARGIN  # (its shape, the line in it)
+    assert pv.clean_crop(crop, line, [line], page) == crop  # (nothing else lettered: as it was)
+    assert pv.others_of(line, [line, (505.0, 105.0, 595.0, 295.0), neighbour]) == [neighbour]
+    # never narrower than asked; where every crop tried cuts one, the one that cuts the fewest
+    assert pv.clean_crop(crop, line, [neighbour], page, least_w=400.0)[2] - \
+        pv.clean_crop(crop, line, [neighbour], page, least_w=400.0)[0] >= 400.0 - 1e-6
+    fence = [(x, 0.0, x + 30.0, 800.0) for x in (300.0, 420.0, 640.0, 760.0)]  # (tall regions all round the line)
+    best = pv.clean_crop(crop, line, fence, page)
+    assert best[0] <= line[0] and best[2] >= line[2]
+
+
 def test_the_compare_take_clicks_the_row_of_the_subject_only_where_it_differs_from_the_line():
     rows = [(("i",), "I made it.", None), (("we",), "We made it.", None), (("you-familiar", "you"), "You made it.", None)]
-    assert pv.wanted_row(rows, "You made it.") == (0, "I made it.")
+    assert pv.wanted_row(rows, "You made it.", "i") == (0, "I made it.")
+    assert pv.wanted_row(rows, "I made it.") == (2, "You made it.")  # (COMPARE_SUBJECT's row: one of its two)
     assert pv.wanted_row(rows, "You made it.", "you") == (None, "You made it.")  # (the program's own line)
     assert pv.wanted_row(rows, " You  made it. ", "you-familiar") == (None, "You made it.")  # (spaces aside)
-    assert pv.wanted_row(rows, "I made it.") == (None, "I made it.")  # (the line was right already: the take fails)
-    assert pv.wanted_row(rows[1:], "You made it.") == (None, "")  # (no row of the subject)
+    assert pv.wanted_row(rows, "I made it.", "i") == (None, "I made it.")  # (the line right already: the take fails)
+    assert pv.wanted_row(rows[:2], "You made it.") == (None, "")  # (no row of the subject)
     assert pv.wanted_row([], "You made it.") == (None, "")
     assert pv.wanted_row([(("i",), "  ", None)], "You made it.") == (None, "")
     # the take's failures say what to do, short enough for the notes (`SceneFailed`, at most 120 characters)
@@ -1935,7 +2018,7 @@ class MadeUpEditor:
         return True
 
 
-def run_compare_take(monkeypatch, rows, before="You made it."):
+def run_compare_take(monkeypatch, rows, before="He made it."):
     """`act_compare` on a made-up stage and editor (the window's own steps - Reader mode, the editor opened, moved,
     the page following, Save - stand-ins that note their moments): its notes, or the failure it raised."""
     iv = pv.intro_tool()
@@ -1987,29 +2070,34 @@ def run_compare_take(monkeypatch, rows, before="You made it."):
     monkeypatch.setattr(pv, "editor_in_sight", lambda *a, **k: (10, 40, 60, 80))
     yields = list(pv.act_compare(stage, pv.COMPARE_SCENE))
     assert all(isinstance(y, (int, float)) and y >= 0 for y in yields)
+    notes.yields = yields  # (what the take waited, in its order)
     return notes
 
 
 def test_the_compare_take_on_a_made_up_editor_notes_what_it_did_or_fails_where_no_row_differs(monkeypatch):
-    rows = [(("i",), "I made it.", None), (("we",), "We made it.", None), (("you-familiar", "you"), "You made it.", None)]
+    rows = [(("i",), "I made it.", None), (("we",), "We made it.", None),
+            (("you-familiar", "you"), "You made it.", None), (("he",), "He made it.", None)]
     notes = run_compare_take(monkeypatch, rows)
     take = notes.extra[pv.COMPARE_SCENE]
     assert (take["index"], take["rows"], take["row_subjects"], take["wanted"]) == (
-        1, 3, [["i"], ["we"], ["you-familiar", "you"]], "i")
+        1, 4, [["i"], ["we"], ["you-familiar", "you"], ["he"]], "you-familiar")
     assert (take["answer_before"], take["answer_wanted"], take["answer_taken"], take["answer_after"]) == (
-        "You made it.", "I made it.", "I made it.", "I made it.")
-    assert (take["row_taken"], take["box_changed"], take["subject_before"], take["subject_after"]) == (0, 1, "", "i")
-    assert (take["subject_changed"], take["page_followed"], take["subject_saved"]) == (1, 1, "i")
+        "He made it.", "You made it.", "You made it.", "You made it.")
+    assert (take["row_taken"], take["box_changed"], take["subject_before"], take["subject_after"]) == (
+        2, 1, "", "you-familiar")
+    assert (take["subject_changed"], take["page_followed"], take["subject_saved"]) == (1, 1, "you-familiar")
     beats = notes.beats[pv.COMPARE_SCENE]
     assert {b for b, *_r in pv.COMPARE_SHOW} | {"before", "after"} <= set(beats)
     order = ["before", "translated", "editing", "double", "opened", "compare_go", "compare", "compared", "pick_go",
              "picked", "taken", "followed", "save", "saved", "done", "after"]
     assert sorted(beats, key=lambda b: (beats[b], order.index(b))) == order
     assert {c["what"] for c in notes.cuts} == {"editor", "subject", "rows", "pick_rows", "text"}
+    assert [r["what"] for r in notes.regions] == ["target", "region", "lettered"]  # (the screen's lettered regions)
+    assert pv.COMPARE_PICKED_S in notes.yields  # (the rows held, the row marked, before the box is brought in)
     pv.intro_tool().check_no_text(notes.meta())
-    # the line right already (the row of "I" the program's own line), or no rows at all: the take fails, saying why
+    # the line right already (the row of "you" the program's own line), or no rows at all: the take fails, saying why
     with pytest.raises(pv.intro_tool().SceneFailed, match="choose another line"):
-        run_compare_take(monkeypatch, rows, before="I made it.")
+        run_compare_take(monkeypatch, rows, before="You made it.")
     with pytest.raises(pv.intro_tool().SceneFailed, match="no rows"):
         run_compare_take(monkeypatch, [])
 
@@ -2113,16 +2201,16 @@ def test_the_compare_beat_is_rendered_alone_with_its_headline_and_the_end_card(t
 def test_the_compare_recorder_on_the_command_line(tmp_path, capsys):
     iv = pv.intro_tool()
     args = pv.parse(["features-record", "--out", str(tmp_path / "c.zip"), "--beat", "compare"])
-    assert pv.recorder_page(args) == (pv.COMPARE_SERIES, pv.COMPARE_FIRST) == (5, 43)
+    assert pv.recorder_page(args) == (pv.COMPARE_SERIES, pv.COMPARE_FIRST) == (5, 18)
     intro = pv.record_args(tmp_path / "c.zip", args)
-    assert (intro.series, intro.first) == (5, 43)
+    assert (intro.series, intro.first) == (5, 18)
     args = pv.parse(["features-record", "--out", str(tmp_path / "c.zip"), "--beat", "compare", "--first", "9"])
     assert pv.recorder_page(args) == (5, 9)
     # --dry: what the take would do and the video's moments, printed; no window, no recording
     assert pv.main(["features-record", "--out", str(tmp_path / "c.zip"), "--beat", "compare", "--dry"]) == 0
     dry = json.loads(capsys.readouterr().out)
     assert (dry["beat"], dry["series"], dry["first"], dry["side"], dry["box"], dry["subject"]) == (
-        "compare", 5, 43, "right", list(pv.COMPARE_BOX), "i")
+        "compare", 5, 18, "right", list(pv.COMPARE_BOX), "you-familiar")
     assert dry["settings"] == ["art_erase=lama"]
     assert [s["step"] for s in dry["steps"]] == [s for s, _does in pv.COMPARE_STEPS]
     assert [v["moment"] for v in dry["video"][:-1]] == [b for b, *_r in pv.COMPARE_SHOW]
@@ -2147,7 +2235,7 @@ def test_the_compare_recorder_on_the_command_line(tmp_path, capsys):
     plan = iv.RecordPlan(lambda director, run: iter(()), (pv.COMPARE_SCENE,), settings=pv.COMPARE_SETTINGS)
     assert standin_e2e.parse(iv.e2e_argv(intro, tmp_path / "work", plan)).set == ["art_erase=lama"]
     assert (standin_e2e.parse(iv.e2e_argv(intro, tmp_path / "work", plan)).series,
-            standin_e2e.parse(iv.e2e_argv(intro, tmp_path / "work", plan)).first) == (5, 43)
+            standin_e2e.parse(iv.e2e_argv(intro, tmp_path / "work", plan)).first) == (5, 18)
     # every moment the take notes is a name the notes may hold (a moment named for text would refuse the recording)
     import inspect
 
