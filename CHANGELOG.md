@@ -20,6 +20,25 @@ What changed for someone who uses TASlation, newest first. The version is under 
   file's lettering until it is edited. The lettering's outlines are those TASlation last drew on the page: the
   export says how many lines formatted as drawn went without them (their pages not shown since the formatting or the
   translation changed), and showing those pages once puts them in.
+- Sound effects into every language PLaMo translates into get TASlation's own word for the sound from that language's
+  table, as English already did (Brazilian Portuguese and Turkish, which the other model translates, do not). The
+  tables are machine-made, with no native review. A wrong word can be corrected in the table's file
+  (`taslation/soundword_tables/<code>.txt`, whose first lines say how), and a correction can be sent as plain text
+  through the project's issue tracker.
+- A rectangle you drew round a sound effect, and gave no kind, is now translated as a sound effect when its reading is
+  a sound word TASlation knows: before, it was asked as a line of dialogue, and a frog's call (ゲコゲコゲコ) came out
+  romanised. Its lettering is then sized as a sound effect's (no longer held to the book's usual dialogue size). It is
+  always lettered, as before. A kind you choose in the region editor still decides.
+- ゲコ (a frog's call) is a sound word now, rendered as ケロ is in each sound-word table that has ケロ ("Ribbit" in
+  English).
+- Into French and Russian, a line whose region has a speaker with a name goes to the model as a script writes it,
+  the name as the series dictionary spells it, a colon, then the line, and the name is taken off the answer again.
+  In a measurement on sample pages the speaker's own gender came out wrong less often: in 5 to 8 of 50 Russian lines
+  instead of 17, in 2 to 4 of 19 French lines instead of 6. "A woman", "A man", "Genderless", sound effects and every
+  other language are asked as before.
+- The region editor's "Ask again" asks a line read in this session with the same earlier lines, of the earlier pages
+  and of its page, as the reading did; before, it had the page's earlier lines alone, and its answers were wrong
+  more often than the reading's. On a page shown from the cache of another session it asks as before.
 - A paragraph TASlation put together from several pieces, and an imported line shown where its outlines lie, keep
   the formatting, kind and speaker you gave them when the page is shown again (they were lettered as if unformatted).
 - Files of the earlier encrypted export still import, with the passphrase they were made with. They are no longer

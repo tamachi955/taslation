@@ -2797,11 +2797,15 @@ class Pipeline:
         return NamedPremises(join_premises("", self.glossary_text), self.check_sheet(), self.book_names)
 
     def reset_context(self) -> None:
-        """Another book, or its translations forgotten: the earlier pages' pairs and the names held go."""
+        """Another book, or its translations forgotten: the earlier pages' pairs and the names held go, and so do the
+        pairs the translator kept for each line it was asked (`PlamoTranslator.forget_read`: Ask again)."""
         self._context.clear()
         self._grown.clear()
         self._cut_warmed = None
         self.book_names.clear()
+        forget = getattr(self.translator, "forget_read", None)
+        if callable(forget):
+            forget()
 
     def context_pairs(self) -> list[tuple[str, str]]:
         """The earlier (Japanese, translation) pairs a page's request starts from: for a translator that
@@ -4609,16 +4613,39 @@ class Pipeline:
                 pairs.append((r.source_text, r.translated_text))
         return pairs[-limit:]
 
+    def read_with(self, result: PageResult, region: TextRegion) -> list[tuple[str, str]] | None:
+        """The earlier pairs the reading asked *region*'s line after, as the translator kept them
+        (`PlamoTranslator.read_after`: the pairs that only grow as the line's page request was given them - the
+        bounds and cut-backs of `context_pairs` -, then the page's lines before it as their requests computed them),
+        looked up by the line as read (its reading, or the OCR's before the person corrected it) and the line before
+        it on the page; None where the translator keeps none: one that does not (the chat translator), a line no
+        reading of this session asked (a page shown from the cache of another session, a line the line memo
+        answered), another book since (`reset_context`)."""
+        read = getattr(self.translator, "read_after", None)
+        if not callable(read) or not callable(getattr(self.translator, "translate_again", None)):
+            return None
+        before = self.page_context(result, region, 1)
+        last = before[-1][0] if before else ""
+        for line in dict.fromkeys(t for t in (region.source_text, getattr(region, "ocr_reading", None)) if t):
+            pairs = read(line, last)
+            if pairs is not None:
+                return pairs
+        return None
+
     def ask_again(self, result: PageResult, region: TextRegion, source: str | None = None,
                   subject: str | None = None) -> str:
-        """One more translation of *region* from the model, with the page's earlier lines, the premises and the
-        reader-made facts as context, spelt as the series sheet spells (`terms.spelt_right`, as every fresh
-        translation is: the editor shows it before anything is saved); "" when none came. *source*: the Japanese to
-        translate as the person corrected it in the editor ("Read as:", `textclean.clean_reading`; nothing of it is
-        kept here); the region's own reading when None or empty. *subject*: the subject the line leaves out as the
-        editor shows it (a key of `subjects.KEYS`, "" none: the translator writes it into the line it is sent), in
-        place of the region's own (`TextRegion.subject`, which Save stores) when not None; nothing of it is kept
-        here."""
+        """One more translation of *region* from the model, after the earlier pairs the reading asked its line after
+        (`read_with`: the pairs of the earlier pages and the page's lines before it as its request had them, so that
+        the line is asked as the reading asked it - Ask again with only the page's lines gave worse answers than the
+        reading's in the measurement of 2026-12-12 - and the server takes the beginning of the prompt from what it
+        holds of the reading), else, where nothing earlier is known, after the page's earlier lines (`page_context`),
+        with the premises and the reader-made facts, spelt as the series sheet spells (`terms.spelt_right`, as every
+        fresh translation is: the editor shows it before anything is saved); "" when none came. Nothing of it is kept
+        for the reading's next request. *source*: the Japanese to translate as the person corrected it in the editor
+        ("Read as:", `textclean.clean_reading`; nothing of it is kept here); the region's own reading when None or
+        empty. *subject*: the subject the line leaves out as the editor shows it (a key of `subjects.KEYS`, "" none:
+        the translator writes it into the line it is sent), in place of the region's own (`TextRegion.subject`, which
+        Save stores) when not None; nothing of it is kept here."""
         source = clean_reading(source) if source else ""
         source = source or region.source_text
         if self.translator is None or not source or region.tag == ERASE_ONLY:
@@ -4628,8 +4655,12 @@ class Pipeline:
             meta.pop("subject", None)
             if known_subject(subject):
                 meta["subject"] = known_subject(subject)
-        outs = self.translator.translate_page([source], self.page_context(result, region), self.premises(),
-                                              meta=[meta] if meta else None)
+        pairs = self.read_with(result, region)
+        if pairs is not None:
+            outs = [self.translator.translate_again(source, pairs, self.premises(), meta or None)]
+        else:
+            outs = self.translator.translate_page([source], self.page_context(result, region), self.premises(),
+                                                  meta=[meta] if meta else None)
         text = spelt_right(self.check_sheet(), source, ((outs[0] if outs else "") or "").strip(), region.speaker)
         text = balance_marks(text)
         return text if text and self.real_translation(source, text) else ""
@@ -6039,16 +6070,32 @@ class Pipeline:
         found: where two readers read alike the reading stands; where each read another thing the region is left as
         drawn (status "sfx": neither erased nor lettered), for a wrong reading of hand lettering, erased and lettered as
         dialogue, spoilt the drawing. A region in a bubble (a model's bubble with no outline found too: there a short
-        cry is dialogue), one the reader marked (``manual``) or gave another kind, and a reading the gate dropped are
-        as they were read: asked of the other readers, 66 of the 82 short kana two of them read alike where the gate had
-        dropped the reading on the sample set's pages were hair, hatching, speed lines and faces, 14 sound words.
+        cry is dialogue), one the reader gave another kind, and a reading the gate dropped are as they were read:
+        asked of the other readers, 66 of the 82 short kana two of them read alike where the gate had dropped the
+        reading on the sample set's pages were hair, hatching, speed lines and faces, 14 sound words.
+
+        A rectangle the reader drew (`MANUAL_KINDS`) to which they gave no kind takes the kind "sfx" where a sound word
+        of the list is found in it as on the art (its reading as found), so that it is asked as a sound effect (its
+        rendering as the line's glossary: `PlamoTranslator._sound`); its status stays as it is - the reader asked for
+        it to be lettered: never left as drawn, neither where none is found nor where `Settings.translate_sfx` is off.
+        One they gave a kind, and one in which none is found, are as they were read.
         ``sound`` says what was found (`TextRegion.sound`)."""
         r.sound = ""
-        if (r.kind not in LOOSE_KINDS or r.tag not in ("", "sfx") or status != "untranslated"
-                or not soundwords.candidate(reading.text)):
+        manual = r.kind in MANUAL_KINDS
+        if ((r.kind not in LOOSE_KINDS and not (manual and not r.tag)) or r.tag not in ("", "sfx")
+                or status != "untranslated" or not soundwords.candidate(reading.text)):
             return reading, status
         readings = reading.readings or (reading.text,)
         found = soundwords.find(readings)
+        if manual:
+            if found is None:
+                return reading, status
+            r.tag = "sfx"
+            if soundwords.skeleton(found.text) == soundwords.skeleton(reading.text):
+                r.sound = "read"
+                return reading, status
+            r.sound = "corrected"
+            return replace(reading, text=found.text), status
         if found is None:
             if r.tag == "sfx" or soundwords.agree(readings):
                 r.sound = "none"

@@ -4,7 +4,7 @@
 #
 # The Japanese sound words of the English table (en.txt), each with the word a comic in
 # Korean would letter for it; a sound word for which Korean has no such word is left
-# out, and the translation model translates it on its own. TASlation can give the
+# out, and the translation model translates it on its own. TASlation gives the
 # translation model this word for a line that is a sound effect.
 #
 # One line per sound word: the sound word in katakana, as TASlation's list of sound words
@@ -249,6 +249,7 @@
 ピヨ	삐약 | a chick
 ケロ	개굴 | a frog, or acting unbothered
 ゲロ	개골 | a frog
+ゲコ	개굴 | a frog's croak
 ワン	멍 | a dog
 モー	음매 | a cow
 メー	매애 | a goat or a sheep

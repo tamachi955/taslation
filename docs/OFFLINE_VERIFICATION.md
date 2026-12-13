@@ -5604,3 +5604,90 @@ automatically.
 
 **Not shown here.** Lines of real books; Portuguese (Brazil), which goes through the chat translator; a judge who is a
 native speaker.
+
+## The speaker's name in the line, and Ask again after the reading's lines (2026-12-12)
+
+Measured at development time on the sample set, two of its titles with the speaker of every line labelled by hand;
+the labels, the prompts and the answers were scratch files and are not in the repository (the sample set's licence).
+PLaMo 3 Translate 2B with the app's prompt, into French, English and Russian, judged by one judge who is not a native
+speaker of these languages and saw which way each answer was asked; a difference of one to three lines is within the
+noise.
+
+* **Ask again with the page's lines only was worse than the reading.** The editor's Ask again asked a line with only
+  the page's earlier lines (12 at most) before it. On the 76 lines spoken to someone, the meaning or the person was
+  wrong in French in 17 answers asked so against 14 of the reading, in English in 14 against 9; the French speaker's
+  own gender was wrong in 14 of 22 against 6 of 19. Asked after the reading's own earlier pairs (40 to 60), it was as
+  good as the reading or better: French 13 of 76 and the gender 4 of 22, English 12 of 76.
+* **The speaker's name in the line mends the speaker's own forms.** Written before the line as a script writes it
+  (the name as the series sheet spells it, a full-width colon, the line), with the answer's label and the one pair of
+  quotation marks round it taken off: the speaker's own gender was wrong in Russian in 5 to 8 of 50 answers instead
+  of 17, in French in 2 to 4 of 19 instead of 6. It came from the name in the line asked: with the earlier pairs
+  plain (the lines as read, the answers stripped) it did as well as with the names in them. The meaning and the person
+  spoken to were within the noise, and English gained nothing. In Russian the speaker's sex went into a few forms
+  meant for the person spoken to.
+* **Its cost.** With the name also put into the line's glossary, the time per line doubled (the glossary sits
+  between the earlier pairs and the line); without it a line took 0.06 to 0.10 s more.
+* **What did not help.** The speaker's line in the prompt's reference text, as the app wrote it for every target
+  language, mended nothing and cost about 1.5 s a line (the prompt is computed anew from it). More earlier pairs, the
+  lines after the line, or the whole volume before it gained nothing.
+* **The strip.** Over the 8,100 answers of the measurement the rule took every label off and lost no word, once a
+  name followed by an apostrophe and a letter (a contraction that begins as the name does) was taken for no label.
+  The app's own code of the rule, run over the 12,087 recorded answers to lines sent with a name, gave the same as the
+  measurement's in 11,662; of the others, 420 were answers to requests of two speakers at once, which the app never
+  makes (a run of two speakers is asked line by line), and 5 were a quotation followed by its verb of speech, where
+  the app's rule keeps both quotation marks and the measurement's had left the closing one alone.
+
+**Decision** (`taslation/translate/speaker_line.py`, `plamo.SPEAKER_LINE_TARGETS`, `Pipeline.ask_again`). Into French
+and Russian, a line whose region has a speaker with a name is sent with the name before it, without the speaker's
+line in its reference text and without the name in its glossary for that reason; the answer is stripped, and the
+lines after it get the line as read with the stripped answer. A speaker the region editor offers for someone the line
+does not name (a woman, a man, a genderless being) and a sound effect go as before. Every other request, every other
+language and English too, is byte for byte the one made before (`tests/test_speaker_line.py`). The region editor's
+Ask again asks a line after the earlier pairs the reading asked it after, kept in memory for each line the reading
+asked; where none are kept (a page of another session shown from the cache, a line the line memo answered, the other
+translator), it asks as before.
+
+**Not shown here.** Lines of real books; Spanish, German and the other languages whose words follow the speaker's
+sex; a judge who is a native speaker; the server's own counts round an Ask again (`tools/prompt_replay.py --answers
+live --ask-again 1`, docs/DEVELOPMENT.md).
+
+## The sound-word tables of the other languages (2026-12-13)
+
+Measured at development time with `tools/sfx_eval.py renderings --language <language> --conditions none,table` (at
+b588f127, before ゲコ was added), PLaMo 3 Translate 2B on the GPU: every word of a language's table, lettered as a page
+letters it, asked after ten made-up earlier pairs in that language, once with nothing and once with the table's word
+as the line's glossary entry, as the app sends it. No page of a book and no line of the sample set is in it.
+
+| Language | Table's word written, with the table | ... without it (the model alone) | Romanised without it |
+|---|---|---|---|
+| French | 192 of 192 | 6 | 81 |
+| Spanish | 174 of 174 | 5 | 86 |
+| Italian | 168 of 168 | 3 | 78 |
+| German | 332 of 334 | 9 | 165 |
+| Dutch | 289 of 289 | 14 | 142 |
+| Polish | 218 of 218 | 8 | 117 |
+| Indonesian | 140 of 140 | 5 | 77 |
+| Vietnamese | 258 of 258 | 8 | 74 |
+| Russian | 233 of 233 | 9 | - |
+| Thai | 254 of 254 | 7 | - |
+| Chinese (Simplified) | 349 of 351 | 41 | - |
+| Chinese (Traditional) | 350 of 351 | 36 | - |
+| Korean | 379 of 379 | 30 | - |
+| Hindi | 102 of 102 | 1 | - |
+| Bengali | 119 of 119 | 1 | - |
+| Hebrew | 54 of 54 | 4 | - |
+| Arabic | 46 of 46 | 1 | - |
+
+"-": a language not written in Latin letters, where a count of romanised answers says nothing (there the model wrote
+the Japanese sound in the language's own script). In all, the table's word was written in 3,657 of the 3,662 answers
+given it and in 188 without it; of the 1,773 words into a language in Latin letters, 820 came back romanised without
+it.
+
+**Decision** (`plamo.SOUND_TARGETS`). Every language PLaMo writes that has a table gets the table's word as the
+glossary entry of a sound effect whose word has a line there, as English does. Every other request is byte for byte
+the one made before (`tests/test_plamo.py`). The tables are machine-made and no reader of these languages has checked
+them; a wrong word can be corrected in the table's file. Brazilian Portuguese and Turkish go to the chat translator,
+which has no place for the word.
+
+**Not shown here.** Whether the word is the one a comic in the language would letter (no native speaker judged it);
+words in real books.

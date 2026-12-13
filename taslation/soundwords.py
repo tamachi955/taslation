@@ -59,7 +59,7 @@ BASES = """
 カシャ パシャ ピロ ピロリン ピコ ピコン ピポ ピポパ ピ ピピ ピンポン ブー ブブ ブーン ブロロ ブオオ ヴォン ドルン
 キュル キュ キュイ ウイーン ウィン ガー ガガガ チクタク チ チク ジリリ リーン リン チリン シャラン シャラ ジャラ
 チャリン チャリ カツ コツ ペタ ヒタ ズル ズリ ザザ ガサ カサ ゴソ モゾ ゴシ フキ スリ ナデ ポンポン トントン
-ヒュー ビュー ビュウ ビュオ サワ ソヨ シーン シン ミンミン チュン ピヨ ホー ケロ ゲロ ワン ニャー ニャン ニャオ
+ヒュー ビュー ビュウ ビュオ サワ ソヨ シーン シン ミンミン チュン ピヨ ホー ケロ ゲロ ゲコ ワン ニャー ニャン ニャオ
 ゴロゴロ モー メー ブヒ ヒヒーン パカ ガルル グルル ガオ ウー シャー チュー
 ア アア ウ ウウ エ オ オオ イ ン ンン フ フフ ウフフ ハハ アハハ ワハハ ガハハ ギャハハ ケケ ヒヒ イヒヒ クク クス
 プ ププ ニシシ ヘヘ エヘヘ ウヘヘ ムフ グフ ホホ オホホ キャ キャー キャア ギャ ギャー ギャア ヒイ ヒ ヒャ ヒャア ヒエ
@@ -222,9 +222,10 @@ def long_form(text: str) -> str:
 # the art, with no earlier pairs, and the ones it got wrong after ten earlier pairs with nothing said, as the app asks;
 # the cries and laughs it romanised as English letters them (Ah, Ahaha, Kyaa) are not there. The other languages' tables
 # hold those words with a word of their own where the language letters one (written for TASlation from general
-# knowledge of the languages, no dictionary or site copied; not measured yet). `rendering` looks a reading up;
-# `plamo.PlamoTranslator._sound` gives a sound effect's rendering to the model as the line's glossary entry, into the
-# languages of `plamo.SOUND_TARGETS` alone.
+# knowledge of the languages, no dictionary or site copied, no native review; measured as glossary on 2026-12-13: the
+# model writes the table's word). `rendering` looks a reading up; `plamo.PlamoTranslator._sound` gives a sound
+# effect's rendering to the model as the line's glossary entry, into the languages of `plamo.SOUND_TARGETS` (every
+# language PLaMo writes; Brazilian Portuguese and Turkish go to the chat translator, which takes none).
 TABLES_DIR = Path(__file__).resolve().parent / "soundword_tables"
 TABLE_SUFFIX = ".txt"
 CHECKED = "checked"  # the mark after a line a reader of the language checked

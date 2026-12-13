@@ -4,7 +4,7 @@
 #
 # The Japanese sound words of the English table (en.txt), each with the word a comic in
 # Polish would letter for it; a sound word for which Polish has no such word is left
-# out, and the translation model translates it on its own. TASlation can give the
+# out, and the translation model translates it on its own. TASlation gives the
 # translation model this word for a line that is a sound effect.
 #
 # One line per sound word: the sound word in katakana, as TASlation's list of sound words
@@ -163,6 +163,7 @@
 ホー	Hu hu | an owl, or a sigh of wonder
 ケロ	Kum kum | a frog, or acting unbothered
 ゲロ	Rech rech | a frog
+ゲコ	Kum kum | a frog's croak
 ワン	Hau | a dog
 モー	Muu | a cow
 メー	Bee | a goat or a sheep

@@ -399,7 +399,7 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
   page; neither applies to pages of a very different shape (a spread made into a single image and the like). Adding one can be taken back with one "Undo",
   whatever page is shown. The translations inside the area stay in the cache, so taking it back brings them back as they were. All that is saved is the area's four numbers,
   the side of the spread and the page's aspect ratio.
-* **Editing a region**: a double click on its box opens the region editor beside it (a click selects the box). The formatting fields are folded into the "Formatting" button when the region has no formatting of its own. You can change the **speaker** (chosen from the series sheet's names, or "A woman", "A man" or "Genderless" for someone the line does not name: "A woman" and "A man" go to the model as who says the line, "Genderless" does not; whether this changes a translation was not measured, and it can matter in languages whose words change with the speaker's sex), the **kind** (Speech,
+* **Editing a region**: a double click on its box opens the region editor beside it (a click selects the box). The formatting fields are folded into the "Formatting" button when the region has no formatting of its own. You can change the **speaker** (chosen from the series sheet's names, or "A woman", "A man" or "Genderless" for someone the line does not name: "A woman" and "A man" go to the model as who says the line, "Genderless" does not; whether this changes a translation was not measured, and it can matter in languages whose words change with the speaker's sex. In French and Russian a speaker with a name is written before the line as in a script, "Name：", and the name is taken off the answer again; measured, the speaker's own gender came out wrong less often), the **kind** (Speech,
   Thought, Shout, Narration, Sound effect, Handwritten, Erase only), whether the **sentence continues in the next bubble**, the **hint for the model** (a pun, who is addressed),
   and the translation. Enter starts a new line (the lettering keeps that line break too), and Ctrl+Enter saves.
   A line that came from an imported file says so under the header: the translators the file names and the date it was imported, or "From an imported file, changed here" once you have changed it.
@@ -414,7 +414,9 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
   A **sound effect** is lettered at the slant the drawing gives it, as large as it fits, in the series sheet's lettering for sound effects.
   Where its erase left most of its strokes, and on a page in colour wherever it is drawn on the picture, the original is kept and the translation goes on a backing beside it ("Regions" above).
   TASlation finds the sound words lettered on the drawing itself (from its own list of Japanese sound words): "(not set)" keeps what it found, and another kind turns it off.
+  A rectangle you drew with no kind set is translated as a sound effect too when its text is a sound word of that list; such a rectangle is always lettered, sound word or not.
   Into English, a sound word PLaMo gets wrong is given TASlation's own rendering of it ("Ba-dump" for ドキッ), unless the series sheet has one.
+  Into the other languages PLaMo translates into, a sound word is given the word of that language's table (machine-made, with no native review; a wrong word can be corrected in `taslation/soundword_tables/<code>.txt`, whose first lines say how). Brazilian Portuguese and Turkish get none.
   PLaMo 3 Translate (the model of every target language but Brazilian Portuguese and Turkish, see "Choosing the model") follows a hint only sometimes (about half the time in a test), and the editor says so under it:
   it works best for how a name or a term is read and for who or how many are meant; names and terms that must always come out the same belong in the series sheet. Qwen3.5 4B and a model of your own are given the hint with the bubble.
   A hint can change the wording of its own line even where it does not need to, but it never reaches another line: the request that translates a bubble together with the next one as one sentence carries no hint, and "Ask again" asks the bubble alone, with its hint.
@@ -494,7 +496,8 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
   It also lists the regions whose automatic lettering could not be set well: letters touching the bubble's edge, the text
   off the bubble's centre (as when one translation for two joined bubbles is set in one of them), a word split with a
   hyphen, a short word alone on a line, a line much narrower than those round it, or letters hard to see on their ground.
-  "Ask again" in the editor has the model translate that bubble again, with the lines before it as context (there is no feature that lists alternatives);
+  "Ask again" in the editor has the model translate that bubble again, with the lines before it as context (there is no feature that lists alternatives).
+  For a line read in this session it is asked with the same lines of the earlier pages and of its page as when it was read; on a page shown from the cache of another session and the like, with its page's earlier lines alone;
   in its answer too, names and terms spelled differently from the series sheet are made consistent mechanically.
   A translation reused from an earlier identical line says so in the editor ("Reusing short lines"); "Ask again" gives a fresh one.
   Translations that contain a word the dictionary does not know can be flagged as well, with the spellcheck setting (`spellcheck = true` in the settings file; off by default).
@@ -836,7 +839,7 @@ Each model is one file, fetched from Hugging Face at a fixed revision, checked a
 
 PLaMo 3 Translate is a model made only for translation. TASlation builds its PFML3 prompt itself and sends it as it is to the translation program's raw completion (`/completion`)
 (the form the model's card recommends for production use; the model's own chat template is not used). Each line is one request,
-which carries the earlier lines and their translations, the series sheet as reference information (for a line with a speaker set, that speaker too, except "Genderless"), and, as a glossary, the series sheet's renderings that appear in that line.
+which carries the earlier lines and their translations, the series sheet as reference information (for a line with a speaker set, that speaker too, except "Genderless"; in French and Russian a speaker with a name is written before the line instead), and, as a glossary, the series sheet's renderings that appear in that line.
 The earlier lines grow from page to page and are cut back to the newest 20 only once they pass 60, so that each request's prompt begins with the one before it and the translation program does not compute that part again
 (when they moved on by a page at every page, the first request of each page took about 1,050 ms instead of 142).
 A region's hint for the model goes into the reference information of that line alone: in a test with invented lines it was followed in 38 of 78 answers (17 without it) and spoilt none,

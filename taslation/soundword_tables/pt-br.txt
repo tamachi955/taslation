@@ -112,6 +112,7 @@
 ホー	Uh uh | an owl, or a sigh of wonder
 ケロ	Croac | a frog, or acting unbothered
 ゲロ	Croac | a frog
+ゲコ	Croac | a frog's croak
 ワン	Au au | a dog
 モー	Muuu | a cow
 メー	Mééé | a goat or a sheep

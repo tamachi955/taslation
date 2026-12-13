@@ -4,7 +4,7 @@
 #
 # The Japanese sound words of the English table (en.txt), each with the word a comic in
 # Chinese (Simplified) would letter for it; a sound word for which Chinese (Simplified) has no such word is left
-# out, and the translation model translates it on its own. TASlation can give the
+# out, and the translation model translates it on its own. TASlation gives the
 # translation model this word for a line that is a sound effect.
 #
 # One line per sound word: the sound word in katakana, as TASlation's list of sound words
@@ -238,6 +238,7 @@
 ピヨ	叽叽 | a chick
 ケロ	呱 | a frog, or acting unbothered
 ゲロ	呱呱 | a frog
+ゲコ	呱 | a frog's croak
 ワン	汪 | a dog
 モー	哞 | a cow
 メー	咩 | a goat or a sheep
