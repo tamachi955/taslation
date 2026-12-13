@@ -2,7 +2,9 @@
 page's own resolution: never scaled down to the caps a page read along keeps, bounded by memory alone - on the GPU
 where it fits in what the judgement at the start leaves LaMa, else and where the GPU runs out of memory on the
 processor, at the most the computer's free memory holds -, never refused by the page's budget; without a GPU it is
-made at once while the editor asks for it, else in the pass at its size. A page read along is erased as before."""
+made at once while the editor asks for it, else in the pass at its size. With a GPU, a page read along where that fill
+would leave the GPU shows a page's own fill first and the pass makes the fill at its size after it, with a copy of the
+model of its own. A page read along is erased as before."""
 
 from __future__ import annotations
 
@@ -18,21 +20,23 @@ from test_refine import _as_try, _Model, later_pipeline  # noqa: F401 - (a fixtu
 
 from taslation import budget
 from taslation import pipeline as pl
+from taslation.messages import Cancelled
 from taslation.ocr import place
 from taslation.pipeline import manual_region
 from taslation.render import artwork, own_erase
 from taslation.render.artwork import FILLED, LATER, ArtEraser
+from taslation.ui import refine as ui_refine
 
 GPU_CAP, CPU_CAP = 200 * 200, 160 * 160  # (the caps made small: the test pages' 500 x 500 part is larger than both)
 PART = 500 * 500
 
 
 class Model:
-    """LaMa's stand-in: fills the hole with 128, keeps the size of every part it was run on and the thread; *fails*: an
-    exception raised for a part of more pixels than *over*."""
+    """LaMa's stand-in: fills the hole with *value* (128), keeps the size of every part it was run on and the thread;
+    *fails*: an exception raised for a part of more pixels than *over*."""
 
-    def __init__(self, device="cpu", fails: BaseException | None = None, over: int = 0):
-        self.device, self.fails, self.over = device, fails, over
+    def __init__(self, device="cpu", fails: BaseException | None = None, over: int = 0, value: int = 128):
+        self.device, self.fails, self.over, self.value = device, fails, over, value
         self.sizes: list[int] = []
         self.threads: list[int] = []
 
@@ -42,7 +46,7 @@ class Model:
         if self.fails is not None and image.shape[0] * image.shape[1] > self.over:
             raise self.fails
         out = image.copy()
-        out[mask] = 128
+        out[mask] = self.value
         return out
 
 
@@ -53,9 +57,9 @@ def small_caps(monkeypatch):
     monkeypatch.setattr(artwork, "free_memory_mib", lambda: 64 * 1024)  # (plenty, unless a test says otherwise)
 
 
-def _eraser(tmp_path, model, later=False):
+def _eraser(tmp_path, model, later=False, mend=False):
     calls, app = fallback_calls()
-    eraser = ArtEraser(tmp_path, "auto", app, later=later)
+    eraser = ArtEraser(tmp_path, "auto", app, later=later, mend=mend)
     eraser._model = model
     return eraser, calls
 
@@ -559,3 +563,264 @@ def test_a_rectangle_drawn_is_waited_for_once_and_for_a_while(cached, monkeypatc
     assert pipeline.add_region(result, box)
     monkeypatch.setattr(pl.Pipeline, "FRAMED_HELD_S", 0.0)  # (its page never read again for it: no longer waited for)
     assert not pipeline._framed_now(r) and not pipeline._framed
+
+
+# ------------------------------------------------------------------ with a GPU: shown first, mended after
+class CopyModel(Model):
+    """The model a copy loads on the processor (`ArtEraser._load` stood in for): fills the hole with 77; *layers* of
+    *layer_s* each with the pass's pause between them (`between`), counted in *ran*; the threads' names kept."""
+
+    def __init__(self, device="cpu", layers=1, layer_s=0.0, fails=None):
+        super().__init__(device, fails=fails, value=77)
+        self.layers, self.layer_s, self.ran = layers, layer_s, 0
+        self.names: list[str] = []
+
+    def run(self, image, mask, between=None):
+        self.names.append(threading.current_thread().name)
+        for i in range(self.layers):
+            time.sleep(self.layer_s)
+            self.ran += 1
+            if between is not None and i < self.layers - 1:
+                between()
+        return super().run(image, mask, between)
+
+
+@pytest.fixture
+def gpu_pipeline(settings, small_caps, monkeypatch):
+    """A pipeline on a computer with a GPU (`has_cuda`) whose session's model is on it (a stand-in, "cuda"), with no
+    room there for a 500 x 500 part at its size (about 430 MiB: `place.lama_room_mib` 300); the copies loaded on the
+    processor (``made.models``, made by ``made.make``)."""
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(artwork, "later_here", lambda models_dir, setting="auto", cuda=None: False)
+    monkeypatch.setattr(artwork, "available", lambda models_dir, setting="auto", cuda=None: True)
+    monkeypatch.setattr(artwork, "has_cuda", lambda: True)
+    monkeypatch.setattr(ArtEraser, "ready", lambda self: True)
+    monkeypatch.setattr(place, "lama_room_mib", lambda: 300)
+    made = SimpleNamespace(models=[], make=lambda device: CopyModel(device))
+
+    def load(self, device):
+        self._model = made.make(device)
+        made.models.append(self._model)
+
+    monkeypatch.setattr(ArtEraser, "_load", load)
+    p = pl.Pipeline(settings, translator=None, cache=None)
+    assert p.art_eraser is not None and not p.art_eraser.later and p.art_eraser.mend and p.art_eraser.mends()
+    gpu = Model("cuda")
+    p.art_eraser._model = gpu
+    return p, gpu, made
+
+
+def _rectangle(page):
+    r = manual_region(page, (100, 100, 200, 300))
+    r.status, r.translated_text = "translated", "Hi"
+    return r
+
+
+def _pass_step(p, page, r, cancel=None, held=None):
+    step = pl._RefineStep(cancel, *(held or p._refine_budget(b"page", page.shape[0] * page.shape[1])))
+    pl._REFINE.step = step
+    try:
+        out = page.copy()
+        p._render(out, [r])
+        return out, step
+    finally:
+        pl._REFINE.step = None
+
+
+def _paused(p, page, r0):
+    """A step of the pass on *page* stopped by a turn while the copy's run is at work: the run paused."""
+    cancel = threading.Event()
+    held = p._refine_budget(b"page", page.shape[0] * page.shape[1])
+    threading.Timer(0.15, cancel.set).start()
+    with pytest.raises(Cancelled):
+        _pass_step(p, page, copy.deepcopy(r0), cancel, held)
+    time.sleep(0.1)  # (the layer at work ends)
+    return held
+
+
+@pytest.mark.parametrize("device, cap", [("cuda", GPU_CAP), ("cpu", CPU_CAP)])
+def test_with_a_gpu_a_rectangle_read_along_whose_fill_leaves_the_gpu_gets_a_pages_fill_first(tmp_path, small_caps,
+                                                                                            monkeypatch, device, cap):
+    monkeypatch.setattr(artwork, "has_cuda", lambda: True)
+    monkeypatch.setattr(place, "lama_room_mib", lambda: 300)  # (on "cpu": LaMa itself is on the processor)
+    model = Model(device)
+    eraser, calls = _eraser(tmp_path, model, mend=True)
+    page, before = lettered(), lettered()
+    r = manual_region(page, (100, 100, 200, 300))
+    eraser.erase(page, r)
+    small, _taken = artwork.scaled_part(before, np.zeros(before.shape[:2], bool), cap)
+    assert model.sizes == [small.shape[0] * small.shape[1]] and not calls  # (the cap, at once: a page's own fill)
+    assert eraser.owes() and eraser.counts["later"] == 1 and eraser.counts["art"] == 1
+    assert r.inpainted is None  # (nothing kept under the key of the fill at its size: the editor would take it)
+    eraser.erase(lettered(), r)
+    assert len(model.sizes) == 2 and eraser.owes()  # (read along again: the same, still owed)
+    spent = budget.PageBudget(15.0, PART)
+    spent.lama_windows = budget.LAMA_PAGE_WINDOWS
+    with budget.adopt(spent):  # (the page's budget as for a page's own region: OpenCV's fill, owed all the same)
+        refused = manual_region(lettered(), (100, 100, 200, 300))
+        eraser.erase(lettered(), refused)
+    assert len(model.sizes) == 2 and refused.refused and eraser.owes() and eraser.counts["telea"] == 1
+
+
+def test_with_a_gpu_the_picture_drawn_again_read_along_gets_a_pages_fill_first(tmp_path, small_caps, monkeypatch):
+    monkeypatch.setattr(artwork, "has_cuda", lambda: True)
+    monkeypatch.setattr(place, "lama_room_mib", lambda: 300)
+    gpu = Model("cuda")
+    eraser, _calls = _eraser(tmp_path, gpu, mend=True)
+    page = lettered()
+    r = manual_region(page, (100, 100, 200, 300))
+    hole = own_erase.lettering_hole(page, r)
+    assert eraser.fill_hole(page, r, hole) == "filled" and gpu.sizes[0] <= GPU_CAP and eraser.owes()
+    assert r.inpainted is None and (page[hole] != lettered()[hole]).any()
+    spent = budget.PageBudget(15.0, PART)
+    spent.lama_windows = budget.LAMA_PAGE_WINDOWS
+    with budget.adopt(spent):
+        assert eraser.fill_hole(lettered(), r, hole) == "owed" and len(gpu.sizes) == 1 and eraser.owes()
+    cpu = CopyModel()
+    _loads_on_cpu(eraser, monkeypatch, cpu)
+    found = region("text", from_model=True)  # (the layout model's: its erase hangs on its reading, which the pass
+    page = lettered()  #                        letters again from the cache without - made at once, as before)
+    assert eraser.fill_hole(page, found, own_erase.lettering_hole(page, found)) == "filled"
+    assert cpu.sizes == [PART] and not eraser.owes() and isinstance(found.inpainted, tuple)
+
+
+def test_with_a_gpu_where_the_fill_at_its_size_fits_or_the_editor_asks_it_is_made_at_once(tmp_path, small_caps,
+                                                                                         monkeypatch):
+    monkeypatch.setattr(artwork, "has_cuda", lambda: True)
+    monkeypatch.setattr(place, "lama_room_mib", lambda: 10**6)
+    gpu = Model("cuda")
+    eraser, _calls = _eraser(tmp_path, gpu, mend=True)
+    page = lettered()
+    eraser.erase(page, manual_region(page, (100, 100, 200, 300)))
+    assert gpu.sizes == [PART] and not eraser.owes()  # (room for it on the GPU: as before)
+    monkeypatch.setattr(place, "lama_room_mib", lambda: 300)
+    cpu = CopyModel()
+    loaded = _loads_on_cpu(eraser, monkeypatch, cpu)
+    page = lettered()
+    r = manual_region(page, (100, 100, 200, 300))
+    with artwork.editing(r):
+        eraser.erase(page, r)
+    assert cpu.sizes == [PART] and loaded == ["cpu"] and not eraser.owes() and eraser.made_now()
+    assert isinstance(r.inpainted, tuple) and eraser._model is gpu  # (at once on the processor, as before)
+
+
+def test_without_a_gpu_nothing_is_mended(tmp_path, small_caps, monkeypatch):
+    monkeypatch.setattr(artwork, "has_cuda", lambda: False)
+    monkeypatch.setattr(place, "lama_room_mib", lambda: 300)
+    cpu = Model("cpu")
+    eraser, _calls = _eraser(tmp_path, cpu, mend=True)
+    page = lettered()
+    assert not eraser.mends()
+    eraser.erase(page, manual_region(page, (100, 100, 200, 300)))
+    assert cpu.sizes == [PART] and not eraser.owes()  # ("lama" there: at once at its size, as before)
+    assert not ArtEraser(tmp_path, "auto", later=True, mend=True).mend  # (the pass there is *later*'s)
+
+
+def test_with_a_gpu_the_page_is_shown_with_a_pages_fill_and_the_pass_mends_it_with_a_copy_of_its_own(gpu_pipeline):
+    p, gpu, made = gpu_pipeline
+    page = lettered()
+    r0 = _rectangle(page)
+    shown, r1 = page.copy(), copy.deepcopy(r0)
+    p._render(shown, [r1])  # (read along: the cap on the GPU at once, the fill at its size owed)
+    key = p.erase_key(page, r0)
+    assert len(gpu.sizes) == 1 and gpu.sizes[0] <= GPU_CAP and not made.models
+    assert r1.inpainted == LATER and p._owed_state(key) == LATER and p.refines()
+    assert ui_refine.owes(type("Shown", (), {"regions": [r1]})()) == 1  # (the window's pass looks at it)
+    r2 = copy.deepcopy(r0)
+    refined, step = _pass_step(p, page, r2)
+    assert step.refined == 1 and step.done == key and not step.dropped and step.pending == 0
+    copied = made.models[0]
+    assert len(made.models) == 1 and copied.device == "cpu" and copied.sizes == [PART]  # (at its size)
+    assert copied.names == ["taslation-refine"] and len(gpu.sizes) == 1 and p.art_eraser._model is gpu
+    assert p._owed_state(key) == FILLED and isinstance(r2.inpainted, tuple) and not p.refines()
+    changed = np.any(refined != shown, axis=2)  # (the page's swap: the fill at its size under the same lettering)
+    assert changed.any() and (refined[changed] == 77).all(axis=-1).mean() > 0.5
+    assert (r2.font_size, r2.fitted, r2.letter_flags) == (r1.font_size, r1.fitted, r1.letter_flags)
+    again, r3 = page.copy(), copy.deepcopy(r0)
+    p._render(again, [r3])  # (shown again: the fill at its size taken, no run)
+    assert np.array_equal(again, refined) and r3.inpainted == FILLED and len(gpu.sizes) == 1 and len(made.models) == 1
+
+
+def test_with_a_gpu_a_turn_pauses_the_pass_and_the_pages_keep_the_gpu(gpu_pipeline):
+    p, gpu, made = gpu_pipeline
+    made.make = lambda device: CopyModel(device, layers=40, layer_s=0.02)
+    page = lettered()
+    r0 = _rectangle(page)
+    p._render(page.copy(), [copy.deepcopy(r0)])
+    key = p.erase_key(page, r0)
+    held = _paused(p, page, r0)
+    paused = made.models[0].ran
+    time.sleep(0.3)
+    assert 0 < paused < 40 and made.models[0].ran == paused  # (no layer runs while no step waits)
+    assert p._owed_state(key) == LATER and p.refines()  # (owed for the next visit)
+    assert p.art_eraser._lock.acquire(blocking=False)  # (the session's model and its lock: free for the pages)
+    p.art_eraser._lock.release()
+    p.art_eraser.erase(lettered(), region())
+    assert len(gpu.sizes) == 2 and gpu.sizes[-1] <= GPU_CAP  # (a page's own region meanwhile: on the GPU at once)
+    _out, step = _pass_step(p, page, copy.deepcopy(r0), held=held)
+    assert step.refined == 1 and made.models[0].ran == 40 and len(made.models) == 1  # (the same run went on)
+    assert p._owed_state(key) == FILLED
+
+
+def test_with_a_gpu_the_editor_asking_meanwhile_has_the_fill_at_its_size_at_once(gpu_pipeline):
+    p, gpu, made = gpu_pipeline
+    made.make = lambda device: CopyModel(device, layers=40, layer_s=0.02)
+    page = lettered()
+    r0 = _rectangle(page)
+    shown = page.copy()
+    p._render(shown, [copy.deepcopy(r0)])
+    key = p.erase_key(page, r0)
+    _paused(p, page, r0)
+    (job,) = p.art_eraser._later_jobs.values()
+    made.make = lambda device: CopyModel(device)
+    saved, r2 = page.copy(), copy.deepcopy(r0)
+    with artwork.editing(r2):  # (the editor's Save: the page lettered again)
+        p._render(saved, [r2])
+    now = made.models[1]
+    assert now.sizes == [PART] and now.threads == [threading.get_ident()]  # (at once, on this thread, at its size)
+    assert job.done.wait(2) and job.why == artwork.GIVEN_UP and not p.art_eraser._later_jobs  # (the pass's given up)
+    assert p._owed_state(key) == FILLED and isinstance(r2.inpainted, tuple) and not p.refines()
+    assert (saved != shown).any() and len(gpu.sizes) == 1
+    again, r3 = page.copy(), copy.deepcopy(r0)
+    p._render(again, [r3])
+    assert np.array_equal(again, saved) and r3.inpainted == FILLED and len(made.models) == 2
+
+
+def test_with_a_gpu_nothing_else_is_owed_and_no_pass_runs(gpu_pipeline, monkeypatch):
+    p, gpu, made = gpu_pipeline
+    page = lettered()
+    r = region()
+    r.status, r.translated_text = "translated", "Hi"
+    p._render(page.copy(), [r])  # (a page's own region: as before)
+    assert len(gpu.sizes) == 1 and r.inpainted != LATER and not p.refines() and not p._owed
+    monkeypatch.setattr(place, "lama_room_mib", lambda: 10**6)  # (room on the GPU for the fill at its size)
+    page = lettered()
+    m = _rectangle(page)
+    p._render(page.copy(), [m])
+    assert gpu.sizes[-1] == PART and isinstance(m.inpainted, tuple) and not p._owed and not p.refines()
+    assert not made.models
+    framed = _rectangle(lettered())  # (a rectangle just drawn: the person waits for it, as the editor's)
+    monkeypatch.setattr(place, "lama_room_mib", lambda: 300)
+    with p._owed_lock:
+        p._framed = [((100, 100, 200, 300), time.monotonic())]
+    p.erased_regions.clear()
+    p._render(lettered(), [framed])
+    assert made.models[-1].sizes == [PART] and isinstance(framed.inpainted, tuple) and not p.refines()
+
+
+def test_with_a_gpu_a_copy_that_cannot_run_ends_the_pass_and_the_editors_erases_are_made_at_once(gpu_pipeline):
+    p, gpu, made = gpu_pipeline
+    made.make = lambda device: CopyModel(device, fails=RuntimeError("broken"))
+    page = lettered()
+    r0 = _rectangle(page)
+    shown = page.copy()
+    p._render(shown, [copy.deepcopy(r0)])
+    out, step = _pass_step(p, page, copy.deepcopy(r0))
+    assert step.refined == 0 and p.art_eraser.later_failed and not p.art_eraser.mends() and not p.refines()
+    assert np.array_equal(out, shown) and p.art_eraser._model is gpu  # (the first fill stays; the GPU's model too)
+    made.make = lambda device: CopyModel(device)
+    p.erased_regions.clear()
+    r = copy.deepcopy(r0)
+    p._render(lettered(), [r])
+    assert made.models[-1].sizes == [PART] and isinstance(r.inpainted, tuple)  # (read along: at once, as before)

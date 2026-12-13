@@ -428,7 +428,9 @@ is bounded by it:
   hole widened 5 x 5 before the scaling, so the cubic scaling back takes nothing of the lettering into it). An erase
   the person asked for in the region editor (a rectangle of theirs, "Redraw the picture") is neither scaled nor refused
   nor charged, and its time is set aside (`budget.aside`): it is run at the part's own size, bounded by memory alone
-  (`artwork.ArtEraser._full`).
+  (`artwork.ArtEraser._full`). On a computer with a GPU, a page read along where that run would leave the GPU for the
+  processor gets the capped fill (and the page's budget) as any region, and the fill at its size comes in the pass
+  after the page (`artwork.ArtEraser.mends`, `Pipeline.refine`), on a copy of the model on the processor.
 * **The tone fill** looks at no window of more than `TONE_MOST_PX` (900,000 px) and tries `TONE_ROUNDS` (400) rounds of
   shifts at the most.
 * **The shade and grain fill** (`artwork.fill_fine`, with no inpainting model) looks at no window of more than

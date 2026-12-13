@@ -2686,7 +2686,7 @@ class Pipeline:
         # erases with no model on "auto", as before)
         later = (s.erase_mode == "fill" and s.detect_model != "on"
                  and artwork.later_here(s.models_dir, s.art_erase))
-        self.art_eraser = (artwork.ArtEraser(s.models_dir, s.art_erase, self._paper_erase, later=later)
+        self.art_eraser = (artwork.ArtEraser(s.models_dir, s.art_erase, self._paper_erase, later=later, mend=True)
                            if s.erase_mode == "fill" and (later or artwork.available(s.models_dir, s.art_erase))
                            else None)
         wanted = s.detect_model == "on" or (s.detect_model == "auto" and self.art_eraser is not None
@@ -3380,7 +3380,8 @@ class Pipeline:
         if timed:
             self.stage_times.add(timer.timings)
         eraser = self.art_eraser
-        if getattr(eraser, "later", False):  # (the page as lettered: its regions whose inpainting is owed, given up)
+        if getattr(eraser, "later", False) or _mends(eraser):  # (the page as lettered: its regions whose inpainting is
+            #                                                     owed, given up)
             owed = sum(1 for r in all_regions if isinstance(r.inpainted, str) and r.inpainted == artwork.LATER)
             given_up = sum(1 for r in all_regions if isinstance(r.inpainted, str) and r.inpainted == artwork.DROPPED)
             for name, n in (("refine.pending", owed), ("refine.given_up", given_up)):
@@ -3473,9 +3474,13 @@ class Pipeline:
 
     def refines(self) -> bool:
         """Whether the inpainting model fills in after the page is shown here (`refine`): a computer without a GPU,
-        art_erase "auto", the model installed and able to run (`artwork.ArtEraser.later`, `refines`)."""
+        art_erase "auto", the model installed and able to run (`artwork.ArtEraser.later`, `refines`); on a computer with
+        a GPU only while an erase asked for in the region editor owes its fill at its size (`artwork.ArtEraser.mends`,
+        `_owes_any`), and for nothing else."""
         eraser = self.art_eraser
-        return bool(getattr(eraser, "later", False)) and eraser.refines()
+        if bool(getattr(eraser, "later", False)):
+            return eraser.refines()
+        return _mends(eraser) and eraser.refines() and self._owes_any()
 
     def refine(self, image: Image.Image, cancel: Any = None) -> tuple[PageResult | None, _RefineStep]:
         """(the window's worker, a page on show finished and nothing else to do) A step of the refinement pass on the
@@ -3495,7 +3500,9 @@ class Pipeline:
         steps (`_refine_budget`). The page lettered by the step, None where nothing could be (no pass here, not kept
         whole in the cache) or the step changed nothing (none of the page's erases owed under the keys of its regions
         as the cache gives them: a region whose erase hangs on what the reading found that the cache does not keep),
-        and the step (what it filled, gave up, what is still owed)."""
+        and the step (what it filled, gave up, what is still owed). On a computer with a GPU the pass exists only for
+        the erases asked for in the region editor whose fill at their size a page read along owes (`refines`,
+        `artwork.ArtEraser.mends`): the model's copy it runs on the processor is its own, never the GPU's."""
         step = _RefineStep(cancel)
         if not self.refines() or self.cache is None or self.foreign_cache():
             return None, step
@@ -8074,8 +8081,9 @@ class Pipeline:
         whose erase the person asked for in the region editor (`artwork.asked_in_editor`), when the editor asks for it
         now (`artwork.editing`: its Save, a resize or a move), does not take a first fill whose inpainting is owed or
         was given up: it is erased again, and the eraser makes the model's fill at once (`artwork.ArtEraser._now`); so
-        is a rectangle the person just drew (`add_region`, `_framed_now`) in the page read again for it."""
-        later = bool(getattr(self.art_eraser, "later", False))
+        is a rectangle the person just drew (`add_region`, `_framed_now`) in the page read again for it. So on a
+        computer with a GPU for an erase whose fill at its size is owed (`artwork.ArtEraser.mends`)."""
+        later = bool(getattr(self.art_eraser, "later", False)) or _mends(self.art_eraser)
         if later and not quick and not artwork.edited_now(r) and self._framed_now(r):
             with artwork.editing(r):
                 return self._erase_one(out, r, key, takes, quick)
@@ -8107,6 +8115,11 @@ class Pipeline:
         with self._owed_lock:
             return self._owed.get(key, "")
 
+    def _owes_any(self) -> bool:
+        """Whether an erase of this session still owes its inpainting (`artwork.LATER`)."""
+        with self._owed_lock:
+            return any(state == artwork.LATER for state in self._owed.values())
+
     def _owe(self, key: bytes) -> str:
         """The erase under *key* gave its region its first fill, the inpainting owed (`artwork.ArtEraser.owes`): kept
         as owed - one filled before whose erase the session's erases let go of too - but one given up stays given up.
@@ -8119,11 +8132,14 @@ class Pipeline:
                 self._owed.popitem(last=False)
         return state
 
-    def _filled_now(self, key: bytes) -> None:
+    def _filled_now(self, key: bytes, owed_only: bool = False) -> None:
         """The erase under *key* had the model's fill made at once, for the region editor (`artwork.ArtEraser._now`):
         kept as filled (`artwork.FILLED`), as the pass keeps what it filled - owed or given up before, it is no longer
-        (its showings from the session's erases say so: `_erase_one`)."""
+        (its showings from the session's erases say so: `_erase_one`). *owed_only* (a computer with a GPU, where every
+        such erase is made at once at its size but those owed): only where it was owed or given up."""
         with self._owed_lock:
+            if owed_only and key not in self._owed:
+                return
             self._owed[key] = artwork.FILLED
             self._owed.move_to_end(key)
             while len(self._owed) > self.OWED_HELD:
@@ -8282,13 +8298,14 @@ class Pipeline:
         mask = r.mask
         eraser = self.art_eraser
         later = bool(getattr(eraser, "later", False))
-        if later:
+        owing = later or _mends(eraser)  # (a computer with a GPU: the editor's erases' fills at their size alone)
+        if owing:
             eraser.owes()  # (what an erase before it left forgotten: a region kept as drawn is not erased at all)
         background = self._erase_or_plate(out, r)
-        if later and eraser.owes():  # (its first fill: the model's owed, `refine`)
+        if owing and eraser.owes():  # (its first fill: the model's owed, `refine`)
             r.inpainted = self._owe(key)
-        elif later and eraser.made_now():  # (the model's fill the region editor waited for: as the pass's; the region
-            self._filled_now(key)          # keeps its pixels, `TextRegion.inpainted`)
+        elif owing and eraser.made_now():  # (the model's fill the region editor waited for: as the pass's; the region
+            self._filled_now(key, not later)  # keeps its pixels, `TextRegion.inpainted`)
         (cx0, cy0, cx1, cy1), part = changed_pixels(before, out[y0:y1, x0:x1])
         box = (x0 + cx0, y0 + cy0, x0 + cx1, y0 + cy1) if part is not None else (0, 0, 0, 0)
         changed = np.packbits(part.ravel()).tobytes() if part is not None else b""
@@ -8418,6 +8435,13 @@ _DIGEST_SEEN: list[Any] = [None]  # (a weak reference to the last capture digest
 _ON_SHOW = threading.local()  # the capture `process` detects on this thread now, and its units
 # (`Pipeline.refine`, on this thread now) .step: the page's step of the refinement pass (`_RefineStep`), or none
 _REFINE = threading.local()
+
+
+def _mends(eraser: Any) -> bool:
+    """Whether *eraser* owes, on a computer with a GPU, the fills at their size of the erases asked for in the region
+    editor that a page read along shows first with a page's own fill (`artwork.ArtEraser.mends`)."""
+    mends = getattr(eraser, "mends", None)
+    return bool(callable(mends) and mends())
 
 
 @dataclass

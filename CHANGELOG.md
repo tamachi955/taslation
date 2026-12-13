@@ -40,8 +40,12 @@ What changed for someone who uses TASlation, newest first. The version is under 
   a GPU) was drawn again from a smaller copy and scaled back up, which blurred large lettering drawn across a page.
   Where the GPU has no room for so large a part, it is drawn again on the CPU, which takes longer (on an 8-thread CPU
   about 13 seconds for 1400 x 1400 pixels, 41 seconds for 3000 x 2000); where even the computer's memory is short, at
-  the largest size it holds. On a computer without a GPU it is drawn again as you make the change rather than after
-  the page, and the bar at the foot of the region editor runs while you wait. Pages read along are erased as before.
+  the largest size it holds. A page you read along is not held up for it: the page is shown at once with the part
+  drawn from a smaller copy, as before, and the part is drawn again at full resolution on the CPU afterwards, while
+  you read (a page turn pauses that; it goes on when the page is shown again in the same session; a region the layout
+  model found that is set to Redraw the picture is still drawn again before the page is shown). In the region
+  editor it is drawn again as you make the change, on a computer without a GPU too, and the bar at the foot of the
+  region editor runs while you wait. Pages without such a region are erased as before.
 - In the region editor, Adjust... for drawn lettering moves, turns or sizes one letter alone: ◀ ▶ choose the letter,
   the arrows move it, ↺ ↻ turn it, − + make it smaller or larger (five steps at once with Shift); Reset this letter
   and Reset all letters set them back. When the text changes, a letter that is no longer there loses its own
