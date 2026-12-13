@@ -1,0 +1,80 @@
+# TASlation: sound-word renderings into Hebrew (he)
+#
+# Machine-made; no native review.
+#
+# The Japanese sound words of the English table (en.txt), each with the word a comic in
+# Hebrew would letter for it; a sound word for which Hebrew has no such word is left
+# out, and the translation model translates it on its own. TASlation can give the
+# translation model this word for a line that is a sound effect.
+#
+# One line per sound word: the sound word in katakana, as TASlation's list of sound words
+# writes it; a tab, or two spaces or more; the word to letter; then " | " and what the sound
+# means, in English, in a few words. For example:
+#
+#     ドゴン	בום | a heavy blow or crash
+#
+# To correct a line, change the word between the tab and the " | " and leave the rest as
+# it is. To leave a sound word to the translation model, delete its line. A line can only
+# name a sound word of TASlation's list (BASES in taslation/soundwords.py); a line that names
+# another, or that is written otherwise, is skipped. A line that starts with # is a note.
+#
+# A line that a reader of Hebrew has checked ends with " | checked".
+# Checked by a reader of Hebrew: no line yet.
+#
+# A correction can be sent as plain text through the project's issue tracker: the line as
+# it is and the line as it should be.
+
+ドゴン	בום | a heavy blow or crash
+ドガン	בום | an explosion or a heavy blow
+カン	טוק | a knock on metal or wood
+コン	טוק טוק | a light knock
+ボカ	טראח | a punch landing
+ドガ	טראח | a heavy kick or blow
+ズガン	טראח | a heavy shot or blow
+ボガン	בום | an explosion
+バゴン	טראח | a heavy blow
+ドグシャ	טראח | a crushing blow
+バタ	טראח | falling over
+ブル	בררר | shuddering
+フル	בררר | quivering
+シト	טיף טיף | quiet rain
+ピチョン	טיף | a drop falling
+コチ	טיק טק | a clock ticking
+ブー	בזזז | a buzzer
+ブロロ	ברררום | an engine
+ドルン	ברום | an engine starting
+ジリリ	טררר | an alarm bell
+ワン	הב הב | a dog
+モー	מו | a cow
+ウー	גררר | a growl, or a siren
+ン	הממ | a hum
+ムキー	גררר | fuming
+ホ	פיו | relief
+ホウ	וואו | a sigh of admiration
+ヌヌ	גרר | frustration
+グヌヌ	גררר | gritting one's teeth
+エーン	אונגה | crying
+ワーン	אונגה | wailing
+ウエーン	אונגה | bawling
+ウエエ	איכס | disgust, or a sob
+クシュン	אפצ'י | a small sneeze
+ヘックション	אפצ'י | a big sneeze
+クー	זזז | sleeping, or a coo
+スー	זזז | quiet breathing in sleep
+スピー	זזז | snoring softly
+スヤ	זזז | sleeping peacefully
+グガー	חררר | loud snoring
+タラ	טיף | a drop of sweat
+ゾゾ	בררר | chills
+ドタン	טראח | a heavy fall
+ドテン	טראח | falling over
+ドサリ	טראח | a heavy thing falling
+ドギャン	בום | a dramatic blast
+ドロン	פוף | vanishing in smoke
+ウギャ	אאאא | a scream
+ウギャー	אאאאא | a shriek
+ワオーン	אוווו | a howl
+アオーン	אוווו | a howl
+ムグ	מממ | a muffled sound, a mouth full
+ヒック	היק | a hiccup
+ポツ	טיף | a single drop

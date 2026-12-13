@@ -1,0 +1,259 @@
+# TASlation: sound-word renderings into Russian (ru)
+#
+# Machine-made; no native review.
+#
+# The Japanese sound words of the English table (en.txt), each with the word a comic in
+# Russian would letter for it; a sound word for which Russian has no such word is left
+# out, and the translation model translates it on its own. TASlation can give the
+# translation model this word for a line that is a sound effect.
+#
+# One line per sound word: the sound word in katakana, as TASlation's list of sound words
+# writes it; a tab, or two spaces or more; the word to letter; then " | " and what the sound
+# means, in English, in a few words. For example:
+#
+#     ドゴン	Бух | a heavy blow or crash
+#
+# To correct a line, change the word between the tab and the " | " and leave the rest as
+# it is. To leave a sound word to the translation model, delete its line. A line can only
+# name a sound word of TASlation's list (BASES in taslation/soundwords.py); a line that names
+# another, or that is written otherwise, is skipped. A line that starts with # is a note.
+#
+# A line that a reader of Russian has checked ends with " | checked".
+# Checked by a reader of Russian: no line yet.
+#
+# A correction can be sent as plain text through the project's issue tracker: the line as
+# it is and the line as it should be.
+
+ドゴン	Бух | a heavy blow or crash
+ドガン	Бабах | an explosion or a heavy blow
+ガン	Бам | a hard hit on metal
+ゴキン	Хрясь | a hard knock, a bone cracking
+キン	Дзинь | a high metallic ring
+カン	Бам | a knock on metal or wood
+コン	Тук | a light knock
+ポカ	Тюк | a light hit on the head
+ボカ	Бац | a punch landing
+ボコ	Бах | a punch, or bubbling
+ドガ	Бдыщ | a heavy kick or blow
+ガシ	Хвать | a firm grab or block
+ペシ	Шлёп | a light slap
+ビタン	Шмяк | slapping flat against something
+ベタン	Шмяк | falling flat
+ボテ	Плюх | a soft clumsy fall
+ドム	Бух | a heavy dull blow
+ズン	Бум | a heavy deep impact
+バフ	Плюх | flopping onto something soft
+ダン	Бам | a hard stomp or slam
+タン	Тук | a light tap or step
+トン	Тук | a light tap
+コトン	Стук | a small thing set down
+ゴトン	Бух | a heavy thing falling
+ガラン	Бряк | a hollow metal clatter
+カラン	Дзинь | a light hollow ring
+ジャボン	Бултых | a heavy splash
+チャポン	Бульк | something dropping into water
+パリン	Дзынь | glass breaking
+バリン	Трах | something breaking hard
+ズガン	Бах | a heavy shot or blow
+ボガン	Бабах | an explosion
+バゴン	Бам | a heavy blow
+ズバン	Бах | a sharp heavy hit
+メリ	Хрусть | something giving way
+ミシ	Скрип | wood creaking under weight
+ドグシャ	Хрясь | a crushing blow
+ヒュン	Вжик | something flying past
+ブン	Вжух | a swing through the air
+ブオン	Вжух | a heavy swing or an engine
+ズバ	Вжик | a swift cut
+ザク	Чик | a stab or a cut into something
+ザン	Вжик | a clean cut
+スパ	Чик | a clean slice
+スパン	Чик | a clean cut or a sharp slap
+シャキン	Вжик | a blade drawn
+ジャキン	Щёлк | a weapon made ready
+チャキ	Щёлк | a weapon or a tool made ready
+キイン	Дзи-и-инь | a high ringing
+ギン	Дзынь | blades clashing, or a fierce glare
+シュパ	Шмыг | a swift movement
+シャッ	Вжик | a swift swish
+タ	Топ | a quick step
+グイ	Дёрг | a firm pull or push
+ヒョイ	Хоп | a light quick move
+ピョン	Прыг | a hop
+ピョコ	Оп | popping up
+ピョコン	Прыг | a little hop
+スタ	Топ | landing on one's feet
+テク	Топ-топ | walking along
+トコ	Топ-топ | small steps
+トテ	Топ-топ | toddling steps
+バタ	Бух | falling over
+パタ	Хлоп | a light flap or fall
+ノシ	Топ | a heavy step
+ブル	Брр | shuddering
+ビク	Вздрог | flinching
+ドキ	Тук-тук | the heart skipping a beat
+バク	Ам | a big bite, or a pounding heart
+トクン	Тук | a soft heartbeat
+トク	Тук | a soft heartbeat
+ムカ	Ррр | getting annoyed
+ム	Хмф | sulking
+プイ	Хмф | turning away in a huff
+ツン	Хмф | aloof, turning away
+ジロ	Зырк | a hard look
+ジロリ	Зырк | a sidelong glare
+ギロ	Зырк | a fierce glare
+ギロリ	Зырк | a fierce glare
+キ	Зырк | a sharp look
+キョロ	Зырк-зырк | looking around
+パチクリ	Морг-морг | blinking in surprise
+ボ	Пых | catching fire
+ドド	Топ-топ-топ | many heavy steps, a rush
+ダダ	Топ-топ-топ | running feet
+ザー	Шшш | pouring rain, static
+シト	Кап-кап | quiet rain
+ピチョン	Кап | a drop falling
+チャプ	Плеск | water lapping
+チャポ	Бульк | a small splash
+ザバ	Плюх | water pouring over
+ジャー	Шшш | running water
+ジャバ	Плюх | water splashing
+ブク	Буль-буль | bubbling
+グツ	Буль-буль | simmering
+ビリ	Трр | tearing, or a jolt
+ギラ	Сверк | a fierce gleam
+コチ	Тик-так | a clock ticking
+ググ	Ыыы | straining
+ギリ	Скрип | teeth grinding, a bowstring drawn
+ギシ	Скрип | creaking
+キシ	Скрип | a creak
+ギイ	Скрип | a door creaking
+キキー	Скри-и-ип | brakes screeching
+コトリ	Стук | a small thing set down
+ピロ	Пилик | an electronic chime
+ピロリン	Дзинь | a cheerful chime
+ピコ	Пик | a little beep
+ピポパ	Пик-пик-пик | dialling
+ピンポン	Динь-дон | a doorbell
+ブー	Бзз | a buzzer
+ブロロ	Врум | an engine
+ブオオ	Вру-у-ум | a roaring engine
+ヴォン	Врум | an engine revving
+ドルン	Тр-р-р | an engine starting
+キュイ	Жжж | a small machine
+ウイーン	Жжж | a motor
+ウィン	Жжж | a motor, an automatic door
+ガー	Тр-р-р | a loud machine
+ガガガ	Тра-та-та | drilling, gunfire
+ジリリ	Дзззынь | an alarm bell
+リーン	Дзинь | a bell
+リン	Динь | a small bell
+シャラン	Динь-динь | a light jingle
+シャラ	Динь | a light jingle
+ジャラ	Звяк | chains or coins
+チャリ	Звяк | coins or keys
+コツ	Цок | footsteps on a hard floor
+ヒタ	Шлёп | quiet bare footsteps
+ザザ	Шурш | rustling, a rush
+ポンポン	Хлоп-хлоп | a light pat
+ビュー	Вжу-у-ух | a strong wind
+ビュオ	Вжух | a gust
+サワ	Шурш | a breeze in the leaves
+シーン	Тишина | dead silence
+シン	Тишина | silence
+チュン	Чик-чирик | a sparrow
+ピヨ	Пи-пи | a chick
+ホー	Уху | an owl, or a sigh of wonder
+ケロ	Ква | a frog, or acting unbothered
+ゲロ	Ква | a frog
+ワン	Гав | a dog
+モー	Му | a cow
+メー	Бе-е | a goat or a sheep
+ヒヒーン	И-го-го | a horse
+ウー	Ррр | a growl, or a siren
+チュー	Пи | a mouse, or a kiss
+イ	Ай | a squeak of fear or effort
+ン	Хм | a hum
+オワ	Ох | a startled cry
+ウガー	Аргх | a frustrated roar
+ムキー	Ррр | fuming
+キー	Иии | a screech, a shriek of anger
+ゼエ	Уф | panting
+ハフ	Фу-фу | puffing, eating something hot
+ホ	Фух | relief
+ホウ	Ого | a sigh of admiration
+ヌヌ	Ррр | frustration
+グヌヌ	Гррр | gritting one's teeth
+シク	Хнык | quiet sobbing
+メソ	Шмыг | whimpering
+エーン	Уа-а-а | crying
+ワーン	Уа-а-а | wailing
+ウエーン	Уа-а-а | bawling
+ウエエ	Буэ | disgust, or a sob
+クシュン	Апчхи | a small sneeze
+ヘックション	Апчхи | a big sneeze
+スピー	Хрр | snoring softly
+グガー	Хррр | loud snoring
+ムニャ	Мням | talking in one's sleep
+パク	Ам | a quick bite
+モグ	Ням-ням | chewing
+ムシャ	Чавк | eating greedily
+ボリ	Хрум | crunching
+ポリ	Хрум | nibbling, scratching
+ペロ	Лизь | a lick
+ハム	Ам | a bite
+アム	Ам | a bite
+カプ	Кусь | a little bite
+タラ	Кап | a drop of sweat
+ダラ	Кап-кап | dripping, sloppy
+ゾゾ	Брр | chills
+ガーン	Шок | a crushing shock
+パンパカパーン	Та-дам | a fanfare
+チャンチャン	Та-дам | the end
+キラーン	Сверк | a gleam
+ヒョッコリ	Оп | turning up unexpectedly
+ピーポー	Виу-виу | a siren
+ピピー	Фьють | a whistle
+パタン	Хлоп | a light thud, a door shutting
+ドタン	Бух | a heavy fall
+ドテン	Бух | falling over
+コテン	Плюх | toppling over
+ペタン	Плюх | sitting down flat
+ポテ	Плюх | a soft fall
+ボト	Шлёп | something dropping
+ドサリ	Бух | a heavy thing falling
+ガヤ	Бу-бу-бу | a noisy crowd
+ズボ	Чвак | sinking in, pulling out
+スポン	Чпок | popping out
+ボロン	Брынь | a guitar
+ポロン	Динь | a string plucked
+ピロン	Дзинь | a notification
+ギョロ	Зырк | eyes rolling, glaring
+ドギャン	Бабах | a dramatic blast
+バギャ	Хрясь | a smashing blow
+グワ	Вжух | surging forward
+ボワ	Пых | a burst of flame or aura
+ピョイ	Прыг | a light hop
+プー	Би-би | a horn, a pout
+ズブ	Чвак | sinking in
+ジュル	Хлюп | slurping, drooling
+ジュルリ	Хлюп | drooling
+ドロン	Пуф | vanishing in smoke
+ウギャ	А-а-а | a scream
+ウギャー	А-а-а-а | a shriek
+キャン	Тяв | a dog's yelp
+ワオーン	Ауууу | a howl
+アオーン	Ауууу | a howl
+ソリャ	Хоп | a cry of effort
+ドキン	Тук-тук | the heart jumping
+ムグ	Ммм | a muffled sound, a mouth full
+クン	Нюх | sniffing
+ゴン	Бум | a hard knock on the head
+ジャリ	Хрусть | grit or gravel underfoot
+ストン	Тук | dropping lightly into place
+ギギ	Скрип | a grinding creak
+ゴソ	Шурш | rummaging
+プチ	Щёлк | a small snap, a temper snapping
+ヒック	Ик | a hiccup
+セイ	Ух | a cry of effort
+ポツ	Кап | a single drop
+ゴシャ	Хрясь | a crushing blow

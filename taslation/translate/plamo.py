@@ -66,9 +66,10 @@ What the pipeline hands a translator maps to it like this:
   subject a line leaves out"): who speaks to whom in ``context``, in English or in Japanese, changed none of the lines
   whose person the model got wrong; the subject written into the line mended 5 of 5. A line without one goes as
   before, byte for byte;
-* a region's kind and its room -> nothing, but for a sound effect (the kind "sfx": `PROMPT_KINDS`) into English whose
-  word the model gets wrong: its English rendering (`soundwords.rendering`) -> that line's ``glossary``, after the
-  sheet's (`_sound`; the prompt shares its beginning with the lines before it as without it). Measured on 2026-11-28
+* a region's kind and its room -> nothing, but for a sound effect (the kind "sfx": `PROMPT_KINDS`) into a language of
+  `SOUND_TARGETS` (English alone so far) whose word the model gets wrong: its rendering in that language's table
+  (`soundwords.rendering`, ``taslation/soundword_tables``) -> that line's ``glossary``, after the sheet's (`_sound`; the
+  prompt shares its beginning with the lines before it as without it). Measured on 2026-11-28
   (tools/sfx_eval.py, docs/OFFLINE_VERIFICATION.md, "Sound effects, the kind of a line and PLaMo"): a line of
   ``context`` saying the text is a manga's lettering, or what kind of line it is, changed no line of dialogue for the
   better but the case of one narration, made a thought and a narration worse, and the first took 0.34 and 0.07 chrF
@@ -170,9 +171,10 @@ RATE_LEAST_TOKENS = 64
 # the kinds of a line (its facts' ``kind``) its request is made otherwise for (`_sound`): a sound effect, whose
 # rendering `soundwords.rendering` gives where the model gets the word wrong
 PROMPT_KINDS = frozenset({"sfx"})
-# the target languages a sound effect's rendering goes to as its ``glossary`` entry, by PLaMo's code: the renderings
-# are English
-SOUND_TARGETS = frozenset({"en"})
+# the target languages a sound effect's rendering (`soundwords.rendering`: the table of the target language) goes to as
+# its ``glossary`` entry, by PLaMo's code: English, measured; every other language has its table, and joins here only
+# once the rendering as glossary is measured into it (tools/sfx_eval.py renderings --conditions none,table)
+SOUND_TARGETS: tuple[str, ...] = ("en",)
 _RESERVED = re.compile(r"<\|plamo:[a-z_]+\|>")
 _NOTE_LINE = re.compile(r"^- (.+?) = (.+?)(?: \(.*\))?$")
 
@@ -583,13 +585,13 @@ class PlamoTranslator(ChatTranslator):
 
     def _sound(self, facts: dict[str, Any], source: str) -> list[tuple[str, str]]:
         """The ``glossary`` entry of a sound effect (the facts' ``kind`` "sfx") the model gets wrong: (*source*, its
-        English rendering: `soundwords.rendering`) into a language of `SOUND_TARGETS`; nothing for any other line,
-        word or language."""
+        rendering in the target language's table: `soundwords.rendering`) into a language of `SOUND_TARGETS`; nothing
+        for any other line, word or language."""
         from .. import soundwords
 
         if facts.get("kind") not in PROMPT_KINDS or self.target_code not in SOUND_TARGETS:
             return []
-        found = soundwords.rendering(source)
+        found = soundwords.rendering(source, self.target_code)
         return [(source, found[0])] if found is not None else []
 
     def _context(self, notes: str, speaker: str = "", following: Sequence[str] = (), hint: str = "") -> str:

@@ -1,0 +1,360 @@
+# TASlation: sound-word renderings into German (de)
+#
+# Machine-made; no native review.
+#
+# The Japanese sound words of the English table (en.txt), each with the word a comic in
+# German would letter for it; a sound word for which German has no such word is left
+# out, and the translation model translates it on its own. TASlation can give the
+# translation model this word for a line that is a sound effect.
+#
+# One line per sound word: the sound word in katakana, as TASlation's list of sound words
+# writes it; a tab, or two spaces or more; the word to letter; then " | " and what the sound
+# means, in English, in a few words. For example:
+#
+#     ドゴン	Bumm | a heavy blow or crash
+#
+# To correct a line, change the word between the tab and the " | " and leave the rest as
+# it is. To leave a sound word to the translation model, delete its line. A line can only
+# name a sound word of TASlation's list (BASES in taslation/soundwords.py); a line that names
+# another, or that is written otherwise, is skipped. A line that starts with # is a note.
+#
+# A line that a reader of German has checked ends with " | checked".
+# Checked by a reader of German: no line yet.
+#
+# A correction can be sent as plain text through the project's issue tracker: the line as
+# it is and the line as it should be.
+
+ドゴン	Bumm | a heavy blow or crash
+ドガン	Kawumm | an explosion or a heavy blow
+ガン	Klonk | a hard hit on metal
+ゴキン	Knack | a hard knock, a bone cracking
+キン	Pling | a high metallic ring
+カン	Klong | a knock on metal or wood
+コン	Klopf | a light knock
+ポカ	Tock | a light hit on the head
+ボカ	Wumm | a punch landing
+ボコ	Bumms | a punch, or bubbling
+ドガ	Wumms | a heavy kick or blow
+ガシ	Pack | a firm grab or block
+ペシ	Patsch | a light slap
+ビタン	Klatsch | slapping flat against something
+ベタン	Platsch | falling flat
+ボテ	Plumps | a soft clumsy fall
+ドム	Rumms | a heavy dull blow
+ズン	Wumm | a heavy deep impact
+バフ	Plumps | flopping onto something soft
+ダン	Rumms | a hard stomp or slam
+タン	Tapp | a light tap or step
+トン	Tipp | a light tap
+コトン	Klack | a small thing set down
+ゴトン	Polter | a heavy thing falling
+ガラン	Schepper | a hollow metal clatter
+カラン	Kling | a light hollow ring
+ジャボン	Platsch | a heavy splash
+チャポン	Plopp | something dropping into water
+パリン	Klirr | glass breaking
+バリン	Krach | something breaking hard
+ズガン	Peng | a heavy shot or blow
+ボガン	Kabumm | an explosion
+バゴン	Wumm | a heavy blow
+ズバン	Peng | a sharp heavy hit
+メリ	Knirsch | something giving way
+ミシ	Knarr | wood creaking under weight
+ドグシャ	Krach | a crushing blow
+ヒュン	Wusch | something flying past
+ブン	Wusch | a swing through the air
+ブオン	Wrumm | a heavy swing or an engine
+ヴン	Brumm | a low hum
+ズバ	Zack | a swift cut
+ザク	Zack | a stab or a cut into something
+ズザ	Schlitter | sliding along the ground
+ザン	Zack | a clean cut
+スパ	Zack | a clean slice
+ジャキン	Klack | a weapon made ready
+チャキ	Klick | a weapon or a tool made ready
+キイン	Kliiing | a high ringing
+ギン	Kling | blades clashing, or a fierce glare
+ダ	Renn | a sudden dash
+タ	Tapp | a quick step
+サ	Husch | a quick movement
+ス	Husch | a smooth quick movement
+グイ	Zerr | a firm pull or push
+クル	Dreh | a quick turn
+クルリ	Dreh | turning round
+グル	Dreh | turning round
+グルン	Dreh | a full turn
+クルン	Dreh | a light turn
+ゴロ	Wälz | rolling over
+コロ	Kuller | something small rolling
+コロン	Kuller | rolling over
+ヒョイ	Hopp | a light quick move
+ピョン	Hüpf | a hop
+ピョコン	Hüpf | a little hop
+スタ	Tapp | landing on one's feet
+テク	Tapp tapp | walking along
+トコ	Trippel | small steps
+トテ	Trippel | toddling steps
+バタ	Rumms | falling over
+パタ	Flatter | a light flap or fall
+ノシ	Stampf | a heavy step
+ソロ	Schleich | moving quietly
+ヨロ	Taumel | staggering
+ヨタ	Torkel | tottering
+フラ	Schwank | swaying, dizzy
+ユラ	Schwank | swaying
+グラ	Wackel | shaking, about to fall
+ブル	Bibber | shuddering
+プル	Wabbel | trembling, wobbling
+ワナ	Zitter | trembling with anger
+フル	Zitter | quivering
+ビク	Zuck | flinching
+ドキ	Poch | the heart skipping a beat
+バク	Happs | a big bite, or a pounding heart
+トクン	Poch | a soft heartbeat
+トク	Poch | a soft heartbeat
+ザワ	Tuschel | a stir in a crowd, unease
+ソワ	Zappel | restless
+ウズ	Kribbel | itching to act
+ムズ	Juck | an itch, restless
+ムカ	Grummel | getting annoyed
+ワク	Freu | excitement
+ニ	Grins | a grin
+ニカ	Grins | a broad grin
+ニパ	Strahl | a bright smile
+ム	Hmpf | sulking
+ムス	Schmoll | a sulky look
+プイ	Pah | turning away in a huff
+ツン	Hmpf | aloof, turning away
+ジロ	Starr | a hard look
+ジロリ	Starr | a sidelong glare
+ギロ	Funkel | a fierce glare
+ギロリ	Funkel | a fierce glare
+キ	Starr | a sharp look
+キョロ	Guck | looking around
+ジ	Starr | a fixed stare
+ジー	Starr | a long stare
+パチクリ	Blinzel | blinking in surprise
+ポー	Erröt | flushed, dazed
+カア	Erröt | blushing hot
+カ	Blitz | a sudden flash or flare
+ゴ	Groll | a heavy rumble
+ドド	Trampel | many heavy steps, a rush
+ズゴゴ	Groll | a deep menacing rumble
+ダダ	Trapp | running feet
+パラ	Blätter | pages turning, a sprinkle
+ガラ	Ratsch | a door sliding open
+ザー	Prassel | pouring rain, static
+シト	Tröpfel | quiet rain
+ピチョン	Tropf | a drop falling
+チャプ	Plätscher | water lapping
+チャポ	Plitsch | a small splash
+ザバ	Schwapp | water pouring over
+ジャー	Rausch | running water
+ジャバ	Platsch | water splashing
+ブク	Blubb | bubbling
+グツ	Brodel | simmering
+ビリ	Ratsch | tearing, or a jolt
+ギラ	Funkel | a fierce gleam
+チカ	Flacker | a flicker
+ドロ	Matsch | sludge, something thick
+ネバ	Kleb | sticky
+ヌル	Glibber | slimy
+ツル	Rutsch | slipping
+モフ	Flausch | fluffy
+プニ	Knautsch | soft, squishy
+ムニ	Knautsch | soft
+プルン	Wabbel | a soft jiggle
+ブルン	Schwabbel | a jiggle
+ボヨン	Doing | a springy bounce
+ポヨン	Doing | a light bounce
+ブヨ	Schwabbel | flabby
+カチコチ	Erstarr | frozen stiff
+コチ	Tick tack | a clock ticking
+ピン	Pling | something taut, a flash of insight
+ピタ	Stopp | stopping dead
+ギュウ	Drück | squeezing tight
+グ	Pack | a firm grip, straining
+ググ	Ächz | straining
+ギリ	Knirsch | teeth grinding, a bowstring drawn
+ギシ	Knarz | creaking
+キシ	Knarr | a creak
+ギイ	Quietsch | a door creaking
+キキー	Quietsch | brakes screeching
+コトリ	Klack | a small thing set down
+カラ	Klapper | a hollow rattle, a door sliding
+ピロ	Piep | an electronic chime
+ピロリン	Pling | a cheerful chime
+ピコ	Piep | a little beep
+ピポパ	Piep piep | dialling
+ピンポン	Klingel | a doorbell
+ブー	Bzzz | a buzzer
+ブロロ	Brumm | an engine
+ブオオ	Wrummm | a roaring engine
+ヴォン	Wrumm | an engine revving
+ドルン	Brumm | an engine starting
+キュル	Quietsch | wheels squealing, a stomach growling
+キュイ	Surr | a small machine
+ウイーン	Surr | a motor
+ウィン	Surr | a motor, an automatic door
+ガー	Ratter | a loud machine
+ガガガ	Ratatatat | drilling, gunfire
+チク	Pieks | a prick, a sting
+ジリリ	Schrill | an alarm bell
+リーン	Bimmel | a bell
+リン	Klingeling | a small bell
+シャラン	Kling | a light jingle
+シャラ	Kling | a light jingle
+ジャラ	Rassel | chains or coins
+チャリ	Klimper | coins or keys
+コツ	Klack | footsteps on a hard floor
+ヒタ	Tapp | quiet bare footsteps
+ズル	Schleif | slipping, dragging
+ザザ	Raschel | rustling, a rush
+モゾ	Zappel | fidgeting
+ゴシ	Schrubb | rubbing hard
+フキ	Wisch | wiping
+スリ	Reib | rubbing
+ナデ	Streichel | patting a head
+ポンポン	Tätschel | a light pat
+ビュー	Wuuusch | a strong wind
+ビュオ	Wusch | a gust
+サワ	Raschel | a breeze in the leaves
+ソヨ	Säusel | a gentle breeze
+シーン	Stille | dead silence
+シン	Stille | silence
+ミンミン	Zirp | cicadas
+チュン	Tschilp | a sparrow
+ピヨ	Piep | a chick
+ホー	Huhu | an owl, or a sigh of wonder
+ケロ	Quak | a frog, or acting unbothered
+ゲロ	Quaak | a frog
+ワン	Wuff | a dog
+モー	Muh | a cow
+メー	Mäh | a goat or a sheep
+ヒヒーン	Wieher | a horse
+ウー	Knurr | a growl, or a siren
+チュー	Piep | a mouse, or a kiss
+イ	Iiih | a squeak of fear or effort
+オワ	Waah | a startled cry
+ドワ	Waaah | a cry of surprise, a blast
+ウガー	Aaargh | a frustrated roar
+ムキー	Grrr | fuming
+キー	Kreisch | a screech, a shriek of anger
+ゼエ	Keuch | panting
+ゼイ	Keuch | panting
+ハフ	Pust | puffing, eating something hot
+ホ	Puh | relief
+ホウ	Staun | a sigh of admiration
+ヌヌ	Grummel | frustration
+グヌヌ	Knirsch | gritting one's teeth
+シク	Schluchz | quiet sobbing
+メソ	Schnief | whimpering
+エーン	Heul | crying
+ワーン	Buhuu | wailing
+ウエーン	Heul | bawling
+ウエエ	Würg | disgust, or a sob
+クシュン	Hatschi | a small sneeze
+ヘックション	Hatschi | a big sneeze
+スー	Zzz | quiet breathing in sleep
+スピー	Schnarch | snoring softly
+スヤ	Zzz | sleeping peacefully
+グガー	Schnarch | loud snoring
+ムニャ	Murmel | talking in one's sleep
+パク	Happs | a quick bite
+モグ	Mampf | chewing
+ムシャ	Schmatz | eating greedily
+ボリ	Knusper | crunching
+ポリ	Knabber | nibbling, scratching
+ペロ	Schleck | a lick
+ペコリ	Verbeug | a quick bow
+ハム	Happs | a bite
+アム	Happs | a bite
+カプ	Knabber | a little bite
+ズキ	Poch | a sharp twinge of pain
+ズキン	Poch | a stab of pain
+ヒリ	Brenn | a smarting pain
+ジン	Kribbel | a tingling, being moved
+クラ	Taumel | feeling dizzy
+タラ	Tropf | a drop of sweat
+ダラ	Tropf | dripping, sloppy
+ツー	Kuller | a tear or a drop running down
+ゾゾ	Schauder | chills
+ガーン	Schock | a crushing shock
+パンパカパーン	Täterätää | a fanfare
+チャンチャン	Tatää | the end
+キラーン	Glitzer | a gleam
+ピカーン	Blitz | a flash of light or of an idea
+ビシ	Zack | a sharp pose or point
+ニュル	Glitsch | sliding out slimily
+ヒョコ	Guck | popping into view
+ソー	Schleich | quietly, carefully
+ツツツ	Gleit | sliding smoothly
+ピーポー	Tatü tata | a siren
+ファン	Surr | a fan, a siren
+ピピー	Pfiff | a whistle
+パタン	Klapp | a light thud, a door shutting
+ドタン	Rumms | a heavy fall
+ドテン	Plumps | falling over
+コテン	Kipp | toppling over
+ペタン	Plumps | sitting down flat
+ポテ	Plumps | a soft fall
+ボト	Plopp | something dropping
+ドサリ	Rumms | a heavy thing falling
+フサ	Flausch | bushy
+ヒラ	Flatter | fluttering
+ハラ	Flatter | falling lightly
+ヒラリ	Flatter | dodging lightly
+ハラリ	Flatter | falling softly
+ユサ	Schwank | swaying heavily
+ブチン	Knack | snapping, losing one's temper
+ガヤ	Bla bla | a noisy crowd
+ワイ	Bla bla | a lively crowd
+ズボ	Flutsch | sinking in, pulling out
+スポン	Plopp | popping out
+ポロン	Pling | a string plucked
+ピロン	Pling | a notification
+ペラ	Blätter | turning a page
+ベラ	Laber | chattering, a page flipped
+パラリ	Blätter | a page falling open
+ギョロ	Glotz | eyes rolling, glaring
+ドギャン	Kawumm | a dramatic blast
+バギャ	Krach | a smashing blow
+グワ	Wusch | surging forward
+ポワ	Glüh | a soft glow, blushing
+ホワ	Hach | a warm, gentle feeling
+ピョイ	Hüpf | a light hop
+モク	Qualm | smoke billowing
+プー	Tröt | a horn, a pout
+ジュル	Schlürf | slurping, drooling
+ジュルリ	Sabber | drooling
+ドロン	Puff | vanishing in smoke
+ポワン	Schwärm | a dreamy glow
+ホワン	Hach | a warm daze
+フワン	Schweb | drifting softly
+ウギャ	Aaargh | a scream
+ウギャー	Aaaargh | a shriek
+ギャン	Jaul | a yelp
+キャン	Kläff | a dog's yelp
+キャイン	Jaul | a dog yelping in pain
+ワオーン	Auuuh | a howl
+アオーン	Auuuh | a howl
+トリャ	Hiaaa | a battle cry
+テヤ	Hiaaa | a battle cry
+デヤ	Hiaaa | a battle cry
+ソリャ	Hauruck | a cry of effort
+ドリャ	Hiaaa | a battle cry
+ドキン	Ba-dumm | the heart jumping
+ムグ	Mmpf | a muffled sound, a mouth full
+クン	Schnupper | sniffing
+モソ	Kau | eating listlessly, rustling
+ゴン	Klonk | a hard knock on the head
+ジャリ	Knirsch | grit or gravel underfoot
+ストン	Plumps | dropping lightly into place
+ギギ	Knarz | a grinding creak
+ノソ	Stapf | moving slowly and heavily
+ゴソ	Wühl | rummaging
+プチ	Knacks | a small snap, a temper snapping
+ヒック	Hicks | a hiccup
+セイ	Hepp | a cry of effort
+ポツ	Tropf | a single drop
+ゴシャ	Krach | a crushing blow

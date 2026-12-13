@@ -1,0 +1,128 @@
+# TASlation: sound-word renderings into Hindi (hi)
+#
+# Machine-made; no native review.
+#
+# The Japanese sound words of the English table (en.txt), each with the word a comic in
+# Hindi would letter for it; a sound word for which Hindi has no such word is left
+# out, and the translation model translates it on its own. TASlation can give the
+# translation model this word for a line that is a sound effect.
+#
+# One line per sound word: the sound word in katakana, as TASlation's list of sound words
+# writes it; a tab, or two spaces or more; the word to letter; then " | " and what the sound
+# means, in English, in a few words. For example:
+#
+#     ドゴン	धड़ाम | a heavy blow or crash
+#
+# To correct a line, change the word between the tab and the " | " and leave the rest as
+# it is. To leave a sound word to the translation model, delete its line. A line can only
+# name a sound word of TASlation's list (BASES in taslation/soundwords.py); a line that names
+# another, or that is written otherwise, is skipped. A line that starts with # is a note.
+#
+# A line that a reader of Hindi has checked ends with " | checked".
+# Checked by a reader of Hindi: no line yet.
+#
+# A correction can be sent as plain text through the project's issue tracker: the line as
+# it is and the line as it should be.
+
+ドゴン	धड़ाम | a heavy blow or crash
+ドガン	भड़ाम | an explosion or a heavy blow
+ガン	ठन | a hard hit on metal
+キン	टन्न | a high metallic ring
+カン	ठन | a knock on metal or wood
+コン	खट खट | a light knock
+ボカ	ढिशुम | a punch landing
+ドガ	ढिशुम | a heavy kick or blow
+ペシ	चटाक | a light slap
+ビタン	चटाक | slapping flat against something
+ボテ	धप | a soft clumsy fall
+ドム	धम्म | a heavy dull blow
+ズン	धम्म | a heavy deep impact
+ダン	धम | a hard stomp or slam
+タン	टक | a light tap or step
+トン	टक | a light tap
+コトン	खट | a small thing set down
+ジャボン	छपाक | a heavy splash
+チャポン	छप | something dropping into water
+パリン	झन्न | glass breaking
+バリン	तड़ाक | something breaking hard
+ズガン	धाँय | a heavy shot or blow
+ボガン	भड़ाम | an explosion
+バゴン	ढिशुम | a heavy blow
+メリ	चरमर | something giving way
+ミシ	चरमर | wood creaking under weight
+ヒュン	सर्र | something flying past
+ザク	खच्च | a stab or a cut into something
+キイン	टन्न | a high ringing
+バタ	धड़ाम | falling over
+ブル	थर थर | shuddering
+フル	थर थर | quivering
+ドキ	धक धक | the heart skipping a beat
+トクン	धक धक | a soft heartbeat
+トク	धक धक | a soft heartbeat
+ム	हुँह | sulking
+プイ	हुँह | turning away in a huff
+ツン	हुँह | aloof, turning away
+ゴ	गड़गड़ | a heavy rumble
+ドド	धम धम | many heavy steps, a rush
+ズゴゴ	गड़गड़ | a deep menacing rumble
+シト	टिप टिप | quiet rain
+ピチョン	टप | a drop falling
+チャプ	छप छप | water lapping
+チャポ	छप | a small splash
+ザバ	छपाक | water pouring over
+ブク	गुड़ गुड़ | bubbling
+グツ	खदबद | simmering
+コチ	टिक टिक | a clock ticking
+ギシ	चर्र चर्र | creaking
+キシ	चर्र | a creak
+ギイ	चर्र | a door creaking
+カラ	खड़खड़ | a hollow rattle, a door sliding
+ブロロ	घर्र घर्र | an engine
+ジリリ	ट्रिन ट्रिन | an alarm bell
+リーン	टन टन | a bell
+リン	टन | a small bell
+シャラン	छन छन | a light jingle
+シャラ	छन | a light jingle
+ジャラ	खन खन | chains or coins
+チャリ	खन | coins or keys
+コツ	खट खट | footsteps on a hard floor
+ザザ	सरसर | rustling, a rush
+ビュー	साँय साँय | a strong wind
+ビュオ	साँय | a gust
+サワ	सरसर | a breeze in the leaves
+ミンミン	झीं झीं | cicadas
+チュン	चीं चीं | a sparrow
+ピヨ	चूँ चूँ | a chick
+ケロ	टर्र टर्र | a frog, or acting unbothered
+ゲロ	टर्र टर्र | a frog
+ワン	भौं भौं | a dog
+メー	मैं मैं | a goat or a sheep
+ウー	गुर्र | a growl, or a siren
+ン	हम्म | a hum
+ムキー	गुर्र | fuming
+ホウ	वाह | a sigh of admiration
+シク	सुबक सुबक | quiet sobbing
+クシュン	आक्छीं | a small sneeze
+ヘックション	आक्छीं | a big sneeze
+グガー	खर्र खर्र | loud snoring
+パク	गप्प | a quick bite
+モグ	चप चप | chewing
+ムシャ	चप चप | eating greedily
+ボリ	कुरकुर | crunching
+ドタン	धड़ाम | a heavy fall
+ドテン	धड़ाम | falling over
+ペタン	धप | sitting down flat
+ポテ	धप | a soft fall
+ドサリ	धप्प | a heavy thing falling
+ドギャン	भड़ाम | a dramatic blast
+ブス	खच्च | a stab
+グサ	खच्च | a stab, a hurtful word
+ジュル	सुड़प | slurping, drooling
+ウギャ	आआआ | a scream
+ウギャー	आआआ | a shriek
+キャン	कूँ | a dog's yelp
+キャイン	कूँ कूँ | a dog yelping in pain
+ドキン	धक | the heart jumping
+ゴン	ठक | a hard knock on the head
+ギギ	चर्र | a grinding creak
+ポツ	टप | a single drop

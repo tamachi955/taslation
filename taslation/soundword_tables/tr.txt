@@ -1,0 +1,198 @@
+# TASlation: sound-word renderings into Turkish (tr)
+#
+# Machine-made; no native review.
+#
+# The Japanese sound words of the English table (en.txt), each with the word a comic in
+# Turkish would letter for it; a sound word for which Turkish has no such word is left
+# out, and the translation model translates it on its own. TASlation can give the
+# translation model this word for a line that is a sound effect.
+#
+# One line per sound word: the sound word in katakana, as TASlation's list of sound words
+# writes it; a tab, or two spaces or more; the word to letter; then " | " and what the sound
+# means, in English, in a few words. For example:
+#
+#     ドゴン	Güm | a heavy blow or crash
+#
+# To correct a line, change the word between the tab and the " | " and leave the rest as
+# it is. To leave a sound word to the translation model, delete its line. A line can only
+# name a sound word of TASlation's list (BASES in taslation/soundwords.py); a line that names
+# another, or that is written otherwise, is skipped. A line that starts with # is a note.
+#
+# A line that a reader of Turkish has checked ends with " | checked".
+# Checked by a reader of Turkish: no line yet.
+#
+# A correction can be sent as plain text through the project's issue tracker: the line as
+# it is and the line as it should be.
+
+ドゴン	Güm | a heavy blow or crash
+ドガン	Bum | an explosion or a heavy blow
+ゴキン	Çat | a hard knock, a bone cracking
+キン	Çın | a high metallic ring
+カン	Tak | a knock on metal or wood
+コン	Tak | a light knock
+ポカ	Pat | a light hit on the head
+ボカ	Bam | a punch landing
+ボコ	Küt | a punch, or bubbling
+ドガ	Güm | a heavy kick or blow
+ペシ	Şap | a light slap
+ビタン	Şap | slapping flat against something
+ベタン	Pat | falling flat
+ボテ	Pat | a soft clumsy fall
+ドム	Güm | a heavy dull blow
+ズン	Güm | a heavy deep impact
+ダン	Küt | a hard stomp or slam
+タン	Tak | a light tap or step
+トン	Tık | a light tap
+コトン	Tık | a small thing set down
+ゴトン	Küt | a heavy thing falling
+ガラン	Tangır | a hollow metal clatter
+カラン	Çın | a light hollow ring
+ジャボン	Cumburlop | a heavy splash
+チャポン	Cup | something dropping into water
+パリン	Şangır | glass breaking
+バリン	Çat | something breaking hard
+ズガン	Bam | a heavy shot or blow
+ボガン	Bum | an explosion
+バゴン	Güm | a heavy blow
+ズバン	Bam | a sharp heavy hit
+メリ	Çatır | something giving way
+ミシ	Gıcır | wood creaking under weight
+ドグシャ	Çatır | a crushing blow
+ヒュン	Vızz | something flying past
+ブン	Vın | a swing through the air
+ブオン	Vınn | a heavy swing or an engine
+ジャキン	Çıt | a weapon made ready
+チャキ	Çıt | a weapon or a tool made ready
+キイン	Çınnn | a high ringing
+ギン	Çın | blades clashing, or a fierce glare
+グル	Fırıl fırıl | turning round
+ヒョイ	Hop | a light quick move
+ピョン	Hop | a hop
+ピョコ	Hop | popping up
+ピョコン	Hop | a little hop
+トコ	Tıpış tıpış | small steps
+トテ	Tıpış tıpış | toddling steps
+バタ	Küt | falling over
+パタ	Pat | a light flap or fall
+ブル	Tir tir | shuddering
+プル	Tir tir | trembling, wobbling
+ワナ	Tir tir | trembling with anger
+フル	Tir tir | quivering
+ドキ	Küt küt | the heart skipping a beat
+バク	Hart | a big bite, or a pounding heart
+トクン	Küt | a soft heartbeat
+トク	Küt | a soft heartbeat
+ソワ	Kıpır kıpır | restless
+ムカ	Hırr | getting annoyed
+ム	Hıh | sulking
+プイ	Hıh | turning away in a huff
+ツン	Hıh | aloof, turning away
+パチクリ	Kırp kırp | blinking in surprise
+ドド	Güm güm | many heavy steps, a rush
+ザー	Şarıl şarıl | pouring rain, static
+シト	Pıtır pıtır | quiet rain
+ピチョン	Tıp | a drop falling
+チャプ	Şıp | water lapping
+チャポ	Şıp | a small splash
+ジャー	Şarıl | running water
+チョロ	Şırıl şırıl | a trickle
+ブク	Fokur | bubbling
+グツ	Fokur fokur | simmering
+ビリ	Cırt | tearing, or a jolt
+ギラ	Parıl | a fierce gleam
+コチ	Tik tak | a clock ticking
+ギリ	Gıcır | teeth grinding, a bowstring drawn
+ギシ	Gıcır | creaking
+キシ	Gıcır | a creak
+ギイ	Gıcırt | a door creaking
+コトリ	Tık | a small thing set down
+ピロ	Bip | an electronic chime
+ピコ	Bip | a little beep
+ピポパ	Bip bip bip | dialling
+ピンポン	Zırr | a doorbell
+ブー	Dııt | a buzzer
+ブロロ	Vınn | an engine
+ブオオ	Vınnn | a roaring engine
+ヴォン	Vınn | an engine revving
+キュイ	Vızz | a small machine
+ウイーン	Vınn | a motor
+ウィン	Vızz | a motor, an automatic door
+ガー	Vınn | a loud machine
+ガガガ	Tatatata | drilling, gunfire
+ジリリ	Zırr | an alarm bell
+リーン	Çın | a bell
+リン	Çın | a small bell
+シャラン	Şıngır | a light jingle
+シャラ	Şıngır | a light jingle
+ジャラ	Şıkır şıkır | chains or coins
+チャリ	Şıngır | coins or keys
+コツ	Tak tak | footsteps on a hard floor
+ザザ	Hışır | rustling, a rush
+サワ	Hışır | a breeze in the leaves
+チュン	Cik cik | a sparrow
+ピヨ	Civ civ | a chick
+ホー	Hu hu | an owl, or a sigh of wonder
+ケロ	Vırak | a frog, or acting unbothered
+ゲロ	Vırak | a frog
+ワン	Hav | a dog
+モー	Möö | a cow
+メー	Mee | a goat or a sheep
+ウー	Hırrr | a growl, or a siren
+チュー	Cik | a mouse, or a kiss
+ン	Hı | a hum
+オワ	Vay | a startled cry
+ムキー	Hırr | fuming
+ホ	Oh | relief
+ホウ	Vay | a sigh of admiration
+シク	Ühü | quiet sobbing
+エーン	Ühü | crying
+ワーン	Hüngür hüngür | wailing
+ウエーン	Hüngür hüngür | bawling
+ウエエ	Iyy | disgust, or a sob
+クシュン	Hapşu | a small sneeze
+ヘックション	Hapşuu | a big sneeze
+スピー	Horul | snoring softly
+スヤ	Mışıl mışıl | sleeping peacefully
+グガー	Horr | loud snoring
+ムニャ	Mırıl mırıl | talking in one's sleep
+パク	Hap | a quick bite
+モグ	Şapır | chewing
+ムシャ	Hapır hupur | eating greedily
+ボリ	Kütür | crunching
+ポリ	Kıtır | nibbling, scratching
+ハム	Ham | a bite
+アム	Ham | a bite
+カプ	Hap | a little bite
+タラ	Tıp | a drop of sweat
+ダラ	Tıp tıp | dripping, sloppy
+ゾゾ	Tir tir | chills
+パンパカパーン	Tadaa | a fanfare
+チャンチャン	Tadaa | the end
+キラーン	Pırıl | a gleam
+パタン	Pat | a light thud, a door shutting
+ドタン	Güm | a heavy fall
+ドテン	Küt | falling over
+コテン	Pat | toppling over
+ペタン	Pat | sitting down flat
+ポテ	Pat | a soft fall
+ボト	Pıt | something dropping
+ドサリ	Güm | a heavy thing falling
+ブチン	Çat | snapping, losing one's temper
+ボロン	Tıngır | a guitar
+ポロン	Tın | a string plucked
+ドギャン	Bum | a dramatic blast
+バギャ	Çat | a smashing blow
+ピョイ	Hop | a light hop
+プー	Düt | a horn, a pout
+ジュル	Höpür | slurping, drooling
+ドロン	Puf | vanishing in smoke
+ワオーン	Auuu | a howl
+アオーン	Auuu | a howl
+ゴン	Küt | a hard knock on the head
+ストン	Pat | dropping lightly into place
+ギギ	Gıcır | a grinding creak
+ゴソ	Hışır | rummaging
+プチ	Çıt | a small snap, a temper snapping
+ヒック	Hık | a hiccup
+ポツ	Tıp | a single drop
+ゴシャ	Çatır | a crushing blow
