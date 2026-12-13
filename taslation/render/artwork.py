@@ -2719,10 +2719,11 @@ class ArtEraser:
     def mends(self) -> bool:
         """Whether a page read along shows an erase asked for in the region editor (`asked_in_editor`) whose fill at
         the part's own size would leave the GPU (`_leaves_gpu`) with the fill a page's own region gets, and owes the
-        fill at its size to the pass after the page (`Pipeline.refine`): the pipeline's erase (*mend*) on a computer
-        with a GPU (`has_cuda`), the model and the pass able to run (`failed`, `later_failed`). Without a GPU the pass
-        is *later*'s."""
-        return self.mend and not self.failed and not self.later_failed and has_cuda()
+        fill at its size to the pass after the page (`Pipeline.refine`): the pipeline's erase (*mend*) where the page's
+        erase runs on a GPU - torch's CUDA GPU (`has_cuda`) or, on a Mac, Apple silicon's this session (`on_apple_gpu`),
+        as `runs_here` decides for "auto" -, the model and the pass able to run (`failed`, `later_failed`). Without a
+        GPU the pass is *later*'s."""
+        return self.mend and not self.failed and not self.later_failed and (has_cuda() or on_apple_gpu())
 
     def _leaves_gpu(self, px: int) -> bool:
         """Whether a fill of a part of *px* pixels at its own size (`_full`) would be made on the processor: LaMa is
