@@ -352,8 +352,10 @@ def test_the_check_leaves_taslation_s_lettering_out():
 
 
 def test_lettering_over_most_of_the_window_still_leaves_the_check_its_points():
-    """The check's points are taken among those TASlation's own pictures leave free: with 90 % of the window lettered
-    over, the window is still found there (not lost and found in turn, the lettering blinking)."""
+    """The check's points are chosen at the check among those TASlation's own pictures leave free then: with 90 % of
+    the window lettered over, the window is still found there (not lost and found in turn, the lettering blinking) -
+    with no window frame after the lettering showed, as a still page sends none (ci/linux-58: the points had been
+    chosen at the window's last frame, before the lettering, and 96 of them were left where 120 are asked)."""
     clock = Clock()
     window = pattern(*WIN, seed=3)
     covers = place.Covers(clock=clock)
@@ -367,13 +369,142 @@ def test_lettering_over_most_of_the_window_still_leaves_the_check_its_points():
     covers.put("lettering", (210, 140), lettering)
     lettered = shown.copy()
     lettered[140:840, 210:1020, :3] = 250
-    tracker.window_frame(frames["window"].bgra)  # (the next window frame's sample: its points among the free ones)
-    tracker.screen_frame(lettered)
-    assert tracker.state() == place.FOUND and tracker.checks["failed"] == 0
+    tracker.screen_frame(lettered)  # (no window frame since the match: a still page)
+    assert tracker.state() == place.FOUND and tracker.checks["failed"] == 0 and tracker.checks["unjudged"] == 0
+    assert tracker.checks["fewest"] >= place.CHECK_MIN
+    clock.t += place.COVER_KEEP_S + 0.01  # (the covers settled)
+    for _ in range(3):
+        tracker.screen_frame(lettered)
+    assert tracker.state() == place.FOUND and tracker.checks["failed"] == 0 and tracker.checks["waited"] == 0
     moved = screen_with(window, (260, 140))
     moved[140:840, 210:1020, :3] = 250
     tracker.screen_frame(moved)  # (moved under the lettering: the free tenth shows it)
     assert tracker.state() == place.LOST
+
+
+def test_lettering_over_the_window_never_fails_the_check_nor_a_match_in_any_order():
+    """Whatever the order in which the lettering's surface and the screen's frames come: told before it shows (a
+    frame that does not show it yet passes), replaced by another picture (a frame that still shows the old one
+    passes: kept COVER_KEEP_S), hidden (a frame that still shows it passes), and a match made with the lettering over
+    71 % of the window found it (ci/linux-58: "unlike", the window's place left out as less than half of it could be
+    compared)."""
+    clock = Clock()
+    window = pattern(600, 450, seed=3)
+    covers = place.Covers(clock=clock)
+    frames = {"window": frame_of(output_sized(window, (20, 540)))}
+    tracker = tracker_of(frames, covers=covers, clock=clock)
+    bare = screen_with(window, (20, 540))
+    tracker.screen_frame(bare)
+    assert tracker.step().found
+    heavy = np.zeros((450, 600), np.uint8)
+    heavy[36:414, 48:552] = 255  # (shares 0.08 to 0.92 of each side)
+    other = np.zeros((450, 600), np.uint8)
+    other[10:200, 300:590] = 255  # (the next page's lettering: elsewhere)
+
+    def shows(alpha: np.ndarray, colour=(255, 0, 255)) -> np.ndarray:
+        out = bare.copy()
+        part = out[540:990, 20:620]
+        part[alpha > 0, :3] = colour
+        return out
+
+    covers.put("lettering", (20, 540), heavy)
+    tracker.screen_frame(bare)  # (told, not shown yet)
+    tracker.screen_frame(shows(heavy))
+    clock.t += 1.0
+    tracker.screen_frame(shows(heavy))
+    covers.put("lettering", (20, 540), other)  # (replaced: the screen still shows the old one a frame)
+    tracker.screen_frame(shows(heavy))
+    tracker.screen_frame(shows(other))
+    clock.t += 1.0
+    covers.drop("lettering")
+    tracker.screen_frame(shows(other))  # (hidden: the screen still shows it a frame)
+    tracker.screen_frame(bare)
+    assert tracker.state() == place.FOUND, tracker.facts()
+    assert tracker.checks["failed"] == 0 and tracker.checks["waited"] == 0 and tracker.checks["unjudged"] == 0
+    # a match with the heavy lettering over the window: found where it is, never unlike
+    clock.t += 1.0
+    covers.put("lettering", (20, 540), heavy)
+    fresh = tracker_of(frames, covers=covers, clock=clock)
+    fresh.screen_frame(shows(heavy))
+    got = fresh.step()
+    assert got.found and got.at == (20, 540), got.facts()
+    print("made-up match under 71 % lettering:", got.facts())
+    # its twin wholly under a picture of TASlation's own is no place seen ("not alone" needs one seen)
+    twin_screen = shows(heavy)
+    twin_screen[60:510, 660:1260] = window
+    covers.put("pane", (660, 60), np.full((450, 600), 255, np.uint8))
+    hidden_twin = tracker_of(frames, covers=covers, clock=clock)
+    hidden_twin.screen_frame(twin_screen)
+    assert hidden_twin.step().found
+
+
+def test_a_check_that_fails_while_the_covers_change_waits_and_is_made_again_once_they_settle():
+    """A check that fails within COVER_KEEP_S of a change of the covers is a wait, not a loss (a frame made in the
+    change - the surface drawn where it was or as it was a moment -): the frame kept in memory, checked again once
+    the covers have settled unless a newer one is checked first. Where it still fails then - the window did move -
+    the place is lost, the frame matched, the window found at its new place."""
+    clock = Clock()
+    window = pattern(600, 450, seed=3)
+    covers = place.Covers(clock=clock)
+    frames = {"window": frame_of(output_sized(window, (20, 540)))}
+    tracker = tracker_of(frames, covers=covers, clock=clock)
+    bare = screen_with(window, (20, 540))
+    tracker.screen_frame(bare)
+    tracker.step()
+    alpha = np.zeros((450, 600), np.uint8)
+    alpha[100:200, 100:300] = 255
+    covers.put("lettering", (20, 540), alpha)
+    odd = bare.copy()
+    odd[540 + 300:540 + 400, 20 + 100:20 + 300, :3] = (255, 0, 255)  # (the picture drawn off its place a frame)
+    tracker.screen_frame(odd)
+    assert tracker.state() == place.FOUND and tracker.checks["waited"] == 1 and tracker._pending is not None
+    tracker.screen_frame(bare)  # (the next frame passes: the one kept goes)
+    assert tracker._pending is None and tracker.state() == place.FOUND
+    tracker.screen_frame(odd)
+    assert tracker.step() is None and tracker.state() == place.FOUND  # (still settling: kept)
+    clock.t += place.COVER_KEEP_S + 0.01
+    tracker.step()  # (settled, no newer frame: it is how the screen looks, and fails)
+    assert tracker.state() in (place.LOST, place.NOT_FOUND) and tracker._pending is None
+    assert tracker.checks["failed"] == 1
+    # moved while a cover changed: lost once the covers have settled, found at its new place
+    clock.t += place.MATCH_GAP_S + 0.01
+    tracker.screen_frame(bare)
+    tracker.step()
+    assert tracker.state() == place.FOUND
+    covers.move("lettering", (40, 540))
+    moved = screen_with(window, (320, 400))
+    tracker.screen_frame(moved)
+    assert tracker.state() == place.FOUND and tracker.checks["waited"] == 3
+    clock.t += place.COVER_KEEP_S + 0.01
+    tracker.step()
+    assert tracker.state() == place.FOUND and tracker.place().rect == (320, 400, 920, 850), tracker.facts()
+
+
+def test_a_change_of_the_covers_makes_a_match_due_again_with_no_new_frame():
+    """A match that missed while TASlation's own lettering lay over the window is made again once the covers change
+    - a picture hidden and kept no longer, with no new frame of the screen or the window (a still desktop sends none):
+    ci/linux-58's place stayed "not found" two seconds after the lettering had gone."""
+    clock = Clock()
+    window = pattern(600, 450, seed=3)
+    covers = place.Covers(clock=clock)
+    frames = {"window": frame_of(output_sized(window, (20, 540)))}
+    tracker = tracker_of(frames, covers=covers, clock=clock)
+    whole = np.full((450, 600), 255, np.uint8)
+    covers.put("lettering", (20, 540), whole)  # (all of the window: too few pixels)
+    lettered = screen_with(window, (20, 540))
+    lettered[540:990, 20:620, :3] = 250
+    bare = screen_with(window, (20, 540))
+    tracker.screen_frame(lettered)
+    assert not tracker.step().found and tracker.state() == place.NOT_FOUND
+    covers.drop("lettering")
+    tracker.screen_frame(bare)  # (hidden: the screen's frame without it, the cover kept a moment)
+    clock.t += place.MATCH_GAP_S + 0.01
+    tracker.step()
+    clock.t += place.COVER_KEEP_S + place.MATCH_GAP_MAX_S
+    assert tracker.covers.version() > 0
+    got = tracker.step()  # (no new frame: the covers' change alone)
+    assert got is not None and got.found and tracker.state() == place.FOUND, tracker.matches
+    assert all("t" in m for m in tracker.matches)
 
 
 # ------------------------------------------------------------------ the portal's streams by their kind

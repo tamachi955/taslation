@@ -17,21 +17,33 @@ screen's picture is only compared, here, and dropped.
   channel differs by more than TOLERANCE) at least SHARE_MIN, that of its edges (pixels whose grey differs from a
   neighbour's by EDGE_STEP or more: what tells one place from another) at least EDGE_SHARE_MIN, a lead of LEAD_MIN or
   more over the edges' share at the best other place (two places alike: none is taken), at least MIN_COMPARED pixels
-  compared and half of the window's opaque ones, at least MIN_EDGES edges among them (a blank window is found
-  nowhere: it would be found everywhere). Anything less is no place: the lettering stays hidden and one line says what
-  to do.
-* Keeping it right (`Tracker`): every frame of the screen is checked at a sample of the window's points
-  (`Place.sample`: CHECK_EDGES edges and CHECK_FLAT others of CHECK_CANDIDATES drawn once for the place, taken among
-  those TASlation's own pictures leave free; about a millisecond); the screen's picture lags the window's by a frame
-  or two (16 to 18 ms measured), so the check passes where it is equal to one of the window's last frames (HISTORY of
-  them, HISTORY_S), and fails at once otherwise - the window moved, sized, covered, gone from that screen -: the place
-  is LOST (the lettering hidden at once) and a new match is made. A window frame of another size or another drawn
-  box is a new match too (`drawn_holds`, a look at the box's edges alone). A match that finds nothing leaves
-  NOT_FOUND, tried again when the screen or the window sends a new frame, MATCH_GAP_S apart and twice that after each
-  miss, MATCH_GAP_MAX_S at most. Where no window frame has come yet, nothing is judged (the state stays).
-* What is kept of the screen: nothing while the place is found but the check's verdict; a copy of its newest frame
-  in memory only while a match is due, dropped once found or SCREEN_KEPT_S after it came. Nothing of it is written,
-  logged or reported: the facts kept (`Match`, `Tracker.facts`) are numbers.
+  compared, at least MIN_EDGES edges among them (a blank window is found nowhere: it would be found everywhere).
+  Anything less is no place: the lettering stays hidden and one line says what to do.
+* TASlation's own pixels never make a miss nor a loss (`Covers`): they are left out of every comparison, a match
+  compares what of the window they leave - whatever share of it that is, MIN_COMPARED pixels at least: lettering
+  over most of a page leaves its margins and the viewer's own parts -, and a place a picture of TASlation's lies over
+  all but SECOND_MIN_EDGES of the edges compared there is no other place seen. Each picture is told before it shows,
+  and where it was it covers COVER_KEEP_S longer once replaced, moved or hidden, so that a screen's frame drawn with
+  it as it was - the frames lag - is never compared there.
+* Keeping it right (`Tracker`): every frame of the screen is checked at a sample of the window's points (CHECK_EDGES
+  edges and CHECK_FLAT others of CHECK_CANDIDATES drawn once for the place, chosen at each check among those
+  TASlation's own pictures leave then - `Place.sample`, `Place.pick`; about a millisecond); the screen's picture lags
+  the window's by a frame or two (16 to 18 ms measured), so the check passes where it is equal to one of the window's
+  last frames (HISTORY of them, HISTORY_S), and fails at once otherwise - the window moved, sized, covered, gone from
+  that screen -: the place is LOST (the lettering hidden at once) and a new match is made. Two cases are not a loss: a
+  check where TASlation's pictures leave fewer than CHECK_MIN of the points has nothing of the window to go by
+  (unjudged: the place is kept, `checks["unjudged"]`), and a check that fails while the covers changed less than
+  COVER_KEEP_S ago may be of a frame drawn in the change (a wait: the frame kept in memory and checked again once they
+  have settled, unless a newer frame is checked first; `checks["waited"]`) - a window moved at that very moment is
+  lost COVER_KEEP_S later. A window frame of another size or another drawn box is a new match too (`drawn_holds`, a
+  look at the box's edges alone). A match that finds nothing leaves NOT_FOUND, tried again when the screen or the
+  window sends a new frame or the covers change (`Covers.version`: a picture hidden and kept no longer, on a still
+  desktop that sends no frame), MATCH_GAP_S apart and twice that after each miss, MATCH_GAP_MAX_S at most. Where no
+  window frame has come yet, nothing is judged (the state stays).
+* What is kept of the screen: nothing while the place is found but the check's verdict - and the frame of a wait,
+  until it is checked again; a copy of its newest frame in memory only while a match is due, dropped once found or
+  SCREEN_KEPT_S after it came. Nothing of it is written, logged or reported: the facts kept (`Match`, `Tracker.facts`)
+  are numbers.
 
 What the thresholds stand on. The Wayland probe (one of the runner's compositors, its own streams of a native window
 and its monitor): the window frame's drawn part found in the monitor's frame at the compositor's buffer origin exactly,
@@ -52,12 +64,20 @@ four matches, its best place's share 0.027 to 0.49, edge share 0.017 to 0.49 and
 a check of a screen's frame took 0.61 ms on average and 0.82 ms at most. The thresholds stay as they are: SHARE_MIN
 (0.95) is 0.043 below the least share found and 0.46 above the most not found, EDGE_SHARE_MIN (0.85) 0.14 below the
 least edge share found and 0.36 above the most not found, LEAD_MIN (0.35) 0.61 below the least lead found. What a
-lead decides - the window's very picture twice on the screen, a lead near 0 in made-up frames - is measured on the
-compositor by the stage 2 legs' one-strike-out test (a twin of the viewer beside it). A screen at another scale than
-the window's stream (`ratio` other than 1) is
-compared resampled: its tolerance is SCALED_TOLERANCE, and its thresholds are of made-up frames alone, not measured on
-a real desktop (docs/DEVELOPMENT.md, the known limits). NumPy and Pillow only: the match runs on the runner's system
-Python too, which has no OpenCV."""
+lead decides - the window's very picture twice on the screen, a lead near 0 in made-up frames - was measured on the
+same compositor (ci/linux-58, the one-strike-out leg: a 600 x 450 viewer and a twin of it beside it, the same picture
+but for its title): the viewer looked for again was "not alone", its share and edge share 1.0, the twin's edge share
+0.971, the lead 0.029 - 0.32 below LEAD_MIN -, found nowhere, and found again 0.10 s after the twin went. The same leg
+put lettering over 71 % of the viewer's page: the check of the very next screen's frame failed and the matches were
+"unlike" (share 0.013 in the same case made up) - not of the compositor's making: the check's points had been chosen
+at the window's last frame, before the lettering, and a still page sends no frame after it (96 points left where
+CHECK_MIN asks 120), and a match left out every place where less than half of the window could be compared. The
+points are chosen at the check since, and a match compares what TASlation's pictures leave (in made-up frames, the
+same case: kept with no failed check, the fewest points compared 251; a match under the lettering found at its place
+with 64,600 pixels and 3,576 edges compared, lead 0.978). A screen at another scale than the window's stream (`ratio`
+other than 1) is compared resampled: its tolerance is SCALED_TOLERANCE, and its thresholds are of made-up frames
+alone, not measured on a real desktop (docs/DEVELOPMENT.md, the known limits). NumPy and Pillow only: the match runs
+on the runner's system Python too, which has no OpenCV."""
 
 from __future__ import annotations
 
@@ -79,7 +99,7 @@ Box = tuple[int, int, int, int]  # (left, top, right, bottom), right and bottom 
 ALPHA_OPAQUE = 250  # a window frame's pixel is the window's (compared, in its drawn box) where its alpha is this or up
 COVER_ALPHA = 8  # a picture of TASlation's covers the screen where its alpha is this or more (editing's 1 does not)
 COVER_BLOCK = 8  # a picture's cover is kept in blocks of this many logical pixels, grown by one block all round
-COVER_KEEP_S = 0.5  # a picture hidden still covers the screen's frames this long (they lag the surfaces)
+COVER_KEEP_S = 0.5  # a picture hidden, moved or replaced still covers as it was this long (the frames lag the surfaces)
 OWN_MARGIN = 48  # TASlation's own windows cover their rectangle and this many logical pixels round it (a frame, shadow)
 OWN_EVERY_S = 0.5  # TASlation's own windows asked of the X server this often at most while a place is watched
 COARSE_SIDE = 400  # the coarse search: both pictures brought to at most this many pixels a side
@@ -91,9 +111,9 @@ SCALED_SHARE_MIN = 0.85  # ... at another scale
 EDGE_SHARE_MIN = 0.85  # ... the edges' share that is equal, at least
 SCALED_EDGE_SHARE_MIN = 0.6  # ... at another scale
 LEAD_MIN = 0.35  # ... ahead of the best other place's edges' share by this much at least
-MIN_COMPARED = 4000  # ... at least this many pixels compared
-COMPARED_SHARE = 0.5  # ... and this share of the window's opaque pixels (the rest covered by TASlation's own)
+MIN_COMPARED = 4000  # ... at least this many pixels compared (where TASlation's own pictures leave them: any share)
 MIN_EDGES = 300  # ... at least this many edges among them
+SECOND_MIN_EDGES = 100  # the best other place counts where TASlation's own pictures leave this many of its edges
 CANDIDATES = 6  # the coarse search's best places refined
 NMS_COARSE = 2  # ... each at least this many coarse pixels from a better one
 BASIN_PX = 12  # the best other place lies farther than this from the best (three coarse pixels at least)
@@ -112,6 +132,8 @@ SEED = 20261214  # the points drawn (the same for the same window: a check is re
 
 # the tracker's states (`Tracker.state`)
 SEARCHING, FOUND, LOST, NOT_FOUND = "searching", "found", "lost", "not found"
+# a check's verdicts (`Tracker._check`)
+PASS, FAIL, UNJUDGED = "pass", "fail", "unjudged"
 
 
 # ------------------------------------------------------------------ the window frame's drawn part
@@ -364,7 +386,7 @@ def _edge_share_at(t_bgr: np.ndarray, edge_pts: tuple[np.ndarray, np.ndarray], i
     if xs.size == 0:
         return 0.0
     ok = i_ok[ys + v, xs + u]
-    if not ok.any():
+    if int(ok.sum()) < SECOND_MIN_EDGES:  # (TASlation's own pictures over nearly all of it: no place seen there)
         return 0.0
     equal = np.abs(i_bgr[ys + v, xs + u].astype(np.int16) - t_bgr[ys, xs].astype(np.int16)).max(axis=1) <= tol
     return float(equal[ok].mean())
@@ -424,7 +446,9 @@ def _find_at(window: np.ndarray, drawn: Box, alpha: bool, screen: np.ndarray, co
     if tc.shape[0] > ic.shape[0] or tc.shape[1] > ic.shape[1] or not tc_ok.any():
         return miss("too few pixels", opaque=n_opaque)
     ssd, overlap = masked_ssd(ic, ic_ok, tc, tc_ok)
-    ssd[overlap < COMPARED_SHARE * float(tc_ok.sum())] = np.inf
+    # (a place counts where MIN_COMPARED of the window's pixels may be compared there - whatever share of the window
+    # that is: where TASlation's own lettering lies over most of it, the rest is what shows it)
+    ssd[overlap < max(1.0, MIN_COMPARED / float(c * c))] = np.inf
     guesses = _minima(ssd, CANDIDATES, NMS_COARSE)
     if not guesses:
         return miss("too few pixels", opaque=n_opaque, coarse=c)
@@ -447,7 +471,7 @@ def _find_at(window: np.ndarray, drawn: Box, alpha: bool, screen: np.ndarray, co
     second = max((_edge_share_at(t_bgr, sample_edges, i_bgr, i_ok, pu, pv, tol) for pu, pv in others), default=0.0)
     facts = {"offset": (u, v), "share": share, "edge_share": edge_share, "second": second,
              "lead": edge_share - second, "compared": compared, "edges": n_edges, "opaque": n_opaque, "coarse": c}
-    if compared < max(MIN_COMPARED, COMPARED_SHARE * n_opaque) or n_edges < MIN_EDGES:
+    if compared < MIN_COMPARED or n_edges < MIN_EDGES:
         return miss("too few pixels", **facts)
     if share < share_min or edge_share < edge_min:
         return miss("unlike", **facts)
@@ -499,10 +523,13 @@ def _cover_blocks(alpha: np.ndarray) -> np.ndarray:
 
 class Covers:
     """What of the screen TASlation's own surfaces and windows cover, in the desktop's logical units: each picture on
-    show (`put`: the lettering, a side pane - its pixels of COVER_ALPHA or more, in blocks), kept COVER_KEEP_S after it
-    is hidden (`drop`: the screen's frames come after the surfaces'), and TASlation's own windows (*extra*: their
-    rectangles, OWN_MARGIN round each, asked OWN_EVERY_S apart at most). Its pixels are left out of every match and
-    check. Thread-safe: the layer's thread puts, the screen's reads."""
+    show (`put`: the lettering, a side pane - its pixels of COVER_ALPHA or more, in blocks), and TASlation's own windows
+    (*extra*: their rectangles, OWN_MARGIN round each, asked OWN_EVERY_S apart at most). Its pixels are left out of
+    every match and check. The screen's frames come after the surfaces' (16 to 18 ms measured, more on a busy desktop),
+    so a picture covers where it is told before it shows, and where it was COVER_KEEP_S longer: one replaced
+    (`put` again), moved (`move`) or hidden (`drop`) still covers as it was for that long, beside the new one. Each
+    change is counted (`version`, the end of such a keep too) and its moment kept (`settling`: a check that fails
+    then may be of a frame made in the change, `Tracker`). Thread-safe: the layer's thread puts, the screen's reads."""
 
     def __init__(self, extra: Callable[[], Sequence[Box]] | None = None, clock: Callable[[], float] = time.monotonic):
         self.extra = extra
@@ -510,11 +537,29 @@ class Covers:
         self._lock = threading.Lock()
         self._covers: dict[str, _Cover] = {}
         self._own: tuple[float, list[_Cover]] = (-math.inf, [])
+        self._version = 0  # (each change of what covers the screen, and each keep ended)
+        self._changed = -math.inf  # (the newest change's moment)
+        self._kept = 0  # (the names of the covers kept as they were: one each)
+
+    def _keep(self, name: str) -> None:
+        """(the lock held) The cover of *name*, if any, kept as it is for COVER_KEEP_S (one hidden already keeps its
+        own end) under a name of its own; the change noted."""
+        cover = self._covers.pop(name, None)
+        if cover is not None:
+            self._kept += 1
+            until = min(cover.until, self._clock() + COVER_KEEP_S)
+            self._covers[f"{name}~{self._kept}"] = _Cover(cover.origin, cover.size, cover.blocks, until)
+        self._note()
+
+    def _note(self) -> None:
+        """(the lock held) A change of what covers the screen."""
+        self._version += 1
+        self._changed = self._clock()
 
     def put(self, name: str, origin: tuple[int, int], alpha: np.ndarray | None = None,
             size: tuple[int, int] | None = None) -> None:
         """The picture *name* on show at *origin*: its alpha (*alpha*: the pixels that cover), else its whole box of
-        *size*."""
+        *size*; the picture it replaces kept a moment (see the class). Called before the picture shows."""
         if alpha is not None:
             h, w = alpha.shape[:2]
             blocks: np.ndarray | None = _cover_blocks(alpha)
@@ -522,53 +567,101 @@ class Covers:
             dims = (w + 2 * COVER_BLOCK, h + 2 * COVER_BLOCK)
         else:
             blocks, at, dims = None, (int(origin[0]), int(origin[1])), tuple(int(s) for s in (size or (0, 0)))
+        made = _Cover(at, dims, blocks)  # type: ignore[arg-type]
         with self._lock:
-            self._covers[name] = _Cover(at, dims, blocks)  # type: ignore[arg-type]
+            old = self._covers.get(name)
+            if old is not None and old.until == math.inf and old.origin == made.origin and old.size == made.size \
+                    and ((old.blocks is None and blocks is None) or (old.blocks is not None and blocks is not None
+                                                                     and np.array_equal(old.blocks, blocks))):
+                return  # (the very same: nothing changes)
+            self._keep(name)
+            self._covers[name] = made
 
     def move(self, name: str, origin: tuple[int, int]) -> None:
+        """The picture *name* moved to *origin*, where it was kept a moment (see the class)."""
         with self._lock:
             cover = self._covers.get(name)
             if cover is not None:
                 grow = COVER_BLOCK if cover.blocks is not None else 0
-                old = cover.origin
                 moved = _Cover((int(origin[0]) - grow, int(origin[1]) - grow), cover.size, cover.blocks)
-                self._covers[name] = moved
-                if old != moved.origin:  # (the screen's frames still show it where it was, a moment)
-                    self._covers[f"{name}@{old}"] = _Cover(old, cover.size, cover.blocks,
-                                                           self._clock() + COVER_KEEP_S)
+                if moved.origin != cover.origin or cover.until != math.inf:
+                    self._keep(name)
+                    self._covers[name] = moved
 
     def drop(self, name: str) -> None:
+        """The picture *name* hidden: it covers COVER_KEEP_S longer (see the class)."""
         with self._lock:
             cover = self._covers.get(name)
             if cover is not None and cover.until == math.inf:
                 cover.until = self._clock() + COVER_KEEP_S
+                self._note()
 
     def clear(self) -> None:
         with self._lock:
             self._covers.clear()
             self._own = (-math.inf, [])
+            self._note()
 
-    def items(self) -> list[_Cover]:
-        """The covers that count now: the pictures on show or hidden less than COVER_KEEP_S ago, TASlation's
-        windows."""
-        now = self._clock()
+    def version(self) -> int:
+        """A count of the changes of what covers the screen - a picture told, moved, hidden, or kept no longer -: a
+        match due again where it changed (`Tracker.step`)."""
+        self._sweep(self._clock())
         with self._lock:
-            for name in [n for n, c in self._covers.items() if c.until <= now]:
+            return self._version
+
+    def settling(self, now: float | None = None) -> bool:
+        """Whether a change of what covers the screen is less than COVER_KEEP_S old: a screen's frame then may have
+        been made in the change (see the class)."""
+        now = self._clock() if now is None else now
+        with self._lock:
+            return now - self._changed < COVER_KEEP_S
+
+    def _sweep(self, now: float) -> None:
+        """The covers kept no longer let go (each a change)."""
+        with self._lock:
+            ended = [n for n, c in self._covers.items() if c.until <= now]
+            for name in ended:
                 del self._covers[name]
+            if ended:
+                self._version += 1
+
+    def items(self, own_now: bool = False) -> list[_Cover]:
+        """The covers that count now: the pictures on show or kept as they were less than COVER_KEEP_S ago,
+        TASlation's windows (asked again where OWN_EVERY_S has passed, or *own_now*)."""
+        now = self._clock()
+        self._sweep(now)
+        with self._lock:
             found = list(self._covers.values())
             at, own = self._own
-        if self.extra is not None and now - at >= OWN_EVERY_S:
+        if self.extra is not None and (own_now or now - at >= OWN_EVERY_S):
             try:
                 rects = list(self.extra())
             except Exception as e:  # noqa: BLE001 - the X server's answer is a help, never a fault of the match
                 LOG.debug("TASlation's own windows not read: %s", e)
                 rects = []
-            own = [_Cover((r[0] - OWN_MARGIN, r[1] - OWN_MARGIN),
-                          (r[2] - r[0] + 2 * OWN_MARGIN, r[3] - r[1] + 2 * OWN_MARGIN), None)
-                   for r in rects if r[2] > r[0] and r[3] > r[1]]
+            fresh = [_Cover((r[0] - OWN_MARGIN, r[1] - OWN_MARGIN),
+                            (r[2] - r[0] + 2 * OWN_MARGIN, r[3] - r[1] + 2 * OWN_MARGIN), None)
+                     for r in rects if r[2] > r[0] and r[3] > r[1]]
             with self._lock:
-                self._own = (now, own)
+                if [(c.origin, c.size) for c in fresh] != [(c.origin, c.size) for c in own]:
+                    for cover in own:  # (TASlation's windows moved: where they were kept a moment, as a picture's)
+                        self._kept += 1
+                        kept = _Cover(cover.origin, cover.size, None, now + COVER_KEEP_S)
+                        self._covers[f"own~{self._kept}"] = kept
+                        found.append(kept)
+                    self._note()
+                self._own = (now, fresh)
+            own = fresh
         return found + own
+
+    def refresh(self) -> bool:
+        """TASlation's own windows asked again now, whenever they were last asked: whether they changed (a check that
+        failed is made again then, `Tracker`)."""
+        if self.extra is None:
+            return False
+        before = self.version()
+        self.items(own_now=True)
+        return self.version() != before
 
     def mask(self, output: Any, factor: float, shape: tuple[int, int]) -> np.ndarray | None:
         """The screen's pixels covered (True), for a screen's frame of *shape* (rows, columns) showing *output* at
@@ -641,11 +734,11 @@ class Place:
     def scales(self) -> tuple[float, float]:
         return common(self.match.ratio)
 
-    def sample(self, bgra: np.ndarray, free: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
-        """The check's points of a window frame (indices into the place's points) and its colours there: its edges
-        first (CHECK_EDGES), then others (CHECK_FLAT) - each frame its own, as the page on show has its own edges -,
-        taken among the points TASlation's own pictures leave free (*free*, one for each point; None: all), so that
-        lettering over most of the window still leaves the check its points."""
+    def sample(self, bgra: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """A window frame's sample for the check: at each of the place's points, whether it is an edge and its colour
+        (each frame its own, as the page on show has its own edges). Which of them a check compares is chosen when
+        it is made (`pick`), among those TASlation's own pictures leave then: a still page sends no new frame when
+        its lettering shows (ci/linux-58)."""
         k_window = self.scales[1]
         left, top = self.crop[0], self.crop[1]
         values = _gather(bgra, left, top, self.xs, self.ys, k_window)
@@ -653,10 +746,13 @@ class Place:
         right = _grey(_gather(bgra, left, top, self.xs + 1, self.ys, k_window))
         below = _grey(_gather(bgra, left, top, self.xs, self.ys + 1, k_window))
         edge = (np.abs(right - grey) >= EDGE_STEP) | (np.abs(below - grey) >= EDGE_STEP)
-        if free is None or free.shape != edge.shape:
-            free = np.ones(edge.shape, bool)
-        pick = np.concatenate([np.flatnonzero(edge & free)[:CHECK_EDGES], np.flatnonzero(~edge & free)[:CHECK_FLAT]])
-        return pick, values[pick]
+        return edge, values
+
+    @staticmethod
+    def pick(edge: np.ndarray, free: np.ndarray) -> np.ndarray:
+        """The points a check compares (indices into the place's points): edges first (CHECK_EDGES), then others
+        (CHECK_FLAT), among the *free* ones."""
+        return np.concatenate([np.flatnonzero(edge & free)[:CHECK_EDGES], np.flatnonzero(~edge & free)[:CHECK_FLAT]])
 
     def screen_pixels(self) -> tuple[np.ndarray, np.ndarray]:
         """The place's points as the screen frame's own pixels (the covers' and the check's)."""
@@ -714,15 +810,22 @@ class Tracker:
         self._screen_at = -math.inf
         self._window_n = 0  # (window frames taken)
         self._screen_n = 0  # (screen frames taken)
-        self._tried: tuple[int, int] = (-1, -1)
+        self._tried: tuple[int, int, int] = (-1, -1, -1)
         self._tried_at = -math.inf
         self._misses = 0
+        # (each window frame's sample: its moment, whether each point is an edge, its colours there)
         self._samples: deque[tuple[float, np.ndarray, np.ndarray]] = deque(maxlen=HISTORY)
+        # (a copy of a screen frame whose check failed while the covers changed: checked again once they have
+        # settled, unless a newer frame is checked first - in memory alone, dropped then)
+        self._pending: np.ndarray | None = None
         self._listeners: list[Callable[[], None]] = []
         self.output: Any = None  # (the output the screen shows, as the newest match found it)
         self.last: Match | None = None  # (the newest match's numbers)
-        self.matches: list[dict[str, Any]] = []  # (the last matches' numbers, for the tests and a bug report)
-        self.checks = {"count": 0, "failed": 0, "ms": 0.0, "most_ms": 0.0}
+        self.matches: list[dict[str, Any]] = []  # (the last matches' numbers and moments, for the tests and a report)
+        # (the checks: made, failed - the place lost -, waited - failed while the covers changed -, unjudged - too
+        # few points left by the covers -, their times, and the fewest points a check that judged compared)
+        self.checks = {"count": 0, "failed": 0, "waited": 0, "unjudged": 0, "ms": 0.0, "most_ms": 0.0,
+                       "fewest": None}
         self.transitions: deque[tuple[float, str]] = deque(maxlen=64)
         self.transitions.append((clock(), SEARCHING))
 
@@ -800,50 +903,55 @@ class Tracker:
                 if self._place is place:
                     self._set(LOST, "the window's size or shape changed")
                     self._samples.clear()
+                    self._pending = None
                     told = True
         else:
-            pick, values = place.sample(bgra, self._free(place))
+            edge, values = place.sample(bgra)
             with self._cond:
                 if self._place is place:
-                    self._add_sample(pick, values)
+                    self._add_sample(edge, values)
         if told:
             self._tell()
 
-    def _free(self, place: Place) -> np.ndarray | None:
-        """Which of the place's points TASlation's own pictures leave free now (None: no point)."""
-        if place.xs.size == 0:
-            return None
-        px, py = place.screen_pixels()
-        return ~self.covers.hit(place.output, place.factor, px, py)
-
-    def _add_sample(self, pick: np.ndarray, values: np.ndarray) -> None:
+    def _add_sample(self, edge: np.ndarray, values: np.ndarray) -> None:
         """(the lock held) A window frame's sample kept, unless the newest is the very same."""
         if self._samples:
-            _at, last_pick, last_values = self._samples[-1]
-            if np.array_equal(last_pick, pick) and np.array_equal(last_values, values):
-                self._samples[-1] = (self._clock(), last_pick, last_values)
+            _at, last_edge, last_values = self._samples[-1]
+            if np.array_equal(last_edge, edge) and np.array_equal(last_values, values):
+                self._samples[-1] = (self._clock(), last_edge, last_values)
                 return
-        self._samples.append((self._clock(), pick, values))
+        self._samples.append((self._clock(), edge, values))
 
     # ------------------------------------------------------------------ the screen stream's thread
     def screen_frame(self, bgra: np.ndarray) -> None:
         """A screen frame as it comes (valid during the call alone): checked where the place is found (see the
-        module); otherwise, or where the check fails, copied for the match `step` makes."""
+        module) - a check that fails while the covers change is a wait (a copy kept, checked again once they have
+        settled, `step`) -; otherwise, or where the check fails, copied for the match `step` makes."""
         started = time.perf_counter()
         lost = False
         with self._cond:
             self._screen_n += 1
             place = self._place if self._state == FOUND else None
         if place is not None:
-            ok = self._check(place, bgra)
+            verdict, points = self._check(place, bgra)
+            if verdict == FAIL and self.covers.refresh():  # (TASlation's own windows moved since they were asked)
+                verdict, points = self._check(place, bgra)
+            waits = verdict == FAIL and self.covers.settling()
             ms = (time.perf_counter() - started) * 1000
             with self._cond:
-                self.checks["count"] += 1
-                self.checks["ms"] += ms
-                self.checks["most_ms"] = max(self.checks["most_ms"], ms)
-                if ok:
+                self._count_check(ms, points)
+                if verdict != FAIL:
+                    if verdict == UNJUDGED:
+                        self.checks["unjudged"] += 1
+                    self._pending = None  # (a newer frame checked: the one kept goes)
+                    return
+                if waits:
+                    self.checks["waited"] += 1
+                    if self._place is place:
+                        self._pending = np.array(bgra, copy=True)
                     return
                 self.checks["failed"] += 1
+                self._pending = None
                 if self._place is place:
                     self._set(LOST, "the screen no longer shows the window there")
                     self._samples.clear()
@@ -855,47 +963,93 @@ class Tracker:
         if lost:
             self._tell()
 
-    def _check(self, place: Place, bgra: np.ndarray) -> bool:
-        """Whether the screen frame shows the window at its place: equal at CHECK_SHARE of the points the covers
-        leave, to one of the window's last frames."""
+    def _count_check(self, ms: float, points: int | None) -> None:
+        """(the lock held) A check counted: its time, the points it compared."""
+        self.checks["count"] += 1
+        self.checks["ms"] += ms
+        self.checks["most_ms"] = max(self.checks["most_ms"], ms)
+        if points is not None:
+            fewest = self.checks["fewest"]
+            self.checks["fewest"] = points if fewest is None else min(fewest, points)
+
+    def _check(self, place: Place, bgra: np.ndarray) -> tuple[str, int | None]:
+        """The check of a screen frame (see the module) and the fewest points a sample it judged by compared: PASS
+        where it shows the window at its place - equal at CHECK_SHARE of the points compared to one of the window's
+        last frames -, FAIL where it does not, UNJUDGED where TASlation's own pictures leave fewer than CHECK_MIN of
+        the place's points free (nothing of the window seen to go by: the place is kept). The points compared are
+        chosen at the check, among those the covers leave then (`Place.pick`): a sample taken before a picture showed
+        - a still page sends no frame when its lettering shows - is compared where the picture leaves it."""
         h, w = bgra.shape[:2]
         if (w, h) != place.screen_size or place.xs.size == 0:
-            return False
+            return FAIL, None
         now = self._clock()
         with self._cond:
             samples = [s for i, s in enumerate(self._samples)
                        if i == len(self._samples) - 1 or now - s[0] <= HISTORY_S]
         if not samples:
-            return False
+            return FAIL, None
         k_screen = place.scales[0]
         sx, sy = place.screen_points()
-        got = _gather(bgra, 0, 0, sx, sy, k_screen)
         px, py = place.screen_pixels()
-        covered = self.covers.hit(place.output, place.factor, px, py)
+        free = ~self.covers.hit(place.output, place.factor, px, py)
         tol = _thresholds(place.match.ratio)[0]
         least = CHECK_SHARE if abs(place.match.ratio - 1.0) < 1e-6 else SCALED_CHECK_SHARE
-        for _at, pick, values in reversed(samples):
-            ok = ~covered[pick]
-            n = int(ok.sum())
-            if n < CHECK_MIN:
+        judged: int | None = None
+        for _at, edge, values in reversed(samples):
+            pick = Place.pick(edge, free)
+            if pick.size < CHECK_MIN:
                 continue
-            equal = np.abs(got[pick] - values).max(axis=1) <= tol
-            if float(equal[ok].mean()) >= least:
-                return True
-        return False
+            got = _gather(bgra, 0, 0, sx[pick], sy[pick], k_screen)
+            equal = np.abs(got - values[pick]).max(axis=1) <= tol
+            judged = pick.size if judged is None else min(judged, pick.size)
+            if float(equal.mean()) >= least:
+                return PASS, judged
+        return (FAIL if judged is not None else UNJUDGED), judged
 
     def wants_frame(self) -> bool:
         """Whether a match is due with no screen frame to make it with (the screen's stream made anew gives one)."""
         with self._cond:
             return self._state in (SEARCHING, LOST) and self._screen is None
 
+    def _recheck(self, now: float) -> None:
+        """(FOUND) The screen frame kept from a check that failed while the covers changed, checked again once they
+        have settled (no newer frame came: it is how the screen looks): passed, the wait is over; failed, the place is
+        lost and the frame kept for the match."""
+        with self._cond:
+            pending, place = self._pending, self._place
+        if pending is None or place is None or self.covers.settling(now):
+            return
+        verdict, points = self._check(place, pending)
+        with self._cond:
+            if self._pending is not pending or self._place is not place or self._state != FOUND:
+                return
+            self._pending = None
+            self._count_check(0.0, points)
+            if verdict != FAIL:
+                return
+            self.checks["failed"] += 1
+            self._set(LOST, "the screen no longer shows the window there")
+            self._samples.clear()
+            self._screen, self._screen_at = pending, now
+        self._tell()
+
     def step(self) -> Match | None:
         """(the screen stream's thread, after a frame or none) The match due made, with the newest screen frame kept
-        and the window stream's newest frame (see the module); its result, None where none was due."""
+        and the window stream's newest frame (see the module); its result, None where none was due. Where the place
+        is found, a frame kept from a wait checked again (`_recheck`)."""
         now = self._clock()
         with self._cond:
-            if self._state == FOUND:
+            found = self._state == FOUND
+            if found:
                 self._screen = None
+        if found:
+            self._recheck(now)
+            with self._cond:
+                if self._state == FOUND:
+                    return None
+        version = self.covers.version()  # (what covers the screen changed: the match is due again)
+        with self._cond:
+            if self._state == FOUND:
                 return None
             screen = self._screen
             if screen is None:
@@ -903,7 +1057,7 @@ class Tracker:
             if now - self._screen_at > SCREEN_KEPT_S:
                 self._screen = None
                 return None
-            news = (self._window_n, self._screen_n)
+            news = (self._window_n, self._screen_n, version)
             if self._state == NOT_FOUND:
                 gap = min(MATCH_GAP_MAX_S, MATCH_GAP_S * 2 ** min(self._misses - 1, 6))
                 if news == self._tried or now - self._tried_at < gap:
@@ -939,7 +1093,7 @@ class Tracker:
                               _shrunk_mask(opaque, k_window, every=True))
         with self._cond:
             self.last = match
-            self.matches.append(match.facts())
+            self.matches.append(dict(match.facts(), t=round(self._clock(), 3)))
             del self.matches[:-16]
             if self._state == FOUND:  # (cannot be: this thread alone finds a place)
                 return match
@@ -947,7 +1101,8 @@ class Tracker:
                 self._misses = 0
                 self._screen = None  # (found: nothing of the screen kept)
                 self._samples.clear()
-                self._add_sample(*place.sample(bgra, self._free(place)))
+                self._pending = None
+                self._add_sample(*place.sample(bgra))
                 self._set(FOUND, "", place)
             else:
                 self._misses += 1
@@ -960,9 +1115,10 @@ class Tracker:
         return match
 
     def reset(self) -> None:
-        """Everything let go (the screen's share ended): the place, the copy, the samples."""
+        """Everything let go (the screen's share ended): the place, the copies, the samples."""
         with self._cond:
             self._screen = None
+            self._pending = None
             self._samples.clear()
             self._set(SEARCHING, "", None)
         self._tell()

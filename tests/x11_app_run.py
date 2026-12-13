@@ -21,8 +21,9 @@ start, a line says "failed" and why.
 In a Wayland session the window read is the one shared (`capture.wayland.stream`), and the share's source is the
 portal's, whose dialog needs a person: where TEST_NODE names a PipeWire node - the window stream a test started by the
 compositor's own interface (TEST-ONLY: tests/test_wayland_app.py, Mutter's private ScreenCast under GNOME Shell's
-unsafe mode) - that node is the share instead (`use_node`), and each line says what the program has of the share
-(`share_facts`).
+unsafe mode) - that node is the share instead (`use_node`), with the output's stream TEST_SCREEN names beside it as
+the screen shared in the same dialog (stage 2: the window found on it), and each line says what the program has of
+the share (`share_facts`) and of the window's place on the screen (`screen_facts`).
 
 It sends no key and no click and reads no window but the one the query names - not for a person's desktop: the
 state folder is the one TASLATION_STATE_DIR names, prepared here (the legal notice dismissed, English, the book in
@@ -41,8 +42,10 @@ from typing import Any, Callable
 ROOT = Path(__file__).resolve().parent.parent
 POLL_MS = 200  # how often the window's state is looked at
 # TEST-ONLY: the PipeWire node of a window stream a test started by the compositor's own interface, taken for the
-# window the person shared in a Wayland session (`use_node`)
+# window the person shared in a Wayland session (`use_node`), and that of its output's stream with the output's size
+# and place, "NODE WIDTH HEIGHT X Y", taken for the screen shared in the same dialog (stage 2)
 TEST_NODE = "TASLATION_TEST_WAYLAND_NODE"
+TEST_SCREEN = "TASLATION_TEST_WAYLAND_SCREEN"
 
 
 def say(line: dict[str, Any]) -> None:
@@ -99,18 +102,22 @@ class Boxes:
                         setattr(module, attr, replacement)
 
 
-def use_node(node: int) -> None:
+def use_node(node: int, screen: tuple[int, int, int, int, int] | None = None) -> None:
     """TEST-ONLY (tests/test_wayland_app.py): the share's source of a Wayland session (`capture.wayland.stream.SOURCE`)
     made the window stream of the PipeWire node *node* on the session's own PipeWire daemon - started by the test
-    through the compositor's own interface, in place of the portal's dialog, which needs a person. The share is never
-    closed from here; the test ends it."""
+    through the compositor's own interface, in place of the portal's dialog, which needs a person -, with the output's
+    stream of *screen* (its node, the output's width, height and place) as the screen shared in the same dialog, as
+    the portal's answer with both kinds gives it. The share is never closed from here; the test ends it."""
     from taslation.capture.wayland import portal, stream
+
+    seen = None if screen is None else portal.Screen(int(screen[0]), (int(screen[1]), int(screen[2])),
+                                                     (int(screen[3]), int(screen[4])))
 
     class NodeSource:
         shared: Any = None
 
         def start(self, stop: Any = None) -> portal.Shared:
-            self.shared = portal.Shared(int(node), -1)
+            self.shared = portal.Shared(int(node), -1, screen=seen, screens=seen is not None)
             return self.shared
 
         def closed(self) -> bool:
@@ -130,11 +137,36 @@ def share_facts() -> dict[str, Any]:
 
     state, why = stream.sharing()
     frame = stream.peek(stream.SHARED_WINDOW)
-    return {"state": state, "why": why, "format": stream.source_format(),
-            "frame": list(frame.size) if frame is not None else None,
-            "full_screen": frame is not None and desktop.placed(frame) is not None,
-            "count": stream.count(stream.SHARED_WINDOW) or 0, "renewals": stream.renewals(),
-            "asked": stream.renewals(stream.ASKED)}
+    out = {"state": state, "why": why, "format": stream.source_format(),
+           "frame": list(frame.size) if frame is not None else None,
+           "full_screen": frame is not None and desktop.placed(frame) is not None,
+           "count": stream.count(stream.SHARED_WINDOW) or 0, "renewals": stream.renewals(),
+           "asked": stream.renewals(stream.ASKED)}
+    seen = screen_facts()
+    if seen is not None:
+        out["screen"] = seen
+    return out
+
+
+def screen_facts() -> dict[str, Any] | None:
+    """(a screen shared beside the window: stage 2) Numbers alone of the window's place on it: the tracker's state
+    and why, the place found (its rect in logical units, left, top, right, bottom), the screen's frames come, the
+    checks of them (made, failed, waited, unjudged, the fewest points compared) and the newest match's; None where no
+    screen is read."""
+    from taslation.capture.wayland import screen
+
+    facts = screen.facts()
+    if not facts.get("reading"):
+        return None
+    tracker = screen.tracker()
+    found = tracker.place() if tracker is not None else None
+    held = facts.get("tracker") or {}
+    checks = {k: v for k, v in (held.get("checks") or {}).items() if k in ("count", "failed", "waited", "unjudged",
+                                                                           "fewest")}
+    match = held.get("match") or {}
+    return {"state": held.get("state"), "why": held.get("why"), "place": list(found.rect) if found else None,
+            "frames": facts.get("frames"), "checks": checks,
+            "match": {k: match.get(k) for k in ("found", "why", "share", "edge_share", "lead", "compared")}}
 
 
 def page_mark(result: Any) -> str:
@@ -233,7 +265,8 @@ def main(argv: list[str]) -> int:
     state = Path(os.environ["TASLATION_STATE_DIR"])
     prepare(state, book)
     if os.environ.get(TEST_NODE):
-        use_node(int(os.environ[TEST_NODE]))
+        given = os.environ.get(TEST_SCREEN, "").split()
+        use_node(int(os.environ[TEST_NODE]), tuple(int(v) for v in given) if len(given) == 5 else None)
     sys.path.insert(0, str(ROOT / "tools"))
     import canned_engine
 

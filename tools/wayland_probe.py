@@ -307,6 +307,8 @@ const b = w.get_buffer_rect();
 return {id: String(w.get_id()), title: w.get_title() || '', cls: w.get_wm_class() || '',
 x11: w.get_client_type() === 1, or: (typeof w.is_override_redirect === 'function') ? w.is_override_redirect() : null,
 layer: (typeof w.get_layer === 'function') ? w.get_layer() : null, full: w.is_fullscreen(), focus: w.has_focus(),
+max: (typeof w.get_maximized === 'function') ? w.get_maximized()
+     : ((typeof w.is_maximized === 'function') ? (w.is_maximized() ? 3 : 0) : null),
 above: w.is_above(), x: r.x, y: r.y, w: r.width, h: r.height, bx: b.x, by: b.y, bw: b.width, bh: b.height}; })"""
 # GNOME Shell's Eval: the actor Mutter picks for the pointer at a point (Clutter's pick, reactive actors only: 1 is
 # CLUTTER_PICK_REACTIVE) - the window it belongs to and the actors' kinds up to it -, and where the pointer is
@@ -2077,7 +2079,8 @@ def say(text: str) -> None:
 
 
 def child_native(_args: argparse.Namespace) -> int:
-    """A native Wayland window (GTK 3, GDK_BACKEND=wayland) filled with GREEN, maximised; on stdin "fullscreen",
+    """A native Wayland window (GTK 3, GDK_BACKEND=wayland) filled with GREEN, maximised (a normal window where
+    WAYLANDPROBE_START is "normal"; each change of its state said with the moment: "state N T"); on stdin "fullscreen",
     "fullscreen-on N" (full screen on GDK's monitor N: xdg_toplevel.set_fullscreen with its output), "unfullscreen",
     "maximize", "unmaximize", "move X Y" (the window's own request, as an X11 client makes it - a Wayland client cannot
     place itself), "plain" (GREEN), "pattern" (`pattern_colours`' blocks, from the window's top-left
@@ -2134,13 +2137,14 @@ def child_native(_args: argparse.Namespace) -> int:
         widget.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
     area.connect("button-press-event", lambda _w, e: say(f"press native {e.x:.0f} {e.y:.0f} {e.button}") or True)
     win.connect("button-press-event", lambda _w, e: say(f"press native {e.x:.0f} {e.y:.0f} {e.button}"))
-    win.connect("window-state-event", lambda _w, e: say(f"state {int(e.new_window_state)}"))
+    win.connect("window-state-event", lambda _w, e: say(f"state {int(e.new_window_state)} {time.monotonic():.3f}"))
     win.connect("key-press-event", lambda _w, e: say(f"key native {e.hardware_keycode - 8} "
                                                      f"{Gdk.keyval_name(e.keyval)} {int(e.state)}"))
     win.connect("focus-in-event", lambda *_: say("focus native in"))
     win.connect("focus-out-event", lambda *_: say("focus native out"))
     win.connect("destroy", lambda *_: Gtk.main_quit())
-    win.maximize()
+    if os.environ.get("WAYLANDPROBE_START") != "normal":  # (a normal window from its start: never asked to maximise)
+        win.maximize()
     win.show_all()
 
     def animate(seconds: float, fps: int) -> None:

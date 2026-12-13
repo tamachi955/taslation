@@ -2978,15 +2978,19 @@ third under way:
      where the frames carry an alpha; else the whole frame) looked for in the screen's picture at one common scale (the
      ratios the output gives, `place.ratios_for`: 1, the screen frame's pixels to the output's logical units, and that
      over the output's scale), each pixel TASlation's own pictures cover left out (`place.Covers`: the lettering and
-     the side panes as the layer shows, moves and hides them, kept 0.5 s after each as the screen's frames lag;
-     TASlation's X11 windows with a 48-pixel margin) and every pixel of the window not opaque. Coarse first (a masked
+     the side panes as the layer shows, replaces, moves and hides them - told before each shows, and covering as they
+     were 0.5 s after each change, as the screen's frames lag; TASlation's X11 windows with a 48-pixel margin, where
+     they were 0.5 s longer once moved, asked again at once where a check fails) and every pixel of the window not
+     opaque. TASlation's own pixels never make a miss nor a loss: a match compares what of the window they leave,
+     whatever share of it that is, and a place they lie over all but 100 of its sampled edges is no other place seen.
+     Coarse first (a masked
      sum of squared differences at every place by Fourier transforms, both pictures at most 400 pixels a side), the six
      best places apart from each other refined on the window's edges at the full scale, the best compared pixel by
      pixel. NumPy and Pillow only (the runner's system Python has no OpenCV); no package added.
    * **One strike and out**: a place only beyond doubt - at least 95 % of the compared pixels equal (no channel more
      than 32 apart), 85 % of its edges, a lead of 0.35 over the edges' share at the best other place farther than 12
-     pixels (two places alike: neither is taken), at least 4,000 pixels and half of the window's opaque ones compared,
-     300 edges among them (a blank window is found nowhere: it would be found everywhere). Otherwise no place: no
+     pixels (two places alike: neither is taken), at least 4,000 pixels compared and 300 edges among them (a blank
+     window is found nowhere: it would be found everywhere). Otherwise no place: no
      capture, the lettering hidden, one line - `viewer.wayland_not_found` ("TASlation cannot find the viewer's window
      on the shared screen. Check that it is on that screen and that nothing covers it."); with no screen shared and the
      window not full screen `viewer.wayland_fill_or_share` where the portal can share one ("Let the viewer fill the
@@ -2997,13 +3001,17 @@ third under way:
      TASlation then reads it without the screen."); else stage 1's line. The six new lines are in every window
      language (machine-made, not reviewed).
    * **Keeping it right** (`place.Tracker`: searching, found, lost, not found): each frame of the screen is checked at a
-     sample of the window's points (at most 400 edges and 200 others of 4,000 drawn once for the place, taken among
-     those TASlation's own pictures leave free: lettering over 90 % of the window still leaves it its points) against
-     the window's last frames (8 within 1 s: the screen's picture lags the window's by 16 to 18 ms, measured by the
-     Wayland probe on GNOME); a check that fails - moved, sized, covered, gone from that screen - loses the place at
-     once (the lettering hides) and a new match is made, as does a window frame of another size or drawn box. A miss
-     is tried again when either stream sends a new frame, 0.15 s after it and twice that after each miss, 2 s at most.
-     A window full screen
+     sample of the window's points (at most 400 edges and 200 others of 4,000 drawn once for the place, chosen at
+     each check among those TASlation's own pictures leave then: lettering over 90 % of the window still leaves it its
+     points, with no window frame since - a still page sends none) against the window's last frames (8 within 1 s:
+     the screen's picture lags the window's by 16 to 18 ms, measured by the Wayland probe on GNOME); a check that fails
+     - moved, sized, covered, gone from that screen - loses the place at once (the lettering hides) and a new match is
+     made, as does a window frame of another size or drawn box. Not a loss: a check where TASlation's pictures leave
+     fewer than 120 of the points (unjudged, the place kept), and one that fails within 0.5 s of a change of the
+     covers (a wait: the frame kept in memory and checked again once they have settled, unless a newer frame is
+     checked first - a window moved at that very moment is lost 0.5 s later). A miss is tried again when either
+     stream sends a new frame or the covers change (a picture hidden and kept no longer: a still desktop sends no
+     frame), 0.15 s after it and twice that after each miss, 2 s at most. A window full screen
      on the very screen shared but seen covered there (the place lost, or the screen unlike the window) is not placed;
      full screen with no screen shared, on another screen, or where the match cannot tell (a blank page's few edges),
      is stage 1's.
@@ -3032,10 +3040,27 @@ third under way:
      place's share 0.027 to 0.49, edge share 0.017 to 0.49, lead 0.005 to 0.47 (117 ms at most); six checks of the
      screen's frames, two failed (the move and the cover), 0.61 ms on average and 0.82 ms at most. The thresholds stay:
      95 % is 0.043 below the least share found and 0.46 above the most not found, 85 % of the edges 0.14 below the
-     least found and 0.36 above the most not found, the lead of 0.35 0.61 below the least found; what the lead decides
-     (the viewer's very picture twice on the screen) is the one-strike-out leg's case (a) below.
+     least found and 0.36 above the most not found, the lead of 0.35 0.61 below the least found. What the lead decides
+     was measured on ci/linux-58 by the one-strike-out leg's case (a) below: the viewer (600 x 450) and its twin beside
+     it, the same picture but for the title, the viewer looked for again "not alone" with a share and edge share of
+     1.0, the twin's edge share 0.971, a lead of 0.029 (0.32 below 0.35), found nowhere and found again 0.10 s after
+     the twin went. The four matches "unlike" (share 0.066 to 0.084) printed beside them were not made with the twin
+     beside the viewer: the probe's window maximises itself at its start, and those matches came while the twin, just
+     started, lay maximised and plain over the whole screen - the viewer nowhere on it - (one match alone told after the
+     viewer's move, at 1.71 s, "not alone"); the twin comes a normal window since, placed before it shows the picture,
+     and each match carries its moment. Case (b) on ci/linux-58, the lettering over 71 % of the page: the check of
+     the first screen's frame with it failed and the following matches were "unlike", the place lost on every lettered
+     page - both the program's own rules, found for certain in made-up frames of the same case: the check's points had
+     been chosen at the window's last frame, before the lettering, which a still page does not follow with a new one
+     (96 left of 452 where 120 are asked), and a match left out every place where less than half of the window could
+     be compared, the window's own among them (share 0.013). The points are chosen at each check since, and a match
+     compares what the covers leave: in the same made-up case kept with no failed check (the fewest points compared
+     251), and a match under the lettering found at its place (64,600 pixels and 3,576 edges compared, lead 0.978).
    * **Known limits**: a window over less than 5 % of the viewer is not seen (the lettering stays); a window partly off
-     its screen is not found; the first window and the first screen of a share are used; at another scale than the
+     its screen is not found; a window moved under TASlation's lettering while it leaves fewer than 120 of the check's
+     points is seen moved only by its frames' size or drawn box (unjudged checks keep the place); a window that shows
+     the viewer's very picture while the viewer is hidden cannot be told from the viewer; the first window and the
+     first screen of a share are used; at another scale than the
      window stream's the thresholds are of made-up frames alone; the screen's stream on KDE Plasma is not seen working
      (the runner's KWin sends its output's stream no frame at all - none within 12 s and two pipelines made anew on
      ci/linux-56: the legs check there what the person is told, the screen given up and its line, and skip the rest) -
@@ -3084,19 +3109,29 @@ third under way:
    it; moved by the compositor's test-only interface (hidden, then found at the compositor's new frame rect),
    maximised, covered in part by a second GTK window (hidden, the capture's line `viewer.wayland_not_found`),
    uncovered (back), full screen (found as the whole output; with the screen's stream ended, stage 1's rule); the
-   same GTK window as an X11 client under XWayland (GDK_BACKEND=x11): not in the program's window list by itself,
-   shared as a window with its screen, found, lettered there, moved once - by the compositor's interface, else by the
-   X11 client's own request - and found again by the compositor's shift; and the one-strike-out leg (GNOME): (a) a
-   second window showing the viewer's very picture beside it, both wholly on the screen, the viewer moved - "not
-   alone", never found at the twin, no capture, the lettering hidden; the twin gone, found -, (b) the viewer with
-   lettering over 71 % of its page, put and told to the covers as the layer does at each look, moved half over its
-   last place - kept under it with no failed check while still, lost, found at its new place with the lettering on it
-   again and kept there, never found anywhere else. Where the screen's stream sends no frame (KWin's legs) they check
-   that it is given up and what a capture says. On ci/linux-56: a normal window found 0.14 s after the screen's
-   reading began; moved by (150, 60), lost 0.024 s after the move and found at the new frame rect 0.14 s after it;
-   maximised found again; covered not found; uncovered found 0.17 s after; the XWayland viewer found (share 1.0, lead
-   0.969, 98 ms) and lettered there, but GNOME's `move_frame` left the X11 window where it was (the compositor's
-   shift (0, 0)), which the client's own request now stands in for; KWin's two stage 2 legs skipped (no screen frame).
+   same GTK window as an X11 client under XWayland (GDK_BACKEND=x11), a normal window from its start
+   (`WAYLANDPROBE_START=normal`): not in the program's window list by itself, shared as a window with its screen,
+   found, lettered there, made sure not maximised (GNOME's word on it says so: `max`; else its own request, else the
+   compositor's), moved once - by the compositor's interface, else by the X11 client's own request - and found again
+   by the compositor's shift, its states said with their moments; and the one-strike-out leg (GNOME): (a) a second
+   window showing the viewer's very picture beside it, both wholly on the screen, the viewer moved - "not alone",
+   never found anywhere but at the viewer, no capture, the lettering hidden; the twin gone, found -, (b) the viewer
+   with lettering over 71 % of its page, put and told to the covers as the layer does at each look, moved half over
+   its last place - kept under it with no failed check while still, lost, found at its new place with the lettering
+   on it again and kept there with no failed check, magenta in its middle on the screen, never found anywhere else.
+   Where the screen's stream sends no frame (KWin's legs) they check that it is given up and what a capture says. On
+   ci/linux-56: a normal window found 0.14 s after the screen's reading began; moved by (150, 60), lost 0.024 s after
+   the move and found at the new frame rect 0.14 s after it; maximised found again; covered not found; uncovered
+   found 0.17 s after; the XWayland viewer found (share 1.0, lead 0.969, 98 ms) and lettered there, but GNOME's
+   `move_frame` left the X11 window where it was; KWin's two stage 2 legs skipped (no screen frame). On ci/linux-58
+   the X11 window, asked to be maximised at its start and normal in GNOME's word after its "unmaximize", was
+   maximised again when moved (GNOME's answer to the move its whole work area, 1280 x 992), so neither way moved it
+   (as on ci/linux-56, whose "moved" place was of another size at the same corner); the one-strike-out leg's numbers
+   are above. The app job (tests/test_wayland_app.py) runs the whole program over a stand-in viewer full screen
+   (stage 1), then over the same stand-in in a normal window with its output's stream shared beside its window's
+   (stage 2, `x11_app_run.use_node`'s screen): the place found where Mutter has the window, the page read and
+   lettered there - inside the stand-in's page on the compositor's screenshot -, kept through three looks a second
+   apart with no failed check, and found and lettered again once the stand-in has moved itself.
 
 What the probe on GitHub's runners found (`tools/port_probe.py` on the branch `port-probe`, not merged): on Linux
 with X11 (an Xvfb of the job's own) another process's window is found and captured, a borderless always-on-top

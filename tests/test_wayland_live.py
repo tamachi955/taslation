@@ -634,6 +634,13 @@ m.move_resize_frame(true, x, y, w, h);
 const r = m.get_frame_rect();
 return {x: r.x, y: r.y, w: r.width, h: r.height};
 })(%s, %d, %d, %d, %d)"""
+GNOME_UNMAXIMIZE_JS = """(function (title) {
+const m = global.get_window_actors().map(a => a.meta_window).find(m => (m.get_title() || '').indexOf(title) >= 0);
+if (!m) return null;
+try { m.unmaximize(3); } catch (e) { m.unmaximize(); }
+const r = m.get_frame_rect();
+return {x: r.x, y: r.y, w: r.width, h: r.height};
+})(%s)"""
 FOUND_WAIT_S = 12.0  # (a place found, lost or found again: waited for this long at most)
 MOVED_WAIT_S = 3.0  # (a move asked of the compositor seen in its own word: waited for this long at most)
 PATCH = (200, 160, 120, 80)  # (x, y, width, height) of a lettered patch in the page's own pixels
@@ -721,6 +728,54 @@ def moved_from(probe: Any, title: str, where: tuple[int, int], timeout: float = 
         win = window_of(probe, title)
         return win if win is not None and (int(win["x"]), int(win["y"])) != tuple(where) else None
     return until(moved, timeout, every=0.1)
+
+
+def not_maximised(probe: Any, child: Any, title: str) -> tuple[dict[str, Any], str]:
+    """The compositor's word on the window of *title* once it is not maximised (GNOME's `max`, its maximised
+    directions; a word without it is taken as not maximised), and how it came so: as it was, by the client's own
+    request ("unmaximize"), else by the compositor's interface (GNOME's Eval); "still maximised" where neither did."""
+    import json
+
+    def normal() -> Any:
+        win = window_of(probe, title)
+        return win if win is not None and not win.get("max") else None
+
+    got = normal()
+    if got is not None:
+        return got, "as it was"
+    child.ask("unmaximize", "did unmaximize", 5)
+    got = until(normal, MOVED_WAIT_S, every=0.1)
+    if got is not None:
+        return got, "the client's own request"
+    if COMPOSITOR == "gnome":
+        probe.shell_eval(GNOME_UNMAXIMIZE_JS % json.dumps(title))
+        got = until(normal, MOVED_WAIT_S, every=0.1)
+        if got is not None:
+            return got, "the compositor's interface"
+    return window_of(probe, title) or {}, "still maximised"
+
+
+def matches_since(tracker: Any, since: float) -> list[dict[str, Any]]:
+    """The tracker's matches made from *since* on (of the 16 it keeps), each with its moment in seconds after it."""
+    keys = ("found", "why", "share", "edge_share", "second", "lead", "compared", "edges", "ms", "at")
+    return [{"t": round(float(m["t"]) - since, 2), **{k: m.get(k) for k in keys}}
+            for m in list(tracker.matches) if float(m.get("t", -1.0)) >= since]
+
+
+def states_said(child: Any, since: float) -> list[Any]:
+    """What a probe's window said of its state and the commands it did, in order: (its state's flags - GDK's: 4
+    maximised -, seconds after *since*) for each "state N T" line, the command for each "did ..." line."""
+    out: list[Any] = []
+    for line in child.lines():
+        parts = line.split()
+        if len(parts) == 3 and parts[0] == "state":
+            try:
+                out.append((int(parts[1]), round(float(parts[2]) - since, 2)))
+            except ValueError:
+                out.append(line)
+        elif line.startswith("did "):
+            out.append(line[4:])
+    return out
 
 
 def silent_screen(window: int) -> dict[str, Any]:
@@ -1044,15 +1099,19 @@ def test_stage_2_a_viewer_under_xwayland_in_a_wayland_session(session, no_pixels
     window = stream.SHARED_WINDOW
     for command in ("unfullscreen", "unmaximize"):  # (the native window a normal one behind the X11 viewer)
         session.native.ask(command, f"did {command}", 5)
+    # (a normal window from its start: on ci/linux-56 and -58 the X11 window asked to be maximised at its start - the
+    # probe's window does so unless told otherwise - was normal in the compositor's word after its "unmaximize", and
+    # maximised again by the move; WAYLANDPROBE_START asks for no maximising at all)
+    started = time.monotonic()
     viewer = session.child("xnative", "child-native", dict(session.x_env(), GDK_BACKEND="x11",
-                                                           WAYLANDPROBE_TITLE=XNATIVE_TITLE))
+                                                           WAYLANDPROBE_TITLE=XNATIVE_TITLE,
+                                                           WAYLANDPROBE_START="normal"))
     overlay = shell.overlay_class(shell.overlay_kind())("TASlation see-through")
     source = CompositorWindowAndScreen(session, XNATIVE_TITLE)
     monkeypatch.setattr(stream, "SOURCE", lambda: source)
     checks: dict[str, Any] = {}
     try:
         assert viewer.wait_line("ready", 30), f"no X11 window: {viewer.tail()}"
-        viewer.ask("unmaximize", "did unmaximize", 5)
         viewer.ask("pattern", "did pattern", 5)
         time.sleep(1.5)
         win = window_of(session, XNATIVE_TITLE)
@@ -1085,9 +1144,18 @@ def test_stage_2_a_viewer_under_xwayland_in_a_wayland_session(session, no_pixels
         lettered = lettered_where(session, overlay, "stage2-xwayland-lettered")
         fact("XWayland viewer: the lettered patch where the layer puts it", lettered)
         checks["lettered"] = (lettered.get("magenta inside"), lettered.get("page outside"))
-        # moved: by the compositor's interface, else by the X11 client's own request (ci/linux-56: GNOME's move_frame
-        # left the X11 window where it was - the compositor's shift (0, 0) -, and the place seen "moved" was of
-        # another size at the same corner); found again where the compositor's word has it
+        # moved: by the compositor's interface, else by the X11 client's own request (ci/linux-56 and -58: the window
+        # was maximised then - GNOME's answer to the move its whole work area -, so neither moved it); not maximised
+        # first, its states said and the compositor's word before the move printed; found again where the
+        # compositor's word has it
+        unmax, unmax_way = not_maximised(session, viewer, XNATIVE_TITLE)
+        fact("XWayland viewer before the move: the compositor's word / not maximised by / the window's states and "
+             "commands (GDK's flags, 4 maximised; seconds after its start)",
+             f"{unmax} / {unmax_way} / {states_said(viewer, started)}")
+        assert unmax_way != "still maximised", f"the X11 window stays maximised: {unmax}"
+        win = unmax
+        found = until(lambda: (lambda p: p if p is not None and near_rect(p.rect, frame_rect(unmax), 2) else None)(
+            tracker.place()), FOUND_WAIT_S) or found
         old, corner = found.rect, (int(win["x"]), int(win["y"]))
         target = (corner[0] + 120, corner[1] + 50)
         marks = len(tracker.transitions)
@@ -1098,9 +1166,13 @@ def test_stage_2_a_viewer_under_xwayland_in_a_wayland_session(session, no_pixels
             viewer.ask(f"move {target[0]} {target[1]}", "did move", 5)
             win_moved, way = moved_from(session, XNATIVE_TITLE, corner), "the X11 client's own request"
         after = win_moved or window_of(session, XNATIVE_TITLE) or {}
-        fact("XWayland viewer move: the compositor's answer / moved by / the compositor's word after",
-             f"{answer} / {way if win_moved else 'neither'} / {after}")
+        fact("XWayland viewer move: the compositor's answer / moved by / the compositor's word after / the window's "
+             "states and commands", f"{answer} / {way if win_moved else 'neither'} / {after} / "
+                                    f"{states_said(viewer, started)}")
         assert win_moved is not None, f"the X11 window was not moved: {after}"
+        assert not win_moved.get("max") and (int(win_moved["w"]), int(win_moved["h"])) == (int(win["w"]),
+                                                                                             int(win["h"])), \
+            f"the X11 window moved is not the window of before: {win} -> {win_moved}"
         shift = (int(win_moved["x"]) - corner[0], int(win_moved["y"]) - corner[1])
         expected = (old[0] + shift[0], old[1] + shift[1], old[2] + shift[0], old[3] + shift[1])
         moved = until(lambda: (lambda p: p if p is not None and near_rect(p.rect, expected, 1) else None)(
@@ -1226,15 +1298,23 @@ def test_stage_2_one_strike_out_on_the_compositor_a_twin_beside_the_viewer_and_l
              f"{frame_rect(win)} / {alone.rect if alone else None} / {tracker.last.facts() if tracker.last else None}")
         assert alone is not None, f"the viewer alone not found: {tracker.facts()}; {tracker.matches}"
 
-        # (a) the twin beside it; the viewer moved: looked for again with its very picture twice on the screen
-        twin = session.child("twin", "child-native", dict(session.wayland_env(), WAYLANDPROBE_TITLE=TWIN_TITLE))
+        # (a) the twin beside it; the viewer moved: looked for again with its very picture twice on the screen. The
+        # twin comes a normal window, plain, is placed beside the viewer and only then shows the viewer's picture
+        # (ci/linux-58: it came maximised and plain over the viewer, and the four matches "unlike" of share 0.07 to
+        # 0.08 printed with the twin's were made then, the viewer nowhere on the screen - the matches carry their
+        # moments since); everything told from its start
+        seen.clear()
+        twin_started = time.monotonic()
+        viewer_rect = frame_rect(win)
+        twin = session.child("twin", "child-native", dict(session.wayland_env(), WAYLANDPROBE_TITLE=TWIN_TITLE,
+                                                          WAYLANDPROBE_START="normal"))
         assert twin.wait_line("ready", 30), f"no twin window: {twin.tail()}"
-        twin.ask("unmaximize", "did unmaximize", 5)
-        twin.ask("pattern", "did pattern", 5)
         place_window(session, TWIN_TITLE, *TWIN_AT, *SIDE_SIZE)
+        placed_twin = until(lambda: (lambda w: w if w is not None and (int(w["x"]), int(w["y"])) == TWIN_AT else None)(
+            window_of(session, TWIN_TITLE)), MOVED_WAIT_S, every=0.1)
+        twin.ask("pattern", "did pattern", 5)
         time.sleep(1.5)
         twin_rect = frame_rect(window_of(session, TWIN_TITLE) or {"x": 0, "y": 0, "w": 0, "h": 0})
-        seen.clear()
         twin_at = time.monotonic()
         corner = (int(win["x"]), int(win["y"]))
         move_window(session, wp.NATIVE_TITLE, *VIEWER_BELOW)
@@ -1247,15 +1327,20 @@ def test_stage_2_one_strike_out_on_the_compositor_a_twin_beside_the_viewer_and_l
             twice_read = "a page read"
         except CaptureError as e:
             twice_read = e.message.code
-        strikes = [r for _t, s, _w, r in seen if s == place.FOUND and r is not None and near_rect(r, twin_rect, 8)]
-        found_while = [r for _t, s, _w, r in seen if s == place.FOUND]
-        fact("one strike (a) the twin beside the viewer: the twin's frame rect / the viewer's after its move / the "
-             "state, why, the window's state / a capture says / found at the twin / found at all",
-             f"{twin_rect} / {frame_rect(below)} / {twice} / {twice_read} / {strikes} / {found_while}")
-        fact("one strike (a) the matches with the twin there",
-             [{k: m.get(k) for k in ("found", "why", "share", "edge_share", "second", "lead", "ms")}
-              for m in list(tracker.matches)[-6:]])
-        fact("one strike (a) the states told", [(round(t - twin_at, 2), s, w) for t, s, w, _r in seen])
+        # a strike: found anywhere but where the viewer is at that moment (before its move at its first place, after
+        # it nowhere while the twin is there)
+        strikes = [r for t, s, _w, r in seen if s == place.FOUND and r is not None
+                   and (t >= twin_at or not near_rect(r, viewer_rect))]
+        found_while = [r for t, s, _w, r in seen if s == place.FOUND and t >= twin_at]
+        fact("one strike (a) the twin beside the viewer: the twin's frame rect (placed: whether in the compositor's "
+             "word) / the viewer's after its move / the state, why, the window's state / a capture says / found "
+             "anywhere but at the viewer / found after the move",
+             f"{twin_rect} ({placed_twin is not None}) / {frame_rect(below)} / {twice} / {twice_read} / {strikes} / "
+             f"{found_while}")
+        fact("one strike (a) the matches since the twin came (s after it came; the viewer moved at "
+             f"{twin_at - twin_started:.2f} s)", matches_since(tracker, twin_started))
+        fact("one strike (a) the states told (s after the twin came)",
+             [(round(t - twin_started, 2), s, w) for t, s, w, _r in seen])
         checks["twin"] = (twice[0] != place.FOUND, twice[1], twice[2], twice_read, strikes, found_while)
         twin.stop()
         session.children.pop("twin", None)
@@ -1266,15 +1351,24 @@ def test_stage_2_one_strike_out_on_the_compositor_a_twin_beside_the_viewer_and_l
                                                                        f"{time.monotonic() - gone_at:.2f} s")
         checks["twin gone"] = back is not None
 
-        # (b) the lettering over most of the page, kept while still; moved half over its last place
+        # (b) the lettering over most of the page, kept while still; moved half over its last place (ci/linux-58: the
+        # check of the first screen's frame with the lettering failed - its points chosen before the lettering, at
+        # the still page's last frame - and the matches were "unlike", the window's place left out where less than
+        # half of it could be compared: both are the program's own rules no more, `place`)
+        seen.clear()
+        heavy_at = time.monotonic()
         shown["on"] = True
-        failed, counted = tracker.checks["failed"], tracker.checks["count"]
+        before_checks = dict(tracker.checks)
         hold(2.0)
-        still = (tracker.state(), tracker.checks["failed"] - failed, tracker.checks["count"] - counted, shown["at"],
-                 shown.get("size"))
+        still = (tracker.state(), tracker.checks["failed"] - before_checks["failed"],
+                 tracker.checks["count"] - before_checks["count"], shown["at"], shown.get("size"))
         fact("one strike (b) the lettering over the page (shares of it), the viewer still: the state / failed checks "
              "/ checks / the lettering's origin, size", f"{HEAVY}: {still}")
-        checks["heavy still"] = still[:2]
+        fact("one strike (b) still: the checks (waited: failed while the covers changed; unjudged: too few points "
+             "left; fewest: the fewest points a check compared) / the states told (s after the lettering came) / the "
+             "matches", f"{tracker.facts()['checks']} / {[(round(t - heavy_at, 3), s, w) for t, s, w, _r in seen]} / "
+                        f"{matches_since(tracker, heavy_at)}")
+        checks["heavy still"] = (still[0], still[1], still[3] is not None)
         old_rect, corner = frame_rect(below), (int(below["x"]), int(below["y"]))
         seen.clear()
         marks, shows = len(tracker.transitions), shown["shows"]
@@ -1304,13 +1398,14 @@ def test_stage_2_one_strike_out_on_the_compositor_a_twin_beside_the_viewer_and_l
         fact("one strike (b) the states told", [(round(t - moved_at, 3), s, w) for t, s, w, _r in seen])
         fact("one strike (b) the place's states", [(round(t - moved_at, 3), s)
                                                    for t, s in list(tracker.transitions)[marks:]])
+        fact("one strike (b) the matches since the move (s after it)", matches_since(tracker, moved_at))
         fact("one strike the checks of the screen's frames", tracker.facts()["checks"])
         checks["heavy moved"] = (again is not None, kept[:2], magenta, wrong)
 
         assert checks["twin"][:4] == (True, "not alone", "minimised", "viewer.wayland_not_found"), checks["twin"]
         assert checks["twin"][4] == [] and checks["twin"][5] == [], "found with the viewer's picture twice on screen"
         assert checks["twin gone"]
-        assert checks["heavy still"] == (place.FOUND, 0), still
+        assert checks["heavy still"] == (place.FOUND, 0, True), still
         assert checks["heavy moved"] == (True, (place.FOUND, 0), True, []), checks["heavy moved"]
     finally:
         screen.remove_listener(told)

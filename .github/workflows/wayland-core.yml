@@ -21,7 +21,10 @@
 # setup_models.py's revisions, as the Linux core job installs them), the window over a full-screen stand-in viewer
 # under XWayland whose window stream Mutter's own interface starts (test-only, for the portal's dialog), the page read
 # and its lines translated by the canned engine, the lettering on the compositor's screen, the side panes beside the
-# page, the close. Its facts are printed as "wayland-app: gnome <topic>: <result>".
+# page, the close; then the window again over the stand-in in a normal window, with its output's stream shared
+# beside its window's (stage 2: the window's place found on the screen), the page read and lettered at that place,
+# kept there through three looks, and found and lettered again once the stand-in has moved. Its facts are printed as
+# "wayland-app: gnome <topic>: <result>".
 #
 # It runs for a push to a ci/ branch whose head commit's message says "[wayland]" (every job is gated on it, as the
 # Wayland probe's are), and when started by hand. A failed check fails the job. It writes no cache and reads none,
@@ -245,7 +248,7 @@ jobs:
           .venv/bin/python -c "import torch, taslation; print('torch', torch.__version__, taslation.__version__)"
           .venv/bin/python setup_models.py --models-dir models --agreed --brief --font --fonts
 
-      - name: TASlation's window over a full-screen viewer in the compositor's session
+      - name: TASlation's window over a viewer full screen, then in a normal window, in the compositor's session
         timeout-minutes: 8
         env:
           TASLATION_TEST_WAYLAND: gnome
