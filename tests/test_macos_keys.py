@@ -523,24 +523,34 @@ def test_a_key_of_an_action_posted_to_the_stand_in_is_swallowed_and_its_press_ha
         tap = taker._tap
         assert tap is not None and _until(lambda: tap.hooked, 5.0), (tap and (tap.refused, tap.notices))
         before = list(mac_standin.send("facts")["typed"])
+
+        def since() -> list[str]:
+            return list(mac_standin.send("facts")["typed"])[len(before):]
+
+        def where() -> str:  # (what a failure says: who has the front, what the tap counted)
+            return (f"typed {since()}; in front {desktop.foreground_window()} (the stand-in {hwnd}), process "
+                    f"{quartz.front_pid()}; counts {taker.counts}, the tap swallowed {tap.taken}, disabled by macOS "
+                    f"{tap.disabled}")
+
         posted = time.perf_counter()
         _post_key(0x11, keys.CONTROL | keys.OPTION)  # (kVK_ANSI_T with ⌃⌥)
         assert _until(lambda: bool(pressed), 5.0), taker.counts
-        time.sleep(0.3)  # (anything of it on its way to the stand-in comes meanwhile)
-        after_combo = list(mac_standin.send("facts")["typed"])
-        _post_key(0x11, keys.CONTROL)  # (⌃T: not a key held, the stand-in's)
-        _post_key(0x7C)  # (the right arrow: the stand-in's, as ever)
-        given = _until(lambda: "Right" in mac_standin.send("facts")["typed"][len(before):], 5.0)
-        typed = list(mac_standin.send("facts")["typed"])
+        # ⌃T next (not a key held, the stand-in's): keys reach the stand-in in the order they were posted, so anything
+        # of ⌃⌥T that got through would be typed before ⌃T's "t" - waited for, no time allowed on the clock
+        _post_key(0x11, keys.CONTROL)
+        assert _until(lambda: "t" in since(), 5.0), where()
+        after_t = since()
+        _post_key(0x7C)  # (the right arrow, posted once "t" has come: the stand-in's, as ever)
+        given = _until(lambda: "Right" in since(), 5.0)
+        typed = since()
         with capsys.disabled():
             print(f"\n::notice title=The keys of the actions::⌃⌥T posted to the stand-in: its press handed on "
                   f"{round(1000.0 * (pressed[0] - posted), 1)} ms after it was posted, the stand-in typed "
-                  f"{after_combo[len(before):]} of it (nothing: swallowed); then ⌃T and Right typed "
-                  f"{typed[len(before):]}; counts {taker.counts}, the tap swallowed {tap.taken}, disabled by macOS "
-                  f"{tap.disabled}", flush=True)
-        assert after_combo == before  # (neither its key down nor its key up reached the stand-in)
+                  f"{after_t[:-1]} of it before ⌃T's t (nothing: swallowed); then Right typed {typed[len(after_t):]}; "
+                  f"counts {taker.counts}, the tap swallowed {tap.taken}, disabled by macOS {tap.disabled}", flush=True)
+        assert after_t == ["t"], where()  # (neither ⌃⌥T's key down nor its key up reached the stand-in)
         assert taker.presses() == [0x0A13] and taker.counts == {"pressed": 1, "repeats": 0, "released": 1}
-        assert given and typed[-1] == "Right" and tap.taken == 2, typed  # (⌃T and Right: given on, not taken)
+        assert given and typed[-1] == "Right" and tap.taken == 2, where()  # (⌃T and Right: given on, not taken)
     finally:
         taker.close()
     assert taker._tap is None
