@@ -201,14 +201,61 @@ def test_a_sound_effect_the_model_gets_wrong_has_its_rendering_as_glossary_and_n
         "<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>ズガンッ")
     assert "glossary" not in shout["prompt"] and "glossary" not in known["prompt"]  # (ドーン: the model's Boom)
     server.requests.clear()
-    PlamoTranslator(url, target_language="French", seed=3).translate_page(["ズガンッ"], meta=[{"kind": "sfx"}])
-    assert "glossary" not in generates(server)[0]["prompt"]
-    server.requests.clear()
     g = sheet()
     g.set("ズガンッ", "Ka-blam")
     PlamoTranslator(url, seed=3).translate_page(["ズガンッ"], meta=[{"kind": "sfx"}], notes=Premises(g.format(), g))
     p = generates(server)[0]["prompt"]
     assert "Ka-blam" in p and "<|plamo:item|>Blam" not in p  # the sheet's rendering, not the program's
+
+
+def test_every_english_sound_effect_is_asked_as_before_the_tables(stub):
+    """Every sound word the English renderings held before they moved into soundword_tables/en.txt
+    (tests/fixtures/soundword_renderings_en_before.txt) goes into English with that very rendering as its glossary
+    entry: the request byte for byte the one made before."""
+    server, url = stub
+    tr = PlamoTranslator(url, seed=3)
+    lines = (Path(__file__).parent / "fixtures" / "soundword_renderings_en_before.txt").read_text("utf-8").split("\n")
+    for line in filter(None, lines):
+        base, rest = line.split(" ", 1)
+        english = rest.split("|", 1)[0].strip()
+        assert tr._sound({"kind": "sfx"}, base + "ッ") == [(base + "ッ", english)], base
+    for line in filter(None, lines[:40]):
+        word = line.split(" ", 1)[0] + "ッ"
+        server.requests.clear()
+        tr.translate_page([word], meta=[{"kind": "sfx"}])
+        english = line.split(" ", 1)[1].split("|", 1)[0].strip()
+        assert generates(server)[0]["prompt"] == sent(pfml_prompt(word, "en", "", (), [(word, english)])), word
+
+
+def test_every_language_plamo_writes_gets_its_own_tables_rendering_and_nothing_else_changes(stub):
+    """Every target language PLaMo writes has a table (soundword_tables/<code>.txt) and is in `plamo.SOUND_TARGETS`
+    (measured on 2026-12-13: docs/OFFLINE_VERIFICATION.md, "The sound-word tables of the other languages"): a sound
+    effect whose word has a line there goes with that language's own rendering - never the English one - as its
+    glossary entry; the same line of another kind, and a sound effect whose word the table has no line for, go as
+    before, byte for byte. Brazilian Portuguese and Turkish, which have tables, are not PLaMo's."""
+    from taslation import soundwords
+    from taslation.translate import plamo
+    from taslation.translate.models import plamo_code
+
+    server, url = stub
+    server.answer = by_prompt(lambda prompt: "OK")
+    written = {code for code in soundwords.table_codes() if plamo_code(code)}
+    assert set(plamo.SOUND_TARGETS) == written and len(written) == 18 and not {"pt-br", "tr"} & written
+    for code in sorted(written):
+        table = soundwords.table(code)
+        base = next(iter(table))
+        word = base + "ッ"
+        rendering = soundwords.rendering(word, code)[0]
+        assert rendering == table[base][0]
+        missing = next(b for b in soundwords.BASES.split() if soundwords.rendering(b + "ッ", code) is None)
+        server.requests.clear()
+        PlamoTranslator(url, target_language=code, seed=3).translate_page(
+            [word, word, missing + "ッ"], meta=[{"kind": "sfx"}, {"kind": "shout"}, {"kind": "sfx"}])
+        sfx, shout, none = generates(server)
+        assert sfx["prompt"] == sent(pfml_prompt(word, code, "", (), [(word, rendering)])), code
+        earlier = [(word, "OK"), (word, "OK")]  # (the stub's answers, as the pairs the next lines get)
+        assert shout["prompt"] == sent(pfml_prompt(word, code, "", earlier[:1], [])), code
+        assert none["prompt"] == sent(pfml_prompt(missing + "ッ", code, "", earlier, [])), code
 
 
 def test_a_joined_run_carries_no_hint_and_a_bubble_asked_by_itself_carries_its_own(stub):

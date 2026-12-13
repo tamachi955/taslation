@@ -11,6 +11,7 @@ window keeps the strip and the page canvas these methods were written for, as th
 from __future__ import annotations
 
 import threading
+import time
 from dataclasses import replace
 import tkinter as tk
 from pathlib import Path
@@ -27,6 +28,7 @@ from ..i18n import _, load_ui_flag, load_ui_table, save_ui_entry, save_ui_flag
 from ..messages import message_of
 from ..notes import sheet_key
 from ..pipeline import OWN_PART, unit_for
+from ..render.artwork import editing
 from ..render.fonts import font_families
 from .font_memory import FontMemory
 from ..render.slant import slanted_outline
@@ -89,6 +91,7 @@ ORDER_SAVED = "Reading order saved for {total} region(s). Edit > Undo takes it b
 ORDER_SAVED_ASKED = ("Reading order saved for {total} region(s); {n} line(s) after the first change translated again. "
                      "Edit > Undo takes it all back.")
 PREVIEW_POLL_MS = 40  # how often the window looks for the editor's preview, while one is being lettered
+DRAWING_SHOWN_S = 1.0  # s: a preview not there after this has the editor's running bar on (`_show_preview`)
 NO_REGION = "This region is no longer on the page: nothing was changed."
 # a rendering changed in the series sheet: the offer to give the lines already translated the new one, its buttons,
 # and what is said once it is done
@@ -214,6 +217,7 @@ class LivePreview:
         self.made: tuple[int, Image.Image | None, Any] | None = None  # (number, picture, what the lettering did)
         self.serial = 0  # requests made so far
         self.shown = 0  # the newest request whose picture is on the page
+        self.waiting_since: float | None = None  # (monotonic) since when a request is still to be shown
         self.polling = False
         self.open = True
 
@@ -1428,6 +1432,8 @@ class TranslatorMixin:
         pipeline = self.pipeline
         preview.serial += 1
         preview.asked = (preview.serial, text, style, large)
+        if preview.waiting_since is None:
+            preview.waiting_since = time.monotonic()
 
         def job() -> None:
             asked = preview.asked
@@ -1452,7 +1458,9 @@ class TranslatorMixin:
         """The newest preview that is there goes on the page (while the page on show is the editor's), its region cut
         out of it to the editor's picture of the region as TASlation draws it (`editor_crop`, the box of the page's
         picture beside it: no second lettering), and the editor says what the lettering could not do as formatted;
-        looked for again while one is still to come."""
+        looked for again while one is still to come. One still to come `DRAWING_SHOWN_S` after it was asked has the
+        editor's running bar on until it is there (`EditBubbleDialog.show_drawing`: an erase made at the page's own
+        resolution on the processor, `artwork.asked_in_editor`)."""
         preview.polling = False
         if not preview.open:
             return
@@ -1471,7 +1479,19 @@ class TranslatorMixin:
                 show(editor_crop(made[1], preview.region.bbox))
             if made[2] is not None and alive:
                 editor.show_fit(made[2].flags, made[2].size)
-        if preview.asked is not None and preview.shown < preview.asked[0]:
+        waiting = preview.asked is not None and preview.shown < preview.asked[0]
+        since = preview.waiting_since
+        if not waiting:
+            preview.waiting_since = None
+        editor = self._editor
+        drawing = getattr(editor, "show_drawing", None) if getattr(editor, "region", None) is preview.region else None
+        if drawing is not None and (not waiting or (since is not None
+                                                    and time.monotonic() - since >= DRAWING_SHOWN_S)):
+            try:
+                drawing(waiting)
+            except tk.TclError:  # the editor is gone
+                pass
+        if waiting:
             preview.polling = True
             self.after(PREVIEW_POLL_MS, lambda: self._show_preview(preview))
 
@@ -1799,6 +1819,12 @@ class TranslatorMixin:
         self.say("Storing your changes...")
 
         def job() -> None:
+            # (the region's erase is the one the person waits for: one they asked for in the editor is made at the
+            # page's own resolution, and at once on a computer without a GPU - `artwork.asked_in_editor`)
+            with editing(region):
+                save()
+
+        def save() -> None:
             try:
                 correct = getattr(pipeline, "correct_reading", None)
                 if reading and correct is not None and reading != getattr(region, "source_text", ""):

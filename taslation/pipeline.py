@@ -2364,6 +2364,9 @@ class Pipeline:
         self._owed: OrderedDict[bytes, str] = OrderedDict()
         self._refine_budgets: OrderedDict[bytes, tuple[budget.PageBudget, set[bytes]]] = OrderedDict()
         self._owed_lock = threading.Lock()
+        # the rectangles the person just drew (`add_region`: capture coordinates, when), whose erase the page read
+        # again for them makes as the region editor's (`_erase_one`, `artwork.editing`)
+        self._framed: list[tuple[Box, float]] = []
 
     # ------------------------------------------------------------------
     def forget_shown(self) -> None:
@@ -2683,7 +2686,7 @@ class Pipeline:
         # erases with no model on "auto", as before)
         later = (s.erase_mode == "fill" and s.detect_model != "on"
                  and artwork.later_here(s.models_dir, s.art_erase))
-        self.art_eraser = (artwork.ArtEraser(s.models_dir, s.art_erase, self._paper_erase, later=later)
+        self.art_eraser = (artwork.ArtEraser(s.models_dir, s.art_erase, self._paper_erase, later=later, mend=True)
                            if s.erase_mode == "fill" and (later or artwork.available(s.models_dir, s.art_erase))
                            else None)
         wanted = s.detect_model == "on" or (s.detect_model == "auto" and self.art_eraser is not None
@@ -2794,11 +2797,15 @@ class Pipeline:
         return NamedPremises(join_premises("", self.glossary_text), self.check_sheet(), self.book_names)
 
     def reset_context(self) -> None:
-        """Another book, or its translations forgotten: the earlier pages' pairs and the names held go."""
+        """Another book, or its translations forgotten: the earlier pages' pairs and the names held go, and so do the
+        pairs the translator kept for each line it was asked (`PlamoTranslator.forget_read`: Ask again)."""
         self._context.clear()
         self._grown.clear()
         self._cut_warmed = None
         self.book_names.clear()
+        forget = getattr(self.translator, "forget_read", None)
+        if callable(forget):
+            forget()
 
     def context_pairs(self) -> list[tuple[str, str]]:
         """The earlier (Japanese, translation) pairs a page's request starts from: for a translator that
@@ -3377,7 +3384,8 @@ class Pipeline:
         if timed:
             self.stage_times.add(timer.timings)
         eraser = self.art_eraser
-        if getattr(eraser, "later", False):  # (the page as lettered: its regions whose inpainting is owed, given up)
+        if getattr(eraser, "later", False) or _mends(eraser):  # (the page as lettered: its regions whose inpainting is
+            #                                                     owed, given up)
             owed = sum(1 for r in all_regions if isinstance(r.inpainted, str) and r.inpainted == artwork.LATER)
             given_up = sum(1 for r in all_regions if isinstance(r.inpainted, str) and r.inpainted == artwork.DROPPED)
             for name, n in (("refine.pending", owed), ("refine.given_up", given_up)):
@@ -3470,9 +3478,13 @@ class Pipeline:
 
     def refines(self) -> bool:
         """Whether the inpainting model fills in after the page is shown here (`refine`): a computer without a GPU,
-        art_erase "auto", the model installed and able to run (`artwork.ArtEraser.later`, `refines`)."""
+        art_erase "auto", the model installed and able to run (`artwork.ArtEraser.later`, `refines`); on a computer with
+        a GPU only while an erase asked for in the region editor owes its fill at its size (`artwork.ArtEraser.mends`,
+        `_owes_any`), and for nothing else."""
         eraser = self.art_eraser
-        return bool(getattr(eraser, "later", False)) and eraser.refines()
+        if bool(getattr(eraser, "later", False)):
+            return eraser.refines()
+        return _mends(eraser) and eraser.refines() and self._owes_any()
 
     def refine(self, image: Image.Image, cancel: Any = None) -> tuple[PageResult | None, _RefineStep]:
         """(the window's worker, a page on show finished and nothing else to do) A step of the refinement pass on the
@@ -3492,7 +3504,9 @@ class Pipeline:
         steps (`_refine_budget`). The page lettered by the step, None where nothing could be (no pass here, not kept
         whole in the cache) or the step changed nothing (none of the page's erases owed under the keys of its regions
         as the cache gives them: a region whose erase hangs on what the reading found that the cache does not keep),
-        and the step (what it filled, gave up, what is still owed)."""
+        and the step (what it filled, gave up, what is still owed). On a computer with a GPU the pass exists only for
+        the erases asked for in the region editor whose fill at their size a page read along owes (`refines`,
+        `artwork.ArtEraser.mends`): the model's copy it runs on the processor is its own, never the GPU's."""
         step = _RefineStep(cancel)
         if not self.refines() or self.cache is None or self.foreign_cache():
             return None, step
@@ -4599,16 +4613,39 @@ class Pipeline:
                 pairs.append((r.source_text, r.translated_text))
         return pairs[-limit:]
 
+    def read_with(self, result: PageResult, region: TextRegion) -> list[tuple[str, str]] | None:
+        """The earlier pairs the reading asked *region*'s line after, as the translator kept them
+        (`PlamoTranslator.read_after`: the pairs that only grow as the line's page request was given them - the
+        bounds and cut-backs of `context_pairs` -, then the page's lines before it as their requests computed them),
+        looked up by the line as read (its reading, or the OCR's before the person corrected it) and the line before
+        it on the page; None where the translator keeps none: one that does not (the chat translator), a line no
+        reading of this session asked (a page shown from the cache of another session, a line the line memo
+        answered), another book since (`reset_context`)."""
+        read = getattr(self.translator, "read_after", None)
+        if not callable(read) or not callable(getattr(self.translator, "translate_again", None)):
+            return None
+        before = self.page_context(result, region, 1)
+        last = before[-1][0] if before else ""
+        for line in dict.fromkeys(t for t in (region.source_text, getattr(region, "ocr_reading", None)) if t):
+            pairs = read(line, last)
+            if pairs is not None:
+                return pairs
+        return None
+
     def ask_again(self, result: PageResult, region: TextRegion, source: str | None = None,
                   subject: str | None = None) -> str:
-        """One more translation of *region* from the model, with the page's earlier lines, the premises and the
-        reader-made facts as context, spelt as the series sheet spells (`terms.spelt_right`, as every fresh
-        translation is: the editor shows it before anything is saved); "" when none came. *source*: the Japanese to
-        translate as the person corrected it in the editor ("Read as:", `textclean.clean_reading`; nothing of it is
-        kept here); the region's own reading when None or empty. *subject*: the subject the line leaves out as the
-        editor shows it (a key of `subjects.KEYS`, "" none: the translator writes it into the line it is sent), in
-        place of the region's own (`TextRegion.subject`, which Save stores) when not None; nothing of it is kept
-        here."""
+        """One more translation of *region* from the model, after the earlier pairs the reading asked its line after
+        (`read_with`: the pairs of the earlier pages and the page's lines before it as its request had them, so that
+        the line is asked as the reading asked it - Ask again with only the page's lines gave worse answers than the
+        reading's in the measurement of 2026-12-12 - and the server takes the beginning of the prompt from what it
+        holds of the reading), else, where nothing earlier is known, after the page's earlier lines (`page_context`),
+        with the premises and the reader-made facts, spelt as the series sheet spells (`terms.spelt_right`, as every
+        fresh translation is: the editor shows it before anything is saved); "" when none came. Nothing of it is kept
+        for the reading's next request. *source*: the Japanese to translate as the person corrected it in the editor
+        ("Read as:", `textclean.clean_reading`; nothing of it is kept here); the region's own reading when None or
+        empty. *subject*: the subject the line leaves out as the editor shows it (a key of `subjects.KEYS`, "" none:
+        the translator writes it into the line it is sent), in place of the region's own (`TextRegion.subject`, which
+        Save stores) when not None; nothing of it is kept here."""
         source = clean_reading(source) if source else ""
         source = source or region.source_text
         if self.translator is None or not source or region.tag == ERASE_ONLY:
@@ -4618,8 +4655,12 @@ class Pipeline:
             meta.pop("subject", None)
             if known_subject(subject):
                 meta["subject"] = known_subject(subject)
-        outs = self.translator.translate_page([source], self.page_context(result, region), self.premises(),
-                                              meta=[meta] if meta else None)
+        pairs = self.read_with(result, region)
+        if pairs is not None:
+            outs = [self.translator.translate_again(source, pairs, self.premises(), meta or None)]
+        else:
+            outs = self.translator.translate_page([source], self.page_context(result, region), self.premises(),
+                                                  meta=[meta] if meta else None)
         text = spelt_right(self.check_sheet(), source, ((outs[0] if outs else "") or "").strip(), region.speaker)
         text = balance_marks(text)
         return text if text and self.real_translation(source, text) else ""
@@ -5004,7 +5045,25 @@ class Pipeline:
         if unit is None:
             return False
         self.annotations.add_box(unit.fingerprint, unit.aspect, unit.normalize(box), "add")
+        with self._owed_lock:  # (its erase is one the person waits for: `_erase_one`)
+            now = time.monotonic()
+            self._framed = [f for f in self._framed if now - f[1] < self.FRAMED_HELD_S][-7:] + [(tuple(box), now)]
         return self._save_store("annotations", self.annotations)
+
+    FRAMED_HELD_S = 300.0  # s: a rectangle just drawn whose page was not read again within it is no longer waited for
+
+    def _framed_now(self, r: TextRegion) -> bool:
+        """Whether *r* is a rectangle the person just drew (`add_region`), whose erase they wait for: taken from those
+        once (a box that matches it, `match_min_iou`), and those older than `FRAMED_HELD_S` let go of."""
+        framed = getattr(self, "_framed", None)
+        if not framed or r.kind not in MANUAL_KINDS:
+            return False
+        with self._owed_lock:
+            now = time.monotonic()
+            held = [f for f in self._framed if now - f[1] < self.FRAMED_HELD_S]
+            hit = next((f for f in held if box_iou(f[0], r.bbox) >= self.settings.match_min_iou), None)
+            self._framed = [f for f in held if f is not hit]
+        return hit is not None
 
     def move_region(self, result: PageResult, region: TextRegion, box: Box, progress: ProgressFn | None = None) -> bool:
         """Translator mode: *region* resized or moved to *box* (capture coordinates). It becomes a rectangle of the
@@ -5101,7 +5160,8 @@ class Pipeline:
                                             sfx=region.tag == "sfx", kept=region.kept, hand=region.hand))
                 self._save_page(page.fingerprint, page.aspect, bubbles, page.incomplete)
                 region.from_cache = True
-        self.rerender(result)
+        with artwork.editing(region):  # (the person waits for its erase: at its own size, at once, `asked_in_editor`)
+            self.rerender(result)
         return True
 
     def _ocr_regions(self, rgb: np.ndarray, regions: list[TextRegion], report: ProgressFn,
@@ -6010,16 +6070,32 @@ class Pipeline:
         found: where two readers read alike the reading stands; where each read another thing the region is left as
         drawn (status "sfx": neither erased nor lettered), for a wrong reading of hand lettering, erased and lettered as
         dialogue, spoilt the drawing. A region in a bubble (a model's bubble with no outline found too: there a short
-        cry is dialogue), one the reader marked (``manual``) or gave another kind, and a reading the gate dropped are
-        as they were read: asked of the other readers, 66 of the 82 short kana two of them read alike where the gate had
-        dropped the reading on the sample set's pages were hair, hatching, speed lines and faces, 14 sound words.
+        cry is dialogue), one the reader gave another kind, and a reading the gate dropped are as they were read:
+        asked of the other readers, 66 of the 82 short kana two of them read alike where the gate had dropped the
+        reading on the sample set's pages were hair, hatching, speed lines and faces, 14 sound words.
+
+        A rectangle the reader drew (`MANUAL_KINDS`) to which they gave no kind takes the kind "sfx" where a sound word
+        of the list is found in it as on the art (its reading as found), so that it is asked as a sound effect (its
+        rendering as the line's glossary: `PlamoTranslator._sound`); its status stays as it is - the reader asked for
+        it to be lettered: never left as drawn, neither where none is found nor where `Settings.translate_sfx` is off.
+        One they gave a kind, and one in which none is found, are as they were read.
         ``sound`` says what was found (`TextRegion.sound`)."""
         r.sound = ""
-        if (r.kind not in LOOSE_KINDS or r.tag not in ("", "sfx") or status != "untranslated"
-                or not soundwords.candidate(reading.text)):
+        manual = r.kind in MANUAL_KINDS
+        if ((r.kind not in LOOSE_KINDS and not (manual and not r.tag)) or r.tag not in ("", "sfx")
+                or status != "untranslated" or not soundwords.candidate(reading.text)):
             return reading, status
         readings = reading.readings or (reading.text,)
         found = soundwords.find(readings)
+        if manual:
+            if found is None:
+                return reading, status
+            r.tag = "sfx"
+            if soundwords.skeleton(found.text) == soundwords.skeleton(reading.text):
+                r.sound = "read"
+                return reading, status
+            r.sound = "corrected"
+            return replace(reading, text=found.text), status
         if found is None:
             if r.tag == "sfx" or soundwords.agree(readings):
                 r.sound = "none"
@@ -8048,18 +8124,30 @@ class Pipeline:
         given up or was done by the pass (`refine`) is marked so (`TextRegion.inpainted`: `artwork.LATER`,
         `artwork.DROPPED`, `artwork.FILLED`). In a step of the
         refinement pass (`refine`), the first region in order whose inpainting is owed is filled by the model now
-        (`_refine_one`), and a region after it whose erase may read what that fill changed is erased again."""
+        (`_refine_one`), and a region after it whose erase may read what that fill changed is erased again. A region
+        whose erase the person asked for in the region editor (`artwork.asked_in_editor`), when the editor asks for it
+        now (`artwork.editing`: its Save, a resize or a move), does not take a first fill whose inpainting is owed or
+        was given up: it is erased again, and the eraser makes the model's fill at once (`artwork.ArtEraser._now`); so
+        is a rectangle the person just drew (`add_region`, `_framed_now`) in the page read again for it. So on a
+        computer with a GPU for an erase whose fill at its size is owed (`artwork.ArtEraser.mends`)."""
+        later = bool(getattr(self.art_eraser, "later", False)) or _mends(self.art_eraser)
+        if later and not quick and not artwork.edited_now(r) and self._framed_now(r):
+            with artwork.editing(r):
+                return self._erase_one(out, r, key, takes, quick)
         step: _RefineStep | None = getattr(_REFINE, "step", None)
         if step is not None and takes and not quick:
             if step.done is None and self._owed_state(key) == artwork.LATER:
                 return self._refine_one(out, r, key, step)
             if step.touched and any(_meets(self._erase_reach(out, r), box) for box in step.touched):
                 return self._erase_kept(out, r, key)  # (after the fill, as it would have been erased)
+        if (later and takes and not quick and artwork.edited_now(r) and artwork.asked_in_editor(r)
+                and self._owed_state(key) in (artwork.LATER, artwork.DROPPED)):
+            return self._erase_kept(out, r, key)  # (the person waits for the model's fill: made now, kept in its place)
         kept = self.erased_regions.take(key, out) if takes else None
         if kept is not None:  # erased so before this session: the same erase
             kept.settle(r)
             state = self._owed_state(key)
-            if state:
+            if state and not (state == artwork.FILLED and isinstance(r.inpainted, tuple)):  # (pixels kept: they stay)
                 r.inpainted = state
             return kept.background
         if quick:
@@ -8074,6 +8162,11 @@ class Pipeline:
         with self._owed_lock:
             return self._owed.get(key, "")
 
+    def _owes_any(self) -> bool:
+        """Whether an erase of this session still owes its inpainting (`artwork.LATER`)."""
+        with self._owed_lock:
+            return any(state == artwork.LATER for state in self._owed.values())
+
     def _owe(self, key: bytes) -> str:
         """The erase under *key* gave its region its first fill, the inpainting owed (`artwork.ArtEraser.owes`): kept
         as owed - one filled before whose erase the session's erases let go of too - but one given up stays given up.
@@ -8085,6 +8178,19 @@ class Pipeline:
             while len(self._owed) > self.OWED_HELD:
                 self._owed.popitem(last=False)
         return state
+
+    def _filled_now(self, key: bytes, owed_only: bool = False) -> None:
+        """The erase under *key* had the model's fill made at once, for the region editor (`artwork.ArtEraser._now`):
+        kept as filled (`artwork.FILLED`), as the pass keeps what it filled - owed or given up before, it is no longer
+        (its showings from the session's erases say so: `_erase_one`). *owed_only* (a computer with a GPU, where every
+        such erase is made at once at its size but those owed): only where it was owed or given up."""
+        with self._owed_lock:
+            if owed_only and key not in self._owed:
+                return
+            self._owed[key] = artwork.FILLED
+            self._owed.move_to_end(key)
+            while len(self._owed) > self.OWED_HELD:
+                self._owed.popitem(last=False)
 
     def _refine_budget(self, key: bytes, area: int) -> tuple[budget.PageBudget, set[bytes]]:
         """The budget for the inpainting model in the refinement pass of the page kept under *key* in `shown_pages`
@@ -8239,11 +8345,14 @@ class Pipeline:
         mask = r.mask
         eraser = self.art_eraser
         later = bool(getattr(eraser, "later", False))
-        if later:
+        owing = later or _mends(eraser)  # (a computer with a GPU: the editor's erases' fills at their size alone)
+        if owing:
             eraser.owes()  # (what an erase before it left forgotten: a region kept as drawn is not erased at all)
         background = self._erase_or_plate(out, r)
-        if later and eraser.owes():  # (its first fill: the model's owed, `refine`)
+        if owing and eraser.owes():  # (its first fill: the model's owed, `refine`)
             r.inpainted = self._owe(key)
+        elif owing and eraser.made_now():  # (the model's fill the region editor waited for: as the pass's; the region
+            self._filled_now(key, not later)  # keeps its pixels, `TextRegion.inpainted`)
         (cx0, cy0, cx1, cy1), part = changed_pixels(before, out[y0:y1, x0:x1])
         box = (x0 + cx0, y0 + cy0, x0 + cx1, y0 + cy1) if part is not None else (0, 0, 0, 0)
         changed = np.packbits(part.ravel()).tobytes() if part is not None else b""
@@ -8293,10 +8402,13 @@ class Pipeline:
         """A copy of *page* (`page_without`) with *region* erased and *text* lettered in it as *style* formats it
         (an empty style: automatic), *part* of it set larger (the editor's: a range of *text* and a ratio, or None;
         by default the region's own while *text* is its translation), and what the lettering did: the region
-        editor's live preview. Nothing is stored, and the region is not changed."""
+        editor's live preview. Nothing is stored, and the region is not changed. Its erase is the one the editor asks
+        for now (`artwork.editing`): one the person asked for there (`artwork.asked_in_editor`) is made at the page's
+        own resolution, and at once on a computer without a GPU."""
         out = page.copy()
         part = locate_large.checked(text, part) if part is not OWN_PART and part is not None else part
-        _box, done = self._letter_region(out, region, text, RegionStyle() if style is None else style, part=part)
+        with artwork.editing(region):
+            _box, done = self._letter_region(out, region, text, RegionStyle() if style is None else style, part=part)
         return out, done
 
 
@@ -8370,6 +8482,13 @@ _DIGEST_SEEN: list[Any] = [None]  # (a weak reference to the last capture digest
 _ON_SHOW = threading.local()  # the capture `process` detects on this thread now, and its units
 # (`Pipeline.refine`, on this thread now) .step: the page's step of the refinement pass (`_RefineStep`), or none
 _REFINE = threading.local()
+
+
+def _mends(eraser: Any) -> bool:
+    """Whether *eraser* owes, on a computer with a GPU, the fills at their size of the erases asked for in the region
+    editor that a page read along shows first with a page's own fill (`artwork.ArtEraser.mends`)."""
+    mends = getattr(eraser, "mends", None)
+    return bool(callable(mends) and mends())
 
 
 @dataclass

@@ -20,6 +20,25 @@ What changed for someone who uses TASlation, newest first. The version is under 
   file's lettering until it is edited. The lettering's outlines are those TASlation last drew on the page: the
   export says how many lines formatted as drawn went without them (their pages not shown since the formatting or the
   translation changed), and showing those pages once puts them in.
+- Sound effects into every language PLaMo translates into get TASlation's own word for the sound from that language's
+  table, as English already did (Brazilian Portuguese and Turkish, which the other model translates, do not). The
+  tables are machine-made, with no native review. A wrong word can be corrected in the table's file
+  (`taslation/soundword_tables/<code>.txt`, whose first lines say how), and a correction can be sent as plain text
+  through the project's issue tracker.
+- A rectangle you drew round a sound effect, and gave no kind, is now translated as a sound effect when its reading is
+  a sound word TASlation knows: before, it was asked as a line of dialogue, and a frog's call (ゲコゲコゲコ) came out
+  romanised. Its lettering is then sized as a sound effect's (no longer held to the book's usual dialogue size). It is
+  always lettered, as before. A kind you choose in the region editor still decides.
+- ゲコ (a frog's call) is a sound word now, rendered as ケロ is in each sound-word table that has ケロ ("Ribbit" in
+  English).
+- Into French and Russian, a line whose region has a speaker with a name goes to the model as a script writes it,
+  the name as the series dictionary spells it, a colon, then the line, and the name is taken off the answer again.
+  In a measurement on sample pages the speaker's own gender came out wrong less often: in 5 to 8 of 50 Russian lines
+  instead of 17, in 2 to 4 of 19 French lines instead of 6. "A woman", "A man", "Genderless", sound effects and every
+  other language are asked as before.
+- The region editor's "Ask again" asks a line read in this session with the same earlier lines, of the earlier pages
+  and of its page, as the reading did; before, it had the page's earlier lines alone, and its answers were wrong
+  more often than the reading's. On a page shown from the cache of another session it asks as before.
 - A paragraph TASlation put together from several pieces, and an imported line shown where its outlines lie, keep
   the formatting, kind and speaker you gave them when the page is shown again (they were lettered as if unformatted).
 - Files of the earlier encrypted export still import, with the passphrase they were made with. They are no longer
@@ -35,6 +54,17 @@ What changed for someone who uses TASlation, newest first. The version is under 
   lettering is fitted to its region as the effects draw it, keeps the spaces between its words, and is drawn in a
   lighter form where it is small. Each change shows on the page a moment later; Save keeps it, Edit → "Undo" takes it
   back, and Copy format and Paste format carry it to other regions.
+- A region set to Redraw the picture, and a rectangle you drew, resized or moved, are drawn again at the page's own
+  resolution, also when the page is shown again later. Before, a part larger than 768 x 768 pixels (512 x 640 without
+  a GPU) was drawn again from a smaller copy and scaled back up, which blurred large lettering drawn across a page.
+  Where the GPU has no room for so large a part, it is drawn again on the CPU, which takes longer (on an 8-thread CPU
+  about 13 seconds for 1400 x 1400 pixels, 41 seconds for 3000 x 2000); where even the computer's memory is short, at
+  the largest size it holds. A page you read along is not held up for it: the page is shown at once with the part
+  drawn from a smaller copy, as before, and the part is drawn again at full resolution on the CPU afterwards, while
+  you read (a page turn pauses that; it goes on when the page is shown again in the same session; a region the layout
+  model found that is set to Redraw the picture is still drawn again before the page is shown). In the region
+  editor it is drawn again as you make the change, on a computer without a GPU too, and the bar at the foot of the
+  region editor runs while you wait. Pages without such a region are erased as before.
 - In the region editor, Adjust... for drawn lettering moves, turns or sizes one letter alone: ◀ ▶ choose the letter,
   the arrows move it, ↺ ↻ turn it, − + make it smaller or larger (five steps at once with Shift); Reset this letter
   and Reset all letters set them back. When the text changes, a letter that is no longer there loses its own
@@ -48,6 +78,11 @@ What changed for someone who uses TASlation, newest first. The version is under 
   and вы) the translation then takes the one the scene wants more often. A region given "You" before keeps it as
   "You (polite)" and is translated as before; a `.mangamod` file holds the familiar form as the subject
   `you-familiar`.
+- The words TASlation gives the translation model for sound effects are now plain text files, one for each language
+  it translates into (`taslation/soundword_tables`), with one sound word a line, so that someone who reads the
+  language can correct them without programming. English is translated as before. The other languages have a first
+  table, machine-made and not yet checked by a reader of the language; it is not used for translating yet. A
+  correction can be sent as plain text through the project's issue tracker.
 - A fixed text size and letter spacing follow the page's size: when the viewer shows the page larger or smaller, the
   lettering is larger or smaller with it. Before, it kept its size in pixels and came out smaller against a page
   shown larger. A size set before this version is taken as set at the page's height when the region's formatting is

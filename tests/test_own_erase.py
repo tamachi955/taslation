@@ -187,13 +187,16 @@ def test_the_erase_key_holds_the_persons_erase_and_nothing_more(settings):
 
 
 class _Model:
-    """A stand-in for the inpainting model: the hole painted 7, every run counted."""
+    """A stand-in for the inpainting model: the hole painted 7, every run counted, and whether it was asked at the
+    part's own size (`ArtEraser._fill`'s *full*)."""
 
     def __init__(self) -> None:
         self.runs = 0
+        self.full: list[bool] = []
 
-    def __call__(self, part, hole):
+    def __call__(self, part, hole, full=False):
         self.runs += 1
+        self.full.append(full)
         out = part.copy()
         out[hole] = 7
         return out
@@ -214,12 +217,14 @@ def test_the_model_fills_the_persons_hole_once_for_the_same_window(tmp_path):
     out = page.copy()
     assert eraser.fill_hole(out, r, hole) == "filled" and (out[hole] == 7).all()
     assert np.array_equal(out[~hole], page[~hole]) and eraser._fill.runs == 1
+    assert eraser._fill.full == [True]  # (asked for in the editor: at the part's own size)
     again = page.copy()
     assert eraser.fill_hole(again, r, hole) == "filled" and eraser._fill.runs == 1  # (kept on the region)
     assert np.array_equal(again, out)
-    eraser._refused = lambda part, hole: "pixels"  # (the page's budget spent: nothing filled, the rule-based fill)
+    # the page's budget spent: the person's own erase is filled all the same (never the rule-based fill for it)
+    eraser._refused = lambda part, hole: "pixels"
     r.inpainted = None
-    assert eraser.fill_hole(page.copy(), r, hole) == "" and not r.refused
+    assert eraser.fill_hole(page.copy(), r, hole) == "filled" and not r.refused and eraser._fill.runs == 2
     eraser.failed = True
     assert eraser.fill_hole(page.copy(), r, hole) == ""
     small = np.full((100, 100, 3), 200, np.uint8)
@@ -234,10 +239,11 @@ def test_without_a_gpu_the_model_fills_the_persons_hole_in_the_pass_after_the_pa
     r = manual_region(page, BOX)
     hole = own_erase.lettering_hole(page, r)
     assert eraser.fill_hole(page.copy(), r, hole) == "owed" and eraser.owes() and not eraser.owes()
-    eraser._refine = lambda part, sub, key, refining: eraser._fill(part, sub)
+    eraser._refine = lambda part, sub, key, refining, full=False: eraser._fill(part, sub, full=full)
     with eraser.refining(artwork.Refining()):
         out = page.copy()
         assert eraser.fill_hole(out, r, hole) == "filled" and (out[hole] == 7).all()
+    assert eraser._fill.full == [True]  # (in the pass too, at the part's own size)
 
 
 def test_the_pipeline_uses_the_model_where_it_runs_and_not_for_an_early_look(settings, tmp_path):

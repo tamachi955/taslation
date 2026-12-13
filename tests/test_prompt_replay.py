@@ -35,6 +35,21 @@ def test_gold_answers_ask_no_server(settings, groups, monkeypatch):
     assert out["requests"] > 0 and out["lines"] > 0 and "server" not in out
 
 
+def test_ask_again_after_every_page_leaves_the_readings_requests_as_they_were(settings, groups):
+    import taslation.pipeline as pipe_mod
+
+    own = pipe_mod.Pipeline.__dict__["_translate_regions"]
+    plain = prompt_replay.run_pages(settings, groups, "gold", None, 0)
+    asked = prompt_replay.run_pages(settings, groups, "gold", None, 0, ask_again=1)
+    assert pipe_mod.Pipeline.__dict__["_translate_regions"] is own  # (the page's regions no longer kept)
+    pages = sum(len(v) for v in groups.values())
+    assert asked["kinds"].get("ask-again") == pages and "ask-again" not in plain["kinds"]
+    assert asked["main_prompts"] == plain["main_prompts"]  # (nothing of it kept for the reading's next request)
+    # Ask again of a page's first line: the reading's own prompt of it, which parts from what the server holds after
+    # the page only where that line's request did
+    assert asked["reasons"]["ask-again"]["details"]
+
+
 def test_live_answers_come_from_the_engine_with_its_counts(settings, groups, monkeypatch, tmp_path):
     from taslation.translate import models
 

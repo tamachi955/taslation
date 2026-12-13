@@ -246,13 +246,21 @@ judgement took some 25-30 ms (100 ms at the most) on a 1900 x 915 frame.
 
 ## Sound words
 
-`taslation/soundwords.py` is the program's own list of Japanese sound words (some 680 base forms in katakana, written
+`taslation/soundwords.py` is the program's own list of Japanese sound words (677 base forms in katakana, written
 from general knowledge of the language, no dictionary or site copied; their lengthened, repeated, small-tsu, hiragana
 and voiced forms come by rule, `skeleton` and `KNOWN`). `Pipeline._sound_word` uses it on lettering set on the page
 whose reading to translate is short kana: what the readers read alike stands (a sound word of the list makes the
 region's kind "sfx"; one that is none is no reading to set right), and only where each reader read another thing is
 one of theirs taken, or one with a kana they mix up changed (`CONFUSABLE`); where then none is a sound word the region
-is left as drawn (the interim rule: neither erased nor lettered).
+is left as drawn (the interim rule: neither erased nor lettered). A rectangle the reader drew and gave no kind
+("(not set)", `MANUAL_KINDS`) takes the kind "sfx" in the same way where a sound word of the list is found in it, so
+that it is asked as a sound effect (its rendering as the line's glossary); it is never left as drawn - the reader asked
+for it to be lettered -, neither where none is found nor without `Settings.translate_sfx`, and one they gave a kind
+(Speech, Narration, ...) is as read. The kind "sfx" also lifts the size cap that a rectangle, whose original
+lettering is not measured, otherwise takes from the book's usual character size (`typeset.UNCAPPED_KINDS`), keeps a
+slant the measure doubts (`_doubtful_slant`), sets the series sheet's sound-effect lettering where the sheet styles
+one, keeps the line out of a run of joined bubbles (`continuation`), and goes with the line into the cache, the line
+memo's key and a translation file's kind; the erase of a rectangle is the same either way.
 
 It was measured on OpenMantra's 214 pages at full size and 1000 px high, through the whole pipeline with no
 translation, each region `_sound_word` saw noted in memory (numbers only; the readings and the gold lines never
@@ -298,13 +306,57 @@ purpose, its translation on a plate (`TextRegion.plate`: display lettering on a 
 of a page in colour, an erase judged a failure or refused; `taslation.render.plate`), gets `PLATE` (S4) and no residue
 codes, and its text counts as taken.
 
-`soundwords.RENDERINGS_TEXT` holds an English rendering and a short meaning for the 395 base forms PLaMo 3 Translate
-gets wrong as a sound effect into English, written for the program like the list (no dictionary or site copied);
-`tools/sfx_eval.py words` and `renderings` (after earlier pairs, as the app asks) are how they were found, and
-docs/OFFLINE_VERIFICATION.md, "Sound effects, the kind of a line and PLaMo", has the numbers. A base form gets an
-entry only where the model's own answer is wrong: run `words` and `renderings` again for a model or a list that
-changes, judge the answers by eye, and add or drop entries; `rendering` looks a reading up by its `long_form` (the
-lengthening kept: ガン is a clang, ガーン a shock), so two entries must not share one.
+The renderings of the sound words are tables, one a target language, in `taslation/soundword_tables/<code>.txt` (the
+code is PLaMo's for the languages it writes, pt-br and tr for the other two: `soundwords.table_code`), installed with
+the package (pyproject's package data). Each is plain UTF-8 text that a person who does not program can correct, and its
+header says how: one sound word a line - its base form in katakana as `BASES` writes it (or its `long_form`), a tab or
+two spaces or more, the word to letter, " | " and what the sound means in English -, " | checked" after a line that a
+reader of the language has checked, and `#` before a note. `soundwords.parse_table` reads it: a line that names no
+sound word of the list, a sound an earlier line has, no rendering or no meaning, or a rendering longer than 40
+characters is left out, logged by the app (`table`; never an exception while a page is read) and a failure of
+tests/test_soundword_tables.py, which also holds every table to the script of its language, to the English table's
+sound words and meanings, and to no copy of the English word but the ones it lists. A correction may come as plain
+text through the project's issue tracker - the line as it is and as it should be -: change the line, run that test,
+and end the line with " | checked" when a reader of the language sent it.
+
+`en.txt` holds an English rendering and a short meaning for the 396 base forms PLaMo 3 Translate gets wrong as a sound
+effect into English (ゲコ, a frog's call, added on 2026-12-13 with the rendering of ケロ, "Ribbit": a reader's rectangle
+round ゲコゲコゲコ came out romanised; the other tables with a line for ケロ took ゲコ with that line's rendering), written for the program like the list (no dictionary or site copied); `tools/sfx_eval.py words`
+and `renderings` (after earlier pairs, as the app asks) are how they were found, and docs/OFFLINE_VERIFICATION.md,
+"Sound effects, the kind of a line and PLaMo", has the numbers. A base form gets an entry only where the model's own
+answer is wrong: run `words` and `renderings` again for a model or a list that changes, judge the answers by eye, and
+add or drop entries; `rendering` looks a reading up by its `long_form` (the lengthening kept: ガン is a clang, ガーン a
+shock), so two entries must not share one. Until 2.6.0 they were `soundwords.RENDERINGS_TEXT`; the test holds the
+English table to what that gave, reading by reading (tests/fixtures/soundword_renderings_en_before.txt), but for
+the entries added since (the test's `ADDED_EN`: ゲコ).
+
+The other 19 tables were made for the program on 2026-12-12 from general knowledge of the languages (no dictionary,
+site or book copied), each headed "Machine-made; no native review.": for each word of the English table, the word a
+comic in the language letters for it, and no line where the language has none (most of the words for a look, a mood
+or a feel in the Romance languages, most of all in Arabic and Hebrew), so that the model answers alone there:
+
+| Table | Entries | Table | Entries | Table | Entries | Table | Entries |
+|---|---|---|---|---|---|---|---|
+| es | 175 | it | 169 | tr | 173 | zh-hans | 352 |
+| pt-br | 161 | ru | 234 | id | 140 | zh-hant | 352 |
+| fr | 193 | pl | 219 | vi | 259 | ko | 380 |
+| de | 335 | nl | 290 | th | 255 | ar | 47 |
+| he | 54 | hi | 103 | bn | 120 | | |
+
+Their renderings go to the model into the languages of `plamo.SOUND_TARGETS`: every language PLaMo writes that has a
+table, the 17 other languages since 2026-12-13, when the rendering as glossary was measured into each of them, on the
+GPU (docs/OFFLINE_VERIFICATION.md, "The sound-word tables of the other languages": the table's word written in 3,657
+of the 3,662 answers given it):
+
+    TASLATION_STATE_DIR=<a folder of its own> python tools/sfx_eval.py renderings --language French --conditions none,table --out sfx_tables_fr.json --show
+
+asks each word of the language's table after ten made-up earlier pairs in that language (`HISTORIES`), with nothing and
+with the table's rendering as the word's glossary entry, as `PlamoTranslator._sound` would send it, and prints per
+condition the answers romanised, those that hold the table's rendering and those that differ from nothing, every
+answer with ``--show`` for a person to judge against nothing; run it again for a table that changes much. Brazilian
+Portuguese and Turkish are translated by the chat translator, which takes no glossary: the tool skips them, and their
+tables are not sent. A table holds no word a reader of the language checked yet: a wrong word is corrected in the
+table's file, as its header says.
 
 ## The analysis log
 
@@ -387,7 +439,12 @@ is bounded by it:
   window is never refused for its pixels or its hole. A refused window is filled by OpenCV's inpainting
   (`artwork.telea`, milliseconds, a smoother fill). Each window is scaled down to `LAMA_PART_PX` (768 x 768 on the GPU)
   or `LAMA_PART_CPU_PX` (512 x 640 on the processor) before LaMa and its fill scaled back, only the hole pasted (the
-  hole widened 5 x 5 before the scaling, so the cubic scaling back takes nothing of the lettering into it).
+  hole widened 5 x 5 before the scaling, so the cubic scaling back takes nothing of the lettering into it). An erase
+  the person asked for in the region editor (a rectangle of theirs, "Redraw the picture") is neither scaled nor refused
+  nor charged, and its time is set aside (`budget.aside`): it is run at the part's own size, bounded by memory alone
+  (`artwork.ArtEraser._full`). On a computer with a GPU, a page read along where that run would leave the GPU for the
+  processor gets the capped fill (and the page's budget) as any region, and the fill at its size comes in the pass
+  after the page (`artwork.ArtEraser.mends`, `Pipeline.refine`), on a copy of the model on the processor.
 * **The tone fill** looks at no window of more than `TONE_MOST_PX` (900,000 px) and tries `TONE_ROUNDS` (400) rounds of
   shifts at the most.
 * **The shade and grain fill** (`artwork.fill_fine`, with no inpainting model) looks at no window of more than
@@ -1249,7 +1306,13 @@ rows' languages.
   in the state folder, so give `TASLATION_STATE_DIR` a scratch one), and adds the server's own counters per reason -
   the prompt's tokens it computed and those it held, its prompt and answer times. `--warm` does after every page
   what the window does while the reader reads (`Pipeline.warm_soon`) and says whether the page requests' prompts
-  are the very same with it and without it (their number and a digest of them in their order).
+  are the very same with it and without it (their number and a digest of them in their order). `--ask-again K` asks
+  the K-th line of every page again after it, as the region editor's Ask again does (`Pipeline.ask_again`: after the
+  pairs the reading asked that line after, `PlamoTranslator.read_after` / `translate_again`), its requests counted as
+  ``ask-again`` and the next page's first one as ``after ask-again`` where it would have extended the page's last one;
+  with `--answers live` the server's ``computed_n`` of the two says what Ask again costs and what it costs the
+  reading's next request (`python tools/prompt_replay.py --answers live --pages 8 --seed 1 --ask-again 1 --out
+  FILE`, against the same run without `--ask-again`; the page requests' prompts stay the very same).
 * `tools/make_icon.py` draws the window's icon with Pillow alone.
 * `tools/demo_video.py` made a recording of a whole-book run (`docs/media/whole-book-demo.gif` by default; the README's
   recording until November 15, 2026): the real window, the real OCR and the real translator over OpenMantra pages in a
