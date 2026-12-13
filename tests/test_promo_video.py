@@ -1336,11 +1336,25 @@ def test_the_drawn_beats_texts_and_times():
     assert [t.kind for t in beat.tiles if not t.label.follows] == ["effects"]
     assert len(pv.DRAWN_COLOURS) == len(beat.tiles) and pv.features_problems() == []
     assert [part for *_r, part in pv.DRAWN_SHOW if part is not None] == list(pv.DRAWN_PARTS)
-    starts, split_at = pv.drawn_timeline()
+    starts, split_at = pv.drawn_timeline()  # (all the moments: the longest the beat can be)
     assert starts[0] == 0.0 and split_at == pytest.approx(sum(s for _b, _l, s, _c, _p in pv.DRAWN_SHOW))
     assert split_at + pv.DRAWN_SPLIT_IN_S + pv.BEAT_STILL_S <= beat.seconds
-    assert split_at + 2.5 <= beat.seconds  # (the page before and after held a while)
+    # the size typed by hand only where the take noted it (its two moments; no step begins there)
+    shown = [b for b, *_r in pv.DRAWN_SHOW]
+    assert set(pv.DRAWN_OPTIONAL) <= set(shown) and pv.drawn_moments() == pv.DRAWN_SHOW
+    assert all(part is None for b, *_r, part in pv.DRAWN_SHOW if b in pv.DRAWN_OPTIONAL)
+    automatic = pv.drawn_moments(())
+    assert [b for b, *_r in automatic] == [b for b in shown if b not in pv.DRAWN_OPTIONAL]
+    assert pv.drawn_moments({"size_go", "sized", "read"}) == pv.DRAWN_SHOW
+    assert pv.drawn_timeline(automatic)[1] + 2.5 <= beat.seconds  # (the page before and after held a while)
     assert 20.0 <= beat.seconds + pv.FEATURES_END_S <= 35.0  # (the beat alone with its end card: a post's video)
+    # the program's own work after the frame (a sound effect, its translation lettered) and the last moment (Reader
+    # mode) are moments of their own; the frame's step says what the manual says of such a rectangle
+    cuts = {b: c for b, _l, _s, c, _p in pv.DRAWN_SHOW}
+    assert {"read", "opened", "done"} <= set(shown) and (cuts["opened"], cuts["read"], cuts["done"]) == ("kind", None,
+                                                                                                        None)
+    frame = beat.tiles[0].label
+    assert pv.SOUND_RECT in documents()[pv.MANUAL] and any(c.quote == pv.SOUND_RECT for c in frame.follows)
     # what the take types and chooses is the product's own: the preset's word, its numbers stepped from where the
     # preset has them, within its number boxes' bounds, the effects then no longer the preset as made
     from taslation import drawn_lettering as dl
@@ -1364,6 +1378,7 @@ def test_the_drawn_beats_texts_and_times():
     from taslation.annotations import STYLE_SIZES
 
     assert 0.4 <= pv.DRAWN_SIZE_SHARE <= 0.58 and pv.DRAWN_BOLD is True  # (0.59 of it and more: not taken whole)
+    assert 0.7 <= pv.DRAWN_AUTO_FILLS < 1.0  # (the automatic size left as it is where it fills the place)
     assert pv.drawn_size(98) == 55 and pv.drawn_size(1) == STYLE_SIZES[0] and pv.drawn_size(10_000) == STYLE_SIZES[1]
     # the session the take runs in: the inpainting model's fill at once (a setting of the program's own, valid)
     from taslation.config import Settings
@@ -1382,11 +1397,13 @@ def test_the_drawn_beat_shows_each_moment_in_real_time_waits_cut_then_the_page_b
     f = drawn_run.features[0]
     cut = plan.page
     beats = cut.clip.beats[pv.DRAWN_SCENE]
-    starts, split_at = pv.drawn_timeline()
-    assert plan.split_at == split_at and len(cut.segments) == len(pv.DRAWN_SHOW)
+    moments = pv.drawn_moments(beats)  # (the made-up take left the size automatic: no moment of a size typed)
+    assert not set(pv.DRAWN_OPTIONAL) & set(beats) and len(moments) == len(pv.DRAWN_SHOW) - len(pv.DRAWN_OPTIONAL)
+    starts, split_at = pv.drawn_timeline(moments)
+    assert plan.split_at == split_at and len(cut.segments) == len(moments)
     for (s0, d0), (s1, _d1) in zip(cut.segments, cut.segments[1:]):
         assert s1 >= s0 + d0 * 1000 - 1e-6  # (forward, never shown again)
-    for (beat, lead, seconds, part, _step), at, (s, d) in zip(pv.DRAWN_SHOW, starts, cut.segments):
+    for (beat, lead, seconds, part, _step), at, (s, d) in zip(moments, starts, cut.segments):
         assert d == seconds and s >= beats[beat] - lead - 1e-6, beat  # (from just before the moment, or on)
         assert cut.clock(at) == pytest.approx(s), beat
         box = plan.editor_at(at + seconds / 2)
@@ -1395,7 +1412,7 @@ def test_the_drawn_beat_shows_each_moment_in_real_time_waits_cut_then_the_page_b
         else:
             assert box == cut.clip.need(pv.DRAWN_SCENE, part), beat
     # the erase's wait left out: the choice, then the page from just before it followed
-    k = [b for b, *_r in pv.DRAWN_SHOW].index("erased")
+    k = [b for b, *_r in moments].index("erased")
     assert cut.clock(starts[k] - 0.01) < beats["erased"] - 1000 and cut.clock(starts[k]) == beats["erased"] - 100
     times = [cut.clock(i / drawn_run.fps) for i in range(round(split_at * drawn_run.fps))]
     assert all(b - a > 1000 / drawn_run.fps - 0.01 for a, b in zip(times, times[1:]))  # (real time, forward)
@@ -1405,8 +1422,15 @@ def test_the_drawn_beat_shows_each_moment_in_real_time_waits_cut_then_the_page_b
     assert plan.parts["frame"][0] == starts[1] and plan.parts["save"][1] == split_at
     for a, b in zip(pv.DRAWN_PARTS, pv.DRAWN_PARTS[1:]):
         assert plan.parts[a][1] == plan.parts[b][0]
-    # the page before (Reader mode, nothing done) and after (Reader mode, saved), one above the other at the end
-    assert beats["before"] < plan.before_t < beats["editing"] and plan.after_t > beats["done"]
+    # the page before (Reader mode, nothing done) and after (Reader mode, saved), one above the other at the end; the
+    # last moment the finished page in Reader mode, as the picture after: no box on it
+    assert beats["before"] < plan.before_t < beats["editing"] and plan.after_t > beats["done"] > beats["saved"]
+    done = [b for b, *_r in moments].index("done")
+    last = np.asarray(drawn_run.beat_image(0, starts[done] + 0.6)).astype(int)
+    slot = pv.DRAWN_PAGE_SLOT
+    orange = (np.abs(last[int(slot[1]) + 8:int(slot[3]) - 8, int(slot[0]) + 8:int(slot[2]) - 8] - np.array(pv.O_KEY))
+              .max(axis=2) <= 30)
+    assert orange.sum() < 20  # (none of the regions' boxes nor their numbers)
     top, low = pv.DRAWN_HALVES
     end = np.asarray(drawn_run.beat_image(0, f.seconds - 0.01)).astype(int)
     a = end[int(top[1]) + 40:int(top[3]) - 8, int(top[0]) + 8:int(top[2]) - 8]
@@ -1421,6 +1445,7 @@ def test_the_drawn_beat_shows_each_moment_in_real_time_waits_cut_then_the_page_b
     facts = plan.facts
     assert facts["word_changed"] > 20 and facts["preset_taken"] == 1 and facts["adjusted"] == [60, 8, 40]
     assert (facts["erased_with"], facts["art_erase"], facts["bold"], facts["size_kept"]) == ("model", "lama", 1, 1)
+    assert (facts["kind"], facts["auto_text"], facts["size_typed"], facts["reader_mode"]) == ("sfx", "Ribbit", 0, 1)
     pv.intro_tool().check_no_text({"drawn": facts})
     pv.intro_tool().check_no_text(cut.clip.src.meta)
 
@@ -1443,6 +1468,18 @@ def test_a_drawn_take_that_changed_nothing_says_so_and_one_without_a_moment_make
             pv.drawn_plan(lacking, pv.DRAWN_S)
     finally:
         lacking.close()
+    # a take that typed the size (the automatic one short of the place): its two moments shown too, in their place
+    noted = dict(meta["beats"][pv.DRAWN_SCENE])
+    noted["size_go"], noted["sized"] = noted["formatted"] + 300.0, noted["formatted"] + 1700.0
+    typed = pv.WindowClips(pv.intro_tool().MemorySource({**meta, "beats": {pv.DRAWN_SCENE: noted}}, images))
+    try:
+        plan = pv.drawn_plan(typed, pv.DRAWN_S)
+        assert len(plan.page.segments) == len(pv.DRAWN_SHOW) and plan.split_at == pv.drawn_timeline()[1]
+        k = [b for b, *_r in pv.DRAWN_SHOW].index("size_go")
+        assert plan.page.segments[k][0] >= noted["size_go"] - pv.DRAWN_SHOW[k][1] - 1e-6
+        assert plan.split_at + pv.DRAWN_SPLIT_IN_S + pv.BEAT_STILL_S <= pv.DRAWN_S
+    finally:
+        typed.close()
 
 
 def test_the_word_is_found_on_its_page_of_the_screen_and_the_regions_over_it():
@@ -1509,9 +1546,11 @@ def test_the_drawn_recorder_on_the_command_line(tmp_path, capsys):
     assert (dry["series"], dry["first"], dry["side"], dry["box"], dry["typed"], dry["preset"]) == (
         4, 7, "right", list(pv.DRAWN_BOX), pv.DRAWN_WORD, pv.DRAWN_PRESET)
     assert (dry["settings"], dry["bold"], dry["size_share"]) == (["art_erase=lama"], True, pv.DRAWN_SIZE_SHARE)
+    assert dry["auto_fills"] == pv.DRAWN_AUTO_FILLS
     assert [a["knob"] for a in dry["adjust"]] == ["width", "skew", "tremble"]
     assert [s["step"] for s in dry["steps"]] == [s for s, _does in pv.DRAWN_STEPS]
-    assert [v["moment"] for v in dry["video"][:-1]] == [b for b, *_r in pv.DRAWN_SHOW]
+    assert [v["moment"] for v in dry["video"][:-1]] == [b for b, *_r in pv.drawn_moments(())]
+    assert [v["moment"] for v in dry["where_the_size_is_typed"]] == list(pv.DRAWN_OPTIONAL)
     assert dry["beat_s"] == pv.DRAWN_S
     assert dry["video"][-1]["from_s"] + dry["video"][-1]["seconds"] == pytest.approx(pv.DRAWN_S)
     assert not (tmp_path / "d.zip").exists()
@@ -1522,10 +1561,14 @@ def test_the_drawn_recorder_on_the_command_line(tmp_path, capsys):
         pv.features_record(pv.parse(["features-record", "--out", str(tmp_path / "b.zip"), "--beat", "nothing"]))
     # the take's notes are numbers and ids only, as every recorder's
     notes = pv.Notes()
-    notes.extra["drawn"] = {"dropped": 1, "erase": "inpaint", "erased_with": "model", "art_erase": "lama",
+    notes.extra["drawn"] = {"dropped": 1, "kind": "sfx", "sound": "read", "auto_text": pv.answer_of("Ribbit"),
+                            "read_size": 64, "erase": "inpaint", "erased_with": "model", "art_erase": "lama",
                             "preset": pv.DRAWN_PRESET, "preset_taken": 1, "adjusted": [60, 8, 40], "bold": 1,
-                            "size": 56, "size_kept": 1, "size_fits": 1, "fallbacks": ["erase"],
-                            "not_followed": ["type"], "editor_over_cut": 0, "saved_new_set": 1, "effects_set": 1}
+                            "auto_size": 50, "size_typed": 0, "size": 50, "size_share": 0.51, "size_kept": 1,
+                            "size_fits": 1, "reader_mode": 1, "fallbacks": ["erase"], "not_followed": ["type"],
+                            "editor_over_cut": 0, "saved_new_set": 1, "effects_set": 1}
+    iv.check_no_text(notes.meta())
+    notes.extra["drawn"]["auto_text"] = pv.answer_of(chr(0x3042) * 3 + " ribbit " * 9)  # (an answer of any kind)
     iv.check_no_text(notes.meta())
     # the stand-in run the recorder starts: the session's settings passed on (--set), a developer's other runs as
     # before (none)
@@ -1627,6 +1670,22 @@ def test_what_drew_the_words_place_again_is_told_by_the_regions_fill():
     assert pv.erased_with(after_the_page, SimpleNamespace(inpainted=artwork.LATER), None) == "later"
     assert pv.erased_with(without, SimpleNamespace(inpainted=None), None) == "none"
     assert pv.erased_with(SimpleNamespace(), SimpleNamespace(), None) == "none"
+    # made at once for the editor in a session that fills the page's regions after the page (marked filled), the
+    # program's own erase of the rectangle marked so before not counted
+    assert pv.erased_with(after_the_page, SimpleNamespace(inpainted=artwork.FILLED), artwork.LATER) == "model"
+    assert pv.erased_with(after_the_page, SimpleNamespace(inpainted=artwork.FILLED), own) == "model"
+    assert pv.erased_with(after_the_page, SimpleNamespace(inpainted=artwork.FILLED), artwork.FILLED) == "later"
+    # the program's own answer as the take notes it: printable ASCII on one line, short, nothing else as it is
+    assert pv.answer_of("  Ribbit\n ribbit ") == "Ribbit ribbit" and pv.answer_of(None) == ""
+    assert pv.answer_of(chr(0x3042) * 3 + "!") == "???!" and len(pv.answer_of("x" * 100)) == 40
+    # the editor's Kind as a cut: its list and its label left of it
+    label = object()
+    master = SimpleNamespace(grid_slaves=lambda row, column: [label] if (row, column) == (0, 2) else [])
+    editor = SimpleNamespace(kind_box=SimpleNamespace(master=master))
+    stage = SimpleNamespace(widget_copy=lambda w: (100, 10, 200, 30) if w is editor.kind_box
+                            else (60, 12, 96, 28) if w is label else None)
+    assert pv.kind_cut(stage, editor) == (60, 10, 200, 30)
+    assert pv.kind_cut(SimpleNamespace(widget_copy=lambda w: None), editor) is None
     assert pv.knob_row("tremble") == "treatment_row" and pv.knob_row("width") == pv.knob_row("skew") == "shape_row"
     assert {pv.knob_row(k) for k, _v, _by in pv.DRAWN_ADJUST} <= {c for *_r, c, _p in pv.DRAWN_SHOW}
 
@@ -1663,14 +1722,15 @@ def test_a_slow_take_makes_the_same_beat_its_waits_left_out(drawn_run, monkeypat
         beats, fast_beats = cut.clip.beats[pv.DRAWN_SCENE], fast.clip.beats[pv.DRAWN_SCENE]
         assert beats["done"] - beats["drawing"] > 6 * extra  # (the take: four minutes and more)
         shown = 0.0
-        for (beat, lead, seconds, _part, _step), (s, d), (fs, fd) in zip(pv.DRAWN_SHOW, cut.segments, fast.segments):
+        moments = pv.drawn_moments(beats)
+        for (beat, lead, seconds, _part, _step), (s, d), (fs, fd) in zip(moments, cut.segments, fast.segments):
             assert d == fd == seconds and s >= beats[beat] - lead - 1e-6, beat  # (from just before the moment, ...)
             assert s - beats[beat] <= fs - fast_beats[beat] + 1e-6, beat  # (... no later than on a fast computer)
             shown += d
-        assert shown == pytest.approx(pv.drawn_timeline()[1])  # (the moments alone: no second of a wait)
+        assert shown == pytest.approx(pv.drawn_timeline(moments)[1])  # (the moments alone: no second of a wait)
         for w in waits:  # (from just before the wait's end; the 40 s before it never on the screen)
-            k = [b for b, *_r in pv.DRAWN_SHOW].index(w)
-            assert cut.segments[k][0] == pytest.approx(beats[w] - pv.DRAWN_SHOW[k][1]), w
+            k = [b for b, *_r in moments].index(w)
+            assert cut.segments[k][0] == pytest.approx(beats[w] - moments[k][1]), w
             before_end = cut.segments[k - 1][0] + cut.segments[k - 1][1] * 1000
             assert cut.segments[k][0] - before_end > extra * 0.9, w
         assert run.drawn["drawn"].facts["word_changed"] > 20

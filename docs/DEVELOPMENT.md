@@ -1857,21 +1857,28 @@ rows' languages.
   strokes with a white rim across a grey wall, outside any bubble; LaMa on the processor redrew the wall whole in an
   offscreen look): the regions found over the word dropped, the page held in Reader mode, a rectangle dragged round
   the word (its lower edge above the figure under it: "Redraw the picture" gives the model the lettering found in the
-  rectangle, followed past its edges, and a figure the edge crosses goes with it), its region editor opened, Erase set
-  to "Redraw the picture", the translation typed, the preset Tremble chosen and Adjust...'s Letter width, Skew and
-  Tremble stepped to 60, 8 and 40, Bold pressed and the size's Auto unticked in the format bar and a size typed that
-  fills the place (0.56 of the region's height: the automatic size is held near the book's usual one), the page
-  following each change, Save, the page held in Reader mode again. The window's session has art_erase "lama"
-  (standin_e2e's `--set`), so that the model fills the word's place as it is erased on a computer without a GPU too,
-  as it does on one with a GPU by default ("auto" without a GPU shows the fill without the model until the window is
-  idle with nothing open). `--dry` prints those steps, the page, the word's box (shares of the page), the session's
-  settings and the video's moments, and opens nothing. `features --only --with drawn=DRAWN.zip --out
-  promo/NAME.mp4` makes that beat alone with its headline and the end card (27.5 s): the page close round the word as
-  each step is taken, the region editor's part in use, then the page before and after; the report's `drawn_take` says
-  what the take did (the erase and what drew the word's place again, `erased_with`: "model", "later" or "none";
-  whether the preset took, the numbers set, the size typed and whether the lettering took it whole, the lists that
-  fell back to their handlers, the changes the page did not follow) and `word_changed` how much the word's place
-  differs between the page before and after (about 0: nothing was done).
+  rectangle, followed past its edges, and a figure the edge crosses goes with it) - the program reads it, translates
+  it as a sound effect (the frog's call is a sound word of its list: "Ribbit" in the English table) and letters it as
+  large as it fits -, its region editor opened with its Kind in sight, Erase set to "Redraw the picture", the
+  program's translation selected and RIBBIT RIBBIT typed in its place, the preset Tremble chosen and Adjust...'s Letter
+  width, Skew and Tremble stepped to 60, 8 and 40, Bold pressed in the format bar, the size left automatic where it
+  fills the place (at least 0.85 of 0.56 of the region's height; it came to 0.90 to 1.03 of it offscreen) and only
+  where it does not, the size's Auto unticked and that size typed, the page following each change, Save, then Reader
+  mode checked: the finished page as a reader sees it, with no box. The window's session has art_erase "lama"
+  (standin_e2e's `--set`): the program erases as it does by default on a computer with a GPU - the model fills every
+  region before the page is shown, and the layout model comes with it -, here on the processor ("auto" without a GPU
+  shows the page first with the fill without the model and fills it after the page, without the layout model; an
+  erase the region editor asks for is made at once either way). `--dry` prints those steps, the page, the word's box
+  (shares of the page), the session's settings and the video's moments (and the two a take that types the size
+  adds), and opens nothing. `features --only --with drawn=DRAWN.zip --out promo/NAME.mp4` makes that beat alone with
+  its headline and the end card (28 s): the page close round the word as each step is taken, the region editor's part
+  in use, then the page before and after; the report's `drawn_take` says what the take did (what the program made of
+  the framed word: `kind`, "sfx" for a sound effect, its answer `auto_text`, printable ASCII only, and its size
+  `read_size`; the erase and what drew the word's place again, `erased_with`: "model", "later" or "none"; whether the
+  preset took, the numbers set, the automatic size after Bold `auto_size`, whether a size was typed `size_typed`, the
+  size the lettering has and whether it took it whole; whether Reader mode came on at the end, `reader_mode`; the
+  lists that fell back to their handlers, the changes the page did not follow) and `word_changed` how much the word's
+  place differs between the page before and after (about 0: nothing was done).
   What the scenes note is moments, boxes and counts (`check_no_text`). `features --recording
   FEATURES.zip --assets ASSETS.zip --speed SPEED.zip --with background=BACKGROUND.zip --out promo/NAME.mp4 --stills
   FOLDER` makes the 1280x720 MP4 at 2.5 Mbit/s (Media Foundation's sink writer) and deletes the recordings
