@@ -67,7 +67,7 @@ without the guard.
    server's key with every request.
 5. **Separate download scripts**: the code a user runs that uses the network
    is the installer (`install.cmd` / `install.ps1`, also run by `update.cmd`;
-   on Linux and macOS, experimental since 2.6.0, `install.sh`, also run by
+   on Linux and macOS, experimental, `install.sh`, also run by
    `update.sh`) and `setup_models.py`, which the installer runs and which
    TASlation and the command line run as a separate process when the person
    agrees to download a translation model, and `check_update.py`, which
@@ -2599,11 +2599,11 @@ Series field, so "Some Title 3巻" kept before the two fields and "Some Title 4"
 translator, model and language, HMAC-SHA-256 of the key with a random 32-byte secret of the book's own, cut to 16 bytes,
 and the translation, marked when a person wrote it; the secret is in the same file. Never the Japanese:
 `tests/test_linememo.py` looks for it in the file's bytes and in the opened file. Whoever can open the file (its Windows
-user, or anyone with an export and its passphrase) sees the translations, which the cache holds anyway, how many short
+user, or anyone with a file of the earlier encrypted export and its passphrase) sees the translations, which the cache holds anyway, how many short
 lines were kept, and, holding the secret, can test whether a line they guess was in the book; a short exclamation is
 easy to guess. Without the secret, two hashes of one line in two books cannot be told to be the same line. The file is
-listed, deleted, exported, imported and renamed as the cache is; an import into a cache that has lines of its own adds
-only those it lacks.
+listed, deleted and renamed as the cache is. An export (a mangamod file) leaves the lines out; an import of a file of
+the earlier encrypted export brings them back, and into a cache that has lines of its own adds only those it lacks.
 
 **End to end, page by page.** The page-by-page flow once more with reuse on (the evaluation's pipeline given a cache
 that holds only a `LineMemo`, one per work), so that a page with a reused line sends the model a request without it:
@@ -5164,8 +5164,8 @@ anew (`PlamoTranslator._context`), for 8 answers of 675 better on balance. Not s
 
 **Their meaning, then renderings.** For the 395 base forms the model got wrong in English (romanised, or another word:
 "Cotton" for コトン, "Gun" for ガン) with no earlier pairs or after the ten pairs, a rendering and its meaning were
-written (`soundwords.RENDERINGS_TEXT`; the cries and laughs it romanises as English letters them, Ah, Ahaha, Kyaa,
-left out). After the ten pairs, into English (all 395):
+written (`soundwords.RENDERINGS_TEXT` then, `taslation/soundword_tables/en.txt` since 2.6.0; the cries and laughs it
+romanises as English letters them, Ah, Ahaha, Kyaa, left out). After the ten pairs, into English (all 395):
 
 | ``context`` / glossary of the sound word | Romanised | Says the rendering | By eye against nothing |
 |---|---|---|---|
@@ -5580,6 +5580,150 @@ the first line as read, without あなたは, as its earlier pair, and the pairs
 lines as read. The chat translator was not asked with a real model; its request is held to the rewritten "ja" by
 `tests/test_subjects.py`.
 
+**Asked with each subject, side by side (2026-12-13, version 2.6.0).** Measured at development time into English,
+PLaMo 3 Translate 2B with the app's prompt on the GPU; the labels, the prompts and the answers were scratch files and
+are not in the repository (the sample set's licence). 260 lines of the public sample set whose unsaid person is sure
+(63 more, inside runs of bubbles joined into one sentence, were not asked), each asked three times, with 私は, 君は and
+彼は written before it, after the reading's own earlier pairs, as Ask again asks it (`Pipeline.ask_again`); a request
+took 0.13 s (median).
+
+* **The reading's answers.** 17 lines had the wrong person: 22 by the rule that labelled the lines, 5 of them the
+  rule's own errors, read by hand.
+* **Among the three.** For 14 of the 17 an answer with the right person and a sound meaning was there; for the other
+  3 the person was right, but the line still flawed.
+* **The written person.** It was not taken in 7 of 260 answers.
+* One judge, who saw which subject each answer was asked with.
+
+**Decision: Compare** (`Pipeline.ask_subjects`, the region editor's Compare beside its Subject list). The line is
+asked once with every subject of the list, each as Ask again asks it with that subject, and the distinct answers are
+listed with the subjects that gave them (`subjects.grouped`); the reader picks the one that fits the picture, which
+puts it in the box and sets the Subject list, and Save keeps them. Nothing is chosen automatically, and nothing of the
+answers is kept for the reading's later requests (`tests/test_subject_compare.py`).
+
 **Not shown here.** Lines of real books; target languages other than English; whether a reader finds the lines worth
 a choice; a subject the line has already in another form (僕は, お前は, a name): the reader chose it, so it is written,
-and only exactly the same word is never written twice.
+and only exactly the same word is never written twice; all seven subjects asked a line (the measurement asked three).
+
+## You, familiar or polite (2026-12-12)
+
+Measured at development time on the sample set, as the section above; the lines labelled by hand, the prompts and the
+answers were scratch files and are not in the repository (the sample set's licence). 174 lines labelled by hand with
+who says them to whom and how the two stand to each other, translated into French, Spanish, Russian and German by
+PLaMo 3 Translate 2B with the app's prompt: 692 requests, judged by one judge who is not a native speaker of these
+languages.
+
+* **Who speaks to whom, told to the model, still changes nothing.** Answers with a wrong meaning, of 692:
+
+  | Told to the model | Wrong meaning |
+  |---|---|
+  | nothing | 131 |
+  | the speaker | 131 |
+  | the speaker and the person spoken to | 132 |
+  | the speaker, the person spoken to and how they stand to each other | 129 |
+  | nothing, asked again with another seed | 136 |
+
+* **The subject written into the line does.** Of the 296 requests whose subject is the person spoken to, 61 had a
+  wrong meaning without a subject written, 45 with あなたは written before the line, and 41 with 君は for a speaker
+  close to the person spoken to and あなたは otherwise.
+* **The familiar or polite "you".** In French and Russian the answer took the wrong one (tu or vous, ты or вы) in 22
+  of 254 with あなたは written, and in 15 of 254 with 君は or あなたは chosen by the relation.
+* **A mark of sex is copied.** Written with the subject, a mark of the person's sex came back in the answer in 278 of
+  the 296.
+
+**Decision: "you" in two forms** (`taslation/subjects.py`). The region editor's Subject list has "You (familiar)",
+written before the line as 君は, and "You (polite)", written as あなたは, as "You" was; the key a region kept for
+"You" before (`you`) is the polite form, so a region, a line memo entry, a backup or a file made before is asked as
+before, and a line without a subject goes byte for byte as before (`tests/test_subjects.py` holds the PLaMo request
+of both to the one made before the change). Neither form carries a mark of sex. The person spoken to and the
+relation are not told to the model and not asked for: only the form chosen is written, and nothing is chosen
+automatically.
+
+**Not shown here.** Lines of real books; Portuguese (Brazil), which goes through the chat translator; a judge who is a
+native speaker.
+
+## The speaker's name in the line, and Ask again after the reading's lines (2026-12-12)
+
+Measured at development time on the sample set, two of its titles with the speaker of every line labelled by hand;
+the labels, the prompts and the answers were scratch files and are not in the repository (the sample set's licence).
+PLaMo 3 Translate 2B with the app's prompt, into French, English and Russian, judged by one judge who is not a native
+speaker of these languages and saw which way each answer was asked; a difference of one to three lines is within the
+noise.
+
+* **Ask again with the page's lines only was worse than the reading.** The editor's Ask again asked a line with only
+  the page's earlier lines (12 at most) before it. On the 76 lines spoken to someone, the meaning or the person was
+  wrong in French in 17 answers asked so against 14 of the reading, in English in 14 against 9; the French speaker's
+  own gender was wrong in 14 of 22 against 6 of 19. Asked after the reading's own earlier pairs (40 to 60), it was as
+  good as the reading or better: French 13 of 76 and the gender 4 of 22, English 12 of 76.
+* **The speaker's name in the line mends the speaker's own forms.** Written before the line as a script writes it
+  (the name as the series sheet spells it, a full-width colon, the line), with the answer's label and the one pair of
+  quotation marks round it taken off: the speaker's own gender was wrong in Russian in 5 to 8 of 50 answers instead
+  of 17, in French in 2 to 4 of 19 instead of 6. It came from the name in the line asked: with the earlier pairs
+  plain (the lines as read, the answers stripped) it did as well as with the names in them. The meaning and the person
+  spoken to were within the noise, and English gained nothing. In Russian the speaker's sex went into a few forms
+  meant for the person spoken to.
+* **Its cost.** With the name also put into the line's glossary, the time per line doubled (the glossary sits
+  between the earlier pairs and the line); without it a line took 0.06 to 0.10 s more.
+* **What did not help.** The speaker's line in the prompt's reference text, as the app wrote it for every target
+  language, mended nothing and cost about 1.5 s a line (the prompt is computed anew from it). More earlier pairs, the
+  lines after the line, or the whole volume before it gained nothing.
+* **The strip.** Over the 8,100 answers of the measurement the rule took every label off and lost no word, once a
+  name followed by an apostrophe and a letter (a contraction that begins as the name does) was taken for no label.
+  The app's own code of the rule, run over the 12,087 recorded answers to lines sent with a name, gave the same as the
+  measurement's in 11,662; of the others, 420 were answers to requests of two speakers at once, which the app never
+  makes (a run of two speakers is asked line by line), and 5 were a quotation followed by its verb of speech, where
+  the app's rule keeps both quotation marks and the measurement's had left the closing one alone.
+
+**Decision** (`taslation/translate/speaker_line.py`, `plamo.SPEAKER_LINE_TARGETS`, `Pipeline.ask_again`). Into French
+and Russian, a line whose region has a speaker with a name is sent with the name before it, without the speaker's
+line in its reference text and without the name in its glossary for that reason; the answer is stripped, and the
+lines after it get the line as read with the stripped answer. A speaker the region editor offers for someone the line
+does not name (a woman, a man, a genderless being) and a sound effect go as before. Every other request, every other
+language and English too, is byte for byte the one made before (`tests/test_speaker_line.py`). The region editor's
+Ask again asks a line after the earlier pairs the reading asked it after, kept in memory for each line the reading
+asked; where none are kept (a page of another session shown from the cache, a line the line memo answered, the other
+translator), it asks as before.
+
+**Not shown here.** Lines of real books; Spanish, German and the other languages whose words follow the speaker's
+sex; a judge who is a native speaker; the server's own counts round an Ask again (`tools/prompt_replay.py --answers
+live --ask-again 1`, docs/DEVELOPMENT.md).
+
+## The sound-word tables of the other languages (2026-12-13)
+
+Measured at development time with `tools/sfx_eval.py renderings --language <language> --conditions none,table` (at
+b588f127, before ゲコ was added), PLaMo 3 Translate 2B on the GPU: every word of a language's table, lettered as a page
+letters it, asked after ten made-up earlier pairs in that language, once with nothing and once with the table's word
+as the line's glossary entry, as the app sends it. No page of a book and no line of the sample set is in it.
+
+| Language | Table's word written, with the table | ... without it (the model alone) | Romanised without it |
+|---|---|---|---|
+| French | 192 of 192 | 6 | 81 |
+| Spanish | 174 of 174 | 5 | 86 |
+| Italian | 168 of 168 | 3 | 78 |
+| German | 332 of 334 | 9 | 165 |
+| Dutch | 289 of 289 | 14 | 142 |
+| Polish | 218 of 218 | 8 | 117 |
+| Indonesian | 140 of 140 | 5 | 77 |
+| Vietnamese | 258 of 258 | 8 | 74 |
+| Russian | 233 of 233 | 9 | - |
+| Thai | 254 of 254 | 7 | - |
+| Chinese (Simplified) | 349 of 351 | 41 | - |
+| Chinese (Traditional) | 350 of 351 | 36 | - |
+| Korean | 379 of 379 | 30 | - |
+| Hindi | 102 of 102 | 1 | - |
+| Bengali | 119 of 119 | 1 | - |
+| Hebrew | 54 of 54 | 4 | - |
+| Arabic | 46 of 46 | 1 | - |
+
+"-": a language not written in Latin letters, where a count of romanised answers says nothing (there the model wrote
+the Japanese sound in the language's own script). In all, the table's word was written in 3,657 of the 3,662 answers
+given it and in 188 without it; of the 1,773 words into a language in Latin letters, 820 came back romanised without
+it.
+
+**Decision** (`plamo.SOUND_TARGETS`). Every language PLaMo writes that has a table gets the table's word as the
+glossary entry of a sound effect whose word has a line there, as English does. Every other request is byte for byte
+the one made before (`tests/test_plamo.py`). The tables are machine-made and no reader of these languages has checked
+them; a wrong word can be corrected in the table's file. Brazilian Portuguese and Turkish go to the chat translator,
+which has no place for the word.
+
+**Not shown here.** Whether the word is the one a comic in the language would letter (no native speaker judged it);
+words in real books.

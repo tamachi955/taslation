@@ -3,22 +3,114 @@
 What changed for someone who uses TASlation, newest first. The version is under Help → "About TASlation", and
 `update.cmd` shows it before it updates.
 
-## 2.6.0 - 2026-12-10
+## 2.7.0 - 2026-12-13
 
-- TASlation for Linux and macOS, experimental: built and tested on GitHub's hosted machines only, it has not yet
-  been run on a real Mac or a real Linux PC. On Linux it needs an x86-64 processor and an X11 session; on macOS, a
-  Mac with Apple silicon and macOS 14 or newer. It is installed with `bash install.sh` in a terminal in the
-  unpacked folder (in English only; it installs nothing into the system and never runs sudo) and updated with
-  Help → "Check for updates..." or `./update.sh`. What it needs, what differs from Windows and what has not been
-  verified are in docs/INSTALL.md ("Linux (experimental)", "macOS (experimental)") and docs/MANUAL.md ("On Linux
-  and macOS (experimental)").
-- When Windows' data protection refuses to protect the saved translations, the status line now says that
-  TASlation saves them protected or not at all and keeps them in memory until a save works. Before, it asked to
-  free disk space or close what holds the file, which does not help there.
-- `taslation translate --book ...` and `taslation read` print a warning with the reason when the book's
-  translations could not be saved. Before, the command line said nothing of it.
-- `taslation windows` says in one line why the windows could not be listed, where it showed Python's error
-  report before.
+- The region editor has **Compare** beside its Subject list: it asks the model for the line once with each subject
+  (I, We, You (familiar), You (polite), He, She, They), each as "Ask again" asks it with that subject, and lists the
+  translations under the Subject row, one row for each different translation with the subjects that gave it. A click
+  on a row puts its translation in the box, as an answer to "Ask again" is put there, and sets the Subject list to
+  that row's subject; "Save" keeps both, and nothing is kept before. Changing "Read as:" takes the rows away. In a
+  measurement on sample pages, for 14 of 17 lines whose person came out wrong, a translation with the right person
+  and a sound meaning was among the answers asked with three of the subjects.
+
+## 2.6.0 - 2026-12-13
+
+- Translations and the series dictionary can be exported to `.mangamod` files and imported from them, without a
+  passphrase (docs/MANGAMOD.md describes the format). In File → "Translation bookshelf...", "Export
+  translations..." writes the chosen book in its row's language, and "Export dictionary..." its series' dictionary.
+  "Import..." reads either kind of file and, before anything is written, shows what the file holds, what the import
+  would do and the fonts it asks for that this computer does not have. Lines you wrote and page information of your
+  own stay; a line the import replaces is kept under the new one. "Imports of this book..." lists a book's imports,
+  and "Take back..." undoes one. On the command line: `taslation cache export`, `taslation cache import`,
+  `taslation cache imports` and `taslation cache undo`. For a line read with this version, the file also holds the
+  outlines of the original lettering and of what is erased round it; lettering formatted as drawn goes in as outlines,
+  and a screentone TASlation's own erase drew again as one period of the tone, with the lines the inpainting drew
+  through it. An imported line with those outlines is shown where they lie on the page, also where TASlation finds no
+  bubble there, erased where the writer erased (a white ring round lettering on the picture with it), and keeps the
+  file's lettering until it is edited. The lettering's outlines are those TASlation last drew on the page: the
+  export says how many lines formatted as drawn went without them (their pages not shown since the formatting or the
+  translation changed), and showing those pages once puts them in.
+- Sound effects into every language PLaMo translates into get TASlation's own word for the sound from that language's
+  table, as English already did (Brazilian Portuguese and Turkish, which the other model translates, do not). The
+  tables are machine-made, with no native review. A wrong word can be corrected in the table's file
+  (`taslation/soundword_tables/<code>.txt`, whose first lines say how), and a correction can be sent as plain text
+  through the project's issue tracker.
+- A rectangle you drew round a sound effect, and gave no kind, is now translated as a sound effect when its reading is
+  a sound word TASlation knows: before, it was asked as a line of dialogue, and a frog's call (ゲコゲコゲコ) came out
+  romanised. Its lettering is then sized as a sound effect's (no longer held to the book's usual dialogue size). It is
+  always lettered, as before. A kind you choose in the region editor still decides.
+- ゲコ (a frog's call) is a sound word now, rendered as ケロ is in each sound-word table that has ケロ ("Ribbit" in
+  English).
+- Into French and Russian, a line whose region has a speaker with a name goes to the model as a script writes it,
+  the name as the series dictionary spells it, a colon, then the line, and the name is taken off the answer again.
+  In a measurement on sample pages the speaker's own gender came out wrong less often: in 5 to 8 of 50 Russian lines
+  instead of 17, in 2 to 4 of 19 French lines instead of 6. "A woman", "A man", "Genderless", sound effects and every
+  other language are asked as before.
+- The region editor's "Ask again" asks a line read in this session with the same earlier lines, of the earlier pages
+  and of its page, as the reading did; before, it had the page's earlier lines alone, and its answers were wrong
+  more often than the reading's. On a page shown from the cache of another session it asks as before.
+- A paragraph TASlation put together from several pieces, and an imported line shown where its outlines lie, keep
+  the formatting, kind and speaker you gave them when the page is shown again (they were lettered as if unformatted).
+- Files of the earlier encrypted export still import, with the passphrase they were made with. They are no longer
+  written, and the export of several books in one file is gone.
+- The region editor's Formatting has **Erase** and **Effects**, for lettering drawn on the picture such as a sound
+  effect or a sign. Erase: Automatic, Flat colour (in a colour of your choice, or the colour round the lettering),
+  Redraw the picture, or Leave as drawn (the original stays, and the translation goes on a small plate beside it);
+  Wider and Narrower take a little more or less round the lettering, and Erase again erases it afresh. Effects: 11
+  presets (White outline, Hollow, Double outline, Screentone, Shadow, Slanted, Arch, Bulge, Brush, Tremble,
+  Cracked); Adjust... for up to three rims, a shadow (its offset, its colour, Depth), the fill (solid, a gradient
+  of two colours, screentone, ruled lines, hatching), arc, wave and bulge, the letters' skew, width and size ramp, and
+  the dry brush, the tremble and the cracks; and Another variation for other random marks of those three. The
+  lettering is fitted to its region as the effects draw it, keeps the spaces between its words, and is drawn in a
+  lighter form where it is small. Each change shows on the page a moment later; Save keeps it, Edit → "Undo" takes it
+  back, and Copy format and Paste format carry it to other regions.
+- A region set to Redraw the picture, and a rectangle you drew, resized or moved, are drawn again at the page's own
+  resolution, also when the page is shown again later. Before, a part larger than 768 x 768 pixels (512 x 640 without
+  a GPU) was drawn again from a smaller copy and scaled back up, which blurred large lettering drawn across a page.
+  Where the GPU has no room for so large a part, it is drawn again on the CPU, which takes longer (on an 8-thread CPU
+  about 13 seconds for 1400 x 1400 pixels, 41 seconds for 3000 x 2000); where even the computer's memory is short, at
+  the largest size it holds. A page you read along is not held up for it: the page is shown at once with the part
+  drawn from a smaller copy, as before, and the part is drawn again at full resolution on the CPU afterwards, while
+  you read (a page turn pauses that; it goes on when the page is shown again in the same session; a region the layout
+  model found that is set to Redraw the picture is still drawn again before the page is shown). In the region
+  editor it is drawn again as you make the change, on a computer without a GPU too, and the bar at the foot of the
+  region editor runs while you wait. Pages without such a region are erased as before.
+- In the region editor, Adjust... for drawn lettering moves, turns or sizes one letter alone: ◀ ▶ choose the letter,
+  the arrows move it, ↺ ↻ turn it, − + make it smaller or larger (five steps at once with Shift); Reset this letter
+  and Reset all letters set them back. When the text changes, a letter that is no longer there loses its own
+  adjustment.
+- The region editor says under its header when a line came from an imported file: the translators the file names
+  and the date of the import, or that it was changed here since.
+- At the top of the region editor, the region as TASlation draws it, erased and lettered, is shown to the left of the
+  region as the page has it (above it for a wide region), and follows each change a moment later.
+- The region editor's **Subject** has "you" in two forms: "You (familiar)", for a line said to someone the speaker is
+  close to, and "You (polite)". Into a language with a familiar and a polite "you" (French tu and vous, Russian ты
+  and вы) the translation then takes the one the scene wants more often. A region given "You" before keeps it as
+  "You (polite)" and is translated as before; a `.mangamod` file holds the familiar form as the subject
+  `you-familiar`.
+- The words TASlation gives the translation model for sound effects are now plain text files, one for each language
+  it translates into (`taslation/soundword_tables`), with one sound word a line, so that someone who reads the
+  language can correct them without programming. English is translated as before. The other languages have a first
+  table, machine-made and not yet checked by a reader of the language; it is not used for translating yet. A
+  correction can be sent as plain text through the project's issue tracker.
+- A fixed text size and letter spacing follow the page's size: when the viewer shows the page larger or smaller, the
+  lettering is larger or smaller with it. Before, it kept its size in pixels and came out smaller against a page
+  shown larger. A size set before this version is taken as set at the page's height when the region's formatting is
+  next saved.
+- The notice at the start, the README and docs/LEGAL.md are shorter. The notice is shown once more to everyone,
+  because its text changed.
+
+## 2.5.7 - 2026-12-11
+
+- A file read in with "Import" (the Translation bookshelf, `taslation cache import`) can no longer name a font
+  by a file or a path. Before, a font name in the file that was a network path made Windows contact that
+  computer when the page was lettered. Only a font's family name is taken now; any other is left out, the
+  automatic font is used there, and the import says how many were left out.
+- Invisible control characters in a file read in (those that change the order a text is shown in, zero-width
+  ones and others) are removed from every text. The joiners that Hindi, Bengali and emoji need stay.
+- A file with a text, an outline or a list of marks far larger than TASlation writes is refused before
+  anything is written.
+- A file holding a broken character in a later book no longer leaves the import half done.
 
 ## 2.5.6 - 2026-12-10
 

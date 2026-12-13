@@ -9,7 +9,8 @@
 # and was skipped, and why. Nothing is sent to the X server but what the tests' own windows ask of it.
 #
 # It runs for a push to any ci/ branch (ci/see-..., ci/linux-..., as tests.yml does: TASlation is released for Linux
-# and macOS too, so every push meant for a release is checked there) and when started by hand. The same push starts
+# and macOS too, so every push meant for a release is checked there) but ci/promo-... (promo-record.yml's alone, as
+# for tests.yml and gpu-checks.yml), and when started by hand. The same push starts
 # tests.yml, gpu-checks.yml and macos-core.yml: it is checked on Windows and macOS as well. (GitHub runs a limited
 # number of the repository's jobs at a time and queues the rest - tests.yml's eight shards, gpu-checks.yml's jobs,
 # this workflow's two legs and macos-core.yml's one -, so a push's jobs go on as places come free.)
@@ -26,7 +27,7 @@ name: Linux core
 
 on:
   push:
-    branches: ['ci/**']
+    branches: ['ci/**', '!ci/promo-**']
   workflow_dispatch:
 
 permissions:

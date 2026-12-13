@@ -78,7 +78,6 @@
   "    published as all or a large part of a book or another long publication must say that PLaMo": {"ja": "    書籍などの長い公表物の全部または大部分として公表するときは、PLaMo を翻訳に"},
   "    was used; when you give a translation to someone or make it public, you must tell them that": {"ja": "    使ったことを明示しなければなりません。翻訳を人に渡したり公開したりするときは、"},
   "    models trained on it fall under this licence (article 5);": {"ja": "    それで学習したモデルにもこのライセンスが適用されることを、相手にわかるように示さなければなりません（第5条）。"},
-  "    TASlation asks you not to publish translations at all;": {"ja": "    TASlation では、翻訳をそもそも公表しないようお願いしています。"},
   "  - the model comes as is, without any warranty; how you use it is your responsibility (article 7).": {"ja": "  - モデルは現状のまま提供され、何の保証もありません。使い方の責任はご自身にあります（第7条）。"},
   "The full licence, in English and in Japanese:": {"ja": "ライセンスの全文（英語と日本語）:"},
   "Do you agree to the PLaMo Community License (PLaMo is then downloaded)?": {"ja": "PLaMo Community License に同意しますか（同意すると PLaMo をダウンロードします）?"},

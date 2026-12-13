@@ -9,12 +9,17 @@ never committed or shipped.
     python tools/promo_video.py opening-record --out ASSETS.zip                       (the opening's pictures)
     python tools/promo_video.py features-record --out FEATURES.zip                    (the feature run's scenes)
     python tools/promo_video.py features-record --out BACKGROUND.zip --beat background
+    python tools/promo_video.py features-record --out DRAWN.zip --beat drawn [--dry]
+    python tools/promo_video.py features-record --out COMPARE.zip --beat compare [--dry]
         every recorder also takes [--fps 12] [--standin-size 1500x900] [--standin-monitor 2] [--browser auto|chrome|
         edge] [--series 1] [--first N] [--models DIR] [--beside-a-running-one]
     python tools/promo_video.py features --out NAME.mp4 (--sample | --recording FEATURES.zip --assets ASSETS.zip
                                          --speed SPEED.zip) [--with background=BACKGROUND.zip] [--no-opening]
                                          [--stills FOLDER] [--turn-stills FOLDER] [--stills-only] [--parts a,b]
                                          [--bitrate 2.5] [--profile baseline|main|high] [--keep-recording]
+    python tools/promo_video.py features --only --with drawn=DRAWN.zip [--with compare=COMPARE.zip] --out NAME.mp4
+                                         [--stills FOLDER] [--stills-only] [--keep-recording]
+                                                                                     (a beat alone, --sample too)
     python tools/promo_video.py opening --out NAME.mp4 (--sample | --assets ASSETS.zip) [--speed SPEED.zip |
                                         --no-speed] [--size 1280x720] [--fps 30] [--end-card [--news LINE]]
                                         [--stills FOLDER]
@@ -64,7 +69,34 @@ original under the pointer. A scene of `FEATURE_NEEDED` that fails ends the reco
 and its tile is left out of the video (the report says which). *--beat background* (`behind_program`, Reader mode):
 three screens turned past, each on show for 0.9 s, the page on show translated first, the pages turned past done in
 the background while the right pane counts them down, then one turned back to - there lettered (shown in real time
-from the turn to its lettering: `behind_plan`).
+from the turn to its lettering: `behind_plan`). *--beat drawn* (`drawn_program`, editing; its page by default
+DRAWN_SERIES and DRAWN_FIRST, chosen for a large word drawn into the picture outside any bubble): the regions found
+over the word dropped, the page held in Reader mode, then a rectangle dragged round the word (a region added, read,
+translated as a sound effect where its reading is a sound word of the program's list, and lettered: the take notes
+its kind, ``kind``, the program's answer, ``auto_text``, and its size, ``read_size``), its region editor opened (its
+Kind in sight): Erase set to "Redraw the picture", the translation DRAWN_WORD typed in place of the program's, the
+effects' preset DRAWN_PRESET chosen and Adjust...'s number boxes stepped (DRAWN_ADJUST), Bold pressed in the format
+bar, the size left automatic where it fills the place (``auto_size``; DRAWN_AUTO_FILLS) and typed only where it does
+not (DRAWN_SIZE_SHARE of the region's height, ``size_typed``), the page following each change, Save, then Reader mode
+checked: the finished page as a reader sees it, with no box, held. The window's session has art_erase "lama"
+(DRAWN_SETTINGS: as a computer with a GPU erases by default, the inpainting model at once for every region and the
+layout model with it, here on the processor), and the take notes what drew the word's place again (``erased_with``:
+"model", "later", "none"). Its lists are chosen with their own selection event, its buttons by their
+own actions; what the take did is printed (``drawn_take``: numbers and ids). *--dry* prints the take's steps, the
+page, the word's box, the session's settings and the video's moments, and opens nothing. *--beat compare*
+(`compare_program`, editing, in the drawn beat's session; its page by default COMPARE_SERIES and COMPARE_FIRST, chosen
+for a line whose translation the program gives with the wrong person and whose right one Compare lists, more than one
+word changing - looked at without a window, the translator on the GPU and on the processor): the page held in Reader
+mode with that line on it as the program translated it (``answer_before``), the line's region editor opened with a
+double click (its Subject row and Compare in sight), Compare pressed and its rows waited for (``rows``,
+``row_subjects``, ``compare_s``: the take fails where no row of the subject COMPARE_SUBJECT holds a translation other
+than the line's own), that row clicked - its translation in the box, the Subject list set to it (``answer_taken``,
+``subject_after``), the rows held with it marked -, the page following, Save
+(``answer_after``), then Reader mode checked, held; printed as ``compare_take``. Every wait of either take ends on its
+state, at the most a slow computer's (DRAWN_FIRST_S, DRAWN_WORK_S, DRAWN_FOLLOW_S: the page until it shows the
+editor's newest change, `preview_caught_up`), so that it holds on GitHub's runners, the CPU doing it all
+(.github/workflows/promo-record.yml, with *--standin-monitor 1*, *--timeout*, *--tidy-runner-desktop* and
+*--evidence-dir*, the last two refused on any other computer).
 
 **features** makes the whole video (1280x720, 30 frames a second, an MP4 at 2.5 Mbit/s through Media Foundation's
 own sink writer): the opening (*--assets*, *--speed*), the run of feature beats (`FEATURES`: data, in the order of
@@ -77,10 +109,17 @@ the page's edge) in the assets' own pictures, in three states one after
 another in one place - the page as the viewer shows it, the lettering erased with the drawing filled in by LaMa, the
 translation lettered on it - each with its step at the right (assets that hold none, or say nothing of it, leave the
 beat out, and the report says so). Each cut runs in real time; the waits between its moments are cut, never shown
-faster. *--stills* writes frames of the opening's parts, a frame of each beat at its fullest (of the erase beat, each
-state) and one of the end card, *--turn-stills* the frames where texts take their turns, *--parts* a preview of some
-parts; *--sample* draws made-up pictures (no window, no model, no manga page). The recordings are deleted once the
-video is written (*--keep-recording* keeps them).
+faster. *--only* makes the beats *--with* names alone, each with its headline, then the end card (no opening, no
+feature run, no *--recording*): the drawn beat (`drawn_plan`) shows the page close round the word at the left as each
+step is taken, the region editor's part in use at the right under the steps, then the page before and after one above
+the other; the report says what the take did and how much the word's place changed between them (``word_changed``:
+about 0 where nothing was done). The compare beat (`compare_plan`) shows the page close round the line at the left,
+the steps and the region editor's part in use at the right - its Subject row and Compare, the rows, the translation's
+box -, then the line before and after side by side (``line_changed``). *--stills* writes frames of the opening's
+parts, a frame of each beat at its fullest (of the erase beat, each state; of the drawn and the compare beat, each
+step's end) and one of the end card, *--turn-stills* the
+frames where texts take their turns, *--parts* a preview of some parts; *--sample* draws made-up pictures (no window,
+no model, no manga page). The recordings are deleted once the video is written (*--keep-recording* keeps them).
 
 **opening** makes the opening alone (with *--end-card*, a whole video of its own). The speed in it: TASlation's
 see-through layer over the stand-in in real time while a recording of *record*'s is turned, a clock from the turn's
@@ -119,7 +158,7 @@ from collections import OrderedDict
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Callable, Iterable, Iterator, Sequence
+from typing import Any, Callable, Container, Iterable, Iterator, Sequence
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
@@ -3950,9 +3989,10 @@ class Tile:
 @dataclass(frozen=True)
 class Feature:
     """A beat of the feature run: its headline, the entry of the README's Features list it follows (its bold name; None
-    where the list does not name it), how it is laid out ("languages", "not_done", "background": drawn; "row",
-    "grid": its tiles side by side, or two by two), its tiles, the line under its headline (or none) and how long it
-    takes; for a beat the run leaves out unless asked (`OPTIONAL_FEATURES`), the beat it goes before."""
+    where the list does not name it), how it is laid out ("not_done", "background", "erase", "drawn", "compare": drawn
+    each in a way of its own; "row", "grid": its tiles side by side, or two by two), its tiles, the line under its
+    headline (or none) and how long it takes; for a beat the run leaves out unless asked (`OPTIONAL_FEATURES`), the beat
+    it goes before."""
 
     id: str
     headline: Said
@@ -3966,39 +4006,37 @@ class Feature:
 
 LOCAL = ("**Fully local**: the reading and the translating happen on this computer, and no page and no translation is "
          "sent outside.")
-NOT_DONE = "TASlation is developed with respect for the law and for the rights holders."
+NOT_DONE = "TASlation has none of these:"
 NOT_ICONS = {"outside": "☁", "saving": "\U0001F4BE", "operating": "\U0001F5B1", "protection": "\U0001F513",
-             "sharing": "\U0001F465", "commercial": "\U0001F4B0"}  # a cloud, a floppy disk, a mouse, an open lock,
-# people, a bag of money
+             "commercial": "\U0001F4B0"}  # a cloud, a floppy disk, a mouse, an open lock, a bag of money
 EDITING = "Tools for editing a translation"
 MOVE_RESIZE = "Like shapes in office software, a region is moved by dragging and resized with its corner handles"
 READER = ("In Reader mode, put the pointer on a translation and that bubble alone shows the original, while the pane "
           "beside the page shows the original and the translation, to copy or to ask for again.")
+ADD_REGION = "While editing, a rectangle dragged on the page's empty ground adds a text area in the same way."
 FEATURES: tuple[Feature, ...] = (
     # (the README's "What it does not do" stands under its Features list; the beat goes where "Fully local" is, the
     # first of the entries it speaks of)
     Feature("not_done", Said("What it does not do", follows=cites(README, "## What it does not do")), "Fully local",
             "not_done", seconds=3.0,
-            sub=Said("Developed with respect for the law and for the rights holders.", follows=cites(README, NOT_DONE)),
             tiles=(Tile("outside", Said("sending pages outside", follows=cites(README, LOCAL))),
                    Tile("saving", Said("saving page images", follows=cites(README, NOT_DONE, "* saving page images"))),
                    Tile("operating", Said("operating the viewer by itself",
                                           follows=cites(README, NOT_DONE, "* operating the viewer by itself"))),
                    Tile("protection", Said("getting round capture protection",
                                            follows=cites(README, NOT_DONE, "* getting round capture protection"))),
-                   Tile("sharing", Said("sharing over a network",
-                                        follows=cites(README, NOT_DONE, "* sharing over a network"))),
                    Tile("commercial", Said("commercial use", follows=cites(LEGAL, "use of TASlation is limited to "
                                                                                   "non-commercial use"))))),
     Feature("regions", Said("Easy region editing", follows=cites(README, "a drag moves or resizes it", "add regions")),
             EDITING, "row", seconds=3.5,
             tiles=(Tile("move", Said("Move", follows=cites(MANUAL, MOVE_RESIZE))),
                    Tile("resize", Said("Resize", follows=cites(MANUAL, MOVE_RESIZE))),
-                   Tile("add", Said("Add", follows=cites(MANUAL, "While editing, a rectangle dragged on the page's "
-                                                                 "empty ground adds a text area in the same way."))))),
+                   Tile("add", Said("Add", follows=cites(MANUAL, ADD_REGION))))),
     Feature("editing", Said("Rich translation editing",
-                            follows=cites(README, "rewrite a translation; choose its font, bold and italic; keep a list "
-                                                  "of names and terms (the series dictionary); find and replace.")),
+                            follows=cites(README, "rewrite a translation; choose its font, bold and italic; choose how "
+                                                  "lettering drawn on the picture is erased and the effects of its new "
+                                                  "lettering; keep a list of names and terms (the series dictionary); "
+                                                  "find and replace.")),
             EDITING, "grid", seconds=4.0,
             tiles=(Tile("rewrite", Said("Rewrite", follows=cites(README, "rewrite a translation"))),
                    Tile("font", Said("Font and emphasis", follows=cites(README, "choose its font, bold and italic"))),
@@ -4017,9 +4055,37 @@ TILE_SCENES = {"move": "move", "resize": "resize", "add": "add_region", "rewrite
 # the features recording each tile is cut from
 
 # Beats whose pictures come from a recording of their own (`features-record --beat ID`), put in the run with
-# `features --with ID=RECORDING` (the run leaves them out without one) before the beat they name.
+# `features --with ID=RECORDING` (the run leaves them out without one) before the beat they name, or shown alone with
+# `features --only` (each with its headline, then the end card).
 BACKGROUND = ("**Background translation**: a page you turn past before its translation is finished goes on being read "
               "and translated in the background")
+# The drawn beat (`features-record --beat drawn`): a word drawn into the picture of a sample page, outside any bubble,
+# framed with a rectangle on the page's empty ground (a region added, which the program reads, translates as a sound
+# effect - the word is a sound word of its list - and letters itself), erased with the drawing drawn again ("Redraw
+# the picture"), its translation rewritten in the region editor and lettered with an effect chosen to look like the
+# original (a preset, then Adjust..., then Bold), saved and seen in Reader mode; then the page before and after, one
+# above the other (`drawn_plan`).
+DRAWN_S = 24.5  # the beat's seconds (`DRAWN_SHOW` and the before and after after them; `features_problems` checks)
+DRAWN_MANUAL = ("**Lettering drawn on the picture**: for lettering drawn into the art, such as a sound effect or a "
+                "sign")
+DRAWN_README = "choose how lettering drawn on the picture is erased and the effects of its new lettering"
+REDRAW = "\"Redraw the picture\" (the drawing is drawn again where the lettering was"
+SAVED = "a change shows in the lettering over the viewer a moment later; \"Save\" keeps it"
+SOUND_RECT = ("A rectangle you drew with no kind set is translated as a sound effect too when its text is a sound word "
+              "of that list")
+# The compare beat (`features-record --beat compare`): a line of a sample page whose Japanese leaves out who does what
+# it says and whose translation the program gave with the wrong person, its region editor opened with a double click,
+# Compare pressed (the model asked for the line once with each subject, the translations listed under the Subject
+# row), the row of the right subject clicked (its translation in the box, the Subject list set to it), the page
+# following, saved and seen in Reader mode; then the line before and after, side by side (`compare_plan`).
+COMPARE_S = 20.5  # the beat's seconds (`COMPARE_SHOW` and the before and after after them; `features_problems` checks)
+SUBJECT_MANUAL = ("is for a line whose Japanese leaves out who does what it says and whose translation got the person "
+                  "wrong")
+COMPARE_MANUAL = ("**Compare**, beside the subject's list, has the model translate the line once with each subject (all "
+                  "seven) and lists the translations under it")
+PICK_MANUAL = ("Click the row that fits the picture: its translation goes into the box as an answer to \"Ask again\" "
+               "does, and the subject becomes the row's.")
+OPEN_MANUAL = "a double click on its box opens the region editor beside it"
 OPTIONAL_FEATURES: tuple[Feature, ...] = (
     Feature("background", Said("Background translation", follows=cites(README, "**Background translation**")),
             "Background translation", "background", seconds=5.5,
@@ -4036,8 +4102,35 @@ OPTIONAL_FEATURES: tuple[Feature, ...] = (
                    Tile("back", Said("Turn back: the translation is there.",
                                      follows=cites(README, "When you turn back to it, the translation is there.")))),
             before="not_done"),
+    Feature("drawn", Said("Lettering drawn on the picture", follows=cites(MANUAL, DRAWN_MANUAL)), EDITING, "drawn",
+            seconds=DRAWN_S,
+            sub=Said("Choose how it is erased and the effects of its new lettering.",
+                     follows=cites(README, DRAWN_README)),
+            tiles=(Tile("frame", Said("Frame the drawn word: translated as a sound effect",
+                                      follows=cites(MANUAL, ADD_REGION, SOUND_RECT))),
+                   Tile("erase", Said("Erase: the drawing drawn again", follows=cites(MANUAL, REDRAW))),
+                   Tile("type", Said("Rewrite the translation", follows=cites(README, "rewrite a translation"))),
+                   Tile("effects", Said("Lettered with an effect like the original", own=LABEL)),
+                   Tile("save", Said("Saved: lettered over the viewer", follows=cites(MANUAL, SAVED)))),
+            before="editing"),
+    Feature("compare", Said("A line with no subject: compare all seven",
+                            follows=cites(MANUAL, SUBJECT_MANUAL, COMPARE_MANUAL)), EDITING, "compare",
+            seconds=COMPARE_S,
+            sub=Said("Its translation got the person wrong? Pick the one that fits the picture.",
+                     follows=cites(MANUAL, SUBJECT_MANUAL, PICK_MANUAL)),
+            tiles=(Tile("line", Said("A line whose translation got the person wrong",
+                                     follows=cites(MANUAL, SUBJECT_MANUAL))),
+                   Tile("open", Said("A double click opens its region editor", follows=cites(MANUAL, OPEN_MANUAL))),
+                   Tile("compare", Said("Compare: the line translated with each subject",
+                                        follows=cites(MANUAL, COMPARE_MANUAL))),
+                   Tile("pick", Said("Click the row that fits the picture", follows=cites(MANUAL, PICK_MANUAL))),
+                   Tile("save", Said("Saved: lettered over the viewer",
+                                     follows=cites(MANUAL, SAVED, "Nothing is kept until \"Save\".")))),
+            before="editing"),
 )
 BEHIND_PARTS = ("turning", "on_show", "behind", "back")  # the background beat's steps' parts, in the tiles' order
+DRAWN_PARTS = ("frame", "erase", "type", "effects", "save")  # the drawn beat's steps' parts, in the tiles' order
+COMPARE_PARTS = ("line", "open", "compare", "pick", "save")  # the compare beat's steps' parts, in the tiles' order
 
 # The erase, close: the run's first beat whenever the video has the opening's assets (`features --assets`, or
 # `--sample`) and they hold lettering on the drawing - what the opening's ERASE layer shows small, large enough to
@@ -4077,14 +4170,19 @@ PANEL_LIGHT, PANEL_GUTTER, PANEL_SOFT = 200, 0.8, 3  # ... with the gutter outsi
 ERASE_COLOURS = (O_SHOT, O_GREEN, O_KEY)  # the states' (the screenshot's way, the ERASE layer's, the LETTER layer's)
 
 
-def features_of(asked: Sequence[str] = (), left_out: Sequence[str] = (), erase: bool = False) -> list[Feature]:
+def features_of(asked: Sequence[str] = (), left_out: Sequence[str] = (), erase: bool = False,
+                only: bool = False) -> list[Feature]:
     """The run's beats: `FEATURES`, with each beat of `OPTIONAL_FEATURES` that *asked* names before the one it goes
     before (none unless asked), and without the tiles of the kinds *left_out* names; with *erase*, the erase beat
-    (`ERASE_BEAT`) first."""
+    (`ERASE_BEAT`) first. With *only*, the beats *asked* names alone (in `OPTIONAL_FEATURES`' order), nothing else."""
     optional = {f.id: f for f in OPTIONAL_FEATURES}
     unknown = [a for a in asked if a not in optional]
     if unknown:
         raise SystemExit(f"no beat {', '.join(unknown)} to add (there are: {', '.join(optional)})")
+    if only:
+        if not asked:
+            raise SystemExit("--only shows the beats --with names: name one (--with drawn=RECORDING)")
+        return [f for f in OPTIONAL_FEATURES if f.id in asked]
     out = list(FEATURES)
     for f in OPTIONAL_FEATURES:
         if f.id in asked:
@@ -4319,6 +4417,11 @@ class WindowClips:
         if not found:
             return None
         return tuple(float(v) for v in (found[-1] if last else found[0])["box"])  # type: ignore[return-value]
+
+    def boxes_of(self, scene: str, what: str) -> list[tuple[float, float, float, float]]:
+        """Every box (the copy's pixels) the scene noted as *what*, in the order noted."""
+        return [tuple(float(v) for v in n["box"]) for n in self.cut_notes + self.region_notes  # type: ignore[misc]
+                if n.get("what") == what and n.get("scene", scene) == scene]
 
     def need(self, scene: str, what: str, last: bool = True) -> tuple[float, float, float, float]:
         got = self.box(scene, what, last)
@@ -4602,11 +4705,16 @@ class FeatureRun:
         self.clips = clips
         self.extra = dict(extra or {})
         plans = dict(plans or {})
-        lacking = [f.id for f in self.features if f.layout == "background" and f.id not in self.extra]
+        lacking = [f.id for f in self.features if f.layout in ("background", "drawn", "compare")
+                   and f.id not in self.extra]
         if lacking:
             raise SystemExit(f"the beat {', '.join(lacking)} needs its own recording (--with ID=RECORDING)")
         self.behind = {f.id: plans[f.id] if f.id in plans else behind_plan(self.extra[f.id], f.seconds)
                        for f in self.features if f.layout == "background"}
+        self.drawn = {f.id: drawn_plan(self.extra[f.id], f.seconds) for f in self.features if f.layout == "drawn"}
+        self.compare = {f.id: compare_plan(self.extra[f.id], f.seconds) for f in self.features
+                        if f.layout == "compare"}
+        self._compare_words: dict[str, tuple[list[tuple[str, bool]], list[tuple[str, bool]]]] = {}
         self.size, self.fps = (int(size[0]), int(size[1])), float(fps)
         w, h = self.size
         self.s = min(w / OPENING_SIZE[0], h / OPENING_SIZE[1])
@@ -4685,6 +4793,12 @@ class FeatureRun:
             return [(tile.label.text, parts[part][0]) for tile, part in zip(f.tiles, BEHIND_PARTS)]
         if f.layout == "erase":
             return [(tile.label.text, at) for tile, at in zip(f.tiles, ERASE_AT)]
+        if f.layout == "drawn":
+            parts = self.drawn[f.id].parts
+            return [(tile.label.text, parts[part][0]) for tile, part in zip(f.tiles, DRAWN_PARTS)]
+        if f.layout == "compare":
+            parts = self.compare[f.id].parts
+            return [(tile.label.text, parts[part][0]) for tile, part in zip(f.tiles, COMPARE_PARTS)]
         return [(tile.label.text, tile_turn(cuts)) for tile, cuts in self.tiles[f.id]]
 
     # the drawn beats
@@ -4921,6 +5035,157 @@ class FeatureRun:
                 words = SAID["back_figure"].text.format(k=j + 1, s=f"{ms / 1000.0:.1f}")
                 c.text((x + 44, y), words, 18, colour=mix(O_INK, O_BACK, 0.45), alpha=came)
             y += 27
+
+    def draw_drawn(self, c: Canvas, f: Feature, u: float) -> None:
+        """The drawn beat (`drawn_plan`): at the left a cut of the page close round the drawn word, its moments in
+        real time (the waits between them cut), its frame in the colour of the step under way; at the right the
+        steps, each lit at its turn, and under them the part of the region editor in use (with the tool's pointer);
+        at the end the page before and after, one above the other, coming in over the cut (DRAWN_SPLIT_IN_S) and
+        still to the beat's end."""
+        plan = self.drawn[f.id]
+        split = ease(ramp(u, plan.split_at, plan.split_at + DRAWN_SPLIT_IN_S))
+        x0, y0, x1, y1 = DRAWN_PAGE_SLOT
+        turns = [plan.parts[part][0] for part in DRAWN_PARTS]
+        now = max((i for i, at in enumerate(turns) if u >= at), default=-1)
+        if split < 1.0:
+            self.draw_cut(c, plan.page, DRAWN_PAGE_SLOT, u)
+            if now >= 0:
+                at, colour = turns[now], DRAWN_COLOURS[now]
+                edge = turn_colour(colour, colour, u, at)
+                if now:  # (from the colour of the step before)
+                    edge = mix(DRAWN_COLOURS[now - 1], edge, ease(ramp(u, at, at + FLASH_S)))
+                c.round_box((x0 - 3, y0 - 3, x1 + 3, y1 + 3), 6, None, edge,
+                            lerp(2.5, 4.0, lit(u, at)) + 2.0 * pulse(u, at), 1.0 - split)
+        if split > 0.0:  # the page before and after
+            for (word, colour, t), slot in zip(((SAID["before"].text, O_SHOT, plan.before_t),
+                                                (SAID["after"].text, O_KEY, plan.after_t)), DRAWN_HALVES):
+                px = (max(1, round((slot[2] - slot[0]) * self.s)), max(1, round((slot[3] - slot[1]) * self.s)))
+                put(c, plan.page.clip.cut(t, plan.half, px), slot, split, exact=True)
+                c.round_box((slot[0] - 3, slot[1] - 3, slot[2] + 3, slot[3] + 3), 6, None, colour, 3.0, split)
+                tw = text_width(word, font(18, bold=True))
+                c.round_box((slot[0] + 10, slot[1] + 10, slot[0] + 30 + tw, slot[1] + 42), 8, (14, 16, 20),
+                            alpha=0.9 * split)
+                c.text((slot[0] + 20, slot[1] + 26), word, 18, bold=True, colour=colour, alpha=split, anchor="lm")
+        box = plan.editor_at(u)
+        if box is not None and split <= 0.0:  # the region editor's part in use
+            self.draw_cut(c, replace(plan.page, box=box, within=None, zoom=PART_ZOOM), DRAWN_EDITOR_SLOT, u)
+        # the steps: all there (dimmed) from the beat's start, each lit at its turn
+        x, y = DRAWN_STEPS_X, DRAWN_STEPS_Y
+        width = DRAWN_STEPS_W
+        face = font(21)
+        for i, (tile, colour, turn) in enumerate(zip(f.tiles, DRAWN_COLOURS, turns)):
+            lines = wrap(tile.label.text, face, width)
+            p = pulse(u, turn)
+            if p > 0:
+                c.round_box((x - 6, y - 7, x + 44 + width + 6, y + 30 * len(lines) + 1), 9, colour, alpha=0.2 * p)
+            c.badge((x + 15, y + 14), str(i + 1), turn_colour(colour, colour, u, turn), 15.0)
+            for line in lines:
+                c.text((x + 44, y), line, 21, colour=turn_colour(O_INK, colour, u, turn))
+                y += 30
+            y += DRAWN_STEPS_GAP
+
+    def draw_compare(self, c: Canvas, f: Feature, u: float) -> None:
+        """The compare beat (`compare_plan`): at the left a cut of the page close round the line, its moments in real
+        time (the waits between them cut), its frame in the colour of the step under way and a ring round the line
+        while the first step is; at the right the steps, each lit at its turn, and under them the part of the region
+        editor in use (with the tool's pointer), larger than the drawn beat's so that its rows can be read; at the end
+        the line before and after side by side, coming in over all of it (DRAWN_SPLIT_IN_S) and still to the beat's
+        end."""
+        plan = self.compare[f.id]
+        split = ease(ramp(u, plan.split_at, plan.split_at + DRAWN_SPLIT_IN_S))
+        rest = 1.0 - split  # (what the before and after come in over goes as they come)
+        turns = [plan.parts[part][0] for part in COMPARE_PARTS]
+        now = max((i for i, at in enumerate(turns) if u >= at), default=-1)
+        before, after = self.compare_words(f.id)
+        if split < 1.0:
+            x0, y0, x1, y1 = COMPARE_PAGE_SLOT
+            self.draw_cut(c, plan.page, COMPARE_PAGE_SLOT, u)
+            if now >= 0:
+                at, colour = turns[now], COMPARE_COLOURS[now]
+                edge = turn_colour(colour, colour, u, at)
+                if now:  # (from the colour of the step before)
+                    edge = mix(COMPARE_COLOURS[now - 1], edge, ease(ramp(u, at, at + FLASH_S)))
+                c.round_box((x0 - 3, y0 - 3, x1 + 3, y1 + 3), 6, None, edge,
+                            lerp(2.5, 4.0, lit(u, at)) + 2.0 * pulse(u, at), rest)
+            ring = lit(u, turns[0]) * (1.0 - ramp(u, turns[1], turns[1] + COMPARE_RING_S))
+            if ring > 0 and plan.mark is not None:  # the line whose translation got the person wrong
+                a = slot_point(plan.page, COMPARE_PAGE_SLOT, plan.mark[:2])
+                b = slot_point(plan.page, COMPARE_PAGE_SLOT, plan.mark[2:])
+                c.round_box((a[0] - 8, a[1] - 8, b[0] + 8, b[1] + 8), 12, None, COMPARE_COLOURS[0],
+                            4.0 + 2.0 * pulse(u, turns[0]), ring * rest)
+            shown = ease(ramp(u, COMPARE_CHANGED_AT, COMPARE_CHANGED_AT + 0.3)) * rest
+            if shown > 0 and any(changed for _w, changed in before + after):  # what changed, over the page's cut
+                mark = plan.mark
+                low = mark is not None and slot_point(plan.page, COMPARE_PAGE_SLOT, mark[2:])[1] \
+                    > y1 - COMPARE_CHANGE_H - 8
+                band = (x0, y0, x1, y0 + COMPARE_CHANGE_H) if low else (x0, y1 - COMPARE_CHANGE_H, x1, y1)
+                c.round_box(band, 0, (14, 16, 20), alpha=0.88 * shown)
+                for row, (words, colour) in enumerate(((before, O_NO), (after, O_GREEN))):
+                    top = band[1] + 5 + row * (COMPARE_CHANGE_H - 10) / 2
+                    gist = changed_gist(words, band[2] - band[0] - 20, COMPARE_CHANGE_SIZES)
+                    self.said(c, gist, colour, (band[0] + 10, top, band[2] - 10, top + (COMPARE_CHANGE_H - 10) / 2),
+                              shown, COMPARE_CHANGE_SIZES, 1, dim=row == 0)
+            box = plan.editor_at(u)
+            if box is not None and split <= 0.0:  # the region editor's part in use
+                self.draw_cut(c, replace(plan.page, box=box, within=None, zoom=COMPARE_PART_ZOOM),
+                              COMPARE_EDITOR_SLOT, u)
+            # the steps: all there (dimmed) from the beat's start, each lit at its turn
+            x, y = COMPARE_STEPS_X, COMPARE_STEPS_Y
+            face = font(21)
+            for i, (tile, colour, turn) in enumerate(zip(f.tiles, COMPARE_COLOURS, turns)):
+                lines = wrap(tile.label.text, face, COMPARE_STEPS_W)
+                p = pulse(u, turn)
+                if p > 0:
+                    c.round_box((x - 6, y - 7, x + 44 + COMPARE_STEPS_W + 6, y + 30 * len(lines) + 1), 9, colour,
+                                alpha=0.2 * p * rest)
+                c.badge((x + 15, y + 14), str(i + 1), turn_colour(colour, colour, u, turn), 15.0, rest)
+                for line in lines:
+                    c.text((x + 44, y), line, 21, colour=turn_colour(O_INK, colour, u, turn), alpha=rest)
+                    y += 30
+                y += COMPARE_STEPS_GAP
+        if split > 0.0:  # the line before and after
+            for (word, colour, t), slot in zip(((SAID["before"].text, O_NO, plan.before_t),
+                                                (SAID["after"].text, O_GREEN, plan.after_t)), COMPARE_HALVES):
+                px = (max(1, round((slot[2] - slot[0]) * self.s)), max(1, round((slot[3] - slot[1]) * self.s)))
+                put(c, plan.page.clip.cut(t, plan.half, px), slot, split, exact=True)
+                c.round_box((slot[0] - 3, slot[1] - 3, slot[2] + 3, slot[3] + 3), 6, None, colour, 3.0, split)
+                tw = text_width(word, font(18, bold=True))
+                c.round_box((slot[0] + 10, slot[1] + 10, slot[0] + 30 + tw, slot[1] + 42), 8, (14, 16, 20),
+                            alpha=0.9 * split)
+                c.text((slot[0] + 20, slot[1] + 26), word, 18, bold=True, colour=colour, alpha=split, anchor="lm")
+            # under each the line as the program translated it, the words that differ coloured and underlined
+            for words, colour, slot in ((before, O_NO, COMPARE_HALVES[0]), (after, O_GREEN, COMPARE_HALVES[1])):
+                self.said(c, words, colour, (slot[0] + 12, COMPARE_SAID_Y[0], slot[2] - 12, COMPARE_SAID_Y[1]), split)
+
+    def compare_words(self, fid: str) -> tuple[list[tuple[str, bool]], list[tuple[str, bool]]]:
+        """The compare beat's line before and after as the take noted them, word by word (`changed_words`)."""
+        if fid not in self._compare_words:
+            facts = self.compare[fid].facts
+            self._compare_words[fid] = changed_words(str(facts.get("answer_before") or ""),
+                                                     str(facts.get("answer_after") or ""))
+        return self._compare_words[fid]
+
+    def said(self, c: Canvas, words: Sequence[tuple[str, bool]], colour: Sequence[int], box: Sequence[float],
+             alpha: float, sizes: Sequence[int] | None = None, most: int = 2, dim: bool = False) -> None:
+        """*words* (`changed_words`) set in the middle of *box* (`said_lines`): the words that changed bold, in
+        *colour* and underlined, the others in the ink (*dim*: greyed)."""
+        if not words:
+            return
+        size, lines = said_lines(words, box[2] - box[0], sizes or COMPARE_SAID_SIZES, most)
+        step = size * 1.3
+        y = (box[1] + box[3]) / 2 - step * len(lines) / 2
+        space = text_width(" ", font(size))
+        for line in lines:
+            widths = [text_width(w, font(size, bold=changed)) for w, changed in line]
+            x = (box[0] + box[2]) / 2 - (sum(widths) + space * (len(line) - 1)) / 2
+            for (word, changed), w in zip(line, widths):
+                ink = colour if changed else (O_DIM if dim else O_INK)
+                c.text((x, y + step / 2), word, size, bold=changed, colour=ink, alpha=alpha, anchor="lm")
+                if changed:
+                    c.round_box((x, y + step / 2 + size * 0.52, x + w, y + step / 2 + size * 0.52 + 3), 1, colour,
+                                alpha=alpha)
+                x += w + space
+            y += step
 
     # the beats of tiles
     def draw_row(self, c: Canvas, f: Feature, u: float) -> None:
@@ -5306,6 +5571,371 @@ def behind_plan(clips: Any, seconds: float) -> BehindPlan:
                       None if side is None else Cut(clips, side, tuple(segments), pointer=False), parts, presses)
 
 
+# The drawn beat's composition: the page's cut at the left, the steps and the region editor's part at the right, the
+# page before and after one above the other at the end.
+DRAWN_SCENE = "drawn"
+DRAWN_PAGE_SLOT = (40.0, 132.0, 780.0, 660.0)  # the cut of the page close round the drawn word fills this
+DRAWN_HALVES = ((40.0, 132.0, 780.0, 390.0), (40.0, 402.0, 780.0, 660.0))  # ... the page before and after, at the end
+DRAWN_STEPS_X, DRAWN_STEPS_Y, DRAWN_STEPS_W, DRAWN_STEPS_GAP = 812.0, 146.0, 384.0, 22.0  # the steps: where, their
+# words wrapped this wide, this far apart
+DRAWN_EDITOR_SLOT = (812.0, 486.0, 1240.0, 664.0)  # the region editor's part in use, under the steps
+DRAWN_COLOURS = (O_KEY, O_GREEN, O_SHOT, O_VIOLET, O_KEY)  # the steps' (the frame, the ERASE layer's, ...)
+DRAWN_CLOSE = (30.0, 0.12)  # the page's cut shows this many pixels and this much of the word's larger side round it
+DRAWN_HALF_PAD = (16.0, 0.05)  # ... and the pictures before and after
+DRAWN_SPLIT_IN_S = 0.5  # the page before and after come in over the cut in this long
+# Each moment of the beat, one after another, in real time (`drawn_plan`): the moment the recording noted, shown from
+# this many ms before it, for this many seconds; the region editor's part shown meanwhile (a box the recording noted,
+# or none: the editor is not open); the step whose turn it begins (or none). A change in the editor is shown as it is
+# made, then again from just before the page followed it (`page_follows`): the wait between, which the erase's model
+# takes, is left out.
+DrawnMoment = tuple[str, float, float, str | None, str | None]  # (`DRAWN_SHOW`'s rows)
+DRAWN_SHOW: tuple[DrawnMoment, ...] = (
+    ("before", -200.0, 1.3, None, None),  # the page as the viewer shows it (Reader mode, no box on it)
+    ("drawing", 250.0, 1.45, None, "frame"),  # the rectangle dragged round the word (1 s) and let go
+    ("read", 150.0, 1.3, None, None),  # the region read, translated and lettered by the program itself
+    ("opened", 150.0, 1.0, "kind", None),  # its editor open: its Kind, as the program found it
+    ("erase", 550.0, 0.8, "erase", "erase"),  # Erase: Redraw the picture chosen ...
+    ("erased", 100.0, 1.2, "erase", None),  # ... the page followed
+    ("typing", 650.0, 1.7, "text", "type"),  # the program's translation selected, the word typed in its place ...
+    ("retyped", 100.0, 1.0, "text", None),  # ... the page followed
+    ("effects", 550.0, 0.8, "effects", "effects"),  # a preset chosen ...
+    ("styled", 100.0, 1.0, "effects", None),  # ... the page followed
+    ("adjust_go", 150.0, 0.8, "adjust_btn", None),  # Adjust... pressed
+    ("width_go", 100.0, 1.9, "shape_row", None),  # the letters' width stepped, the page following each step
+    ("skew_go", 100.0, 1.2, "shape_row", None),  # ... their skew
+    ("tremble_go", 100.0, 1.9, "treatment_row", None),  # ... the tremble's strength
+    ("adjusted", 300.0, 0.5, "treatment_row", None),
+    ("format_go", 100.0, 0.9, "format", None),  # Bold pressed ...
+    ("formatted", 300.0, 0.8, "format", None),  # ... the page followed, the size automatic
+    ("size_go", 100.0, 1.1, "format", None),  # (DRAWN_OPTIONAL) the size's Auto unticked and a size typed ...
+    ("sized", 300.0, 0.7, "format", None),  # ... the page followed
+    ("save", 450.0, 0.6, "save", "save"),  # Save pressed
+    ("done", 100.0, 1.2, None, None),  # the editor closed, Reader mode: the finished page with no box on it
+)
+DRAWN_OPTIONAL = ("size_go", "sized")  # moments shown only where the take noted them: the size typed by hand, where
+# the automatic one did not fill the place (``size_typed``)
+
+
+def drawn_moments(noted: Container[str] | None = None) -> tuple[DrawnMoment, ...]:
+    """The moments of `DRAWN_SHOW` a recording that *noted* these moments shows: all but those of DRAWN_OPTIONAL it
+    did not note (None: all of them, the longest the beat can be)."""
+    return tuple(m for m in DRAWN_SHOW if noted is None or m[0] not in DRAWN_OPTIONAL or m[0] in noted)
+
+
+@dataclass
+class DrawnPlan:
+    """The cuts of the recording of a beat of the region editor (the drawn beat's, the compare beat's;
+    `editor_beat_plan`): the page close round the region (*page*: all the beat's moments, its segments), the region
+    editor's part shown (*editor*: from, to - seconds into the beat - and the box, or None), the steps' parts (*parts*:
+    from, to), where the page before and after come in (*split_at*), the moments (ms) of the pictures before and after
+    and the box they are cut to (*half*), what the recording says of the take (*facts*: numbers and ids only) and the
+    region's box (*mark*, the copy's pixels)."""
+
+    page: Cut
+    editor: list[tuple[float, float, tuple[float, float, float, float] | None]]
+    parts: dict[str, tuple[float, float]]
+    split_at: float
+    before_t: float
+    after_t: float
+    half: tuple[float, float, float, float]
+    facts: dict[str, Any]
+    mark: tuple[float, float, float, float] | None = None  # the region the beat is about (the copy's pixels)
+
+    def editor_at(self, u: float) -> tuple[float, float, float, float] | None:
+        """The box of the region editor's part shown *u* seconds into the beat, or None."""
+        return next((box for a, b, box in self.editor if a <= u < b), None)
+
+
+def drawn_timeline(moments: Sequence[DrawnMoment] = DRAWN_SHOW) -> tuple[list[float], float]:
+    """Where each of *moments* (`drawn_moments`; all of `DRAWN_SHOW`, the longest the beat can be) begins (seconds
+    into the beat), and where the page before and after come in (after the last)."""
+    starts, u = [], 0.0
+    for _beat, _lead, seconds, _cut, _part in moments:
+        starts.append(round(u, 6))
+        u += seconds
+    return starts, round(u, 6)
+
+
+def drawn_plan(clips: Any, seconds: float) -> DrawnPlan:
+    """The drawn beat's moments in its recording *clips* (`WindowClips`; `features-record --beat drawn`), *seconds*
+    in all: each of `DRAWN_SHOW` in real time from the moment the recording noted (where it would show again what the
+    one before showed, from where that one ends), the page close round the word the region was added on (DRAWN_CLOSE,
+    kept on the page); then the page before (Reader mode, before anything was done) and after (Reader mode, saved), cut
+    alike, one above the other, to the beat's end. A recording that noted none of a moment it needs makes no beat."""
+    return editor_beat_plan(clips, seconds, DRAWN_SCENE, drawn_moments(clips.beats.get(DRAWN_SCENE, {})),
+                            DRAWN_PARTS, DRAWN_PAGE_SLOT, DRAWN_CLOSE, DRAWN_HALVES[0], DRAWN_HALF_PAD, "word_changed")
+
+
+def editor_beat_plan(clips: Any, seconds: float, scene: str, moments: Sequence[DrawnMoment], steps: Sequence[str],
+                     page_slot: Sequence[float], close_pad: tuple[float, float], half_slot: Sequence[float],
+                     half_pad: tuple[float, float], changed: str,
+                     part_box: Callable[[Any, str], tuple[float, float, float, float]] | None = None,
+                     lettered: str = "") -> DrawnPlan:
+    """A beat of the region editor (the drawn beat's, `drawn_plan`, and the compare beat's, `compare_plan`) from its
+    recording *clips* (the scene *scene*), *seconds* in all: each of *moments* in real time from the moment the
+    recording noted (where it would show again what the one before showed, from where that one ends), with the box of
+    the editor's part it names (*part_box*: how a part's box is made of the boxes noted, else the one noted last), the
+    steps *steps* each from its moment to the next one's, the last to the page before and after; the page close round
+    the region the recording noted (*close_pad*, shaped as *page_slot*, kept on the page), the pictures before (the
+    moment ``before``) and after (``after``) cut alike round it (*half_pad*, shaped as *half_slot*), and the take's
+    facts with *changed*: how much the region's place differs between them (0-255: nothing done, about 0). Where the
+    recording noted the page's lettered regions (*lettered*: what they were noted as), both cuts are made so that none
+    of them is cut through (`clean_crop`; the facts say how many still are: ``close_cuts``, ``half_cuts``). A recording
+    that noted none of a moment it needs makes no beat."""
+    beats = clips.beats.get(scene, {})
+
+    def m(name: str) -> float:
+        got = beats.get(name)
+        if got is None:
+            raise SystemExit(f"the {scene} beat's recording noted no {name!r}: record it again")
+        return float(got)
+
+    region = clips.need(scene, "region")
+    page = clips.page_box_at(0.0)
+    starts, split_at = drawn_timeline(moments)
+    if split_at + DRAWN_SPLIT_IN_S + BEAT_STILL_S > seconds + 1e-9:
+        raise SystemExit(f"the {scene} beat's moments take {split_at:.2f} s: no room for the page before and after in "
+                         f"{seconds:.2f} s")
+    segments, editor, parts = [], [], {}
+    for (beat, lead, show, cut, part), at in zip(moments, starts):
+        segments.append((m(beat) - lead, show))
+        box = None if cut is None else part_box(clips, cut) if part_box is not None else clips.need(scene, cut)
+        editor.append((at, at + show, box))
+        if part is not None:
+            parts[part] = (at, at)
+    turns = [parts[p][0] for p in steps]
+    for p, end in zip(steps, [*turns[1:], split_at]):
+        parts[p] = (parts[p][0], end)
+    close = shaped(grown(region, *close_pad), (page_slot[2] - page_slot[0], page_slot[3] - page_slot[1]))
+    half = kept_in(shaped(grown(region, *half_pad), (half_slot[2] - half_slot[0], half_slot[3] - half_slot[1])), page)
+    others = clips.boxes_of(scene, lettered) if lettered else []
+    if others:
+        close = clean_crop(kept_in(close, page), region, others, page, (page_slot[2] - page_slot[0]) / MAX_ZOOM)
+        half = clean_crop(half, region, others, page, (half_slot[2] - half_slot[0]) / COMPARE_HALF_MOST_ZOOM)
+    before_t, after_t = m("before") + 300.0, m("after") + 300.0
+    facts = dict(clips.src.meta.get(scene) or {})
+    a, b = small_grey(clips, before_t, region), small_grey(clips, after_t, region)
+    facts[changed] = round(float(np.abs(a - b).mean()), 1)
+    if others:
+        facts["close_cuts"], facts["half_cuts"] = (sum(cuts_through(box, o) for o in others_of(region, others))
+                                                   for box in (close, half))
+    return DrawnPlan(Cut(clips, close, forward(segments), within=page), editor, parts, split_at, before_t, after_t,
+                     half, facts, region)
+
+
+def others_of(region: Sequence[float], lettered: Sequence[Sequence[float]]) -> list[Sequence[float]]:
+    """The lettered regions but *region* itself (a box sharing more than half of the smaller one with it)."""
+    def area(b: Sequence[float]) -> float:
+        return max(0.0, b[2] - b[0]) * max(0.0, b[3] - b[1])
+
+    out = []
+    for b in lettered:
+        shared = area((max(b[0], region[0]), max(b[1], region[1]), min(b[2], region[2]), min(b[3], region[3])))
+        if shared <= 0.5 * max(1.0, min(area(b), area(region))):
+            out.append(b)
+    return out
+
+
+def cuts_through(crop: Sequence[float], box: Sequence[float]) -> bool:
+    """Whether the edge of *crop* runs through *box* (a lettered region): more than CLEAN_TOUCH of it on each side."""
+    inside = all(box[k] >= crop[k] - CLEAN_TOUCH for k in (0, 1)) and all(box[k] <= crop[k] + CLEAN_TOUCH
+                                                                         for k in (2, 3))
+    apart = (box[2] <= crop[0] + CLEAN_TOUCH or box[0] >= crop[2] - CLEAN_TOUCH or box[3] <= crop[1] + CLEAN_TOUCH
+             or box[1] >= crop[3] - CLEAN_TOUCH)
+    return not inside and not apart
+
+
+CLEAN_SCALES = (1.0, 0.94, 1.08, 0.88, 1.16, 0.82, 1.25, 0.76, 1.35, 1.5, 1.7, 1.9)  # `clean_crop` tries these sizes
+CLEAN_SHIFTS = (0.0, -0.08, 0.08, -0.16, 0.16, -0.24, 0.24, -0.32, 0.32)  # ... moved this much of its size
+
+
+def clean_crop(crop: Sequence[float], region: Sequence[float], lettered: Sequence[Sequence[float]],
+               bounds: Sequence[float] | None, least_w: float = 0.0) -> tuple[float, float, float, float]:
+    """*crop* (a cut of the page round *region*, the copy's pixels) made one that runs through no other lettered
+    region of *lettered* (`cuts_through`: its edge through the region's text): of *crop*'s shape, as near its size and
+    place as can be - larger to take such a region whole, smaller or moved to leave it out (CLEAN_SCALES,
+    CLEAN_SHIFTS) -, kept on *bounds* (one no larger than them first), *region* in it with CLEAN_MARGIN round it,
+    never narrower than *least_w*. Where every one tried still cuts one, the one that cuts the fewest."""
+    others = others_of(region, lettered)
+    x0, y0, x1, y1 = (float(v) for v in crop)
+    w0, h0, cx, cy = x1 - x0, y1 - y0, (x0 + x1) / 2, (y0 + y1) / 2
+    need = grown(region, CLEAN_MARGIN)
+    best: tuple[tuple[int, int, float], tuple[float, float, float, float]] | None = None
+    for scale in CLEAN_SCALES:
+        w, h = w0 * scale, h0 * scale
+        if w < least_w - 1e-6:
+            continue
+        for dx in CLEAN_SHIFTS:
+            for dy in CLEAN_SHIFTS:
+                box = kept_in((cx + dx * w - w / 2, cy + dy * h - h / 2, cx + dx * w + w / 2, cy + dy * h + h / 2),
+                              bounds)
+                if not (box[0] <= need[0] and box[1] <= need[1] and box[2] >= need[2] and box[3] >= need[3]):
+                    continue
+                beyond = bounds is not None and (box[2] - box[0] > bounds[2] - bounds[0] + 1e-6
+                                                 or box[3] - box[1] > bounds[3] - bounds[1] + 1e-6)
+                key = (sum(cuts_through(box, o) for o in others), int(beyond),
+                       abs(math.log(scale)) + 0.6 * math.hypot(dx, dy))
+                if best is None or key < best[0]:
+                    best = (key, box)
+    return best[1] if best is not None else (x0, y0, x1, y1)
+
+
+def changed_words(before: str, after: str) -> tuple[list[tuple[str, bool]], list[tuple[str, bool]]]:
+    """The words of the line *before* and *after*, each with whether it is one that differs between them (compared a
+    word at a time, case and the marks at a word's ends aside: `difflib.SequenceMatcher`)."""
+    import difflib
+
+    a, b = str(before or "").split(), str(after or "").split()
+
+    def key(word: str) -> str:
+        return word.strip(".,!?;:\"'()[]-").lower()
+
+    marks_a, marks_b = [True] * len(a), [True] * len(b)
+    match = difflib.SequenceMatcher(None, [key(w) for w in a], [key(w) for w in b], autojunk=False)
+    for tag, i1, i2, j1, j2 in match.get_opcodes():
+        if tag == "equal":
+            marks_a[i1:i2] = [False] * (i2 - i1)
+            marks_b[j1:j2] = [False] * (j2 - j1)
+    return list(zip(a, marks_a)), list(zip(b, marks_b))
+
+
+def changed_span(words: Sequence[tuple[str, bool]]) -> list[tuple[str, bool]]:
+    """*words* (`changed_words`) from the first that changed to the last that did (none where none did)."""
+    at = [i for i, (_w, changed) in enumerate(words) if changed]
+    return list(words[at[0]:at[-1] + 1]) if at else []
+
+
+def changed_gist(words: Sequence[tuple[str, bool]], width: float, sizes: Sequence[int]) -> list[tuple[str, bool]]:
+    """What of *words* (`changed_words`) the band over the page's cut shows on its one line *width* wide: the span
+    from the first word that changed to the last (`changed_span`) where it fits at the last of *sizes*; else the words
+    that changed each with the word just before it, "..." for the others between them (so that no word that changed
+    is the one left out at the line's end)."""
+    span = changed_span(words)
+    size = sizes[-1]
+
+    def width_of(line: Sequence[tuple[str, bool]]) -> float:
+        return sum(text_width(w, font(size, bold=c)) for w, c in line) + text_width(" ", font(size)) * (len(line) - 1)
+
+    if width_of(span) <= width:
+        return span
+    kept = {i for i, (_w, changed) in enumerate(span) if changed}
+    kept |= {i - 1 for i in kept if i > 0}
+    gist: list[tuple[str, bool]] = []
+    for i, word in enumerate(span):
+        if i in kept:
+            gist.append(word)
+        elif not gist or gist[-1] != ("...", False):
+            gist.append(("...", False))
+    return gist
+
+
+def said_lines(words: Sequence[tuple[str, bool]], width: float, sizes: Sequence[int] | None = None,
+               most: int = 2) -> tuple[int, list[list[tuple[str, bool]]]]:
+    """*words* (`changed_words`: the words that changed bold) set in lines *width* wide: the first of *sizes*
+    (COMPARE_SAID_SIZES) that takes them in *most* lines, else the last with the words that do not fit left out and
+    "..." at the end."""
+    def lines_at(size: int) -> list[list[tuple[str, bool]]]:
+        lines: list[list[tuple[str, bool]]] = [[]]
+        used, space = 0.0, text_width(" ", font(size))
+        for word, changed in words:
+            w = text_width(word, font(size, bold=changed))
+            if lines[-1] and used + space + w > width:
+                lines.append([])
+                used = 0.0
+            used += (space if lines[-1] else 0.0) + w
+            lines[-1].append((word, changed))
+        return lines
+
+    for size in sizes or COMPARE_SAID_SIZES:
+        lines = lines_at(size)
+        if len(lines) <= most:
+            return size, lines
+    sizes = sizes or COMPARE_SAID_SIZES
+    lines = lines_at(sizes[-1])[:most]
+    lines[-1] = [*lines[-1][:-1], ("...", False)]
+    return sizes[-1], lines
+
+
+def slot_point(cut: Cut, slot: Sequence[float], point: Sequence[float]) -> tuple[float, float]:
+    """Where *point* (the copy's pixels) of *cut* is in *slot* (layout pixels), as `FeatureRun.draw_cut` puts the cut
+    there."""
+    sw, sh = slot[2] - slot[0], slot[3] - slot[1]
+    box = kept_in(shaped(cut.box, (sw, sh), "centre", cut.zoom), cut.within)
+    k = sw / (box[2] - box[0])
+    return slot[0] + (float(point[0]) - box[0]) * k, slot[1] + (float(point[1]) - box[1]) * k
+
+
+# The compare beat's composition: the page's cut round the line at the left (a bubble is taller than wide), the steps
+# at the right and the region editor's part in use under them, larger than the drawn beat's so that the rows' words
+# can be read in the video; at the end the line before and after side by side, over all of it.
+COMPARE_SCENE = "compare"
+COMPARE_PAGE_SLOT = (40.0, 132.0, 400.0, 660.0)  # the cut of the page close round the line fills this
+COMPARE_HALVES = ((40.0, 132.0, 630.0, 548.0), (650.0, 132.0, 1240.0, 548.0))  # ... the line before and after, at the
+# end (as large as the frame leaves room for: what the beat is about), ...
+COMPARE_SAID_Y = (562.0, 664.0)  # ... and under each the line as the program translated it, set large, the words that
+# differ between them in the half's colour (`changed_words`)
+COMPARE_SAID_SIZES = (32, 30, 28, 26, 24, 22, 20)  # ... the first of these sizes that sets it in two lines at the most
+COMPARE_CHANGE_H = 64.0  # once the page has followed the row taken: a band this high over the page's cut, the words
+# that changed, before and after, a line each (`changed_gist`) ...
+COMPARE_CHANGE_SIZES = (22, 20, 18, 16)  # ... at the first of these sizes that takes it
+COMPARE_HALF_MOST_ZOOM = 2.5  # the pictures before and after shown at most this much larger than the copy
+CLEAN_MARGIN = 6.0  # a cut of the page keeps this many pixels round the line at the least ...
+CLEAN_TOUCH = 2.0  # ... and counts a lettered region as cut where more than this of it is on either side of an edge
+COMPARE_STEPS_X, COMPARE_STEPS_Y, COMPARE_STEPS_W, COMPARE_STEPS_GAP = 432.0, 146.0, 764.0, 14.0  # the steps: where,
+# their words wrapped this wide, this far apart
+COMPARE_EDITOR_SLOT = (432.0, 368.0, 1240.0, 664.0)  # the region editor's part in use, under the steps
+COMPARE_PART_ZOOM = 1.5  # ... shown at most this much larger than on the screen (within MAX_ZOOM): the rows' words some
+# 18 px high in the video
+COMPARE_COLOURS = (O_NO, O_SHOT, O_VIOLET, O_GREEN, O_KEY)  # the steps' (the line got wrong, the editor, ...)
+COMPARE_CLOSE = (30.0, 0.12)  # the page's cut shows this many pixels and this much of the line's larger side round it
+COMPARE_HALF_PAD = (16.0, 0.05)  # ... and the pictures before and after
+COMPARE_RING_S = 0.3  # the ring round the line goes in this long once the next step begins
+# Each moment of the beat, one after another, in real time (`compare_plan`; rows as `DRAWN_SHOW`'s): the moment the
+# recording noted, shown from this many ms before it, for this many seconds; the region editor's part shown meanwhile
+# (a box the recording noted, or none: the editor is not open); the step whose turn it begins (or none). The wait for
+# Compare's answers - the model asked seven times, some seconds on a computer without a GPU - is left out, as the
+# page's following the editor's change is shown from just before it came.
+COMPARE_SHOW: tuple[DrawnMoment, ...] = (
+    ("before", -200.0, 0.8, None, None),  # the page as the viewer shows it (Reader mode, no box on it) ...
+    ("translated", 0.0, 1.6, None, "line"),  # ... the line as the program translated it, ringed
+    ("double", 900.0, 1.5, None, "open"),  # editing: the pointer on the line's box, the double click
+    ("opened", 150.0, 1.0, "subject", None),  # its editor open: the Subject row, "(not set)", and Compare
+    ("compare", 700.0, 1.2, "subject", "compare"),  # Compare pressed ...
+    ("compared", 150.0, 4.0, "rows", None),  # ... its rows under the Subject row, held to be read
+    ("picked", 800.0, 2.0, "pick_rows", "pick"),  # the right subject's row clicked: its button marked, the Subject list
+    # set to its subject, the pointer on it, held (COMPARE_PICKED_S) before the box is shown
+    ("taken", 0.0, 1.0, "text", None),  # its translation in the box
+    ("followed", 100.0, 1.4, "text", None),  # the page followed: the line lettered anew (what changed set over it)
+    ("save", 450.0, 0.6, "save", "save"),  # Save pressed
+    ("done", 100.0, 1.0, None, None),  # the editor closed, Reader mode: the finished page with no box on it
+)
+COMPARE_CHANGED_AT = drawn_timeline(COMPARE_SHOW)[0][[b for b, *_r in COMPARE_SHOW].index("followed")]  # what changed
+# is set over the page's cut from here (seconds into the beat) to the line before and after
+
+
+def compare_part(clips: Any, cut: str) -> tuple[float, float, float, float]:
+    """The box of the compare beat's editor part *cut* as noted, but the Subject row's before the rows came
+    (``subject``): as large as the rows' box (``rows``, the Subject row and the rows under it) from the row's own top
+    left, so that the view stays where it is as the rows come in under it."""
+    box = clips.need(COMPARE_SCENE, cut)
+    rows = clips.box(COMPARE_SCENE, "rows") if cut == "subject" else None
+    if rows is not None:
+        box = (box[0], box[1], box[0] + rows[2] - rows[0], box[1] + rows[3] - rows[1])
+    return box
+
+
+def compare_plan(clips: Any, seconds: float) -> DrawnPlan:
+    """The compare beat's moments in its recording *clips* (`WindowClips`; `features-record --beat compare`),
+    *seconds* in all: each of `COMPARE_SHOW` in real time from the moment the recording noted, the page close round the
+    line (COMPARE_CLOSE), the region editor's parts (`compare_part`), then the line before (Reader mode, before
+    anything was done) and after (Reader mode, saved) side by side to the beat's end, both cuts running through no
+    other lettered region the take noted (``lettered``); ``line_changed`` says how much the line's place differs
+    between them (`editor_beat_plan`)."""
+    return editor_beat_plan(clips, seconds, COMPARE_SCENE, COMPARE_SHOW, COMPARE_PARTS, COMPARE_PAGE_SLOT,
+                            COMPARE_CLOSE, COMPARE_HALVES[0], COMPARE_HALF_PAD, "line_changed", compare_part,
+                            "lettered")
+
+
 class FeaturesVideo:
     """The whole video: the opening (or none), the feature run, the end card (FEATURES_END_S, the `SAID` lines *rows*,
     with *version* in place of ``{version}``): ``len()``, `frame`, `frames`; every frame that shows a page with the
@@ -5408,6 +6038,45 @@ def features_problems() -> list[str]:
                 if len(wrap(tile.label.text, font(21), OPENING_SIZE[0] - BEHIND_SLOT[0] - 520 - BEHIND_STEPS_GAP
                             - 80)) > 3:
                     problems.append(f"{tile.label.text!r} takes more than three lines")
+        if f.layout == "drawn":
+            if [t.kind for t in f.tiles] != list(DRAWN_PARTS) or len(DRAWN_COLOURS) != len(DRAWN_PARTS):
+                problems.append(f"{f.id} has not its five steps")
+            starts, split_at = drawn_timeline()
+            shown = [part for *_rest, part in DRAWN_SHOW if part is not None]
+            if shown != list(DRAWN_PARTS):
+                problems.append(f"{f.id}'s moments do not begin its steps in their order")
+            if split_at + DRAWN_SPLIT_IN_S + BEAT_STILL_S > f.seconds + 1e-9:
+                problems.append(f"{f.id}'s moments leave the page before and after no room before its still end")
+            y = DRAWN_STEPS_Y
+            for tile in f.tiles:
+                y += 30 * len(wrap(tile.label.text, font(21), DRAWN_STEPS_W)) + DRAWN_STEPS_GAP
+            if y - DRAWN_STEPS_GAP > DRAWN_EDITOR_SLOT[1] - 12:
+                problems.append(f"{f.id}'s steps run into the region editor's part under them")
+        if f.layout == "compare":
+            if [t.kind for t in f.tiles] != list(COMPARE_PARTS) or len(COMPARE_COLOURS) != len(COMPARE_PARTS):
+                problems.append(f"{f.id} has not its five steps")
+            starts, split_at = drawn_timeline(COMPARE_SHOW)
+            shown = [part for *_rest, part in COMPARE_SHOW if part is not None]
+            if shown != list(COMPARE_PARTS):
+                problems.append(f"{f.id}'s moments do not begin its steps in their order")
+            if split_at + DRAWN_SPLIT_IN_S + BEAT_STILL_S > f.seconds + 1e-9:
+                problems.append(f"{f.id}'s moments leave the line before and after no room before its still end")
+            y = COMPARE_STEPS_Y
+            for tile in f.tiles:
+                lines = wrap(tile.label.text, font(21), COMPARE_STEPS_W)
+                if len(lines) > 1:  # (a step a line: the editor's part under them as large as it can be)
+                    problems.append(f"{tile.label.text!r} takes more than one line")
+                y += 30 * len(lines) + COMPARE_STEPS_GAP
+            if y - COMPARE_STEPS_GAP > COMPARE_EDITOR_SLOT[1] - 12:
+                problems.append(f"{f.id}'s steps run into the region editor's part under them")
+            if COMPARE_STEPS_X + 44 + COMPARE_STEPS_W > OPENING_SIZE[0] - 36 or COMPARE_PART_ZOOM > MAX_ZOOM:
+                problems.append(f"{f.id}'s steps or the editor's part go past what the frame shows well")
+            if not (COMPARE_HALVES[0][3] + 10 <= COMPARE_SAID_Y[0] < COMPARE_SAID_Y[1] <= 664
+                    and COMPARE_SAID_Y[1] - COMPARE_SAID_Y[0] >= 2 * 1.3 * COMPARE_SAID_SIZES[-1]):
+                problems.append(f"{f.id}'s lines under the pictures before and after do not fit under them")
+            if COMPARE_CHANGED_AT + 1.0 > split_at or COMPARE_CHANGE_H < 2 * 1.3 * COMPARE_CHANGE_SIZES[-1] + 8:
+                problems.append(f"{f.id}'s words that changed are not shown a second before the line before and "
+                                f"after, or do not fit their band")
         if 56 + text_width(filled(f.headline.text), font(HEADLINE_SIZE, bold=True)) > OPENING_SIZE[0] - 40:
             problems.append(f"{f.id}'s headline is too wide")
         if f.sub is not None and 58 + text_width(f.sub.text, font(SUB_LINE_SIZE)) > OPENING_SIZE[0] - 40:
@@ -5455,10 +6124,18 @@ def features_stills(video: FeaturesVideo, folder: Path) -> list[str]:
             out.append(str(path))
     for k, f in enumerate(video.run.features):
         start = video.n_open + video.run.starts[k]
-        at = [int(round(turn * video.fps)) - 1 for turn in ERASE_AT[1:]] if f.layout == "erase" else []
+        if f.layout == "erase":  # (each state at its fullest, just before the next one comes)
+            at = [int(round(turn * video.fps)) - 1 for turn in ERASE_AT[1:]]
+            names = [f"beat_{k + 1}_{f.id}_{state}.png" for state in ERASE_STATES]
+        elif f.layout in ("drawn", "compare"):  # (each step at its end, just before the next one's turn; then before
+            # and after)
+            plan, steps = ((video.run.drawn[f.id], DRAWN_PARTS) if f.layout == "drawn"
+                           else (video.run.compare[f.id], COMPARE_PARTS))
+            at = [int(round(plan.parts[part][1] * video.fps)) - 1 for part in steps]
+            names = [f"beat_{k + 1}_{f.id}_{part}.png" for part in steps] + [f"beat_{k + 1}_{f.id}.png"]
+        else:
+            at, names = [], [f"beat_{k + 1}_{f.id}.png"]
         at.append(video.run.lengths[k] - int(round(0.2 * video.fps)))
-        names = [f"beat_{k + 1}_{f.id}_{state}.png" for state in ERASE_STATES] if f.layout == "erase" else [
-            f"beat_{k + 1}_{f.id}.png"]
         for name, i in zip(names, at):
             path = folder / name
             video.frame(start + i).save(path)
@@ -5532,33 +6209,36 @@ def features_command(args: argparse.Namespace) -> dict[str, Any]:
     for item in getattr(args, "with_beats", None) or []:
         beat, _eq, path = str(item).partition("=")
         asked[beat.strip()] = Path(path) if path.strip() else None
+    only = bool(getattr(args, "only", False))  # (the beats --with names alone: no opening, no feature run)
+    features_of(list(asked), only=only)  # (a beat it has not, or --only with none: said before anything is read)
     recording = None
     speed = None
     extra: dict[str, Any] = {}
     kept: list[Path] = []
+    clips: WindowClips | None = None
     if args.sample:
-        clips = sample_feature_sources()
-        assets = None if args.no_opening else sample_opening_assets()
-        extra = {beat: sample_behind_source() for beat in asked}
+        clips = None if only else sample_feature_sources()
+        assets = None if args.no_opening or only else sample_opening_assets()
+        extra = {beat: sample_beat_source(beat) for beat in asked}
     else:
-        if args.recording is None:
-            raise SystemExit("--recording (or --sample)")
+        if args.recording is None and not only:
+            raise SystemExit("--recording (or --sample, or --only with --with ID=RECORDING)")
         lacking = [beat for beat, path in asked.items() if path is None]
         if lacking:
             raise SystemExit(f"--with {lacking[0]}=RECORDING: the beat's own recording")
-        recording = check_scratch_path(args.recording)
+        recording = check_scratch_path(args.recording) if args.recording is not None and not only else None
         for beat, path in asked.items():
             kept.append(check_scratch_path(path))  # type: ignore[arg-type]
             extra[beat] = WindowClips(intro_tool().ZipSource(kept[-1]))
-        clips = WindowClips(intro_tool().ZipSource(recording))
-        assets = None if args.no_opening or args.assets is None else load_opening_assets(args.assets)
+        clips = WindowClips(intro_tool().ZipSource(recording)) if recording is not None else None
+        assets = None if args.no_opening or only or args.assets is None else load_opening_assets(args.assets)
         speed = Recording(args.speed) if args.speed is not None and assets is not None else None
     cut_from = assets  # (the erase beat: from the opening's assets, or from --erase-from's)
     if getattr(args, "erase_from", None) is not None and assets is not None:
         cut_from = load_opening_assets(check_scratch_path(args.erase_from))
-    missing = sorted({kind for kind, scene in TILE_SCENES.items() if not clips.has(scene)})
+    missing = [] if clips is None else sorted({kind for kind, scene in TILE_SCENES.items() if not clips.has(scene)})
     erase = cut_from is not None and erase_close(cut_from) is not None
-    beats = features_of(list(asked), missing, erase=erase)
+    beats = features_of(list(asked), missing, erase=erase, only=only)
     try:
         opening = Opening(assets, OPENING_SIZE, OPENING_FPS, speed) if assets is not None else None
         run = FeatureRun(beats, clips, OPENING_SIZE, OPENING_FPS, extra=extra, erase=cut_from if erase else None)
@@ -5570,6 +6250,8 @@ def features_command(args: argparse.Namespace) -> dict[str, Any]:
         elif erase:
             report["erase_cut"] = [round(v, 1) for v in run.erase.box]  # type: ignore[union-attr]
             report["erase_from"] = "opening" if cut_from is assets else "erase-from"
+        for beat, plan in [*run.drawn.items(), *run.compare.items()]:  # (what the recording says of the take: the
+            report[f"{beat}_take"] = plan.facts  # notes of `drawn_program`, `compare_program`)
         if stills is not None:
             report["stills"] = features_stills(video, stills)
         if turn_folder is not None:
@@ -5587,15 +6269,17 @@ def features_command(args: argparse.Namespace) -> dict[str, Any]:
         if opening is not None and opening.speed is not None:
             report["speed"] = opening.speed.facts()
     finally:
-        clips.close()
+        if clips is not None:
+            clips.close()
         for more in extra.values():
             more.close()
         if speed is not None:
             speed.close()
-    if recording is not None and not args.stills_only and not parts and not args.keep_recording:
-        for path in [recording, *kept]:
+    recordings = [p for p in [recording, *kept] if p is not None]
+    if recordings and not args.stills_only and not parts and not args.keep_recording:
+        for path in recordings:
             path.unlink(missing_ok=True)
-        report["recording_deleted"] = not any(p.exists() for p in [recording, *kept])
+        report["recording_deleted"] = not any(p.exists() for p in recordings)
     return report
 
 
@@ -5738,6 +6422,400 @@ def sample_behind_source(raw_ms: float | None = None) -> WindowClips:
     return WindowClips(iv.MemorySource(meta, images))
 
 
+SAMPLE_DRAWN = {  # the made-up drawn recording's moments (ms from its start), in the order `drawn_program` notes them
+    "before": 1000, "editing": 3000, "drawing": 4000, "drawn": 5050, "read": 6400, "double": 7300, "opened": 8300,
+    "erase_go": 9600, "erase": 10100, "erased": 11900, "selected": 12900, "typing": 13500, "typed": 14410,
+    "retyped": 15000, "effects_go": 15700, "effects": 16200, "styled": 16600, "adjust_go": 17400, "adjust": 18000,
+    "width_go": 18400, "width": 20800, "skew_go": 21000, "skew": 22200, "tremble_go": 22400, "tremble": 24800,
+    "adjusted": 25300, "format_go": 26200, "format": 26600, "formatted": 27100, "save": 28100, "saved": 28800,
+    "done": 30000, "after": 30600}
+SAMPLE_DRAWN_END = 33100.0
+SAMPLE_DRAWN_SIZE = (800, 450)
+SAMPLE_AUTO = "Ribbit"  # the made-up program's own translation of the framed word (the English sound-word table's)
+SAMPLE_DRAWN_BOXES = {  # where the made-up window has the word, the region and the region editor's parts (copy px)
+    "page": (250, 30, 550, 440), "wall": (250, 112, 550, 250), "target": (275, 140, 525, 200),
+    "added": (268, 132, 532, 208), "editor": (14, 40, 236, 430), "kind": (24, 46, 160, 64), "text": (24, 70, 226, 116),
+    "format": (24, 222, 226, 242), "bold": (24, 222, 44, 242), "size_auto": (120, 222, 170, 242),
+    "size": (176, 222, 226, 242), "erase": (24, 250, 226, 270), "effects": (24, 278, 226, 298),
+    "adjust_btn": (24, 306, 104, 324), "shape_row": (24, 332, 226, 352), "width": (120, 332, 170, 352),
+    "skew": (60, 332, 110, 352), "treatment_row": (24, 358, 226, 378), "tremble": (120, 358, 170, 378),
+    "save": (160, 400, 226, 420), "left": (14, 40, 110, 200), "right": (690, 40, 786, 160)}
+
+
+def sample_drawn_window(t: float) -> tuple[tuple[Any, ...], Callable[[], Image.Image]]:
+    """The made-up drawn recording's window *t* ms after its start: what it shows (a key: the same key, the same
+    picture) and how to draw it - a drawn page with a word drawn on a grey wall, two boxes of bubbles, the
+    rectangle dragged round the word, the region translated as a sound effect and lettered by itself, erased, typed
+    again, given an effect and adjusted, set bold, the region editor at the left while it is open, then Reader mode;
+    marked MADE-UP FRAMES (no window, no model, no manga page)."""
+    m, b = SAMPLE_DRAWN, SAMPLE_DRAWN_BOXES
+    reader = m["before"] - 200 <= t < m["editing"] - 200 or t >= m["done"] - 300
+    drag = None
+    if m["drawing"] <= t < m["drawn"]:
+        u = min(1.0, (t - m["drawing"]) / 1000.0)
+        x0, y0, x1, y1 = b["added"]
+        drag = (x0, y0, round(x0 + (x1 - x0) * u), round(y0 + (y1 - y0) * u))
+    region = t >= m["drawn"]
+    lettered = t >= m["read"] - 100
+    erased = t >= m["erased"]  # (the made-up page follows the editor as the recording noted it: a while later)
+    typed = 0 if t < m["typing"] else min(len(DRAWN_WORD), int((t - m["typing"]) // 70) + 1)
+    shown_text = DRAWN_WORD if t >= m["retyped"] else (SAMPLE_AUTO if lettered else "")
+    effect = t >= m["styled"]
+    width = 100 - 10 * sum(1 for k in range(4) if t >= m["width_go"] + 600 * k + 400)
+    skew = 4 * sum(1 for k in range(2) if t >= m["skew_go"] + 600 * k + 400)
+    tremble = 80 - 10 * sum(1 for k in range(4) if t >= m["tremble_go"] + 600 * k + 400)
+    bold = t >= m["format_go"] + 400
+    formatted = t >= m["formatted"]  # (the page followed)
+    editor = m["opened"] - 600 <= t < m["save"] + 200
+    adjust = editor and t >= m["adjust"]
+    selected = editor and m["selected"] <= t < m["typing"]  # (the program's translation selected)
+    key = (reader, drag, region, lettered, erased, typed if editor else -1, shown_text, effect, width, skew, tremble,
+           bold and editor, formatted, editor, adjust, selected)
+
+    def middle_of(box: Sequence[float]) -> tuple[float, float]:
+        return (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+
+    def draw() -> Image.Image:
+        w, h = SAMPLE_DRAWN_SIZE
+        image = Image.new("RGB", (w, h), (32, 32, 32))
+        d = ImageDraw.Draw(image)
+        d.rectangle((0, 0, w, 20), fill=(52, 54, 60))  # (the stand-in's band, cut off by the render)
+        d.rectangle(b["page"], fill=(236, 236, 236))
+        d.rectangle(b["wall"], fill=(150, 150, 154))
+        for k in range(8):  # (the drawing behind the word)
+            x = b["wall"][0] + 20 + 36 * k
+            d.line((x, b["wall"][1], x + 24, b["wall"][3]), fill=(110, 110, 116), width=2)
+        if not erased:  # the word drawn into the picture: thick strokes, a white rim
+            x0, y0, x1, y1 = b["target"]
+            for k in range(6):
+                xa = x0 + 10 + k * (x1 - x0 - 20) / 6
+                points = [(xa, y0 + 6), (xa + 26, y0 + 18), (xa + 8, y1 - 18), (xa + 30, y1 - 4)]
+                d.line(points, fill=(255, 255, 255), width=17, joint="curve")
+                d.line(points, fill=(12, 12, 12), width=9, joint="curve")
+        if lettered:  # the region lettered: by the program first (erased flat), then as the editor says
+            x0, y0, x1, y1 = b["added"]
+            if not erased:
+                d.rectangle((x0 + 4, y0 + 4, x1 - 4, y1 - 4), fill=(236, 236, 236))
+            letters = Image.new("RGBA", (x1 - x0, y1 - y0), (0, 0, 0, 0))
+            ld = ImageDraw.Draw(letters)
+            face = font(36 if shown_text == SAMPLE_AUTO else 30, bold=True)  # (the program's own: as large as it fits)
+            mid = ((x1 - x0) / 2, (y1 - y0) / 2)
+            rim = 5 if effect else 2
+            ld.text(mid, shown_text, font=face, fill=(10, 10, 10), anchor="mm", stroke_width=rim,
+                    stroke_fill=(255, 255, 255))
+            if formatted:  # (bold: the strokes heavier)
+                ld.text(mid, shown_text, font=face, fill=(10, 10, 10), anchor="mm", stroke_width=1,
+                        stroke_fill=(10, 10, 10))
+            if width != 100 or skew:
+                k = width / 100.0
+                letters = letters.transform(letters.size, Image.AFFINE,
+                                            (1 / k, math.tan(math.radians(skew)), (1 - 1 / k) * mid[0] - mid[1] *
+                                             math.tan(math.radians(skew)), 0, 1, 0), Image.BICUBIC)
+            image.paste(letters, (x0, y0), letters)
+        d.text((b["page"][0] + 12, b["page"][3] - 10), "MADE-UP FRAMES", fill=(120, 120, 126), font=font(14, bold=True),
+               anchor="ld")
+        if not reader:  # editing: the boxes of the page's regions, the one added among them (Reader mode: none)
+            boxes = [(270, 290, 340, 400), (470, 290, 540, 400)] + ([b["added"]] if region else [])
+            for k, box in enumerate(boxes):
+                d.rectangle(box, outline=O_KEY, width=2)
+                d.rectangle((box[0], box[1] - 14, box[0] + 16, box[1]), fill=O_KEY)
+                d.text((box[0] + 8, box[1] - 7), str(k + 1), fill=(0, 0, 0), font=font(11, bold=True), anchor="mm")
+        if drag is not None:
+            d.rectangle(drag, outline=(255, 255, 255), width=2)
+        for side in ("left", "right"):
+            d.rounded_rectangle(b[side], radius=8, fill=(28, 29, 33))
+        d.rectangle((24, 56, 36, 68), outline=(200, 200, 206), width=2, fill=(72, 160, 255) if reader else None)
+        d.text((42, 62), "Reader mode", fill=(200, 200, 206), font=font(12), anchor="lm")
+        if editor:  # the region editor (a made-up one)
+            d.rounded_rectangle(b["editor"], radius=6, fill=(44, 46, 52), outline=(90, 94, 104))
+            d.text((b["kind"][0] + 2, middle_of(b["kind"])[1]), "Kind:", fill=(230, 230, 236), font=font(12),
+                   anchor="lm")
+            d.rectangle((b["kind"][0] + 40, b["kind"][1], b["kind"][2], b["kind"][3]), fill=(60, 62, 70))
+            d.text((b["kind"][0] + 46, middle_of(b["kind"])[1]), "Sound effect", fill=(230, 230, 236), font=font(12),
+                   anchor="lm")
+            d.rectangle(b["text"], fill=(250, 250, 250))
+            words = DRAWN_WORD[:typed] if typed else SAMPLE_AUTO
+            if selected:
+                d.rectangle((b["text"][0] + 4, b["text"][1] + 4, b["text"][0] + 8 + text_width(words, font(15)),
+                             b["text"][1] + 24), fill=(72, 120, 200))
+            d.text((b["text"][0] + 6, b["text"][1] + 6), words, fill=(255, 255, 255) if selected else (0, 0, 0),
+                   font=font(15))
+            d.rectangle(b["format"], fill=(60, 62, 70))  # (the format bar: B, the size and its Auto)
+            d.rectangle(b["bold"], fill=(72, 160, 255) if bold else (90, 94, 104))
+            d.text(middle_of(b["bold"]), "B", fill=(255, 255, 255), font=font(12, bold=True), anchor="mm")
+            ax, ay = b["size_auto"][0] + 4, middle_of(b["size_auto"])[1]  # (Auto ticked: the size its own)
+            d.rectangle((ax, ay - 5, ax + 10, ay + 5), outline=(200, 200, 206), fill=(72, 160, 255))
+            d.text((ax + 14, ay), "Auto", fill=(230, 230, 236), font=font(12), anchor="lm")
+            d.rectangle(b["size"], fill=(250, 250, 250))
+            d.text((b["size"][0] + 6, middle_of(b["size"])[1]), "30" if t >= m["retyped"] else "36", fill=(0, 0, 0),
+                   font=font(12), anchor="lm")
+            rows = (("erase", "Erase: " + ("Redraw the picture" if t >= m["erase"] else "Automatic")),
+                    ("effects", "Effects: " + ("Custom" if t >= m["width_go"] + 400 else "Tremble" if t >= m["effects"]
+                                               else "None")))
+            for name, words in rows:
+                d.rectangle(b[name], fill=(60, 62, 70))
+                d.text((b[name][0] + 6, (b[name][1] + b[name][3]) / 2), words, fill=(230, 230, 236), font=font(12),
+                       anchor="lm")
+            d.rectangle(b["adjust_btn"], fill=(90, 94, 110) if adjust else (60, 62, 70))
+            d.text((b["adjust_btn"][0] + 6, b["adjust_btn"][1] + 9), "Adjust...", fill=(230, 230, 236),
+                   font=font(12), anchor="lm")
+            if adjust:
+                d.rectangle(b["shape_row"], fill=(60, 62, 70))
+                d.text((b["shape_row"][0] + 6, b["shape_row"][1] + 10), f"Skew: {skew}   Width: {width}",
+                       fill=(230, 230, 236), font=font(12), anchor="lm")
+                d.rectangle(b["treatment_row"], fill=(60, 62, 70))
+                d.text((b["treatment_row"][0] + 6, b["treatment_row"][1] + 10), f"Tremble: {tremble} %",
+                       fill=(230, 230, 236), font=font(12), anchor="lm")
+            d.rectangle(b["save"], fill=(72, 120, 200))
+            d.text(((b["save"][0] + b["save"][2]) / 2, b["save"][1] + 10), "Save", fill=(255, 255, 255),
+                   font=font(12, bold=True), anchor="mm")
+        return image
+
+    return key, draw
+
+
+def sample_drawn_source() -> WindowClips:
+    """A made-up recording of the drawn beat's (`sample_drawn_window`'s pictures, a picture every 100 ms, the tool's
+    pointer going where `drawn_program` takes it and pressed where it presses; no window, no model, no manga page)."""
+    iv = intro_tool()
+    m, b = SAMPLE_DRAWN, SAMPLE_DRAWN_BOXES
+    t0 = 1_700_000_000_000.0
+    images: dict[str, Image.Image] = {}
+    names: dict[tuple[Any, ...], str] = {}
+    frames = []
+    for step in range(0, int(SAMPLE_DRAWN_END), 100):
+        key, draw = sample_drawn_window(float(step))
+        if key not in names:
+            names[key] = f"frames/d{len(names)}.png"
+            images[names[key]] = draw()
+        frames.append([t0 + step, names[key]])
+
+    def middle(box: Sequence[float]) -> tuple[float, float]:
+        return (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+
+    a = b["added"]
+    ways = [(0, (60, 62), 0), (m["before"] - 300, (30, 62), 1), (m["before"] - 200, (30, 62), 0),
+            (m["before"] + 300, (60, 230), 0), (m["editing"] - 300, (30, 62), 1), (m["editing"] - 200, (30, 62), 0),
+            (m["drawing"] - 300, (a[0], a[1]), 0), (m["drawing"], (a[0], a[1]), 1), (m["drawn"] - 50, (a[2], a[3]), 1),
+            (m["drawn"], (a[2], a[3]), 0), (m["drawn"] + 400, (a[2] + 40, a[3] - 40), 0),
+            (m["double"] - 400, middle(a), 0), (m["double"], middle(a), 1), (m["double"] + 120, middle(a), 0),
+            (m["opened"], middle(b["kind"]), 0), (m["erase_go"], middle(b["kind"]), 0),
+            (m["erase"] - 100, middle(b["erase"]), 1), (m["erase"], middle(b["erase"]), 0),
+            (m["selected"], middle(b["text"]), 0), (m["effects_go"], middle(b["text"]), 0),
+            (m["effects"] - 100, middle(b["effects"]), 1), (m["effects"], middle(b["effects"]), 0),
+            (m["adjust_go"], middle(b["effects"]), 0), (m["adjust"] - 100, middle(b["adjust_btn"]), 1),
+            (m["adjust"], middle(b["adjust_btn"]), 0), (m["width_go"], middle(b["width"]), 0),
+            (m["width"], middle(b["width"]), 0), (m["skew_go"], middle(b["skew"]), 0),
+            (m["skew"], middle(b["skew"]), 0), (m["tremble_go"], middle(b["tremble"]), 0),
+            (m["tremble"], middle(b["tremble"]), 0), (m["format_go"] + 250, middle(b["bold"]), 0),
+            (m["format_go"] + 350, middle(b["bold"]), 1), (m["format_go"] + 470, middle(b["bold"]), 0),
+            (m["save"] - 600, middle(b["bold"]), 0), (m["save"] - 100, middle(b["save"]), 1),
+            (m["save"], middle(b["save"]), 0), (m["saved"] + 300, (60, 62), 0), (m["done"] - 400, (30, 62), 1),
+            (m["done"] - 300, (30, 62), 0), (m["done"] + 200, (60, 230), 0), (SAMPLE_DRAWN_END, (60, 230), 0)]
+    pointer = []
+    for (ta, pa, down), (tb, pb, _d) in zip(ways, ways[1:]):
+        for step in range(int(ta), int(tb), 50):
+            u = (step - ta) / max(1.0, tb - ta)
+            pointer.append([t0 + step, round(lerp(pa[0], pb[0], u), 1), round(lerp(pa[1], pb[1], u), 1), down])
+    beats = {name: t0 + at for name, at in m.items()}
+    meta: dict[str, Any] = {
+        "intro_format": iv.FORMAT, "made_up": True, "client": list(SAMPLE_DRAWN_SIZE), "crop_top": 20,
+        "page": list(b["page"]), "scenes": [{"id": DRAWN_SCENE, "t0": t0, "t1": t0 + SAMPLE_DRAWN_END, "failed": ""}],
+        "beats": {DRAWN_SCENE: beats}, "pointer": pointer, "frames": frames, "panes": [], "foot": [],
+        "regions": [{"t": t0 + m[when], "what": what, "box": list(b[box]), "scene": DRAWN_SCENE}
+                    for what, box, when in (("target", "target", "editing"), ("added", "added", "drawn"),
+                                            ("region", "added", "read"))],
+        "cuts": [{"t": t0 + m["opened"], "what": what, "box": list(b[what]), "scene": DRAWN_SCENE}
+                 for what in ("editor", "kind", "text", "erase", "effects", "adjust_btn", "shape_row", "width", "skew",
+                              "treatment_row", "tremble", "format", "save")],
+        "drawn": {"made_up": 1, "dropped": 0, "kind": "sfx", "sound": "read", "auto_text": SAMPLE_AUTO,
+                  "read_size": 36, "erase": "inpaint", "erased_with": "model", "art_erase": "lama",
+                  "preset": DRAWN_PRESET, "preset_taken": 1, "adjusted": [v for _k, v, _by in DRAWN_ADJUST],
+                  "bold": 1, "auto_size": 30, "size_typed": 0, "size": 30, "size_share": 0.39, "size_kept": 1,
+                  "size_fits": 1, "reader_mode": 1, "fallbacks": []}}
+    return WindowClips(iv.MemorySource(meta, images))
+
+
+SAMPLE_COMPARE = {  # the made-up compare recording's moments (ms from its start), in the order `compare_program`
+    # notes them
+    "before": 1000, "translated": 1600, "editing": 4400, "double": 5800, "opened": 6700, "compare_go": 7700,
+    "compare": 8300, "compared": 9900, "pick_go": 14300, "picked": 14900, "taken": 16300, "followed": 16400,
+    "save": 19400, "saved": 20000, "done": 21200, "after": 21800}
+SAMPLE_COMPARE_END = 24300.0
+SAMPLE_COMPARE_FOLLOWS = 400  # the made-up page shows the row taken this many ms after the click (during the hold)
+SAMPLE_COMPARE_ROWS = (  # the made-up model's answers, a row each (`subjects.grouped`: the subjects that gave the same
+    # one on one row); made-up words, none of a page's
+    (("i",), "Did I lose my key?"), (("we",), "Did we lose our key?"),
+    (("you-familiar", "you"), "Did you lose your key?"), (("he",), "Did he lose his key?"),
+    (("she",), "Did she lose her key?"), (("they",), "Did they lose their key?"))
+SAMPLE_COMPARE_TAKEN = 2  # the row of COMPARE_SUBJECT, which the made-up take clicks
+SAMPLE_COMPARE_BEFORE = "Did he lose his key?"  # the made-up program's line: the wrong person (two words change)
+SAMPLE_COMPARE_BOXES = {  # where the made-up window has the page, the line and the region editor's parts (copy px;
+    # the editor beside the page, as the take keeps it off the page's cut)
+    "page": (320, 30, 620, 440), "bubble": (506, 96, 604, 264), "region": (510, 100, 600, 260),
+    "other": (350, 200, 420, 320), "editor": (14, 40, 300, 430), "subject": (20, 50, 294, 68),
+    "subject_box": (78, 50, 160, 68), "compare_btn": (214, 50, 294, 68), "frame": (20, 72, 294, 182),
+    "text": (20, 300, 294, 350), "save": (230, 400, 294, 420), "left": (14, 40, 110, 200),
+    "right": (690, 40, 786, 160)}
+SAMPLE_ROW_Y = (74, 90, 106, 134, 150, 166)  # each made-up row's top (the third one two lines high)
+
+
+def sample_compare_window(t: float) -> tuple[tuple[Any, ...], Callable[[], Image.Image]]:
+    """The made-up compare recording's window *t* ms after its start: what it shows (a key: the same key, the same
+    picture) and how to draw it - a drawn page with a tall bubble lettered with a made-up line, another bubble
+    lettered beside it (where a cut of the page round the line made without the lettered regions runs through it), the
+    region editor at the left while it is open (its Subject row, Compare, the rows once the made-up model answered,
+    the translation's box lit a moment when a row is taken, Save), the line lettered anew when the page follows, then
+    Reader mode; marked MADE-UP FRAMES (no window, no model, no manga page)."""
+    from taslation import subjects
+
+    m, b = SAMPLE_COMPARE, SAMPLE_COMPARE_BOXES
+    reader = m["before"] - 200 <= t < m["editing"] - 200 or t >= m["done"] - 300
+    editor = m["double"] + 400 <= t < m["save"] + 200
+    asking = m["compare"] <= t < m["compared"]
+    rows = editor and t >= m["compared"]
+    picked = t >= m["picked"]
+    lit_box = editor and m["picked"] <= t < m["picked"] + 1200  # (`review.FLASH_MS`)
+    followed = t >= m["picked"] + SAMPLE_COMPARE_FOLLOWS
+    key = (reader, editor, asking, rows, picked, lit_box, followed)
+
+    def draw() -> Image.Image:
+        w, h = SAMPLE_DRAWN_SIZE
+        image = Image.new("RGB", (w, h), (32, 32, 32))
+        d = ImageDraw.Draw(image)
+        d.rectangle((0, 0, w, 20), fill=(52, 54, 60))  # (the stand-in's band, cut off by the render)
+        d.rectangle(b["page"], fill=(236, 236, 236))
+        for k in range(6):  # (the drawing round the bubbles)
+            y = b["page"][1] + 30 + 66 * k
+            d.line((b["page"][0] + 10, y, b["page"][0] + 160, y + 40), fill=(150, 150, 156), width=3)
+        d.ellipse(b["bubble"], fill=(252, 252, 252), outline=(20, 20, 20), width=3)
+        d.ellipse(grown(b["other"], 4), fill=(252, 252, 252), outline=(20, 20, 20), width=3)
+        for k, word in enumerate(("WAIT", "FOR", "ME!")):  # (the other bubble's made-up lettering)
+            d.text(((b["other"][0] + b["other"][2]) / 2, (b["other"][1] + b["other"][3]) / 2 + 22 * (k - 1)), word,
+                   fill=(10, 10, 10), font=font(17, bold=True), anchor="mm")
+        words = (SAMPLE_COMPARE_ROWS[SAMPLE_COMPARE_TAKEN][1] if followed else SAMPLE_COMPARE_BEFORE).upper().split()
+        mid = ((b["region"][0] + b["region"][2]) / 2, (b["region"][1] + b["region"][3]) / 2)
+        for k, word in enumerate(words):  # (the line lettered a word a row, as in a tall bubble)
+            d.text((mid[0], mid[1] + 22 * (k - (len(words) - 1) / 2)), word, fill=(10, 10, 10),
+                   font=font(17, bold=True), anchor="mm")
+        d.text((b["page"][0] + 12, b["page"][3] - 10), "MADE-UP FRAMES", fill=(120, 120, 126), font=font(14, bold=True),
+               anchor="ld")
+        if not reader:  # editing: the boxes of the page's regions (Reader mode: none)
+            for k, box in enumerate((b["other"], b["region"])):
+                d.rectangle(box, outline=O_KEY, width=2)
+                d.rectangle((box[0], box[1] - 14, box[0] + 16, box[1]), fill=O_KEY)
+                d.text((box[0] + 8, box[1] - 7), str(k + 1), fill=(0, 0, 0), font=font(11, bold=True), anchor="mm")
+        for side in ("left", "right"):
+            d.rounded_rectangle(b[side], radius=8, fill=(28, 29, 33))
+        d.rectangle((24, 56, 36, 68), outline=(200, 200, 206), width=2, fill=(72, 160, 255) if reader else None)
+        d.text((42, 62), "Reader mode", fill=(200, 200, 206), font=font(12), anchor="lm")
+        if editor:  # the region editor (a made-up one)
+            ink, field_bg = (230, 230, 236), (60, 62, 70)
+            d.rounded_rectangle(b["editor"], radius=6, fill=(44, 46, 52), outline=(90, 94, 104))
+            sy = (b["subject"][1] + b["subject"][3]) / 2
+            d.text((b["subject"][0] + 2, sy), "Subject:", fill=ink, font=font(12), anchor="lm")
+            d.rectangle(b["subject_box"], fill=field_bg)
+            d.text((b["subject_box"][0] + 6, sy), subjects.WORDS[COMPARE_SUBJECT if picked else ""], fill=ink,
+                   font=font(12), anchor="lm")
+            d.rectangle(b["compare_btn"], fill=(56, 58, 64) if asking else (90, 94, 110))
+            d.text(((b["compare_btn"][0] + b["compare_btn"][2]) / 2, sy), "Compare",
+                   fill=(130, 132, 140) if asking else ink, font=font(12), anchor="mm")
+            if rows:  # Compare's rows: a button, the subjects, the translation
+                for k, ((keys, said), y) in enumerate(zip(SAMPLE_COMPARE_ROWS, SAMPLE_ROW_Y)):
+                    on = picked and k == SAMPLE_COMPARE_TAKEN
+                    d.ellipse((24, y + 2, 34, y + 12), outline=ink, width=1, fill=(72, 160, 255) if on else None)
+                    who = " / ".join(subjects.WORDS[key] for key in keys)
+                    if len(keys) > 1:
+                        who = who.replace(" / ", " /\n")
+                    d.multiline_text((40, y), who, fill=ink, font=font(11), spacing=2)
+                    d.text((132, y), said, fill=ink, font=font(11))
+            for k in range(2):  # (the hint and the reader's note: their boxes)
+                d.rectangle((20, 196 + 40 * k, 294, 212 + 40 * k), fill=field_bg)
+            d.rectangle(b["text"], fill=(255, 236, 150) if lit_box else (250, 250, 250))
+            d.text((b["text"][0] + 6, b["text"][1] + 6),
+                   SAMPLE_COMPARE_ROWS[SAMPLE_COMPARE_TAKEN][1] if picked else SAMPLE_COMPARE_BEFORE, fill=(0, 0, 0),
+                   font=font(13))
+            d.rectangle(b["save"], fill=(72, 120, 200))
+            d.text(((b["save"][0] + b["save"][2]) / 2, b["save"][1] + 10), "Save", fill=(255, 255, 255),
+                   font=font(12, bold=True), anchor="mm")
+        return image
+
+    return key, draw
+
+
+def sample_compare_source() -> WindowClips:
+    """A made-up recording of the compare beat's (`sample_compare_window`'s pictures, a picture every 100 ms, the
+    tool's pointer going where `compare_program` takes it and pressed where it presses; no window, no model, no manga
+    page)."""
+    iv = intro_tool()
+    m, b = SAMPLE_COMPARE, SAMPLE_COMPARE_BOXES
+    t0 = 1_700_000_000_000.0
+    images: dict[str, Image.Image] = {}
+    names: dict[tuple[Any, ...], str] = {}
+    frames = []
+    for step in range(0, int(SAMPLE_COMPARE_END), 100):
+        key, draw = sample_compare_window(float(step))
+        if key not in names:
+            names[key] = f"frames/c{len(names)}.png"
+            images[names[key]] = draw()
+        frames.append([t0 + step, names[key]])
+
+    def middle(box: Sequence[float]) -> tuple[float, float]:
+        return (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+
+    line, row = middle(b["region"]), (200, SAMPLE_ROW_Y[SAMPLE_COMPARE_TAKEN] + 6)
+    ways = [(0, (60, 230), 0), (m["before"] - 600, (30, 62), 0), (m["before"] - 300, (30, 62), 1),
+            (m["before"] - 200, (30, 62), 0), (m["before"] + 300, (60, 230), 0), (m["editing"] - 600, (30, 62), 0),
+            (m["editing"] - 300, (30, 62), 1), (m["editing"] - 200, (30, 62), 0), (m["editing"] + 300, (60, 230), 0),
+            (m["double"] - 1500, line, 0), (m["double"], line, 1), (m["double"] + 50, line, 0),
+            (m["double"] + 100, line, 1), (m["double"] + 150, line, 0), (m["opened"], (150, 120), 0),
+            (m["compare_go"], (150, 120), 0), (m["compare"] - 120, middle(b["compare_btn"]), 1),
+            (m["compare"], middle(b["compare_btn"]), 0), (m["pick_go"], middle(b["compare_btn"]), 0),
+            (m["picked"] - 120, row, 1), (m["picked"], row, 0), (m["save"] - 700, row, 0),
+            (m["save"] - 120, middle(b["save"]), 1), (m["save"], middle(b["save"]), 0),
+            (m["saved"] + 300, (60, 62), 0), (m["done"] - 400, (30, 62), 1), (m["done"] - 300, (30, 62), 0),
+            (m["done"] + 200, (60, 230), 0), (SAMPLE_COMPARE_END, (60, 230), 0)]
+    pointer = []
+    for (ta, pa, down), (tb, pb, _d) in zip(ways, ways[1:]):
+        for step in range(int(ta), int(tb), 50):
+            u = (step - ta) / max(1.0, tb - ta)
+            pointer.append([t0 + step, round(lerp(pa[0], pb[0], u), 1), round(lerp(pa[1], pb[1], u), 1), down])
+    beats = {name: t0 + at for name, at in m.items()}
+    rows = union(b["subject"], b["frame"])
+    meta: dict[str, Any] = {
+        "intro_format": iv.FORMAT, "made_up": True, "client": list(SAMPLE_DRAWN_SIZE), "crop_top": 20,
+        "page": list(b["page"]),
+        "scenes": [{"id": COMPARE_SCENE, "t0": t0, "t1": t0 + SAMPLE_COMPARE_END, "failed": ""}],
+        "beats": {COMPARE_SCENE: beats}, "pointer": pointer, "frames": frames, "panes": [], "foot": [],
+        "regions": [{"t": t0 + m["before"], "what": what, "box": list(box), "scene": COMPARE_SCENE}
+                    for what, box in (("target", b["region"]), ("region", b["region"]), ("lettered", b["other"]),
+                                      ("lettered", b["region"]))],
+        "cuts": [{"t": t0 + m[when], "what": what, "box": list(box), "scene": COMPARE_SCENE}
+                 for what, box, when in (("editor", b["editor"], "opened"), ("subject", b["subject"], "opened"),
+                                         ("rows", rows, "compared"), ("pick_rows", rows, "pick_go"),
+                                         ("text", b["text"], "taken"), ("save", b["save"], "followed"))],
+        COMPARE_SCENE: {
+            "made_up": 1, "index": 1, "answer_before": answer_of(SAMPLE_COMPARE_BEFORE, COMPARE_ANSWER_MOST),
+            "subject_before": "", "rows": len(SAMPLE_COMPARE_ROWS),
+            "row_subjects": [list(keys) for keys, _t in SAMPLE_COMPARE_ROWS], "wanted": COMPARE_SUBJECT,
+            "answer_wanted": answer_of(SAMPLE_COMPARE_ROWS[SAMPLE_COMPARE_TAKEN][1], COMPARE_ANSWER_MOST),
+            "compare_s": 1.6, "row_taken": SAMPLE_COMPARE_TAKEN,
+            "answer_taken": answer_of(SAMPLE_COMPARE_ROWS[SAMPLE_COMPARE_TAKEN][1], COMPARE_ANSWER_MOST),
+            "box_changed": 1, "subject_after": COMPARE_SUBJECT, "subject_changed": 1, "page_followed": 1,
+            "saved_new_set": 1,
+            "answer_after": answer_of(SAMPLE_COMPARE_ROWS[SAMPLE_COMPARE_TAKEN][1], COMPARE_ANSWER_MOST),
+            "subject_saved": COMPARE_SUBJECT, "reader_mode": 1}}
+    return WindowClips(iv.MemorySource(meta, images))
+
+
+def sample_beat_source(beat: str) -> WindowClips:
+    """A made-up recording of the optional beat *beat* (`features --sample --with ID`)."""
+    makers = {"background": sample_behind_source, "drawn": sample_drawn_source, "compare": sample_compare_source}
+    if beat not in makers:
+        raise SystemExit(f"no made-up recording of the beat {beat} (there are: {', '.join(makers)})")
+    return makers[beat]()
+
+
 # ---------------------------------------------------------------------------------------------------- the recorders
 # Every recording is a run of the stand-in viewer with the engine TASlation starts (`intro_video.record` with a plan
 # of this tool's, `intro_video.RecordPlan`): the stand-in's window on its monitor, its pages turned by the stand-in
@@ -5817,14 +6895,16 @@ class Stage:
                 raise self.iv.SceneFailed(f"timed out: {what}")
             yield self.iv.TICK_S
 
-    def first_page(self) -> Iterator[Any]:
+    def first_page(self, limit: float | None = None) -> Iterator[Any]:
+        """The stand-in's first screen translated and the window at rest, waited for *limit* seconds at the most
+        (the intro tool's FIRST_PAGE_S by default)."""
         iv = self.iv
 
         def ready() -> bool:
             o = self.run.watch.over() if self.run.watch is not None else None
             return o is not None and iv.held(self.director, 1) and iv.page_done(self.director, o)
 
-        yield from self.wait(ready, iv.FIRST_PAGE_S, "the first page translated")
+        yield from self.wait(ready, iv.FIRST_PAGE_S if limit is None else limit, "the first page translated")
 
     def copy_xy(self) -> tuple[int, int]:
         """Where the copy's top left is on the screen."""
@@ -6310,14 +7390,18 @@ def act_add(stage: Stage, scene: str) -> Iterator[Any]:
     yield 1.5
 
 
-def open_editor(stage: Stage, index: int, box: Sequence[int]) -> Iterator[Any]:
-    """The region editor opened on Edit's box with a double click (posted), beside its region; the editor."""
+def open_editor(stage: Stage, index: int, box: Sequence[int], clicking: Callable[[], None] | None = None
+                ) -> Iterator[Any]:
+    """The region editor opened on Edit's box with a double click (posted), beside its region; the editor.
+    *clicking*: called just before the double click (a scene notes its moment)."""
     iv = stage.iv
     inside = iv.middle(box)
     yield from stage.glide(stage.screen(inside), 0.7)
     yield 0.3
     rest = iv.double_click_s() + 0.2  # (no double click with a click before it)
     yield rest
+    if clicking is not None:
+        clicking()
     yield from iv.double_click_at(stage.run, stage.over(), inside)
     yield from stage.wait(lambda: getattr(stage.app, "_editor", None) is not None
                           and stage.app._editor.winfo_exists() and stage.run.watch._editor_window() != 0, 20.0,
@@ -6932,12 +8016,895 @@ def behind_program(notes: Notes) -> Callable[[Any, Any], Iterator[Any]]:
     return program
 
 
+# The drawn beat's take (`features-record --beat drawn`): its page, the word drawn on it and what is done to it. The
+# page is chosen among the public sample set's by looking at its pictures (the series by its place in the sorted list
+# only, as everywhere in this tool): a large word drawn in brush strokes with a white rim across a grey wall, outside
+# any bubble, over the drawing; LaMa redraws the wall and the drawing under it whole (seen offscreen on the processor).
+DRAWN_SERIES, DRAWN_FIRST = 4, 7  # --series and --first of the drawn beat when they are not given
+DRAWN_SIDE = "right"  # the page --first opens on, on a screen of two (the stand-in puts the first of a pair right)
+DRAWN_BOX = (0.355, 0.30, 0.91, 0.414)  # the word's box on that page (x0, y0, x1, y1: shares of the page's width and
+# height): the rectangle dragged round it. "Redraw the picture" gives the model the lettering found in the rectangle
+# (`own_erase.lettering_hole`: the dark strokes and their white rim, followed past its edges), not the rectangle: the
+# strokes and rims are some 60 % of this one. Its lower edge clears the figure under the word and takes the word's
+# lowest stroke whole: at 0.43 the edge crossed the figure's head, which was followed as a stroke and taken into the
+# hole (some 600 px of a page 859 px high); at 0.414 nothing of it at page heights of 760 to 1170 px, nor anything of
+# that stroke left out (at 0.41 the end of the stroke, cut off by a speed line, stayed: some 10 px; at 0.416 the head
+# went in again from 960 px on; looked at offscreen)
+DRAWN_SETTINGS = ("art_erase=lama",)  # the window's session for the take (standin_e2e --set): the program erases as
+# it does by default on a computer with a GPU ("auto" there) - the inpainting model fills every region at once, before
+# the page is shown, and the layout model, which finds more on the drawing, comes with it (`Pipeline._build_detectors`)
+# -, here on the processor. "auto" on a computer without a GPU, such as GitHub's runners, shows the page first with
+# the fill without the model and fills it after the page, in the window's pass, without the layout model; only an
+# erase the region editor asks for is made there at once as here (`artwork.editing`). The editor's erase is the same
+# either way: at the page's own resolution, by the model at once (`erased_with`)
+DRAWN_WORD = "RIBBIT RIBBIT"  # the translation typed in place of the program's (the drawn word's sound is repeated)
+DRAWN_PRESET = "tremble"  # the effects' preset chosen (`drawn_lettering.PRESET_WORDS`: "Tremble", a white rim and a
+# jagged edge, as the brush strokes and their rim are drawn) ...
+DRAWN_ADJUST = (("width", 60, 10), ("skew", 8, 4), ("tremble", 40, 10))  # ... then in Adjust...: each number box
+# stepped from where the preset has it to this value by this much: the letters narrower and leaning, as the original's
+# are, and trembling half as much - the original's strokes are solid with a rough edge, and at 80 % the narrow
+# letters' strokes came apart (an I in two)
+DRAWN_BOLD = True  # ... then in the format bar: Bold (heavy strokes, as the brush's) ...
+DRAWN_SIZE_SHARE = 0.56  # ... and, only where the automatic size does not fill the place (DRAWN_AUTO_FILLS), the
+# size's Auto unticked and this share of the region's height typed as the size (px of the page as shown): the line
+# across the box, as the word it replaces. With these effects the largest size the typesetter takes whole there is 0.59
+# to 0.60 of it at page heights of 700 to 1040 px (its fit line says nothing: `size_fits`; looked at offscreen); this
+# leaves some 3 px
+DRAWN_AUTO_FILLS = 0.85  # the automatic size is left as it is where it is at least this share of the size above: a
+# sound effect is lettered as large as it fits (`typeset.UNCAPPED_KINDS`, up to the settings' largest size), and with
+# these effects and Bold it came to 0.90 to 1.03 of the size above at page heights of 700 to 1060 px (looked at
+# offscreen); a rectangle read as another kind is held near the book's usual size (some third of the box), and there
+# the size is typed
+DRAWN_TYPE_S = 0.07  # a letter of the translation typed this often
+DRAWN_DIGIT_S = 0.12  # a digit of the size typed this often (the page follows the last: `review.PREVIEW_MS` after it)
+DRAWN_STEP_S = 0.6  # a number box stepped this often (the page follows each step: `review.PREVIEW_MS` after it)
+DRAWN_FOLLOW_S = 120.0  # the page waited for so long at the most after a change in the editor until it shows the
+# newest one (`preview_caught_up`; LaMa on the processor takes a few seconds, behind the worker's other jobs more)
+DRAWN_FIRST_S = 600.0  # the stand-in's first screen translated and the window at rest (the models loaded, on a
+# computer without a GPU some minutes: the intro tool's FIRST_PAGE_S doubled)
+DRAWN_WORK_S = 300.0  # the most the take waits for the program's own work - a page or a region read, translated,
+# erased and lettered, the window at rest -, every such wait ending as soon as the state is there: on a computer
+# without a GPU (GitHub's runners: some 20 to 30 s a page, the inpainting after the page) it all comes later
+DRAWN_DROP_SHARE = 0.3  # a region found over the word (this much of its box on the word, or its middle there) is
+# dropped before the word is framed
+DRAWN_HOLD_S = (1.6, 2.0)  # the page held before (as the viewer shows it) and after (saved)
+DRAWN_STEPS = (  # what the take does, in its order (`features-record --beat drawn --dry` lists it)
+    ("first_page", "the stand-in's first screen translated (the models loaded), editing, the page's boxes at rest"),
+    ("target", "the word's box: DRAWN_BOX on --first's page of the screen (the right one of a spread)"),
+    ("drop", "each region over the word selected and dropped (Delete's action): a region found there and lettered "
+             "would hide the word"),
+    ("before", "Reader mode checked in the left pane (no boxes): the page as the viewer shows it, held"),
+    ("editing", "Reader mode unchecked: editing again"),
+    ("frame", "a rectangle dragged round the word from a corner on the empty ground: a region added, read, translated "
+              "and lettered by the program (a sound word of its list: the kind sfx, its own answer and size; noted: "
+              "kind, auto_text, read_size)"),
+    ("open", "its region editor opened with a double click, moved over the stand-in on the side away from the word, "
+             "its Kind in sight"),
+    ("formatting", "Formatting unfolded where it is folded"),
+    ("erase", "Erase: Redraw the picture (its list's own selection); the page follows, the word's strokes drawn again "
+              "by the inpainting model (DRAWN_SETTINGS; what drew them is noted: erased_with)"),
+    ("type", "the program's translation selected and DRAWN_WORD typed in its place a letter at a time; the page "
+             "follows"),
+    ("effects", "Effects: the preset (its list's own selection); the page follows"),
+    ("adjust", "Adjust... pressed (its own action), its number boxes stepped; the page follows each step"),
+    ("format", "in the format bar Bold pressed (its own action); the page follows. The size left automatic where it "
+               "fills the place (DRAWN_AUTO_FILLS; noted: auto_size), else the size's Auto unticked and the size "
+               "typed (DRAWN_SIZE_SHARE of the region's height; noted: size_typed); the page follows"),
+    ("save", "Save (its own action): the editor closed, the page lettered"),
+    ("done", "Reader mode checked in the left pane: the finished page as a reader sees it (no box, no selection), "
+             "held: the last moment and the picture after"),
+)
+
+
+def drawn_target(page: Sequence[float] | None, shares: Sequence[float] = DRAWN_BOX, side: str = DRAWN_SIDE
+                 ) -> tuple[float, float, float, float] | None:
+    """The word's box (the copy's pixels) on the screen's page *page* (`Stage.note_page`: the pages together), from
+    its *shares* of its page - the *side* half of a screen wider than high (two pages side by side), else the whole -,
+    or None without a page."""
+    if not page:
+        return None
+    x0, y0, x1, y1 = (float(v) for v in page)
+    w, h = x1 - x0, y1 - y0
+    if w <= 0 or h <= 0:
+        return None
+    if w > h:  # (a spread: the pages side by side, each half of it)
+        w /= 2
+        if side == "right":
+            x0 += w
+    a, b, c, d = (float(v) for v in shares)
+    return (x0 + a * w, y0 + b * h, x0 + c * w, y0 + d * h)
+
+
+def over_word(box: Sequence[float], word: Sequence[float], share: float = DRAWN_DROP_SHARE) -> bool:
+    """Whether Edit's box *box* lies over the *word* (both page-area px): *share* of its area on it, or its middle."""
+    ix = max(0.0, min(box[2], word[2]) - max(box[0], word[0])) * max(0.0, min(box[3], word[3]) - max(box[1], word[1]))
+    area = max(1.0, (box[2] - box[0]) * (box[3] - box[1]))
+    cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+    return ix >= share * area or (word[0] <= cx <= word[2] and word[1] <= cy <= word[3])
+
+
+def stepped(start: int, end: int, by: int) -> list[int]:
+    """The values a number box goes through from *start* to *end*, *by* at a time (the last one *end*)."""
+    by = max(1, abs(int(by)))
+    sign = 1 if end >= start else -1
+    out = list(range(int(start) + sign * by, int(end), sign * by)) if start != end else []
+    return [v for v in out if (v - end) * sign < 0] + ([int(end)] if start != end else [])
+
+
+def drawn_dry(args: argparse.Namespace) -> dict[str, Any]:
+    """What `features-record --beat drawn` would do, without a window: the page, the word's box, what is typed and
+    chosen, the take's steps and the video's moments (`DRAWN_SHOW`: as where the size is left automatic, and those a
+    take that types it adds, DRAWN_OPTIONAL) - for a look before a recording."""
+    series, first = recorder_page(args)
+    moments = drawn_moments(())
+    starts, split_at = drawn_timeline(moments)
+    return {"beat": DRAWN_SCENE, "series": series, "first": first, "side": DRAWN_SIDE, "box": list(DRAWN_BOX),
+            "settings": list(DRAWN_SETTINGS), "typed": DRAWN_WORD, "preset": DRAWN_PRESET,
+            "adjust": [{"knob": k, "to": v, "by": by} for k, v, by in DRAWN_ADJUST],
+            "bold": DRAWN_BOLD, "size_share": DRAWN_SIZE_SHARE, "auto_fills": DRAWN_AUTO_FILLS,
+            "steps": [{"step": s, "does": what} for s, what in DRAWN_STEPS],
+            "video": [{"from_s": round(at, 2), "seconds": show, "moment": beat, "editor_part": cut, "step": part}
+                      for (beat, _lead, show, cut, part), at in zip(moments, starts)]
+                     + [{"from_s": round(split_at, 2), "seconds": round(DRAWN_S - split_at, 2),
+                         "moment": "before and after", "editor_part": None, "step": None}],
+            "where_the_size_is_typed": [{"moment": beat, "seconds": show, "editor_part": cut}
+                                        for beat, _lead, show, cut, _part in DRAWN_SHOW if beat in DRAWN_OPTIONAL],
+            "beat_s": DRAWN_S, "end_card_s": FEATURES_END_S}
+
+
+def reader_mode(stage: Stage, on: bool) -> Iterator[Any]:
+    """"Reader mode" in the left pane checked (*on*) or unchecked (a click posted to the pane, as `act_reader`), the
+    pointer then parked beside the page; waited for until the window is at rest in it (editing: the page's boxes
+    there again)."""
+    from taslation.ui import see_edit
+
+    iv, app = stage.iv, stage.app
+    if bool(see_edit.reader_mode(app)) == on:
+        return
+    at = iv.pane_point(app, stage.over(), "left", "edit")
+    if at is None:
+        raise iv.SceneFailed("no Reader mode in the left pane")
+    yield from stage.glide(at[0], 0.6)
+    yield 0.2
+    yield from iv.click_pane(stage.run, stage.over(), "left", at[1])
+    if on:
+        yield from stage.wait(lambda: not getattr(stage.over(), "_edit_takes", False) and see_edit.reader_mode(app)
+                              and stage.director.idle(), DRAWN_WORK_S, "Reader mode")
+    else:
+        yield from stage.wait(lambda: not see_edit.reader_mode(app) and iv.edit_ready(stage.director, stage.over()),
+                              DRAWN_WORK_S, "editing again")
+    yield from stage.glide(stage.park(), 0.5)
+
+
+def drawn_close(word: Sequence[float]) -> tuple[float, float, float, float]:
+    """The drawn beat's cut of the page round the region *word* (the copy's pixels; `drawn_plan`, before it is kept
+    on the page)."""
+    return shaped(grown(word, *DRAWN_CLOSE), (DRAWN_PAGE_SLOT[2] - DRAWN_PAGE_SLOT[0],
+                                              DRAWN_PAGE_SLOT[3] - DRAWN_PAGE_SLOT[1]))
+
+
+def move_window(window: Any, dx: int, dy: int) -> None:
+    """A window of TASlation's own moved by *dx*, *dy* (as its geometry has its place)."""
+    got = re.match(r"^\d+x\d+\+(-?\d+)\+(-?\d+)$", str(window.geometry()))
+    if got is not None and (dx or dy):
+        window.geometry(f"+{int(got.group(1)) + int(dx)}+{int(got.group(2)) + int(dy)}")
+        window.update_idletasks()
+
+
+def editor_in_sight(stage: Stage, editor: Any, region: Sequence[int], widget: Any,
+                    close_of: Callable[[Sequence[float]], tuple[float, float, float, float]] | None = None,
+                    scene: str = DRAWN_SCENE) -> tuple[float, ...] | None:
+    """The region editor over the stand-in on the side of the page away from the word (`Stage.beside_page`), *widget*
+    of it scrolled into sight in its middle part (`ScrolledPage.show`, as when the keyboard goes to it), the editor
+    moved up or down where that widget would be off the copy (below the stand-in's bottom, or above its page), and
+    away from the page's cut round the word (*close_of*: the beat's cut of a region, the drawn beat's `drawn_close` by
+    default) as far as the widget stays on the copy (whether it still meets the cut is noted among the take's notes of
+    *scene*: ``editor_over_cut``); the widget's box (the copy's pixels), or None where it is gone."""
+    iv = stage.iv
+    with contextlib.suppress(Exception):
+        editor.update_idletasks()
+        editor.body.show(widget)
+        editor.update_idletasks()
+    stage.beside_page(editor, region)
+    with contextlib.suppress(Exception):
+        editor.update_idletasks()
+        box = iv.widget_box(widget)
+        if box is not None:
+            (cx, cy), (w, h) = stage.copy_xy(), stage.copy_size()
+            low, high = cy + h - 10, cy + int(stage.run.crop_top or 0) + 10
+            move_window(editor, 0, low - box[3] if box[3] > low else high - box[1] if box[1] < high else 0)
+            close = (close_of or drawn_close)(stage.page_to_copy(region))
+            close = (close[0] + cx, close[1] + cy, close[2] + cx, close[3] + cy)
+            ed, box = iv.widget_box(editor), iv.widget_box(widget)
+            if ed is not None and box is not None:
+                if ed[0] + ed[2] < close[0] + close[2]:  # (the editor at the cut's left: moved left)
+                    dx = min(0, max(close[0] - 8 - ed[2], cx + 4 - box[0]))
+                else:
+                    dx = max(0, min(close[2] + 8 - ed[0], cx + w - 4 - box[2]))
+                move_window(editor, dx, 0)
+                ed = iv.widget_box(editor)
+                take = stage.notes.extra.setdefault(scene, {})
+                over = int(ed is not None and boxes_meet(ed, close))
+                take["editor_over_cut"] = max(int(take.get("editor_over_cut", 0)), over)
+    return stage.widget_copy(widget)
+
+
+def preview_caught_up(app: Any) -> bool:
+    """Whether the region editor's newest change is on the page: none waiting for its moment
+    (`EditBubbleDialog._changed`'s job, `review.PREVIEW_MS` after the last change) and the newest preview asked for
+    shown (`LivePreview`: its number shown; none, or the editor closed, counts as shown). A preview that waited behind
+    the worker's other jobs takes what the editor shows by then, so the one shown is the newest."""
+    editor = getattr(app, "_editor", None)
+    if editor is not None and getattr(editor, "_preview_job", None) is not None:
+        return False
+    preview = getattr(getattr(app, "_editor_held", None), "preview", None)
+    return preview is None or not getattr(preview, "open", False) or int(preview.shown) >= int(preview.serial)
+
+
+def page_follows(stage: Stage, before: int | None, step: str, beat: str | None = None,
+                 pause: float = 0.5, scene: str = DRAWN_SCENE) -> Iterator[Any]:
+    """The page shown again after a change in the editor (a set of another serial than *before*, None: any) with the
+    editor's newest change on it (`preview_caught_up`: on a slow computer the first preview after a change may not
+    be the last), noted as the moment *beat* of *scene*, then *pause* for the eye; where it does not come in
+    DRAWN_FOLLOW_S the take goes on and says so (``not_followed``, among *scene*'s notes)."""
+    try:
+        yield from stage.wait(lambda: (lambda s: s is not None and s != before)(stage.serial())
+                              and preview_caught_up(stage.app), DRAWN_FOLLOW_S, f"the page after {step}")
+    except stage.iv.SceneFailed:
+        stage.notes.extra.setdefault(scene, {}).setdefault("not_followed", []).append(step)
+    if beat is not None:
+        stage.notes.beat(scene, beat)
+    if pause > 0:
+        yield pause
+
+
+def picked(box: Any, var: Any, word: str, took: Callable[[], bool], handler: Callable[[], Any], step: str,
+           notes: Notes) -> Callable[[], None]:
+    """A choice of a list made as the person's is: its word set and the list's own ``<<ComboboxSelected>>`` sent to
+    it; where that did not take (*took*), its handler called (noted among the take's fallbacks)."""
+
+    def choose() -> None:
+        var.set(word)
+        box.event_generate("<<ComboboxSelected>>")
+        if not took():
+            notes.extra.setdefault("drawn", {}).setdefault("fallbacks", []).append(step)
+            handler()
+
+    return choose
+
+
+def spin_of(drawn: Any, knob: str) -> Any:
+    """Adjust...'s number box of *knob* (`DrawnLettering.vars`: the box whose variable it is)."""
+    var = drawn.vars[knob]
+    return next((w for w in walk(drawn.adjust) if w.winfo_class() == "TSpinbox"
+                 and str(w.cget("textvariable")) == str(var)), None)
+
+
+def check_of(parent: Any, var: Any) -> Any:
+    """The check box under *parent* whose variable *var* is (the format bar's Auto beside the size)."""
+    return next((w for w in walk(parent) if w.winfo_class() == "TCheckbutton"
+                 and str(w.cget("variable")) == str(var)), None)
+
+
+def knob_row(knob: str) -> str:
+    """The cut of Adjust...'s row that holds *knob*'s number box: a treatment's (dry brush, tremble, cracks) or the
+    letters' shape's."""
+    from taslation import drawn_lettering as dl
+
+    return "treatment_row" if knob in dl.TREATMENT_WORDS else "shape_row"
+
+
+def drawn_size(height: float) -> int:
+    """The size typed for the region *height* px high (the page's pixels as shown): DRAWN_SIZE_SHARE of it, within
+    the size box's bounds."""
+    from taslation.annotations import STYLE_SIZES
+
+    return max(STYLE_SIZES[0], min(STYLE_SIZES[1], int(round(DRAWN_SIZE_SHARE * float(height)))))
+
+
+def erased_with(app: Any, region: Any, before: Any) -> str:
+    """What drew the picture again where the word was, as the editor's page shows it once Erase is set to "Redraw the
+    picture" (`artwork.ArtEraser.fill_hole`): "model" - the inpainting model's fill, new on the region
+    (`TextRegion.inpainted` holds its record, not *before*, what it held before: the program's own erase of the
+    rectangle; or `artwork.FILLED` where it did not hold that before: filled by the model at once for the editor in a
+    session that fills the page's regions after the page, `Pipeline._filled_now`), "later" - the model's fill owed to
+    the pass after the page (the page shows the fill without it, `own_erase.redraw`; the editor's own erase is made at
+    once since 2.6.0, so this says the erase was not asked as the editor's), "none" - no model here (none installed,
+    art_erase "off", it failed) or nothing filled."""
+    from taslation.render import artwork
+
+    now = getattr(region, "inpainted", None)
+    if isinstance(now, tuple) and now is not before:
+        return "model"
+    if isinstance(now, str) and now == artwork.FILLED and before != artwork.FILLED:
+        return "model"
+    eraser = getattr(getattr(app, "pipeline", None), "art_eraser", None)
+    return "later" if eraser is not None and getattr(eraser, "later", False) else "none"
+
+
+ASCII_MARKS = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2026": "...",
+                             "\u2013": "-", "\u2014": "-", "\xa0": " "})  # (typographic marks an answer may have)
+
+
+def answer_of(text: Any, most: int = 40) -> str:
+    """The program's own translation *text* as the take notes it (``auto_text``): on one line, its printable ASCII as
+    it is, the typographic quotes, dashes and ellipsis as their ASCII and every other character a "?" (nothing of the
+    page's Japanese goes into the notes, `intro_video.check_no_text`), *most* characters at the most."""
+    plain = " ".join(str(text or "").translate(ASCII_MARKS).split())
+    return "".join(c if " " <= c <= "~" else "?" for c in plain)[:most]
+
+
+COMPARE_ANSWER_MOST = 100  # the compare take's answers are noted this long (the video sets the line before and after
+# in full; `check_no_text` takes strings of 120 characters at the most)
+
+
+def kind_cut(stage: Stage, editor: Any) -> tuple[float, float, float, float] | None:
+    """The region editor's Kind - its label and its list (`EditBubbleDialog.kind_box`) - as a cut (the copy's
+    pixels), or None where it is gone."""
+    labels = editor.kind_box.master.grid_slaves(row=0, column=2)  # (the "Kind:" label, left of the list)
+    box = stage.widget_copy(editor.kind_box)
+    return None if box is None else union(box, *(stage.widget_copy(label) for label in labels))
+
+
+def act_drawn(stage: Stage, scene: str) -> Iterator[Any]:
+    """The drawn beat's take (`DRAWN_STEPS`)."""
+    from taslation import drawn_lettering as dl
+
+    iv, notes = stage.iv, stage.notes
+    take: dict[str, Any] = notes.extra.setdefault("drawn", {})
+    target = drawn_target(notes.page)
+    if target is None:
+        raise iv.SceneFailed("no page found on the screen")
+    notes.box("regions", scene, "target", target)
+    (ox, oy), (cx, cy) = stage.origin(), stage.copy_xy()
+    word = (int(target[0] + cx - ox), int(target[1] + cy - oy), int(target[2] + cx - ox), int(target[3] + cy - oy))
+    # the regions over the word dropped
+    dropped = 0
+    for _round in range(8):
+        hit = next(((i, b) for i, b in enumerate(stage.boxes()) if over_word(b, word)), None)
+        if hit is None:
+            break
+        count = len(stage.boxes())
+        yield from stage.select(*hit)
+        stage.app._drop_chosen()
+        yield from stage.wait(lambda: len(stage.boxes()) == count - 1 and stage.settled(), DRAWN_WORK_S,
+                              "a region over the word dropped")
+        dropped += 1
+        yield 0.5
+    take["dropped"] = dropped
+    yield from stage.glide(stage.park(), 0.5)
+    # the page as the viewer shows it
+    yield from reader_mode(stage, True)
+    yield 0.6
+    notes.beat(scene, "before")
+    yield DRAWN_HOLD_S[0]
+    yield from reader_mode(stage, False)
+    notes.beat(scene, "editing")
+    yield 0.6
+    # the word framed: a region added round it, read and lettered by the program
+    corners = free_corner(stage, word, 0)
+    if corners is None:
+        raise iv.SceneFailed("no free corner to frame the word from")
+    start, end = corners
+    yield from stage.glide(stage.screen(start), 0.7)
+    yield 0.3
+    before = stage.serial()
+    count = len(stage.boxes())
+    notes.beat(scene, "drawing")
+    yield from stage.drag_point(start, (end[0] - start[0], end[1] - start[1]), 1.0)
+    notes.beat(scene, "drawn")
+    framed = (min(start[0], end[0]), min(start[1], end[1]), max(start[0], end[0]), max(start[1], end[1]))
+    notes.box("regions", scene, "added", stage.page_to_copy(framed))
+    yield from stage.glide(stage.screen(beside(stage, framed)), 0.4)  # (off the region: its lettering in sight)
+    yield from stage.wait(lambda: len(stage.boxes()) >= count + 1 and stage.lettered_after(before)(), DRAWN_WORK_S,
+                          "the framed word read and lettered")
+    stage.run.drag_box = None
+    notes.beat(scene, "read")
+    found = iv.box_near(stage.over(), framed, 8)
+    index = iv.index_near(stage.over(), framed, 8)
+    if found is None or index is None:
+        raise iv.SceneFailed("no region where the word was framed")
+    notes.box("regions", scene, "region", stage.page_to_copy(found))
+    yield 1.0
+    # its region editor
+    notes.beat(scene, "double")
+    editor = yield from open_editor(stage, index, found)
+    d = editor.drawn
+    region = editor.region  # (what the program made of the framed word: its kind, its translation, its size)
+    take["kind"] = str(getattr(region, "tag", "") or "")
+    take["sound"] = str(getattr(region, "sound", "") or "")
+    take["auto_text"] = answer_of(getattr(region, "translated_text", ""))
+    take["read_size"] = int(getattr(editor, "_auto_size", 0) or 0)
+    if not editor.bar.winfo_manager():  # (Formatting folded: unfolded)
+        yield from stage.click_widget(editor.format_btn, 0.5)
+        yield 0.8
+    editor_in_sight(stage, editor, found, editor.kind_box)
+    yield 0.4
+    notes.box("cuts", scene, "editor", stage.widget_copy(editor))
+    notes.box("cuts", scene, "kind", kind_cut(stage, editor))
+    yield from stage.glide(iv.middle(iv.widget_box(editor.kind_box) or (0, 0, 0, 0)), 0.5)
+    notes.beat(scene, "opened")
+    yield 1.0
+    # Erase: Redraw the picture
+    notes.box("cuts", scene, "erase", editor_in_sight(stage, editor, found, d.erase_box.master))
+    yield 0.3
+    notes.beat(scene, "erase_go")
+    shown = stage.serial()
+    held = getattr(editor.region, "inpainted", None)  # (the program's own erase of the rectangle, or none)
+    yield from stage.click_widget(d.erase_box, 0.5, picked(
+        d.erase_box, d.erase_var, _(dl.ERASE_WORDS["inpaint"]), lambda: d.erase == "inpaint", d._erase_picked,
+        "erase", notes))
+    notes.beat(scene, "erase")
+    yield from page_follows(stage, shown, "erase", "erased")
+    take["erased_with"] = erased_with(stage.app, editor.region, held)
+    take["art_erase"] = str(getattr(getattr(getattr(stage.app, "pipeline", None), "settings", None), "art_erase", ""))
+    # the translation typed
+    notes.box("cuts", scene, "text", editor_in_sight(stage, editor, found, editor.text))
+    yield from stage.glide(iv.middle(iv.widget_box(editor.text) or (0, 0, 0, 0)), 0.5)
+    editor.text.tag_add("sel", "1.0", "end-1c")
+    notes.beat(scene, "selected")
+    yield 0.6  # (the program's translation, selected, in sight a moment)
+    shown = stage.serial()
+    editor.text.delete("1.0", "end")
+    notes.beat(scene, "typing")
+    for letter in DRAWN_WORD:
+        editor.text.insert("end", letter)
+        yield DRAWN_TYPE_S
+    notes.beat(scene, "typed")
+    yield from page_follows(stage, shown, "type", "retyped")
+    # Effects: the preset
+    notes.box("cuts", scene, "effects", editor_in_sight(stage, editor, found, d.preset_box.master))
+    yield 0.3
+    notes.beat(scene, "effects_go")
+    shown = stage.serial()
+    yield from stage.click_widget(d.preset_box, 0.5, picked(
+        d.preset_box, d.preset_var, _(dl.PRESET_WORDS[DRAWN_PRESET]), lambda: dl.preset_of(d.effects) == DRAWN_PRESET,
+        d._preset_picked, "effects", notes))
+    notes.beat(scene, "effects")
+    take["preset"] = DRAWN_PRESET
+    take["preset_taken"] = int(dl.preset_of(d.effects) == DRAWN_PRESET)
+    yield from page_follows(stage, shown, "effects", "styled")
+    # Adjust...: its number boxes stepped
+    notes.box("cuts", scene, "adjust_btn", editor_in_sight(stage, editor, found, d.adjust_btn.master))
+    yield 0.3
+    notes.beat(scene, "adjust_go")
+    if not d.adjust_var.get():
+        yield from stage.click_widget(d.adjust_btn, 0.5)
+    yield 0.7  # (the editor grown: kept on the screen, `EditBubbleDialog._keep_on_screen`)
+    notes.beat(scene, "adjust")
+    shown = stage.serial()
+    rows_noted: set[str] = set()
+    for knob, value, by in DRAWN_ADJUST:
+        spin = spin_of(d, knob)
+        if spin is None:
+            raise iv.SceneFailed(f"no number box for {knob} in Adjust...")
+        box = editor_in_sight(stage, editor, found, spin)
+        if knob_row(knob) not in rows_noted:
+            notes.box("cuts", scene, knob_row(knob), stage.widget_copy(spin.master))
+            rows_noted.add(knob_row(knob))
+        notes.box("cuts", scene, knob, box)
+        yield from stage.glide(iv.middle(iv.widget_box(spin) or (0, 0, 0, 0)), 0.35)
+        notes.beat(scene, f"{knob}_go")
+        try:
+            start = int(float(str(d.vars[knob].get()).strip() or 0))
+        except ValueError:
+            start = 0
+        for v in stepped(start, value, by):
+            d.vars[knob].set(str(v))
+            yield DRAWN_STEP_S
+        notes.beat(scene, knob)
+        yield from page_follows(stage, None, knob, pause=0.0)  # (a slow computer: the page caught up before the next)
+    knobs = dl.knobs_of(d.effects)
+    take["adjusted"] = [int(knobs.get(knob, 0)) for knob, _v, _by in DRAWN_ADJUST]
+    yield from page_follows(stage, shown, "adjust")
+    notes.beat(scene, "adjusted")
+    yield 0.6
+    # the format bar: Bold; the size left automatic where that fills the place (a sound effect's is as large as it
+    # fits), else typed
+    auto = check_of(editor.bar, editor.size_auto)
+    if auto is None:
+        raise iv.SceneFailed("no Auto beside the size in the format bar")
+    height = int(getattr(editor.region, "y1", 0) or 0) - int(getattr(editor.region, "y0", 0) or 0)
+    if height <= 0:
+        raise iv.SceneFailed("the region has no height to size its lettering by")
+    size = drawn_size(height)
+    bold = editor.face_boxes["bold"]
+    spin = editor.size_spin
+    editor_in_sight(stage, editor, found, spin.master)
+    notes.box("cuts", scene, "format", union(stage.widget_copy(bold.master), stage.widget_copy(spin.master)))
+    yield 0.3
+    notes.beat(scene, "format_go")
+    shown = stage.serial()
+    for _press in range(2):  # (B forced on: pressed again where the first press forced it off, the sheet's being on)
+        if not DRAWN_BOLD or editor._faces.get("bold") is True:
+            break
+        yield from stage.click_widget(bold, 0.35)
+    notes.beat(scene, "format")
+    yield from page_follows(stage, shown, "format", "formatted")
+    automatic = int(editor._auto_size or 0) if editor.size_auto.get() else 0  # (the size the page's lettering took)
+    take["auto_size"] = automatic
+    typed = automatic < DRAWN_AUTO_FILLS * size
+    take["size_typed"] = int(typed)
+    if typed:  # (the automatic size short of the place: the size's Auto unticked, the size typed)
+        notes.beat(scene, "size_go")
+        shown = stage.serial()
+        if editor.size_auto.get():
+            yield from stage.click_widget(auto, 0.3)
+        spin_box = iv.widget_box(spin)
+        if spin_box is None:
+            raise iv.SceneFailed("the size's box is gone")
+        yield from stage.glide(iv.middle(spin_box), 0.25)
+        spin.selection_range(0, "end")
+        yield 0.1
+        spin.delete(0, "end")
+        for digit in str(size):
+            spin.insert("end", digit)
+            yield DRAWN_DIGIT_S
+        notes.beat(scene, "size")
+        yield from page_follows(stage, shown, "size", "sized")
+    take["bold"] = int(editor._faces.get("bold") is True)
+    take["size"] = int(editor.style().size or editor._auto_size or 0)  # (the size the lettering has: typed, or its own)
+    take["size_share"] = round(take["size"] / float(height), 2)
+    take["size_kept"] = int(not editor.size_auto.get() and editor.style().size == size) if typed else int(
+        bool(editor.size_auto.get()))
+    take["size_fits"] = int(not str(editor.fit_var.get()).strip())  # (its fit line says nothing it could not do)
+    yield 0.4
+    take["erase"] = str(d.erase or "auto")
+    take["effects_set"] = int(bool(d.effects))
+    yield from editor_saved(stage, editor, scene, take)
+    yield from finished_page(stage, scene, take, DRAWN_HOLD_S[1])
+
+
+def editor_saved(stage: Stage, editor: Any, scene: str, take: dict[str, Any]) -> Iterator[Any]:
+    """The region editor's Save pressed (its own action; the moment ``save``), the editor waited for until it has
+    closed and the page until it is lettered again (``saved_new_set``: 1, else 0 and the page at rest; ``saved``)."""
+    iv, notes = stage.iv, stage.notes
+    notes.box("cuts", scene, "save", stage.widget_copy(editor.save_btn))
+    shown = stage.serial()
+    box = iv.widget_box(editor.save_btn)
+    if box is None:
+        raise iv.SceneFailed("the region editor's Save is gone")
+    yield from stage.glide(iv.middle(box), 0.6)
+    yield 0.1
+    stage.run.down = True
+    yield 0.12
+    notes.beat(scene, "save")
+    editor.save_btn.invoke()
+    stage.run.down = False
+    yield from stage.wait(lambda: not editor.winfo_exists() and stage.run.watch._editor_window() == 0, DRAWN_WORK_S,
+                          "the region editor closed")
+    try:
+        yield from stage.wait(stage.lettered_after(shown), DRAWN_WORK_S, "the page lettered")
+        take["saved_new_set"] = 1
+    except iv.SceneFailed:
+        take["saved_new_set"] = 0
+        yield from stage.wait(stage.settled, DRAWN_WORK_S, "the page at rest")
+    notes.beat(scene, "saved")
+
+
+def finished_page(stage: Stage, scene: str, take: dict[str, Any], hold: float) -> Iterator[Any]:
+    """The finished page as a reader sees it: Reader mode checked (no box, the region no longer selected; noted:
+    ``reader_mode``), the moment ``done``, then the picture after (``after``), held *hold* seconds."""
+    from taslation.ui import see_edit
+
+    yield from reader_mode(stage, True)
+    take["reader_mode"] = int(bool(see_edit.reader_mode(stage.app)))
+    stage.notes.beat(scene, "done")
+    yield 0.6
+    stage.notes.beat(scene, "after")
+    yield hold
+
+
+def beat_program(notes: Notes, scene: str, act: Callable[[Stage, str], Iterator[Any]]
+                 ) -> Callable[[Any, Any], Iterator[Any]]:
+    """The recording of a beat of its own taken on the first screen, editing (`drawn_program`, `compare_program`):
+    the screen translated and at rest, the page noted, then *act* as the one scene *scene*, which must not fail."""
+
+    def program(director: Any, run: Any) -> Iterator[Any]:
+        stage = Stage(director, run, notes)
+        iv = stage.iv
+        yield from stage.first_page(DRAWN_FIRST_S)
+        yield from stage.wait(lambda: iv.edit_ready(director, stage.over()), DRAWN_WORK_S,
+                              "editing, the page's boxes")
+        yield 1.0
+        run.crop_top = iv.crop_of(director)
+        if stage.over().pane_shown("left") is None:
+            raise iv.SceneFailed("the left pane has no room beside the page")
+        run.watch.fake_point = stage.park()
+        run.on.set()
+        yield 0.6
+        stage.note_page()
+        run.begin(scene)
+        yield from act(stage, scene)
+        run.end(scene)
+        run.on.clear()
+        run.watch.fake_point = None
+        yield 0.2
+
+    return program
+
+
+def drawn_program(notes: Notes) -> Callable[[Any, Any], Iterator[Any]]:
+    """The drawn beat's recording (`act_drawn`, `DRAWN_STEPS`) on the first screen, editing; one scene, which must
+    not fail (`beat_program`)."""
+    return beat_program(notes, DRAWN_SCENE, act_drawn)
+
+
+# The compare beat's take (`features-record --beat compare`): its page, the line on it and what is done to it. The
+# line is chosen among the public sample set's (the series by its place in the sorted list only, as everywhere in this
+# tool) where the program's translation has the wrong person, Compare lists the right one and more than one word
+# changes between them: looked at without a window on 2026-12-13 (2.7.0, English, the drawn beat's session, the screen
+# as the stand-in shows it at heights of 760, 807 and 860 px; the translator on the GPU as the program places it by
+# default, Compare 1.3 to 1.4 s, and on the processor at 807 px, 5.8 s) - the program's line spoke of a third person
+# where the speaker addresses the one before him, the row of "you" (the familiar and the polite one alike) addressed
+# him, its subject and the possessive at the line's end changed, the other rows the other persons (six rows), each of
+# the three heights and both places alike (the page on the right of the screen of --first, on the left of the one a
+# page earlier). Lines looked at before it: the first take's (series 5 from page 43) changes one word only; others
+# with a wrong person were put right by the reading itself under these conditions, came out wrong-then-right on one
+# side of a spread only, or are on pages not fit to be shown (a scan of the series' screens on the GPU, 2026-12-13).
+COMPARE_SERIES, COMPARE_FIRST = 5, 18  # --series and --first of the compare beat when they are not given
+COMPARE_SIDE = "right"  # the page --first opens on, on a screen of two (the stand-in puts the first of a pair right)
+COMPARE_BOX = (0.414, 0.126, 0.598, 0.341)  # the line's bubble on that page (x0, y0, x1, y1: shares of the page's
+# width and height), as the program found it at those heights (within 0.002)
+COMPARE_SUBJECT = "you-familiar"  # the subject whose row is clicked (`subjects.KEYS`): the one the line leaves out
+COMPARE_SETTINGS = DRAWN_SETTINGS  # the window's session for the take: the drawn beat's (the page as a computer with
+# a GPU erases it by default), in which the line was chosen
+COMPARE_HOLD_S = (1.8, 2.0)  # the page held with the line as the program translated it (Reader mode), and after
+COMPARE_OPEN_S = 1.2  # the editor's Subject row and Compare in sight this long before Compare is pressed
+COMPARE_ROWS_S = 4.2  # Compare's rows on the screen this long before the row is clicked (the video holds them 4 s)
+COMPARE_PICKED_S = 1.3  # the rows held this long after the click, the row taken marked, before the box is shown (the
+# video shows 1.2 s of it)
+COMPARE_AFTER_S = 0.8  # the page with the line lettered anew in sight this long more before Save at the least ...
+COMPARE_SAVE_GO_S = 0.82  # ... Save's press this long after the pointer sets off for it (`editor_saved`: its glide,
+# then the button down)
+COMPARE_STEPS = (  # what the take does, in its order (`features-record --beat compare --dry` lists it)
+    ("first_page", "the stand-in's first screen translated (the models loaded), editing, the page's boxes at rest"),
+    ("target", "the line's box: COMPARE_BOX on --first's page of the screen (the right one of a spread); Edit's box "
+               "over it and its region, translated (noted: answer_before), and every lettered region of the screen "
+               "(noted: lettered, the boxes the video's cuts run through none of)"),
+    ("before", "Reader mode checked in the left pane (no boxes): the page as the viewer shows it, the line as the "
+               "program translated it, held"),
+    ("editing", "Reader mode unchecked: editing again"),
+    ("open", "the line's region editor opened with a double click, moved over the stand-in on the side away from the "
+             "line, its Subject row and Compare in sight (noted: subject_before)"),
+    ("compare", "Compare pressed (its own action) and its rows waited for: the line asked once with each subject "
+                "(noted: rows, row_subjects, compare_s); no row of COMPARE_SUBJECT with a translation other than the "
+                "program's line fails the take (noted: answer_wanted)"),
+    ("pick", "the row of COMPARE_SUBJECT clicked on its translation (its button's own action): its translation in "
+             "the box, the Subject list set to it (noted: row_taken, answer_taken, box_changed, subject_after, "
+             "subject_changed); the rows held with the row marked (COMPARE_PICKED_S), then the box brought into "
+             "sight; the page follows (page_followed)"),
+    ("save", "Save (its own action): the editor closed, the page lettered (noted: answer_after, subject_saved)"),
+    ("done", "Reader mode checked in the left pane: the finished page as a reader sees it (no box, no selection), "
+             "held: the last moment and the picture after"),
+)
+
+
+def shown_until(beats: dict[str, float], moments: Sequence[DrawnMoment]) -> float:
+    """Where *moments* of a take that noted *beats* end in its recording (ms) when shown one after another as the
+    beat shows them (`editor_beat_plan`: each from just before its moment, or from where the one before ends): a
+    moment after them whose lead begins earlier is shown from there, its start cut off. 0 where none was noted."""
+    segments = forward([(float(beats[b]) - lead, show) for b, lead, show, _cut, _part in moments if b in beats])
+    return segments[-1][0] + segments[-1][1] * 1000.0 if segments else 0.0
+
+
+def compare_dry(args: argparse.Namespace) -> dict[str, Any]:
+    """What `features-record --beat compare` would do, without a window: the page, the line's box, the subject whose
+    row is taken, the take's steps and the video's moments (`COMPARE_SHOW`) - for a look before a recording."""
+    series, first = recorder_page(args)
+    starts, split_at = drawn_timeline(COMPARE_SHOW)
+    return {"beat": COMPARE_SCENE, "series": series, "first": first, "side": COMPARE_SIDE, "box": list(COMPARE_BOX),
+            "subject": COMPARE_SUBJECT, "settings": list(COMPARE_SETTINGS),
+            "steps": [{"step": s, "does": what} for s, what in COMPARE_STEPS],
+            "video": [{"from_s": round(at, 2), "seconds": show, "moment": beat, "editor_part": cut, "step": part}
+                      for (beat, _lead, show, cut, part), at in zip(COMPARE_SHOW, starts)]
+                     + [{"from_s": round(split_at, 2), "seconds": round(COMPARE_S - split_at, 2),
+                         "moment": "before and after", "editor_part": None, "step": None}],
+            "beat_s": COMPARE_S, "end_card_s": FEATURES_END_S}
+
+
+def compare_close(line: Sequence[float], lettered: Sequence[Sequence[float]] = (),
+                  bounds: Sequence[float] | None = None) -> tuple[float, float, float, float]:
+    """The compare beat's cut of the page round the region *line* (the copy's pixels) as `compare_plan` makes it:
+    with the page's *lettered* regions, the cut that runs through none of them, kept on the page *bounds*
+    (`clean_crop`); without, before it is kept on the page."""
+    slot = (COMPARE_PAGE_SLOT[2] - COMPARE_PAGE_SLOT[0], COMPARE_PAGE_SLOT[3] - COMPARE_PAGE_SLOT[1])
+    close = shaped(grown(line, *COMPARE_CLOSE), slot)
+    if lettered:
+        close = clean_crop(kept_in(close, bounds), line, lettered, bounds, slot[0] / MAX_ZOOM)
+    return close
+
+
+def line_box(boxes: Sequence[Sequence[int]], line: Sequence[float]) -> tuple[int, Sequence[int]] | None:
+    """Edit's box over the *line* (page-area px; `over_word`), the one that shares the most of it where more do: its
+    index and box, or None."""
+    def shared(b: Sequence[int]) -> float:
+        return (max(0.0, min(b[2], line[2]) - max(b[0], line[0]))
+                * max(0.0, min(b[3], line[3]) - max(b[1], line[1])))
+
+    found = [(shared(b), i, b) for i, b in enumerate(boxes) if over_word(b, line)]
+    if not found:
+        return None
+    _shared, i, b = max(found, key=lambda x: x[0])
+    return i, b
+
+
+def region_at(stage: Stage, box: Sequence[int]) -> Any:
+    """The translated region of the page on show whose box is Edit's *box* (within 2 px), or None."""
+    return next((r for r in stage.regions() if max(abs(int(a) - int(c)) for a, c in zip(r.bbox, box)) <= 2), None)
+
+
+def subject_cut(stage: Stage, editor: Any) -> tuple[float, float, float, float] | None:
+    """The region editor's Subject row - its label, its list and Compare beside it - as a cut (the copy's pixels), or
+    None where it is gone."""
+    labels = editor.subject_box.master.grid_slaves(row=1, column=0)  # (the "Subject:" label, left of the list)
+    box = stage.widget_copy(editor.subject_box)
+    others = [stage.widget_copy(w) for w in (*labels, editor.compare_btn) if w is not None]
+    return None if box is None else union(box, *others)
+
+
+def rows_cut(stage: Stage, editor: Any) -> tuple[float, float, float, float] | None:
+    """The Subject row and Compare's rows under it (`EditBubbleDialog.compare_frame`) as a cut (the copy's pixels)."""
+    return union(subject_cut(stage, editor), stage.widget_copy(editor.compare_frame))
+
+
+def wanted_row(rows: Sequence[tuple[Sequence[str], str, Any]], before: str, subject: str = COMPARE_SUBJECT
+               ) -> tuple[int | None, str]:
+    """Which of Compare's *rows* (`EditBubbleDialog._compared`: the subjects' keys, the translation, its part set
+    larger) the take clicks: the row of *subject*, where its translation is not the program's line *before* (spaces
+    aside) - its index and translation; else None and the row's translation ("" where no row is the subject's)."""
+    row = next((i for i, (keys, _text, _large) in enumerate(rows) if subject in keys), None)
+    answer = "" if row is None else str(rows[row][1]).strip()
+    if not answer or " ".join(answer.split()) == " ".join(str(before or "").split()):
+        return None, answer
+    return row, answer
+
+
+def act_compare(stage: Stage, scene: str) -> Iterator[Any]:
+    """The compare beat's take (`COMPARE_STEPS`)."""
+    iv, notes = stage.iv, stage.notes
+    take: dict[str, Any] = notes.extra.setdefault(COMPARE_SCENE, {})
+    target = drawn_target(notes.page, COMPARE_BOX, COMPARE_SIDE)
+    if target is None:
+        raise iv.SceneFailed("no page found on the screen")
+    notes.box("regions", scene, "target", target)
+    (ox, oy), (cx, cy) = stage.origin(), stage.copy_xy()
+    line = (target[0] + cx - ox, target[1] + cy - oy, target[2] + cx - ox, target[3] + cy - oy)
+    hit = line_box(stage.boxes(), line)
+    region = None if hit is None else region_at(stage, hit[1])
+    if hit is None or region is None:
+        raise iv.SceneFailed("no translated region where the line is (COMPARE_BOX)")
+    index, box = hit
+    before = str(getattr(region, "translated_text", "") or "").strip()
+    take["index"] = index
+    take["answer_before"] = answer_of(before, COMPARE_ANSWER_MOST)
+    notes.box("regions", scene, "region", stage.page_to_copy(box))
+    lettered = [stage.page_to_copy(r.bbox) for r in stage.regions()]  # (the cuts of the page run through none of them:
+    # `clean_crop`; the editor is kept off the page's cut as the video makes it)
+    for each in lettered:
+        notes.box("regions", scene, "lettered", each)
+
+    def close_of(line: Sequence[float]) -> tuple[float, float, float, float]:
+        return compare_close(line, [b for b in lettered if b is not None], notes.page)
+
+    yield from stage.glide(stage.park(), 0.5)
+    # the page as the viewer shows it, the line as the program translated it
+    yield from reader_mode(stage, True)
+    yield 0.6
+    notes.beat(scene, "before")
+    yield 0.6
+    notes.beat(scene, "translated")
+    yield COMPARE_HOLD_S[0]
+    yield from reader_mode(stage, False)
+    notes.beat(scene, "editing")
+    yield 0.6
+    # its region editor (the line's box as editing shows it again)
+    hit = line_box(stage.boxes(), line)
+    if hit is None:
+        raise iv.SceneFailed("no box over the line once editing again")
+    index, box = hit
+    editor = yield from open_editor(stage, index, box, lambda: notes.beat(scene, "double"))
+    if getattr(editor, "compare_btn", None) is None:
+        raise iv.SceneFailed("the region editor has no Compare")
+    subject_before = editor._subject()
+    take["subject_before"] = subject_before
+    editor_in_sight(stage, editor, box, editor.subject_box, close_of, COMPARE_SCENE)
+    yield 0.4
+    notes.box("cuts", scene, "editor", stage.widget_copy(editor))
+    notes.box("cuts", scene, "subject", subject_cut(stage, editor))
+    notes.beat(scene, "opened")
+    yield COMPARE_OPEN_S
+    # Compare: the line asked once with each subject, the rows under the Subject row
+    in_box = editor.text.get("1.0", "end").strip()
+    notes.beat(scene, "compare_go")
+    yield from stage.click_widget(editor.compare_btn, 0.5)
+    asked = time.monotonic()
+    notes.beat(scene, "compare")
+    # (asking: at once where the line has its Japanese; once it is read where it has none yet, `_ask_after`; then the
+    # answers, or none where the model cannot be asked)
+    yield from stage.wait(lambda: not editor.winfo_exists() or editor._asking is not None
+                          or getattr(editor, "_ask_after", None) is None, DRAWN_WORK_S, "Compare asking")
+    yield from stage.wait(lambda: not editor.winfo_exists() or editor._asking is None, DRAWN_WORK_S,
+                          "Compare's rows")
+    if not editor.winfo_exists():
+        raise iv.SceneFailed("the region editor closed while Compare asked")
+    take["compare_s"] = round(time.monotonic() - asked, 1)
+    rows = list(editor._compared)
+    take["rows"] = len(rows)
+    take["row_subjects"] = [list(keys) for keys, _text, _large in rows]
+    take["wanted"] = COMPARE_SUBJECT
+    wanted, answer = wanted_row(rows, before)
+    take["answer_wanted"] = answer_of(answer, COMPARE_ANSWER_MOST)
+    if not rows:
+        take["model_error"] = int(bool((getattr(editor, "answer", None) or {}).get("error")))
+        raise iv.SceneFailed("Compare listed no rows: the model was not asked or gave no answer")
+    if wanted is None:
+        raise iv.SceneFailed(f"Compare gave the subject {COMPARE_SUBJECT} no translation other than the program's "
+                             f"line: choose another line (COMPARE_BOX)")
+    editor_in_sight(stage, editor, box, editor.compare_frame, close_of, COMPARE_SCENE)
+    notes.box("cuts", scene, "rows", rows_cut(stage, editor))
+    notes.beat(scene, "compared")
+    yield COMPARE_ROWS_S
+    # the right subject's row clicked (on its translation, the rows still in sight; the row's button's own action):
+    # the row marked, its translation in the box, the Subject list set to its subject
+    notes.box("cuts", scene, "pick_rows", rows_cut(stage, editor))
+    radio = editor._compare_radios[wanted]
+    said = next(iter(editor.compare_frame.grid_slaves(row=wanted, column=2)), None)  # (the row's translation)
+    shown = stage.serial()
+    notes.beat(scene, "pick_go")
+    yield from stage.click_widget(said if said is not None else radio, 0.5, radio.invoke)
+    notes.beat(scene, "picked")
+    now = editor.text.get("1.0", "end").strip()
+    take["row_taken"] = wanted
+    take["answer_taken"] = answer_of(now, COMPARE_ANSWER_MOST)
+    take["box_changed"] = int(now != in_box)
+    take["subject_after"] = editor._subject()
+    take["subject_changed"] = int(take["subject_after"] != subject_before)
+    yield COMPARE_PICKED_S  # (the row marked, the Subject list showing its subject, the pointer on it: seen)
+    # the translation's box, scrolled into sight only now where the editor is too short to show it with the rows
+    notes.box("cuts", scene, "text", editor_in_sight(stage, editor, box, editor.text, close_of, COMPARE_SCENE))
+    notes.beat(scene, "taken")
+    yield from page_follows(stage, shown, "pick", "followed", scene=COMPARE_SCENE)
+    take["page_followed"] = int("pick" not in take.get("not_followed", []))
+    # (Save's moment is shown from just before its press: pressed once the moments before it, as the beat shows them
+    # one after another, have ended - a page that followed at once shows its moment after the box's, later)
+    k = [beat for beat, *_rest in COMPARE_SHOW].index("save")
+    end = shown_until(notes.beats.get(scene, {}), COMPARE_SHOW[:k])
+    yield max(COMPARE_AFTER_S, (end + COMPARE_SHOW[k][1] - now_ms()) / 1000.0 - COMPARE_SAVE_GO_S + 0.2)
+    # Save, then the finished page as a reader sees it
+    yield from editor_saved(stage, editor, scene, take)
+    after = region_at(stage, box) or getattr(editor, "region", None)  # (the page's region, else the editor's)
+    take["answer_after"] = answer_of(getattr(after, "translated_text", "") if after is not None else "",
+                                     COMPARE_ANSWER_MOST)
+    take["subject_saved"] = str(getattr(after, "subject", "") or "") if after is not None else ""
+    yield from finished_page(stage, scene, take, COMPARE_HOLD_S[1])
+
+
+def compare_program(notes: Notes) -> Callable[[Any, Any], Iterator[Any]]:
+    """The compare beat's recording (`act_compare`, `COMPARE_STEPS`) on the first screen, editing; one scene, which
+    must not fail (`beat_program`)."""
+    return beat_program(notes, COMPARE_SCENE, act_compare)
+
+
+def recorder_page(args: argparse.Namespace) -> tuple[int, int]:
+    """The sample's series and first page a recorder opens: --series and --first where given, else the drawn beat's
+    own (DRAWN_SERIES, DRAWN_FIRST) or the compare beat's (COMPARE_SERIES, COMPARE_FIRST) for it, else series 1 from
+    the intro tool's first page."""
+    own = {DRAWN_SCENE: (DRAWN_SERIES, DRAWN_FIRST), COMPARE_SCENE: (COMPARE_SERIES, COMPARE_FIRST)}.get(
+        getattr(args, "beat", ""), (1, int(intro_tool().FIRST_PAGE)))
+    series = getattr(args, "series", None)
+    first = getattr(args, "first", None)
+    return (int(series) if series is not None else own[0], int(first) if first is not None else own[1])
+
+
 def record_args(out: Path, args: argparse.Namespace, fps: float = RECORD_FPS) -> argparse.Namespace:
     """The intro tool's record options for *out*, from this tool's (the stand-in's size and monitor, the browser,
-    the sample's series and first page, the models)."""
+    the sample's series and first page - `recorder_page` -, the models; on one of GitHub's runners the first rest's
+    timeout, the tidy of the image's windows and the evidence's folder)."""
+    series, first = recorder_page(args)
     argv = ["record", "--out", str(out), "--fps", str(fps), "--standin-size", args.standin_size,
-            "--standin-monitor", str(args.standin_monitor), "--browser", args.browser, "--series", str(args.series),
-            "--first", str(args.first)]
+            "--standin-monitor", str(args.standin_monitor), "--browser", args.browser, "--series", str(series),
+            "--first", str(first)]
     if getattr(args, "back", False):
         argv += ["--standin-at", str(back_at(args.standin_size))]
     if getattr(args, "state_from", None):
@@ -6946,6 +8913,12 @@ def record_args(out: Path, args: argparse.Namespace, fps: float = RECORD_FPS) ->
         argv += ["--models", args.models]
     if getattr(args, "beside_a_running_one", False):
         argv.append("--beside-a-running-one")
+    if getattr(args, "timeout", None):
+        argv += ["--timeout", f"{float(args.timeout):g}"]
+    if getattr(args, "tidy_runner_desktop", False):
+        argv.append("--tidy-runner-desktop")
+    if getattr(args, "evidence_dir", None) is not None:
+        argv += ["--evidence-dir", str(args.evidence_dir)]
     return intro_tool().parse(argv)
 
 
@@ -7007,24 +8980,41 @@ def opening_record(args: argparse.Namespace) -> int:
 
 def features_record(args: argparse.Namespace) -> int:
     """`features-record`: the feature run's recording (`feature_program`, editing), or with ``--beat background`` the
-    background beat's (`behind_program`, Reader mode), into *args.out*."""
+    background beat's (`behind_program`, Reader mode), or with ``--beat drawn`` the drawn beat's (`drawn_program`,
+    editing), or with ``--beat compare`` the compare beat's (`compare_program`, editing; with ``--dry`` what either of
+    the last two would do, printed, and no window), into *args.out*."""
     iv = intro_tool()
     if getattr(args, "back", False):
         raise SystemExit("--back is the opening's and the speed's (one turn back to --first's page)")
+    if args.beat not in ("", "background", DRAWN_SCENE, COMPARE_SCENE):
+        raise SystemExit(f"no beat {args.beat} to record (there are: background, {DRAWN_SCENE}, {COMPARE_SCENE})")
+    if getattr(args, "dry", False):
+        if args.beat not in (DRAWN_SCENE, COMPARE_SCENE):
+            raise SystemExit("--dry lists the drawn or the compare beat's take (--beat drawn | compare)")
+        print(json.dumps(drawn_dry(args) if args.beat == DRAWN_SCENE else compare_dry(args), indent=1))
+        return 0
     out = check_scratch_path(args.out)
     notes = Notes()
     if args.beat == "background":
         plan = iv.RecordPlan(behind_program(notes), (BEHIND_SCENE,), script=BEHIND_SCRIPT, editing=False,
                              chooser=False, title="the promotional video's background beat (tools/promo_video.py)",
                              meta=notes.meta)
-    elif args.beat:
-        raise SystemExit(f"no beat {args.beat} to record (there is: background)")
+    elif args.beat == DRAWN_SCENE:
+        plan = iv.RecordPlan(drawn_program(notes), (DRAWN_SCENE,), script=("h1",), editing=True, chooser=False,
+                             title="the promotional video's drawn beat (tools/promo_video.py)", meta=notes.meta,
+                             settings=DRAWN_SETTINGS)
+    elif args.beat == COMPARE_SCENE:
+        plan = iv.RecordPlan(compare_program(notes), (COMPARE_SCENE,), script=("h1",), editing=True, chooser=False,
+                             title="the promotional video's compare beat (tools/promo_video.py)", meta=notes.meta,
+                             settings=COMPARE_SETTINGS)
     else:
         plan = iv.RecordPlan(feature_program(notes), FEATURE_NEEDED, script=("h1",), editing=True, chooser=False,
                              title="the promotional video's features (tools/promo_video.py)", meta=notes.meta)
     code = iv.record(record_args(out, args, args.fps), plan)
     if notes.failed:
         print(json.dumps({"scenes_failed": notes.failed}, indent=1))
+    if args.beat in (DRAWN_SCENE, COMPARE_SCENE):  # (what the take did: numbers and ids)
+        print(json.dumps({f"{args.beat}_take": notes.extra.get(args.beat, {})}, indent=1))
     return code
 
 
@@ -7058,8 +9048,12 @@ def recorder_options(p: argparse.ArgumentParser, fps: float = RECORD_FPS) -> Non
     p.add_argument("--standin-size", default=iv.STANDIN_SIZE, metavar="WxH")
     p.add_argument("--standin-monitor", type=int, default=iv.STANDIN_MONITOR, metavar="N")
     p.add_argument("--browser", default="auto", choices=("auto", "chrome", "edge"))
-    p.add_argument("--series", type=int, default=1, help="the sample dataset's series, by its place in the sorted list")
-    p.add_argument("--first", type=int, default=iv.FIRST_PAGE, help="its first page (from 1)")
+    p.add_argument("--series", type=int, default=None,
+                   help=f"the sample dataset's series, by its place in the sorted list (default 1; the drawn beat's "
+                        f"{DRAWN_SERIES}, the compare beat's {COMPARE_SERIES})")
+    p.add_argument("--first", type=int, default=None,
+                   help=f"its first page, from 1 (default {iv.FIRST_PAGE}; the drawn beat's {DRAWN_FIRST}, the compare "
+                        f"beat's {COMPARE_FIRST})")
     p.add_argument("--models", default="", help="the models folder (default: TASLATION_MODELS_DIR)")
     p.add_argument("--back", action="store_true",
                    help="the stand-in opens on the screen after --first's (a book opened where it was left) and the "
@@ -7072,6 +9066,15 @@ def recorder_options(p: argparse.ArgumentParser, fps: float = RECORD_FPS) -> Non
     p.add_argument("--beside-a-running-one", action="store_true",
                    help="record while another TASlation runs on this computer: without it the recording does not "
                         "start then (exit code 3)")
+    # (a recording on one of GitHub's runners: .github/workflows/promo-record.yml; the intro tool's own options)
+    p.add_argument("--timeout", type=float, default=None, metavar="S",
+                   help="seconds the stand-in run waits for the window's first rest (more on a computer without a GPU)")
+    p.add_argument("--tidy-runner-desktop", action="store_true",
+                   help="ON GITHUB'S RUNNERS ONLY (refused elsewhere): the windows the runner image leaves minimised "
+                        "as the run begins, not counted against the stand-in's place")
+    p.add_argument("--evidence-dir", type=Path, default=None, metavar="DIR",
+                   help="ON GITHUB'S RUNNERS ONLY (refused elsewhere): pictures of the desktop when the place is not "
+                        "clean or another program's window came in front (at most two)")
 
 
 def back_at(size: str) -> int:
@@ -7104,9 +9107,13 @@ def parse(argv: Sequence[str] | None = None) -> argparse.Namespace:
     op_rec = sub.add_parser("opening-record", help="record the opening's pictures (the stand-in viewer, one turn)")
     op_rec.add_argument("--out", type=Path, required=True, help="the assets file (a .zip in a scratch folder)")
     recorder_options(op_rec)
-    fe_rec = sub.add_parser("features-record", help="record the feature run's scenes (or --beat background)")
+    fe_rec = sub.add_parser("features-record",
+                            help="record the feature run's scenes (or --beat background | drawn | compare)")
     fe_rec.add_argument("--out", type=Path, required=True, help="the recording (a .zip in a scratch folder)")
-    fe_rec.add_argument("--beat", default="", help="background: the background beat's own recording")
+    fe_rec.add_argument("--beat", default="", help="background | drawn | compare: that beat's own recording")
+    fe_rec.add_argument("--dry", action="store_true",
+                        help="with --beat drawn or compare: its page, word or line, steps and the video's moments "
+                             "printed, no window")
     recorder_options(fe_rec)
     op = sub.add_parser("opening", help="the opening alone (a video's first part, or a whole video with --end-card)")
     op.add_argument("--out", type=Path, required=True)
@@ -7128,7 +9135,11 @@ def parse(argv: Sequence[str] | None = None) -> argparse.Namespace:
                     help="the erase beat cut from this opening-record's assets in place of the opening's (another "
                          "page, whose lettering on the drawing shows the erase; with --assets)")
     fe.add_argument("--with", dest="with_beats", action="append", default=[], metavar="ID=RECORDING",
-                    help="an optional beat with its own recording (background=REC.zip)")
+                    help="an optional beat with its own recording (background=REC.zip, drawn=REC.zip, "
+                         "compare=REC.zip)")
+    fe.add_argument("--only", action="store_true",
+                    help="the beats --with names alone, each with its headline, then the end card (no opening, no "
+                         "feature run: no --recording)")
     fe.add_argument("--no-opening", action="store_true")
     fe.add_argument("--no-update", action="store_true", help="(the default: the run has no update tile)")
     fe.add_argument("--sample", action="store_true", help="made-up pictures (no window, no model, no page)")
@@ -7154,6 +9165,8 @@ def parse(argv: Sequence[str] | None = None) -> argparse.Namespace:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse(argv)
+    if args.command == "features-record" and args.dry:  # (no window: nothing to refuse)
+        return features_record(args)
     if args.command in ("record", "opening-record", "features-record"):
         import standin_viewer as sv
 

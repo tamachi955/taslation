@@ -12,8 +12,6 @@ TASlation (Tool Assisting Self-translation of manga) lee la página de manga que
 * **Nada sale del ordenador**: ni las páginas, ni los diálogos, ni lo que lees salen de este ordenador.
 * **Lees como siempre**: en tu visor de siempre, pasando las páginas con las teclas de siempre.
 
-En Japón, la Ley de Derechos de Autor permite la copia para uso privado (artículo 30) y la traducción con ese fin (artículo 47-6). Para otros países, [docs/LEGAL.md](../LEGAL.md) resume cómo se trata en 30 países.
-
 https://github.com/user-attachments/assets/5c046a79-19c0-4df8-aae2-bd92cf994990
 
 Las páginas que aparecen en el vídeo de arriba son de バルーンドリーム, de Mitsuki Kuchitaka (朽鷹みつき), incluida en el [conjunto de datos OpenMantra](https://github.com/mantra-inc/open-mantra-dataset) (publicado por Mantra Inc.; Hinami, Ishiwatari, Yasuda, Matsui, «Towards Fully Automated Manga Translation», AAAI 2021). El conjunto de datos se ofrece bajo [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) (atribución, no comercial); las páginas del vídeo están modificadas.
@@ -28,18 +26,17 @@ Las páginas que aparecen en el vídeo de arriba son de バルーンドリーム
 * **Cualquier visor**: lee la ventana del visor mediante una captura de pantalla. Funciona con todo visor del que se pueda hacer una captura de pantalla. TASlation no envía teclas ni clics al visor, ni mueve su ventana.
 * **Muchos idiomas**: traduce a 20 idiomas (inglés, español, portugués (Brasil), francés, alemán, italiano, ruso, polaco, neerlandés, turco, indonesio, vietnamita, tailandés, chino (simplificado), chino (tradicional), coreano, árabe, hebreo, hindi, bengalí). Los paneles y los cuadros de diálogo están en 17 idiomas.
 * **Traducción precisa**: el texto se lee con 3 modelos de OCR y, cuando sus lecturas difieren, se toma la más cercana a las otras dos. El texto se borra de dos maneras (un globo blanco se rellena con el color de su papel; bajo el texto sobre el dibujo, el modelo de reconstrucción de imagen LaMa completa el dibujo). La traducción la hace PLaMo 3 Translate 2B, un modelo hecho solo para traducir, que recibe el contexto de las páginas anteriores y el diccionario de nombres y términos. Cuando una traducción no cabe en horizontal en un globo alto y estrecho, sus líneas se giran 90 grados y se colocan a lo largo del globo. La traducción nunca se acorta para que quepa. Las onomatopeyas escritas a mano que se reconocen se rotulan como onomatopeyas.
-* **Herramientas para editar la traducción**: TASlation arranca en edición, y puedes corregir directamente sobre el visor (cuando solo lees, usa el «Modo lector»). Un clic selecciona una región, al arrastrarla se mueve o cambia de tamaño, un doble clic abre su editor, Supr la elimina, y al dejar el puntero encima se ve el original. Puedes añadir regiones, cambiar el orden de lectura, reescribir la traducción, elegir la fuente, la negrita y la cursiva, llevar un diccionario de nombres y términos (el diccionario de la serie) y buscar y reemplazar. Los cambios se deshacen con Edición → «Deshacer» (Ctrl+Z).
+* **Herramientas para editar la traducción**: TASlation arranca en edición, y puedes corregir directamente sobre el visor (cuando solo lees, usa el «Modo lector»). Un clic selecciona una región, al arrastrarla se mueve o cambia de tamaño, un doble clic abre su editor, Supr la elimina, y al dejar el puntero encima se ve el original. Puedes añadir regiones, cambiar el orden de lectura, reescribir la traducción, elegir la fuente, la negrita y la cursiva, elegir cómo se borra el rotulado dibujado en la imagen y los efectos del nuevo rotulado, llevar un diccionario de nombres y términos (el diccionario de la serie) y buscar y reemplazar. Las traducciones y el diccionario de la serie se pueden exportar a archivos `.mangamod` e importar desde ellos. Los cambios se deshacen con Edición → «Deshacer» (Ctrl+Z).
 * **Gratis**: el autor no obtiene ningún beneficio de este programa. Es gratuito, sin publicidad, sin aceptar donaciones y sin versión de pago.
 * **Funciona en equipos modestos**: funciona con una GPU NVIDIA de 6 GB de memoria. Con una GPU de 4 GB, todo menos el tercer modelo de OCR se ejecuta en la GPU (no se ha probado con una GPU de 4 GB). También funciona sin GPU, pero una pantalla con dos páginas tarda unas 3,5 veces más.
 
 ## Lo que no hace
 
-TASlation se desarrolla respetando la ley y a los titulares de derechos. Por eso no tiene estas funciones:
+TASlation no tiene estas funciones:
 
 * guardar imágenes de las páginas
 * manejar el visor automáticamente
 * eludir la protección contra capturas
-* compartir por red
 
 ## Instalación
 
@@ -100,7 +97,7 @@ Medido con un Intel Core i7-9700F, 48 GB de RAM y una GeForce GTX 1660 Ti (6 GB)
 
 * [Manual](../MANUAL.md): cómo usarlo, los ajustes, las limitaciones
 * [Instalación y requisitos en detalle](../INSTALL.md)
-* [Situación legal](../LEGAL.md): qué hace en términos legales, un resumen por países, las funciones que no se incluyen a propósito
+* [Situación legal](../LEGAL.md): un resumen por países
 * [Historial de cambios](../../CHANGELOG.md)
 
 ## Licencia

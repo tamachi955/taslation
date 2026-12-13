@@ -29,10 +29,15 @@ element that differs):
 * ``re-ask``, ``romanised``, ``aside``: a request beside the main ones (`ask_for_missing`, `ask_again_romanised`,
   `PlamoTranslator.translate_aside`), with a history of its own; and ``after re-ask`` (and so on): a main request that
   would have extended the main request before it, had the request beside it not come in between;
+* ``ask-again`` (``--ask-again K``): the region editor's Ask again of the K-th line of every page (`Pipeline.ask_again`:
+  after the pairs the reading asked the line after, `PlamoTranslator.translate_again`), made after the page; and
+  ``after ask-again``: the next page's first request, which the server then computes from where the two part (its
+  ``computed_n`` with ``--answers live``: what Ask again costs the reading's next request);
 * ``warm`` (``--warm``): a step of the warming the window does while the reader reads
   (`Pipeline.warm_soon`, `PlamoTranslator.warm_prefix`), done here after every page; it is never one of the main
   requests, and ``main_prompts`` says whether those are the very same with it and without it (their number and a
-  digest of their prompts in their order; with ``--answers gold`` they must be).
+  digest of their prompts in their order, an Ask again's left out as a warming step's; with ``--answers gold`` they
+  must be, with ``--ask-again`` and without it too).
 
 Tokens are reckoned as the translator reckons them (`plamo.tokens_about`, high); two estimates are given of what the
 server computes: ``tail`` (it keeps the common beginning and computes the rest) and ``whole`` (a prompt that
@@ -49,6 +54,7 @@ printed anywhere: the prompts and answers stay in memory, the last two at a time
     python tools/prompt_replay.py --series balloon_dream
     python tools/prompt_replay.py --answers live --pages 4 --seed 1 --out live.json
     python tools/prompt_replay.py --warm                           # the warming between pages: the same prompts?
+    python tools/prompt_replay.py --answers live --ask-again 1 --out ask.json   # Ask again after every page
 """
 
 from __future__ import annotations
@@ -74,7 +80,7 @@ from taslation import netguard  # noqa: E402
 from taslation.config import Settings  # noqa: E402
 from taslation.translate import plamo as pl  # noqa: E402
 
-SIDE_KINDS = ("re-ask", "romanised", "aside", "warm")
+SIDE_KINDS = ("re-ask", "romanised", "aside", "ask-again", "warm")
 
 
 # ------------------------------------------------------------------------------------------- a prompt's parts
@@ -200,6 +206,13 @@ class Recorder(pl.PlamoTranslator):
         self.side.kind = "aside"
         try:
             return super().translate_aside(*args, **kwargs)
+        finally:
+            self.side.kind = None
+
+    def translate_again(self, *args: Any, **kwargs: Any) -> str:
+        self.side.kind = "ask-again"
+        try:
+            return super().translate_again(*args, **kwargs)
         finally:
             self.side.kind = None
 
@@ -349,7 +362,8 @@ class Tally:
         self.last_page: tuple[str, int] | None = None
         self.book: str | None = None
         self.lock = threading.Lock()
-        self.main_n = 0  # the main requests (no warming step), and a digest of their prompts in their order
+        # the main requests (no warming step, no Ask again), and a digest of their prompts in their order
+        self.main_n = 0
         self.main_digest = hashlib.sha256()
 
     def new_book(self, name: str) -> None:
@@ -379,7 +393,7 @@ class Tally:
             new_tail = pl.tokens_about(a.shape.prompt[p:]) if prev is not None else tokens
             new_whole = new_tail if extends else tokens
             self.rows.append(Row(a.kind, reason, detail, first_of_page, tokens, new_tail, new_whole, dict(a.stats)))
-            if a.kind != "warm":
+            if a.kind not in ("warm", "ask-again"):
                 self.main_n += 1
                 self.main_digest.update(a.shape.prompt.encode("utf-8") + b"\0")
             self.prev = a
@@ -469,12 +483,13 @@ def report(name: str, s: dict[str, Any]) -> str:
 # ---------------------------------------------------------------------------------------------- the runs
 def run_pages(settings: Settings, groups: dict[str, list[openmantra.Page]], answers: str,
               seed: int | None, lines_most: int, sheets: dict[str, Any] | None = None,
-              warm: bool = False) -> dict[str, Any]:
+              warm: bool = False, ask_again: int = 0) -> dict[str, Any]:
     """Every series page by page (`openmantra_eval.translate_series_page`) with a `Recorder`; the tally's summary.
     *answers* "live": the `Recorder` is PLaMo's translator as `models.make_translator` sets it up for *settings*, served
     by the engine of this process (`models.engine_for`, started by its first request; its server is stopped at the
     end of the run, `release_now`). *warm*: after every page, the warming the window does while the reader reads
-    (`Pipeline.warm_soon`, waited for)."""
+    (`Pipeline.warm_soon`, waited for). *ask_again* K (1 the first): after every page, before the warming, the region
+    editor's Ask again of the page's K-th translated line (its last on a page with fewer), `Pipeline.ask_again`."""
     import taslation.pipeline as pipe_mod
 
     gold: dict[str, str] = {}
@@ -508,24 +523,46 @@ def run_pages(settings: Settings, groups: dict[str, list[openmantra.Page]], answ
     if answers == "live":
         ev._keep_stats(rec)
     extra: dict[str, Any] = {}
-    if warm:
-        def warmed(pipeline: Any) -> None:
-            if pipeline.warm_soon() and pipeline._warm_thread is not None:
+    read: list[Any] = []  # (the regions of the page just read, for --ask-again)
+    if ask_again:
+        Pipe = pipe_mod.Pipeline
+        own = Pipe.__dict__["_translate_regions"]
+
+        def kept(self: Any, regions: list[Any], *a: Any, **k: Any) -> str:
+            read[:] = [regions]
+            return own(self, regions, *a, **k)
+
+        Pipe._translate_regions = kept  # type: ignore[method-assign]
+    if warm or ask_again:
+        def between(pipeline: Any) -> None:
+            if ask_again and read:
+                from taslation.regions import PageResult
+
+                done = [r for r in read[0] if r.status == "translated"]
+                if done:
+                    region = done[min(ask_again, len(done)) - 1]
+                    pipeline.ask_again(PageResult(image=None, original=None, regions=read[0]), region)
+            if warm and pipeline.warm_soon() and pipeline._warm_thread is not None:
                 pipeline._warm_thread.join()
 
-        extra["between"] = warmed
+        extra["between"] = between
     stats = ev._Stats()
     t0 = time.monotonic()
     done = 0
-    for name, pages in groups.items():
-        if lines_most and done >= lines_most:
-            break
-        tally.new_book(name)
-        rec._asked.clear()  # (each series drawn as a book of its own)
-        geos = [[None] * len(p.bubbles) for p in pages]
-        ev.translate_series_page(settings, rec, name, pages, geos, stats, lambda _m: None, None,
-                                 (sheets or {}).get(name), **extra)
-        done += sum(1 for p in pages for b in p.bubbles if ev.ja_line(b))
+    try:
+        for name, pages in groups.items():
+            if lines_most and done >= lines_most:
+                break
+            tally.new_book(name)
+            rec._asked.clear()  # (each series drawn as a book of its own)
+            rec.forget_read()  # (... whose lines Ask again asks after its own pairs only)
+            geos = [[None] * len(p.bubbles) for p in pages]
+            ev.translate_series_page(settings, rec, name, pages, geos, stats, lambda _m: None, None,
+                                     (sheets or {}).get(name), **extra)
+            done += sum(1 for p in pages for b in p.bubbles if ev.ja_line(b))
+    finally:
+        if ask_again:
+            Pipe._translate_regions = own  # type: ignore[method-assign]
     out = summarise(tally.rows)
     out["main_prompts"] = {"requests": tally.main_n, "digest": tally.main_digest.hexdigest()[:16]}
     out["seconds"] = round(time.monotonic() - t0, 1)
@@ -555,6 +592,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--glossary", type=Path, help="a series sheet per series, as openmantra_eval.py takes it")
     ap.add_argument("--out", type=Path, help="the numbers as JSON")
     ap.add_argument("--warm", action="store_true", help="the warming between pages (`Pipeline.warm_soon`)")
+    ap.add_argument("--ask-again", type=int, default=0, metavar="K",
+                    help="after every page, Ask again its K-th line (1 the first), as the region editor does")
     args = ap.parse_args(argv)
     pages = openmantra.load(args.root, args.series)
     groups = openmantra.by_series(pages)
@@ -573,9 +612,10 @@ def main(argv: list[str] | None = None) -> int:
 def _run(args: argparse.Namespace, s: Settings, groups: dict[str, list[openmantra.Page]]) -> int:
     sheets = ev.load_glossary(args.glossary, s.target_language)
     results: dict[str, Any] = {"tool": "prompt_replay", "answers": args.answers, "warm": args.warm,
+                               "ask_again": args.ask_again,
                                "series": list(groups),
                                "pages": sum(len(v) for v in groups.values()), "sheets": sorted(sheets), "modes": {}}
-    got = run_pages(s, groups, args.answers, args.seed, args.lines, sheets, warm=args.warm)
+    got = run_pages(s, groups, args.answers, args.seed, args.lines, sheets, warm=args.warm, ask_again=args.ask_again)
     results["modes"]["page"] = got  # (the place of the numbers as before, when a second mode stood beside it)
     print(report("page mode", got), flush=True)
     print(f"  main requests {got['main_prompts']['requests']}, their prompts' digest "

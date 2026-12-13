@@ -11,6 +11,7 @@ window keeps the strip and the page canvas these methods were written for, as th
 from __future__ import annotations
 
 import threading
+import time
 from dataclasses import replace
 import tkinter as tk
 from pathlib import Path
@@ -27,6 +28,7 @@ from ..i18n import _, load_ui_flag, load_ui_table, save_ui_entry, save_ui_flag
 from ..messages import message_of
 from ..notes import sheet_key
 from ..pipeline import OWN_PART, unit_for
+from ..render.artwork import editing
 from ..render.fonts import font_families
 from .font_memory import FontMemory
 from ..render.slant import slanted_outline
@@ -89,6 +91,7 @@ ORDER_SAVED = "Reading order saved for {total} region(s). Edit > Undo takes it b
 ORDER_SAVED_ASKED = ("Reading order saved for {total} region(s); {n} line(s) after the first change translated again. "
                      "Edit > Undo takes it all back.")
 PREVIEW_POLL_MS = 40  # how often the window looks for the editor's preview, while one is being lettered
+DRAWING_SHOWN_S = 1.0  # s: a preview not there after this has the editor's running bar on (`_show_preview`)
 NO_REGION = "This region is no longer on the page: nothing was changed."
 # a rendering changed in the series sheet: the offer to give the lines already translated the new one, its buttons,
 # and what is said once it is done
@@ -214,6 +217,7 @@ class LivePreview:
         self.made: tuple[int, Image.Image | None, Any] | None = None  # (number, picture, what the lettering did)
         self.serial = 0  # requests made so far
         self.shown = 0  # the newest request whose picture is on the page
+        self.waiting_since: float | None = None  # (monotonic) since when a request is still to be shown
         self.polling = False
         self.open = True
 
@@ -1194,10 +1198,12 @@ class TranslatorMixin:
         region of a page gone by now (a review list left open) is refused. *at*: where on the screen it opens. How far
         the translation model in use follows a region's hint (`translate.base.hint_support`: PLaMo only sometimes) the
         editor says under it. A translation reused from an identical line before it (`linememo`) is said to be one
-        (`REUSED_NOTE`, under the header). In see-through mode it goes beside the region on the viewer
-        (`see_edit.editor_place`), Previous and Next's ones too, and its Show original, held, shows the viewer's
-        original under the region (`see_edit.set_bare`); one the reader asked for takes the keys. The same page taken
-        again while it is open - the viewer's window resized, the page completed - takes it over (`_carry_editor`).
+        (`REUSED_NOTE`, under the header), and a line that came from an imported file says so there too
+        (`_line_origin`); the uppercase setting goes to it for the letters its effects move one by one. In
+        see-through mode it goes beside the region on the viewer (`see_edit.editor_place`), Previous and Next's ones
+        too, and its Show original, held, shows the viewer's original under the region (`see_edit.set_bare`); one the
+        reader asked for takes the keys. The same page taken again while it is open - the viewer's window resized,
+        the page completed - takes it over (`_carry_editor`).
         Its Copy a report of this region puts a report of the page with that region first on the clipboard
         (`_report_region`)."""
         result = result if result is not None else self.last_result
@@ -1243,6 +1249,7 @@ class TranslatorMixin:
                                         on_cancel=lambda: self._end_preview(held.preview),
                                         families=lambda: font_families(fonts_dir), faces=faces,
                                         crop=editor_crop(getattr(result, "original", None), region.bbox),
+                                        lettered=editor_crop(getattr(result, "image", None), region.bbox),
                                         on_read=(lambda done: self._read_source(held.region, held.result, done))
                                         if pipeline is not None else None,
                                         on_step=lambda delta, data, place: self._step_editor(
@@ -1253,7 +1260,29 @@ class TranslatorMixin:
                                         hint_support=hint_support(pipeline.translator) if can_ask else HINT_FOLLOWS,
                                         sizes=bool(getattr(self.settings, "size_emphasis", True)),
                                         on_original=original,
-                                        on_report=lambda with_text: self._report_region(held, with_text))
+                                        on_report=lambda with_text: self._report_region(held, with_text),
+                                        came_from=self._line_origin(region, result),
+                                        uppercase=bool(getattr(self.settings, "uppercase", False)))
+
+    def _line_origin(self, region: Any, result: Any) -> str:
+        """The region editor's line on where *region*'s line came from (`pack_dialogs.origin_line`: a line of an
+        imported file, as imported or changed here since): its line in the book's cache found as an edit of it is
+        stored (`Pipeline.cached_line`), and only while the region shows that very line; "" for none, for a line of
+        the program's own, and wherever it cannot be read."""
+        from .dialogs.pack_dialogs import origin_line
+
+        pipeline = self.pipeline
+        cache = getattr(pipeline, "cache", None)
+        units = getattr(result, "units", None) or []
+        if cache is None or not 0 <= getattr(region, "unit", -1) < len(units):
+            return ""
+        try:
+            line = pipeline.cached_line(result, region)
+            if line is None or line.text.strip() != (region.translated_text or "").strip():
+                return ""
+            return origin_line(line, list(getattr(cache, "imports", []) or []))
+        except Exception:  # noqa: BLE001 - (the editor opens all the same, without the line)
+            return ""
 
     def _report_region(self, held: Any, with_text: bool) -> int:
         """The editor's Copy a report of this region: a report of the page the editor is on with its region first and
@@ -1405,6 +1434,8 @@ class TranslatorMixin:
         pipeline = self.pipeline
         preview.serial += 1
         preview.asked = (preview.serial, text, style, large)
+        if preview.waiting_since is None:
+            preview.waiting_since = time.monotonic()
 
         def job() -> None:
             asked = preview.asked
@@ -1426,8 +1457,12 @@ class TranslatorMixin:
             self.after(PREVIEW_POLL_MS, lambda: self._show_preview(preview))
 
     def _show_preview(self, preview: LivePreview) -> None:
-        """The newest preview that is there goes on the page (while the page on show is the editor's), and the
-        editor says what the lettering could not do as formatted; looked for again while one is still to come."""
+        """The newest preview that is there goes on the page (while the page on show is the editor's), its region cut
+        out of it to the editor's picture of the region as TASlation draws it (`editor_crop`, the box of the page's
+        picture beside it: no second lettering), and the editor says what the lettering could not do as formatted;
+        looked for again while one is still to come. One still to come `DRAWING_SHOWN_S` after it was asked has the
+        editor's running bar on until it is there (`EditBubbleDialog.show_drawing`: an erase made at the page's own
+        resolution on the processor, `artwork.asked_in_editor`)."""
         preview.polling = False
         if not preview.open:
             return
@@ -1440,9 +1475,25 @@ class TranslatorMixin:
                 preview.result.image = preview.mine = made[1]
                 self._redisplay()
             editor = self._editor
-            if made[2] is not None and editor is not None and editor.winfo_exists():
+            alive = editor is not None and editor.winfo_exists()
+            show = getattr(editor, "show_lettered", None) if alive else None
+            if made[1] is not None and show is not None and getattr(editor, "region", None) is preview.region:
+                show(editor_crop(made[1], preview.region.bbox))
+            if made[2] is not None and alive:
                 editor.show_fit(made[2].flags, made[2].size)
-        if preview.asked is not None and preview.shown < preview.asked[0]:
+        waiting = preview.asked is not None and preview.shown < preview.asked[0]
+        since = preview.waiting_since
+        if not waiting:
+            preview.waiting_since = None
+        editor = self._editor
+        drawing = getattr(editor, "show_drawing", None) if getattr(editor, "region", None) is preview.region else None
+        if drawing is not None and (not waiting or (since is not None
+                                                    and time.monotonic() - since >= DRAWING_SHOWN_S)):
+            try:
+                drawing(waiting)
+            except tk.TclError:  # the editor is gone
+                pass
+        if waiting:
             preview.polling = True
             self.after(PREVIEW_POLL_MS, lambda: self._show_preview(preview))
 
@@ -1469,7 +1520,11 @@ class TranslatorMixin:
         own). The answers go to the open editor
         (`EditBubbleDialog.show_answers`), whatever happens, with the model's error in *answer* when there was one,
         and where the region's Japanese lettering set a part larger, the part of each answer to set larger
-        (`Pipeline.large_of`: "larges", given only when one was found). False when the model cannot be asked."""
+        (`Pipeline.large_of`: "larges", given only when one was found; looked for once for answers that are alike).
+        Compare ("compare") asks the line once with every subject instead (`Pipeline.ask_subjects`, each as Ask again
+        with that subject; the editor's own subject plays no part), and the answers go with the subjects that gave
+        them ("subjects", one key per text); it stops asking once the editor has closed (*answer*'s "closed", set by
+        the editor). False when the model cannot be asked."""
         result, pipeline = result if result is not None else self.last_result, self.pipeline
         if pipeline is None or result is None:
             return False
@@ -1479,24 +1534,36 @@ class TranslatorMixin:
         def job() -> None:
             texts: list[str] = []
             larges: list[Any] = []
+            keys: list[str] = []
             try:
                 source = str(answer.get("source") or "")
-                # (the editor's subject, where the pipeline takes one: a stand-in's of before asks as it did)
-                chosen = ({"subject": str(answer["subject"] or "")}
-                          if "subject" in answer and accepts(pipeline.ask_again, "subject") else {})
-                texts = [pipeline.ask_again(result, region, source, **chosen) if source
-                         else pipeline.ask_again(result, region, **chosen)]
-                texts = [t for t in texts if t]
+                if mode == "compare":  # (every subject, the answers side by side in the editor)
+                    pairs = pipeline.ask_subjects(result, region, source or None,
+                                                  stop=lambda: bool(answer.get("closed")))
+                    keys, texts = [k for k, t in pairs if t], [t for _k, t in pairs if t]
+                else:
+                    # (the editor's subject, where the pipeline takes one: a stand-in's of before asks as it did)
+                    chosen = ({"subject": str(answer["subject"] or "")}
+                              if "subject" in answer and accepts(pipeline.ask_again, "subject") else {})
+                    texts = [pipeline.ask_again(result, region, source, **chosen) if source
+                             else pipeline.ask_again(result, region, **chosen)]
+                    texts = [t for t in texts if t]
                 find = getattr(pipeline, "large_of", None)
                 if find is not None and getattr(region, "size_mix", None) is not None:
                     try:
-                        larges = [find(result, region, t, source or None) for t in texts]
+                        made: dict[str, Any] = {}
+                        for t in texts:
+                            if t not in made:
+                                made[t] = find(result, region, t, source or None)
+                        larges = [made[t] for t in texts]
                     except Exception:  # noqa: BLE001 - the answer comes all the same, at one size
                         larges = []
             except TranslationError as e:
                 answer["error"] = rendered(message_of(e))
             finally:  # the editor waits for the answers: they come in any case
                 found = {"larges": larges} if any(large is not None for large in larges) else {}
+                if mode == "compare":
+                    found["subjects"] = keys
                 self._post("asked", mode=mode, texts=[t for t in texts if t], **found)
                 if answer.get("error"):
                     self._post("status", text=answer["error"])
@@ -1770,6 +1837,12 @@ class TranslatorMixin:
         self.say("Storing your changes...")
 
         def job() -> None:
+            # (the region's erase is the one the person waits for: one they asked for in the editor is made at the
+            # page's own resolution, and at once on a computer without a GPU - `artwork.asked_in_editor`)
+            with editing(region):
+                save()
+
+        def save() -> None:
             try:
                 correct = getattr(pipeline, "correct_reading", None)
                 if reading and correct is not None and reading != getattr(region, "source_text", ""):

@@ -165,8 +165,10 @@ def test_windows_says_what_it_always_said(system):
         "translated still show.")
     assert catalog("ja")["health.ollama_not_installed"] == ("翻訳プログラムがインストールされていません。TASlation "
                                                             "フォルダーの install.cmd をダブルクリックしてください。")
-    assert CATALOGS["ja"]["Export and import are not installed. Double-click install.cmd in the TASlation folder."] == (
-        "エクスポートとインポートはインストールされていません。TASlation フォルダーの install.cmd をダブルクリックしてください。")
+    assert CATALOGS["ja"]["This file of an earlier version of TASlation needs a part that is not installed: "
+                          "double-click install.cmd in the TASlation folder."] == (
+        "以前のバージョンの TASlation のこのファイルを読むには、インストールされていない部品が必要です。TASlation "
+        "フォルダーの install.cmd をダブルクリックしてください。")
     assert str(Message("layout.classical")) == ("Lettering on the drawing is looked for in the basic way. Double-click "
                                                 "install.cmd to find more of it.")
     for key in (*WORDS, *MAC_WORDS):  # (the words of Windows' desktop: Windows' own texts, as ever)

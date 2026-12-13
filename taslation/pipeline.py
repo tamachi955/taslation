@@ -92,7 +92,8 @@ from .pageimages import ErasedRegion, packed_mask, region_digest
 from .render.memo import Detections, ErasedRegions, ShownPages, changed_pixels, pixels_digest, rows_digest, signature
 from .devices import StageTimes
 from .gpuwake import GpuWake
-from .cache import INDEXED_WITHIN, SAME_BOX, BookCache, CachedBubble, CachedPage
+from . import layers as line_layers
+from .cache import INDEXED_WITHIN, SAME_BOX, BookCache, CachedBubble, CachedPage, seal_of
 from .name_variants import RunLine
 from .colophon import AUTHOR_LABELS, LABELS
 from .headings import heading, labels_in, printed
@@ -127,10 +128,10 @@ from .ocr.charspot import (CharspotReading, OcrEngine, charspot_accepts, looks_j
                            usual_size)
 from .regions import (ERASED, NESTED, PAPER_TIER, apply_order_hints, region_meta, Box, PageResult, TextRegion, box_iou,
                       nested_share)
-from .render import artwork, pagescale
+from .render import artwork, layerdraw, own_erase, pagescale, recorder, tone
 from .render import (FontSpec, Lettering, balance_marks, erase_region, find_font, layout_text, make_lettering,
                      resolve_font, text_room)
-from .annotations import LetteringStyle, RegionStyle, ink_of
+from .annotations import LetteringStyle, RegionStyle, effects_of, ink_of
 from .render import covers, drawable, strip_marks
 from .render.erase import LINK_LEVELS, MANUAL_KINDS, erase_strokes
 from .render.fonts import script_of
@@ -140,6 +141,7 @@ from .render.typeset import (FIT_KINDS, OVERRUN_PX, QUARTER_TURNS, TURN_TALL, UN
                               tried)
 from .render import plate as plates
 from .render.vertical import layout_stacked, stacked_room
+from .subjects import KEYS as SUBJECT_KEYS
 from .subjects import known as known_subject
 from .translate import TranslationError, Translator
 from .translate import base as _base
@@ -2365,6 +2367,9 @@ class Pipeline:
         self._owed: OrderedDict[bytes, str] = OrderedDict()
         self._refine_budgets: OrderedDict[bytes, tuple[budget.PageBudget, set[bytes]]] = OrderedDict()
         self._owed_lock = threading.Lock()
+        # the rectangles the person just drew (`add_region`: capture coordinates, when), whose erase the page read
+        # again for them makes as the region editor's (`_erase_one`, `artwork.editing`)
+        self._framed: list[tuple[Box, float]] = []
 
     # ------------------------------------------------------------------
     def forget_shown(self) -> None:
@@ -2707,7 +2712,7 @@ class Pipeline:
         # erases with no model on "auto", as before)
         later = (s.erase_mode == "fill" and s.detect_model != "on"
                  and artwork.later_here(s.models_dir, s.art_erase))
-        self.art_eraser = (artwork.ArtEraser(s.models_dir, s.art_erase, self._paper_erase, later=later)
+        self.art_eraser = (artwork.ArtEraser(s.models_dir, s.art_erase, self._paper_erase, later=later, mend=True)
                            if s.erase_mode == "fill" and (later or artwork.available(s.models_dir, s.art_erase))
                            else None)
         wanted = s.detect_model == "on" or (s.detect_model == "auto" and self.art_eraser is not None
@@ -2819,11 +2824,15 @@ class Pipeline:
         return NamedPremises(join_premises("", self.glossary_text), self.check_sheet(), self.book_names)
 
     def reset_context(self) -> None:
-        """Another book, or its translations forgotten: the earlier pages' pairs and the names held go."""
+        """Another book, or its translations forgotten: the earlier pages' pairs and the names held go, and so do the
+        pairs the translator kept for each line it was asked (`PlamoTranslator.forget_read`: Ask again)."""
         self._context.clear()
         self._grown.clear()
         self._cut_warmed = None
         self.book_names.clear()
+        forget = getattr(self.translator, "forget_read", None)
+        if callable(forget):
+            forget()
 
     def context_pairs(self) -> list[tuple[str, str]]:
         """The earlier (Japanese, translation) pairs a page's request starts from: for a translator that
@@ -3288,7 +3297,8 @@ class Pipeline:
                     if asks and n + 1 < len(plans) and plans[n + 1][0].index not in reused:
                         beside = self._read_beside(rgb, plans, n, fill, cancel)
                     if asks:
-                        err = self._translate_read(unit, unit_regions, page, report, fill, cancel, on_slow, reuse)
+                        with _read_on(rgb):  # (the frame its lines' masks are made on: `_mask_record`)
+                            err = self._translate_read(unit, unit_regions, page, report, fill, cancel, on_slow, reuse)
                         timer.lap("translate")
                         if err:
                             result.error = err
@@ -3343,13 +3353,15 @@ class Pipeline:
                             # the rest, `_keep_answered`; nothing with Stop, nor from a frame never kept: `Provisional`)
                             if (keeps_answered(cancel) and use_cache and self.cache is not None
                                     and self._cacheable(unit_regions)):
-                                self._store_regions(unit, unit_regions)
+                                with _read_on(rgb):
+                                    self._store_regions(unit, unit_regions)
                             raise
                         timer.lap("translate")
                         if err:
                             result.error = err
                         if use_cache and self.cache is not None and self._cacheable(unit_regions):
-                            self._store_regions(unit, unit_regions)
+                            with _read_on(rgb):
+                                self._store_regions(unit, unit_regions)
                 all_regions.extend(unit_regions)
         finally:
             for stream in streams:  # (the unit stopped or failed before its request: nothing it sent lasts)
@@ -3394,11 +3406,13 @@ class Pipeline:
 
         result.image = Image.fromarray(out)
         result.regions = all_regions
+        self._keep_layers(result)
         result.timings = timer.timings
         if timed:
             self.stage_times.add(timer.timings)
         eraser = self.art_eraser
-        if getattr(eraser, "later", False):  # (the page as lettered: its regions whose inpainting is owed, given up)
+        if getattr(eraser, "later", False) or _mends(eraser):  # (the page as lettered: its regions whose inpainting is
+            #                                                     owed, given up)
             owed = sum(1 for r in all_regions if isinstance(r.inpainted, str) and r.inpainted == artwork.LATER)
             given_up = sum(1 for r in all_regions if isinstance(r.inpainted, str) and r.inpainted == artwork.DROPPED)
             for name, n in (("refine.pending", owed), ("refine.given_up", given_up)):
@@ -3491,9 +3505,13 @@ class Pipeline:
 
     def refines(self) -> bool:
         """Whether the inpainting model fills in after the page is shown here (`refine`): a computer without a GPU,
-        art_erase "auto", the model installed and able to run (`artwork.ArtEraser.later`, `refines`)."""
+        art_erase "auto", the model installed and able to run (`artwork.ArtEraser.later`, `refines`); on a computer with
+        a GPU only while an erase asked for in the region editor owes its fill at its size (`artwork.ArtEraser.mends`,
+        `_owes_any`), and for nothing else."""
         eraser = self.art_eraser
-        return bool(getattr(eraser, "later", False)) and eraser.refines()
+        if bool(getattr(eraser, "later", False)):
+            return eraser.refines()
+        return _mends(eraser) and eraser.refines() and self._owes_any()
 
     def refine(self, image: Image.Image, cancel: Any = None) -> tuple[PageResult | None, _RefineStep]:
         """(the window's worker, a page on show finished and nothing else to do) A step of the refinement pass on the
@@ -3513,7 +3531,9 @@ class Pipeline:
         steps (`_refine_budget`). The page lettered by the step, None where nothing could be (no pass here, not kept
         whole in the cache) or the step changed nothing (none of the page's erases owed under the keys of its regions
         as the cache gives them: a region whose erase hangs on what the reading found that the cache does not keep),
-        and the step (what it filled, gave up, what is still owed)."""
+        and the step (what it filled, gave up, what is still owed). On a computer with a GPU the pass exists only for
+        the erases asked for in the region editor whose fill at their size a page read along owes (`refines`,
+        `artwork.ArtEraser.mends`): the model's copy it runs on the processor is its own, never the GPU's."""
         step = _RefineStep(cancel)
         if not self.refines() or self.cache is None or self.foreign_cache():
             return None, step
@@ -4294,9 +4314,7 @@ class Pipeline:
                 nb = unit.normalize(r.bbox)
                 note = page.note_at(nb, s.match_min_iou) if page.notes else None
                 if note is not None:
-                    r.speaker, r.tag, r.continues, r.remark = note.speaker, note.kind, note.continues, note.note
-                    r.subject = note.subject
-                    r.style = None if note.style.is_empty else note.style
+                    _take_note(r, note)
                 if page.order:
                     best = max(range(len(page.order)), key=lambda i: box_iou(page.order[i], nb))  # type: ignore[arg-type]
                     if box_iou(page.order[best], nb) >= s.match_min_iou:  # type: ignore[arg-type]
@@ -4483,20 +4501,24 @@ class Pipeline:
     def _add_completed(self, unit: fp.PageUnit, page: CachedPage, todo: list[TextRegion]) -> None:
         """`_complete_page`'s translations of *todo* added to the cached *page*, its mark set while one lacks a
         translation; nothing when nothing changes. The page job on show is told (`PageWork`): the unit among those it
-        stored, and the entry as it was, which a sharper picture of the page puts back."""
+        stored, and the entry as it was, which a sharper picture of the page puts back. Read on a frame (`_read_on`),
+        each new line gets its lettering mask and lock (`_mask_record`)."""
+        rgb = getattr(_READ_FRAME, "rgb", None)
         new = [r for r in todo if r.status == "translated"]
         lacking = any(r.status in ("untranslated", "ocr-unavailable") for r in todo)
         if self.cache is None or (not new and lacking == page.incomplete):
             return
         bubbles = list(page.bubbles)  # (the cached page itself is never changed: its entry is replaced, `_save_page`,
         # so that a page job whose frame is never confirmed leaves it as it was, `Provisional`)
+        grey_once: list[np.ndarray | None] = [None]
         for r in new:
             poly = [unit.normalize((int(x) + r.x0, int(y) + r.y0, int(x) + r.x0, int(y) + r.y0))[:2]
                     for x, y in mask_polygon(r.mask)]
             bubbles.append(CachedBubble(box=unit.normalize(r.bbox), text=r.translated_text, poly=poly, flags=list(r.flags),
                                         note=r.reader_note, angle=r.angle,
                                         large=locate_large.checked(r.translated_text, r.large), joined=r.joined,
-                                        sfx=r.tag == "sfx", kept=r.kept, hand=r.hand))
+                                        sfx=r.tag == "sfx", kept=r.kept, hand=r.hand,
+                                        layers=self._mask_record(rgb, unit, r, grey_once)))
             r.from_cache = not page.incomplete  # (a marked page's are new to the reader)
         work: PageWork | None = getattr(_ON_SHOW, "work", None)
         if work is not None:
@@ -4512,6 +4534,7 @@ class Pipeline:
         # each worked out again from its region alone, the edited one's from its new text), or kept as the page had them
         self._render(out, result.regions, recap=getattr(self.settings, "size_caps", "original") != "page")
         result.image = Image.fromarray(out)
+        self._keep_layers(result)
 
     def _page_for(self, unit: fp.PageUnit) -> CachedPage:
         assert self.cache is not None
@@ -4564,17 +4587,27 @@ class Pipeline:
         self.rerender(result)
         return True
 
-    def corrected(self, result: PageResult, region: TextRegion) -> bool:
-        """Whether *region*'s translation on its cached page is the person's own (`CachedBubble.edited`), found as
-        `set_translation` finds the bubble; False without a cache or a bubble there."""
-        if self.cache is None or region.unit >= len(result.units):
-            return False
+    def cached_line(self, result: PageResult, region: TextRegion) -> CachedBubble | None:
+        """*region*'s line on its cached page, found as `set_translation` finds the one it stores: on the cached page
+        of its unit (`fingerprint_max_distance`), the line whose box overlaps the region's most, `match_min_iou` at
+        least; None without a cache, a cached page or a line there. Read only."""
+        if self.cache is None or not 0 <= region.unit < len(result.units):
+            return None
         unit = result.units[region.unit]
-        page = self._page_for(unit)
+        hit = self.cache.lookup(unit.fingerprint, unit.aspect, self.settings.fingerprint_max_distance, None)
+        if hit is None:
+            return None
         nbox = unit.normalize(region.bbox)
-        best = max(page.bubbles, key=lambda b: box_iou(b.box, nbox), default=None)  # type: ignore[arg-type]
-        return bool(best is not None and box_iou(best.box, nbox) >= self.settings.match_min_iou  # type: ignore[arg-type]
-                    and best.edited)
+        best = max(hit[0].bubbles, key=lambda b: box_iou(b.box, nbox), default=None)  # type: ignore[arg-type]
+        if best is None or box_iou(best.box, nbox) < self.settings.match_min_iou:  # type: ignore[arg-type]
+            return None
+        return best
+
+    def corrected(self, result: PageResult, region: TextRegion) -> bool:
+        """Whether *region*'s translation on its cached page is the person's own (`CachedBubble.edited`; the line as
+        `cached_line` finds it); False without a cache or a line there."""
+        line = self.cached_line(result, region)
+        return bool(line is not None and line.edited)
 
     def set_large(self, result: PageResult, region: TextRegion, large: Any) -> bool:
         """Store *large* as the part of *region*'s translation to set larger (the region editor's Larger and One
@@ -4607,16 +4640,39 @@ class Pipeline:
                 pairs.append((r.source_text, r.translated_text))
         return pairs[-limit:]
 
+    def read_with(self, result: PageResult, region: TextRegion) -> list[tuple[str, str]] | None:
+        """The earlier pairs the reading asked *region*'s line after, as the translator kept them
+        (`PlamoTranslator.read_after`: the pairs that only grow as the line's page request was given them - the
+        bounds and cut-backs of `context_pairs` -, then the page's lines before it as their requests computed them),
+        looked up by the line as read (its reading, or the OCR's before the person corrected it) and the line before
+        it on the page; None where the translator keeps none: one that does not (the chat translator), a line no
+        reading of this session asked (a page shown from the cache of another session, a line the line memo
+        answered), another book since (`reset_context`)."""
+        read = getattr(self.translator, "read_after", None)
+        if not callable(read) or not callable(getattr(self.translator, "translate_again", None)):
+            return None
+        before = self.page_context(result, region, 1)
+        last = before[-1][0] if before else ""
+        for line in dict.fromkeys(t for t in (region.source_text, getattr(region, "ocr_reading", None)) if t):
+            pairs = read(line, last)
+            if pairs is not None:
+                return pairs
+        return None
+
     def ask_again(self, result: PageResult, region: TextRegion, source: str | None = None,
                   subject: str | None = None) -> str:
-        """One more translation of *region* from the model, with the page's earlier lines, the premises and the
-        reader-made facts as context, spelt as the series sheet spells (`terms.spelt_right`, as every fresh
-        translation is: the editor shows it before anything is saved); "" when none came. *source*: the Japanese to
-        translate as the person corrected it in the editor ("Read as:", `textclean.clean_reading`; nothing of it is
-        kept here); the region's own reading when None or empty. *subject*: the subject the line leaves out as the
-        editor shows it (a key of `subjects.KEYS`, "" none: the translator writes it into the line it is sent), in
-        place of the region's own (`TextRegion.subject`, which Save stores) when not None; nothing of it is kept
-        here."""
+        """One more translation of *region* from the model, after the earlier pairs the reading asked its line after
+        (`read_with`: the pairs of the earlier pages and the page's lines before it as its request had them, so that
+        the line is asked as the reading asked it - Ask again with only the page's lines gave worse answers than the
+        reading's in the measurement of 2026-12-12 - and the server takes the beginning of the prompt from what it
+        holds of the reading), else, where nothing earlier is known, after the page's earlier lines (`page_context`),
+        with the premises and the reader-made facts, spelt as the series sheet spells (`terms.spelt_right`, as every
+        fresh translation is: the editor shows it before anything is saved); "" when none came. Nothing of it is kept
+        for the reading's next request. *source*: the Japanese to translate as the person corrected it in the editor
+        ("Read as:", `textclean.clean_reading`; nothing of it is kept here); the region's own reading when None or
+        empty. *subject*: the subject the line leaves out as the editor shows it (a key of `subjects.KEYS`, "" none:
+        the translator writes it into the line it is sent), in place of the region's own (`TextRegion.subject`, which
+        Save stores) when not None; nothing of it is kept here."""
         source = clean_reading(source) if source else ""
         source = source or region.source_text
         if self.translator is None or not source or region.tag == ERASE_ONLY:
@@ -4626,11 +4682,38 @@ class Pipeline:
             meta.pop("subject", None)
             if known_subject(subject):
                 meta["subject"] = known_subject(subject)
-        outs = self.translator.translate_page([source], self.page_context(result, region), self.premises(),
-                                              meta=[meta] if meta else None)
+        pairs = self.read_with(result, region)
+        if pairs is not None:
+            outs = [self.translator.translate_again(source, pairs, self.premises(), meta or None)]
+        else:
+            outs = self.translator.translate_page([source], self.page_context(result, region), self.premises(),
+                                                  meta=[meta] if meta else None)
         text = spelt_right(self.check_sheet(), source, ((outs[0] if outs else "") or "").strip(), region.speaker)
         text = balance_marks(text)
         return text if text and self.real_translation(source, text) else ""
+
+    def ask_subjects(self, result: PageResult, region: TextRegion, source: str | None = None,
+                     stop: Callable[[], bool] | None = None) -> list[tuple[str, str]]:
+        """The region editor's Compare: *region*'s line asked of the model once for each subject of `subjects.KEYS`
+        (I, we, you familiar and polite, he, she, they, in that order), each exactly as `ask_again` asks it with that
+        subject - the reading *source* (the editor's "Read as:"; the region's own when None or empty), after the same
+        earlier pairs, spelt as the series sheet spells and its marks balanced -, as (key, answer), "" where none came:
+        a region whose kind is erase only, no translator or no Japanese have "" for every key, as `ask_again` gives
+        them. Nothing of it is kept: not for the reading's next requests, and not for the region, whose own subject
+        stays (Save stores the one the person picks). *stop*: looked at before each request (in the worker); once
+        True, the subjects not asked yet answer "" (the editor closed meanwhile, on a computer where a request takes
+        seconds). A request that fails raises as `ask_again`'s does, and nothing comes of the others.
+
+        In the measurement of 2026-12-13 (docs/OFFLINE_VERIFICATION.md, "The subject a line leaves out": three
+        subjects asked a line, 私は, 君は and 彼は) a request took 0.13 s on the GPU, and an answer with the right person
+        and a sound meaning was among a line's for 14 of the 17 lines whose person the reading got wrong."""
+        answers: list[tuple[str, str]] = []
+        for key in SUBJECT_KEYS:
+            if stop is not None and stop():
+                answers.append((key, ""))
+                continue
+            answers.append((key, self.ask_again(result, region, source, subject=key)))
+        return answers
 
     def large_of(self, result: PageResult, region: TextRegion, text: str, source: str | None = None
                  ) -> tuple[int, int, float] | None:
@@ -5012,7 +5095,25 @@ class Pipeline:
         if unit is None:
             return False
         self.annotations.add_box(unit.fingerprint, unit.aspect, unit.normalize(box), "add")
+        with self._owed_lock:  # (its erase is one the person waits for: `_erase_one`)
+            now = time.monotonic()
+            self._framed = [f for f in self._framed if now - f[1] < self.FRAMED_HELD_S][-7:] + [(tuple(box), now)]
         return self._save_store("annotations", self.annotations)
+
+    FRAMED_HELD_S = 300.0  # s: a rectangle just drawn whose page was not read again within it is no longer waited for
+
+    def _framed_now(self, r: TextRegion) -> bool:
+        """Whether *r* is a rectangle the person just drew (`add_region`), whose erase they wait for: taken from those
+        once (a box that matches it, `match_min_iou`), and those older than `FRAMED_HELD_S` let go of."""
+        framed = getattr(self, "_framed", None)
+        if not framed or r.kind not in MANUAL_KINDS:
+            return False
+        with self._owed_lock:
+            now = time.monotonic()
+            held = [f for f in self._framed if now - f[1] < self.FRAMED_HELD_S]
+            hit = next((f for f in held if box_iou(f[0], r.bbox) >= self.settings.match_min_iou), None)
+            self._framed = [f for f in held if f is not hit]
+        return hit is not None
 
     def move_region(self, result: PageResult, region: TextRegion, box: Box, progress: ProgressFn | None = None) -> bool:
         """Translator mode: *region* resized or moved to *box* (capture coordinates). It becomes a rectangle of the
@@ -5109,7 +5210,8 @@ class Pipeline:
                                             sfx=region.tag == "sfx", kept=region.kept, hand=region.hand))
                 self._save_page(page.fingerprint, page.aspect, bubbles, page.incomplete)
                 region.from_cache = True
-        self.rerender(result)
+        with artwork.editing(region):  # (the person waits for its erase: at its own size, at once, `asked_in_editor`)
+            self.rerender(result)
         return True
 
     def _ocr_regions(self, rgb: np.ndarray, regions: list[TextRegion], report: ProgressFn,
@@ -6018,16 +6120,32 @@ class Pipeline:
         found: where two readers read alike the reading stands; where each read another thing the region is left as
         drawn (status "sfx": neither erased nor lettered), for a wrong reading of hand lettering, erased and lettered as
         dialogue, spoilt the drawing. A region in a bubble (a model's bubble with no outline found too: there a short
-        cry is dialogue), one the reader marked (``manual``) or gave another kind, and a reading the gate dropped are
-        as they were read: asked of the other readers, 66 of the 82 short kana two of them read alike where the gate had
-        dropped the reading on the sample set's pages were hair, hatching, speed lines and faces, 14 sound words.
+        cry is dialogue), one the reader gave another kind, and a reading the gate dropped are as they were read:
+        asked of the other readers, 66 of the 82 short kana two of them read alike where the gate had dropped the
+        reading on the sample set's pages were hair, hatching, speed lines and faces, 14 sound words.
+
+        A rectangle the reader drew (`MANUAL_KINDS`) to which they gave no kind takes the kind "sfx" where a sound word
+        of the list is found in it as on the art (its reading as found), so that it is asked as a sound effect (its
+        rendering as the line's glossary: `PlamoTranslator._sound`); its status stays as it is - the reader asked for
+        it to be lettered: never left as drawn, neither where none is found nor where `Settings.translate_sfx` is off.
+        One they gave a kind, and one in which none is found, are as they were read.
         ``sound`` says what was found (`TextRegion.sound`)."""
         r.sound = ""
-        if (r.kind not in LOOSE_KINDS or r.tag not in ("", "sfx") or status != "untranslated"
-                or not soundwords.candidate(reading.text)):
+        manual = r.kind in MANUAL_KINDS
+        if ((r.kind not in LOOSE_KINDS and not (manual and not r.tag)) or r.tag not in ("", "sfx")
+                or status != "untranslated" or not soundwords.candidate(reading.text)):
             return reading, status
         readings = reading.readings or (reading.text,)
         found = soundwords.find(readings)
+        if manual:
+            if found is None:
+                return reading, status
+            r.tag = "sfx"
+            if soundwords.skeleton(found.text) == soundwords.skeleton(reading.text):
+                r.sound = "read"
+                return reading, status
+            r.sound = "corrected"
+            return replace(reading, text=found.text), status
         if found is None:
             if r.tag == "sfx" or soundwords.agree(readings):
                 r.sound = "none"
@@ -6879,9 +6997,13 @@ class Pipeline:
         return self.ocr is not None and any(r.status == "translated" for r in regions)
 
     def _store_regions(self, unit: fp.PageUnit, regions: list[TextRegion]) -> None:
+        """*regions*' translations stored as the cached page of *unit*; read on a frame (`_read_on`), each line gets its
+        lettering mask and lock (`_mask_record`)."""
         if self.cache is None:
             return
+        rgb = getattr(_READ_FRAME, "rgb", None)
         bubbles: list[CachedBubble] = []
+        grey_once: list[np.ndarray | None] = [None]
         for r in regions:
             if r.status != "translated":
                 continue
@@ -6890,7 +7012,8 @@ class Pipeline:
             bubbles.append(CachedBubble(box=unit.normalize(r.bbox), text=r.translated_text, poly=poly, flags=list(r.flags),
                                         note=r.reader_note, angle=r.angle, reused=r.reused,
                                         large=locate_large.checked(r.translated_text, r.large), joined=r.joined,
-                                        sfx=r.tag == "sfx", kept=r.kept, hand=r.hand))
+                                        sfx=r.tag == "sfx", kept=r.kept, hand=r.hand,
+                                        layers=self._mask_record(rgb, unit, r, grey_once)))
         page = CachedPage(fingerprint=unit.fingerprint, aspect=unit.aspect, bubbles=bubbles, seq=-1,
                           incomplete=any(r.status == "untranslated" for r in regions))
         page = self.cache.add(page)
@@ -6900,9 +7023,188 @@ class Pipeline:
             work.stored.append((unit.fingerprint, unit.aspect))  # (a page unit read anew and stored: `PageWork`)
         self._save_store("cache", self.cache)
 
+    def _mask_record(self, rgb: np.ndarray | None, unit: fp.PageUnit, region: TextRegion,
+                     grey_once: list[np.ndarray | None]) -> dict[str, Any] | None:
+        """The lettering mask and lock of *region* on the frame *rgb* (`render.layerdraw.mask_record`: what a
+        translation file made later holds of it, `taslation.layers`), *grey_once* holding the page's grey once made;
+        None without a frame, or where it cannot be made (the line is stored without it)."""
+        if rgb is None:
+            return None
+        h, w = rgb.shape[:2]
+        x0, y0, x1, y1 = unit.box
+        box = (max(0, x0), max(0, y0), min(w, x1), min(h, y1))
+        if box[2] - box[0] < 2 or box[3] - box[1] < 2:
+            return None
+        try:
+            if grey_once[0] is None:
+                grey_once[0] = layerdraw.grey(rgb[box[1]:box[3], box[0]:box[2]])
+            return layerdraw.mask_record(rgb, region, box, is_dark(region), self.settings.dark_threshold,
+                                         grey_once[0])
+        except Exception:  # (a line is stored all the same: the file made from it lacks the mask)
+            logging.getLogger(__name__).exception("the lettering mask of a region could not be recorded")
+            return None
+
+    def _placed_layers(self, rgb: np.ndarray, unit: fp.PageUnit, cb: CachedBubble,
+                       grey_once: list[np.ndarray | None]) -> layerdraw.Placed | None:
+        """A cached line's layers from a translation file placed on this page (`layerdraw.placed`: registered where
+        both its lock and this page's are sure), for its erase and its lettering (`_layer_erase`, `_layer_lettering`);
+        None for a line with none - every line made here, so that a page with no imported layers never comes here."""
+        if not (cb.layers and cb.origin.startswith(IMPORT_ORIGIN)):
+            return None
+        h, w = rgb.shape[:2]
+        x0, y0, x1, y1 = unit.box
+        content = (max(0, x0), max(0, y0), min(w, x1), min(h, y1))
+        if content[2] - content[0] < 8 or content[3] - content[1] < 8:
+            return None
+        try:
+            if grey_once[0] is None:
+                grey_once[0] = layerdraw.grey(rgb[content[1]:content[3], content[0]:content[2]])
+            return layerdraw.placed(grey_once[0], cb.layers, cb.box, content, bool(cb.seal) and cb.seal == seal_of(cb),
+                                    cb.text)
+        except Exception:  # (the line is shown as any cached line is)
+            logging.getLogger(__name__).exception("a translation file's layers could not be placed")
+            return None
+
+    def _layer_erase(self, out: np.ndarray, region: TextRegion, style: RegionStyle | None
+                     ) -> tuple[int, int, int] | None:
+        """*region*'s lettering taken away on *out* where a translation file gave its mask (`TextRegion.layers`), in
+        place, and the colour its translation is lettered against; None (nothing changed: the erase goes on as for
+        any region) without a mask, or where none of these holds. The hole is the file's (the area the writer erased)
+        placed as the mask was, else the mask as placed grown into the ground (`layerdraw.Placed`,
+        `layerdraw.grown_hole`). A plain fill where the person chose one (`RegionStyle.erase` "fill"), or where the
+        ground round the hole is flat (`layerdraw.flat_colour`); on a sure grey tone the tile rebuilt from this page's
+        own ring (`render.tone.fill`); else the file's erase layer, only where the mask's placement was trusted: a
+        tile TASlation wrote refitted to this page's ring (`layerdraw.refit_tile`), another drawn as it is inside the
+        hole (`layerdraw.draw_item`). Over either tile the lines the file's layer carries are drawn where the
+        placement was trusted (`_layer_lines`)."""
+        lay: layerdraw.Placed | None = region.layers
+        if lay is None or lay.hole is None:
+            return None
+        hole = lay.frame_hole(out.shape)
+        if hole is None or not hole.any():
+            return None
+        scale = pagescale.of(region)
+        if lay.grow:
+            hole = layerdraw.grown_hole(out, hole, scale)
+        ground = own_erase.round_colour(out, hole, scale)
+        if style is not None and style.erase == "fill":
+            colour = ink_rgb(style.erase_colour) or ground
+            own_erase.paint_flat(out, hole, colour)
+            analysis.acted(region, "layer_fill")
+            return colour
+        flat = layerdraw.flat_colour(out, hole, scale)
+        if flat is not None:
+            own_erase.paint_flat(out, hole, flat)
+            analysis.acted(region, "layer_flat")
+            return flat
+        if tone.fill(out, hole, scale):
+            tone.last()
+            analysis.acted(region, "layer_tile_own")
+            self._layer_lines(out, region, lay, hole)
+            return ground
+        item = line_layers.layer(lay.record, "erase")
+        if item is None or not lay.place.trusted:
+            return None
+        box = layerdraw.moved_box(layerdraw.box_px(item["box"], lay.content), lay.place, lay.crop, lay.content)
+        if layerdraw.refit_tile(out, hole, item, box, scale):
+            analysis.acted(region, "layer_tile_stored")
+            self._layer_lines(out, region, lay, hole)
+            return ground
+        if layerdraw.draw_item(out, item, box, hole):
+            analysis.acted(region, "layer_erase")
+            return ground
+        return None
+
+    @staticmethod
+    def _layer_lines(out: np.ndarray, region: TextRegion, lay: layerdraw.Placed, hole: np.ndarray) -> None:
+        """The lines a file's erase layer carries over its tile (`layerdraw.stored_lines`: the lines the writer's
+        inpainting drew in the hole on a tone) drawn on *out* over the tile just laid in *hole*, at the layer's box as
+        the mask was placed, only where that placement was trusted: a line drawn a little off would be one the page
+        does not have, where the tile alone leaves a gap."""
+        item = line_layers.layer(lay.record, "erase")
+        if item is None or not lay.place.trusted:
+            return
+        lines = layerdraw.stored_lines(item)
+        if lines is None:
+            return
+        box = layerdraw.moved_box(layerdraw.box_px(item["box"], lay.content), lay.place, lay.crop, lay.content)
+        if layerdraw.draw_item(out, lines, box, hole):
+            analysis.acted(region, "layer_lines")
+
+    def _layer_lettering(self, image: Image.Image, region: TextRegion, text: str) -> Lettered | None:
+        """*text* lettered from the lettering layer a translation file gave its region (`TextRegion.layers`), drawn at
+        its box as the mask was placed (`layerdraw.draw_item`), while the line is as the file had it (its seal holds
+        and *text* is its text); None otherwise (the program letters it itself)."""
+        lay: layerdraw.Placed | None = region.layers
+        if lay is None or not lay.intact or text != lay.text:
+            return None
+        item = line_layers.layer(lay.record, "lettering")
+        if item is None:
+            return None
+        box = layerdraw.moved_box(layerdraw.box_px(item["box"], lay.content), lay.place, lay.crop, lay.content)
+        page = np.asarray(image.convert("RGB")).copy()
+        if not layerdraw.draw_item(page, item, box):
+            return None
+        image.paste(Image.fromarray(page))
+        analysis.acted(region, "layer_lettering")
+        lines = max(1, text.count("\n") + 1)
+        return Lettered(max(1, int(round((box[3] - box[1]) / lines * 0.8))), (), "")
+
+    def _keep_layers(self, result: PageResult) -> None:
+        """The layers the render made for a translation file (`TextRegion.made_layers`: a tone's tile the program's
+        own erase drew; the calls that drew the lettering of a region the person formatted as drawn, `layers.DRAWN`,
+        from which the export makes its layer) kept with each region's cached line (`CachedBubble.layers`, found as
+        `set_translation` finds it), the page saved where one changed; never on a line a file brought that is still as
+        it came (its own layers stand). Nothing is traced or fitted here. Every lettering of a line formatted as drawn
+        records its calls (`_set_text`: references, nothing drawn twice), whatever brought the page - read afresh, from
+        the cache, an edit, a paste -, so the calls kept are those of the lettering as last drawn, also after a change
+        the line's text and formatting do not show (the series sheet's lettering, the sizes); where they are as kept
+        nothing is saved (about 0.7 ms a line on the processor)."""
+        made = [r for r in result.regions if r.made_layers]
+        if self.cache is None or not made:
+            return
+        changed: dict[str, CachedPage] = {}
+        for r in made:
+            got, r.made_layers = r.made_layers, None
+            if r.unit >= len(result.units):
+                continue
+            unit = result.units[r.unit]
+            page = changed.get(unit.fingerprint) or self._page_for(unit)
+            nbox = unit.normalize(r.bbox)
+            best = max(page.bubbles, key=lambda b: box_iou(b.box, nbox), default=None)  # type: ignore[arg-type]
+            if best is None or box_iou(best.box, nbox) < self.settings.match_min_iou:  # type: ignore[arg-type]
+                continue
+            if best.origin.startswith(IMPORT_ORIGIN) and best.seal and best.seal == seal_of(best):
+                continue
+            content = unit.box
+            record = best.layers
+            try:
+                if "erase" in got:
+                    found, found_box, *lines = got["erase"]
+                    item = layerdraw.erase_item(found, found_box, content, lines[0] if lines else None)
+                    record = line_layers.with_layer(record, item, "erase")
+                if "lettering" in got:
+                    calls, text, style = got["lettering"]
+                    kept = recorder.to_json(calls)
+                    if text == best.text:
+                        drawn = None if kept is None else {"for": line_layers.made_for(text, style),
+                                                           "content": [int(v) for v in content], **kept}
+                        record = line_layers.with_layer(line_layers.with_drawn(record, drawn), None, "lettering")
+            except Exception:  # (the line is kept without the layer)
+                logging.getLogger(__name__).exception("a region's layer could not be made")
+                continue
+            record = line_layers.checked(record)
+            if record != best.layers:
+                best.layers = record
+                changed[unit.fingerprint] = page
+        for page in changed.values():
+            self._save_page(page.fingerprint, page.aspect, page.bubbles, page.incomplete or page.seq < 0)
+
     def _apply_cached(self, unit: fp.PageUnit, page: CachedPage, live: list[TextRegion],
                       rgb: np.ndarray, areas: Sequence[BookArea] = ()) -> list[TextRegion]:
-        """Attach cached translations to live bubbles (or rebuild bubbles from cached geometry); a cached bubble
+        """Attach cached translations to live bubbles (or rebuild bubbles from cached geometry - a paragraph the reading
+        joined, a line a translation file placed by its mask -, each given the reader's facts and formatting at its box
+        as `_annotate` gives a detection them: `_note_at`, `_take_note`); a cached bubble
         mostly inside one of *areas* (ignored on every page: `_areas_of`) is not drawn, its translation kept. A live
         region's spare (`TextRegion.spare`, the classical region of its bubble: `_one_region_each`) is matched as a
         region of its own, as before the two were one: the one of them that matches is drawn, the other goes; where
@@ -6915,6 +7217,8 @@ class Pipeline:
         used: set[int] = set()
         regions: list[TextRegion] = []
         scores = bubble_scores([[unit.normalize(r.bbox)] for r in live], [cb.box for cb in page.bubbles], s.match_min_iou)
+        grey_once: list[np.ndarray | None] = [None]  # (the page's grey, made once for the lines with layers)
+        notes: list[Any] = []  # (the reader's annotations of the unit, looked up once for the lines rebuilt)
         shown = [cb for cb in page.bubbles if not (areas and any(a.holds(cb.box) for a in areas))]
         for cb in shown:
             if cb.joined:  # a paragraph the reading made of pieces (`_prose`): the pieces the live page has are its own
@@ -6936,8 +7240,9 @@ class Pipeline:
                 r = live[best_i]
                 r.spare = None  # (drawn from the cache: its spare goes, or stands on its own below)
                 used.add(best_i)
-            elif not (s.render_unmatched_cached or cb.joined):
+            elif not (s.render_unmatched_cached or cb.joined or _placeable(cb)):
                 continue  # nothing on the live page where the cache has a bubble: a stale detection, not drawn
+                # (but a line a translation file placed by its lettering's mask: shown where the mask is)
             else:
                 bx0, by0, bx1, by1 = unit.denormalize(cb.box)
                 x0, y0 = max(0, bx0), max(0, by0)
@@ -6952,6 +7257,10 @@ class Pipeline:
                 else:
                     mask = np.full((y1 - y0, x1 - x0), 255, np.uint8)
                 r = TextRegion(x0=x0, y0=y0, x1=x1, y1=y1, mask=mask, text_box=box, kind="cached", joined=cb.joined)
+                # (no detection's: the reader's facts and formatting at its box, as a detection is given them)
+                note = self._note_at(unit, r, notes)
+                if note is not None:
+                    _take_note(r, note)
             take_shape(r)  # (a model's region: it was read when it was translated)
             # (large lettering read in a bubble's paper: that bubble again, as the page read found it)
             shell = self._shell_of(rgb, r) if cb.hand else None
@@ -6972,6 +7281,7 @@ class Pipeline:
                 r.angle = 0.0
             elif cb.sfx and not r.tag:  # (a sound effect as the reading found it; the reader's kind, if any, stands)
                 r.tag = "sfx"
+            r.layers = self._placed_layers(rgb, unit, cb, grey_once)
             regions.append(r)
         known = [r for r in regions if r.status == "translated" and any(q.from_model for q in live)]
         # (the layout model's and the classical region of one bubble: one that a cached bubble's covers goes)
@@ -6992,14 +7302,44 @@ class Pipeline:
         self._order_read(rgb, unit.box, regions)  # (the translations among themselves, as a fresh page's)
         return regions
 
-    def _erase_or_plate(self, out: np.ndarray, region: TextRegion, quick: bool = False) -> tuple[int, int, int]:
+    def _note_at(self, unit: fp.PageUnit, region: TextRegion, notes: list[Any]) -> Any:
+        """(`_apply_cached`) The reader's note (`annotations.RegionNote`) at the box of *region* in *unit*, matched as
+        `_annotate` matches a detection's (`PageAnnotations.note_at`); None without one. *notes*: the unit's annotations
+        looked up once (empty before the first call: looked up and kept there)."""
+        if self.annotations is None:
+            return None
+        if not notes:
+            notes.append(self.annotations.lookup(unit.fingerprint, unit.aspect, self.settings.fingerprint_max_distance))
+        page = notes[0]
+        if page is None or not page.notes:
+            return None
+        return page.note_at(unit.normalize(region.bbox), self.settings.match_min_iou)
+
+    def _erase_or_plate(self, out: np.ndarray, region: TextRegion, quick: bool = False,
+                        style: RegionStyle | None = None) -> tuple[int, int, int]:
         """*region* erased on the page *out* (`_erase`) for its translation to be lettered in its place, its paper's
         colour - or its original kept as drawn and its translation set on a plate beside it (`TextRegion.plate`,
         `render.plate`): a region kept so as it was read (`TextRegion.kept`: nothing erased, the colour of the ground
         round it), and lettering set on the page whose erase failed (`_erase_failed`) or whose inpainting the page's
         budget refused (OpenCV's fill in its place smears the drawing: `TextRegion.refused`): the part of the page the
-        erase may change put back as it was, ``plate`` "failed". "Erase only" is always erased."""
+        erase may change put back as it was, ``plate`` "failed". "Erase only" is always erased.
+        Where the person chose how its lettering is taken away (`RegionStyle.erase`: *style*, the region editor's not
+        saved yet, else the region's own), that goes first: left as drawn ("none") as a region kept is, ``plate``
+        `OWN_PLATE` (an "erase only" region is erased all the same); a flat colour or the picture drawn again
+        (`_own_erase`), never judged failed nor put back, and whatever the erase would have kept."""
         region.plate = ""
+        if _left_as_drawn(region, style):  # (the person's: its translation on a plate, the original as drawn)
+            region.toned = False
+            region.plate = OWN_PLATE
+            analysis.acted(region, "plate_own")
+            return plates.ground_colour(out, region)
+        if region.layers is not None:  # (a line a translation file gave its mask)
+            colour = self._layer_erase(out, region, style if style is not None else region.style)
+            if colour is not None:
+                return colour
+        own = _erased_as_set(region, style)
+        if own is not None:
+            return self._own_erase(out, region, own, quick)
         if region.kept and region.status != ERASED:  # (kept as drawn: its translation on a plate)
             region.toned = False
             region.plate = region.kept
@@ -7036,6 +7376,65 @@ class Pipeline:
                 region.toned = True
                 return toned
         return self._paper_erase(out, region, s.erase_mode, s.white_threshold, s.dark_threshold, dark)
+
+    @analysis.timed("erase")
+    def _own_erase(self, out: np.ndarray, region: TextRegion, style: RegionStyle, quick: bool = False
+                   ) -> tuple[int, int, int]:
+        """*region*'s lettering taken away on the page *out* as the person set it (*style*: `RegionStyle.erase`
+        "fill" or "inpaint", `render.own_erase`), in place; the colour its translation is lettered against. The hole -
+        its lettering (`own_erase.lettering_hole`), widened or narrowed by `RegionStyle.erase_grow` of its height
+        (`own_erase.grown`) - is painted in one colour ("fill": `RegionStyle.erase_colour`, else the colour of the
+        ground round the hole), or the picture is drawn again there ("inpaint"): by the inpainting model where it runs
+        here (`art_eraser`, `artwork.ArtEraser.fill_hole`: on a computer without a GPU in the pass after the page is
+        shown, `refine`, the page showing the fill below until then), else - no model installed, inpainting off, the
+        model failed or refused by the page's budget, an early look (*quick*) - without it (`own_erase.redraw`: a sure
+        tone's tile, the tone, the plain ground, the fine tone, else OpenCV's fill)."""
+        s = self.settings
+        dark = is_dark(region)
+        region.toned = region.refused = False
+        scale = pagescale.of(region)
+        hole = own_erase.grown(out, own_erase.lettering_hole(out, region, dark, s.dark_threshold), region,
+                               style.erase_grow, dark, s.dark_threshold)
+        ground = own_erase.round_colour(out, hole, scale)
+        if style.erase == "fill":
+            colour = ink_rgb(style.erase_colour) or ground
+            own_erase.paint_flat(out, hole, colour)
+            analysis.acted(region, "own_fill")
+            return colour
+        eraser = self.art_eraser
+        if eraser is not None and not quick and eraser.fill_hole(out, region, hole) == "filled":
+            analysis.acted(region, "own_lama")
+            self._keep_redrawn_tone(out, region, hole, scale)
+            return ground
+        how = own_erase.redraw(out, hole, scale)
+        if how:
+            analysis.acted(region, "own_" + how)
+        found = tone.last()
+        if how == "tile" and found is not None and not quick:  # (kept for a translation file: `_keep_layers`)
+            ys, xs = np.nonzero(hole)
+            bounds = (int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1)
+            region.made_layers = {**(region.made_layers or {}), "erase": (found, bounds)}
+        return ground
+
+    @staticmethod
+    def _keep_redrawn_tone(out: np.ndarray, region: TextRegion, hole: np.ndarray, scale: float) -> None:
+        """(for a translation file's erase layer: `_keep_layers`) Where the inpainting drew *region*'s *hole* again on
+        a sure grey tone: the tone's tile from the ground round the hole (`tone.ring_tile`) and the lines the
+        inpainting drew inside the hole (`layerdraw.tone_lines`), which the layer carries over the tile; nothing
+        where the ground is no sure tone."""
+        got = tone.ring_tile(out, hole, scale)
+        if got is None:
+            return
+        local, (x0, y0, _x1, _y1), _taken = got
+        found = tone.Tile(local.tile, local.v, local.c + np.array([x0, y0], np.float64), local.conf, local.r2_out)
+        try:
+            lines = layerdraw.tone_lines(out, hole, found, scale)
+        except Exception:  # (the tile alone)
+            logging.getLogger(__name__).exception("the lines of a redrawn tone could not be traced")
+            lines = None
+        ys, xs = np.nonzero(hole)
+        bounds = (int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1)
+        region.made_layers = {**(region.made_layers or {}), "erase": (found, bounds, lines)}
 
     def _erase_failed(self, before: np.ndarray, out: np.ndarray, region: TextRegion, window: Box) -> bool:
         """Whether the erase of *region* (lettering set on the page) on *out* failed: of the ink its lettering adds to
@@ -7344,10 +7743,11 @@ class Pipeline:
                        style: RegionStyle | None = None, quick: bool = False,
                        part: Any = OWN_PART) -> tuple[Box, Lettered]:
         """`letter_region`, and what the lettering did (its size, what it could not do as formatted); *part* as
-        `_set_text` takes it."""
-        x0, y0, x1, y1 = window = _around(region, out.shape)
+        `_set_text` takes it. *style* also says how the region is erased (`RegionStyle.erase`) and how far its
+        lettering's effects reach (`_around`)."""
+        x0, y0, x1, y1 = window = _around(region, out.shape, style)
         before = out[y0:y1, x0:x1].copy()
-        bg = self._erase_or_plate(out, region, quick)
+        bg = self._erase_or_plate(out, region, quick, style)
         done = self._set_around(out, region, text, bg, region.style if style is None else style, window, part)
         return _changed_box(region.bbox, window, before, out), done
 
@@ -7367,8 +7767,12 @@ class Pipeline:
             page, others = region.beside
             local.beside = (_shift(page, -x0, -y0), tuple(_shift(b, -x0, -y0) for b in others))
         around = Image.fromarray(out[y0:y1, x0:x1].copy())
+        local.made_layers = None
         done = self._set_text(around, local, text, bg, style, part=part)
         out[y0:y1, x0:x1] = np.asarray(around)
+        got = (local.made_layers or {}).get("lettering")
+        if got is not None:  # (the calls drawn on the part of the page, moved onto the page)
+            region.made_layers = {**(region.made_layers or {}), "lettering": (_moved_calls(got[0], x0, y0), *got[1:])}
         return done
 
     def letter_regions(self, out: np.ndarray, items: Sequence[tuple[TextRegion, str]],
@@ -7427,14 +7831,24 @@ class Pipeline:
         the region's own when *text* is its translation; None: none; none at all with ``size_emphasis`` off), the rest
         never under the readable size nor under `render.emphasis.BASE_SHARE` of its size without the part. A region
         whose original stays as drawn (`TextRegion.plate`, set by its erase) has its translation set on a plate
-        (`_set_plate`); large hand lettering in a bubble (`TextRegion.hand`) is set in the lettering of `_look_of`."""
+        (`_set_plate`); large hand lettering in a bubble (`TextRegion.hand`) is set in the lettering of `_look_of`.
+        The style's pixel sizes are those of the page they were set on, scaled to the region's
+        (`RegionStyle.at_height`, `TextRegion.page_height`), and its effects (`RegionStyle.effects`) draw the lines
+        (`typeset.letter_text`'s *effects*; never on a plate, whose look is its own)."""
         s = self.settings
         own = region  # (the region as given: the fit taken is counted on it, `analysis.acted`)
+        given, said = style, text  # (what a kept lettering was drawn for: `_keep_layers`)
+        if style is not None and region.page_height:
+            style = style.at_height(region.page_height)
         look = self._look_of(region)
         colour, outline, outline_colour = ink_of(style, self.kind_lettering(look))
         lettering, flags = self.region_lettering(text, look, style)
         if region.plate:
             return self._set_plate(image, region, drawable(lettering.path, text), lettering, flags)
+        if region.layers is not None:
+            stored = self._layer_lettering(image, region, text)
+            if stored is not None:
+                return stored
         if part is OWN_PART:
             part = region.large if text == region.translated_text else None
         if part and not getattr(s, "size_emphasis", True):  # (the setting off: every translation at one size)
@@ -7459,10 +7873,16 @@ class Pipeline:
         direction = style.direction if style is not None else ""
         if scaled and (fmt is None or not fmt.size):  # (a size the reader set is kept as set)
             top = self._scaled_top(region, text, lettering, top, background, fmt, direction, part)
-        done = letter_text(image, region, text, lettering, s.min_font_size, top, s.line_spacing, s.uppercase,
-                           background, False, s.target_language, outline, fmt=fmt, direction=direction,
-                           color=ink_rgb(colour), outline_color=ink_rgb(outline_colour), large=part,
-                           floor=s.readable_font_size, tries=s.fit_tries)
+        keeps = image is not None and _styled_lettering(own, given)  # (kept as calls for a translation file)
+        with recorder.recorded(image) if keeps else nullcontext([]) as calls:
+            done = letter_text(image, region, text, lettering, s.min_font_size, top, s.line_spacing, s.uppercase,
+                               background, False, s.target_language, outline, fmt=fmt, direction=direction,
+                               color=ink_rgb(colour), outline_color=ink_rgb(outline_colour), large=part,
+                               floor=s.readable_font_size, tries=s.fit_tries, effects=effects_of(style))
+        if calls:
+            own.made_layers = {**(own.made_layers or {}), "lettering": (calls, said, given)}
+        elif image is not None and own.made_layers and "lettering" in own.made_layers:  # (a preview's, now plain)
+            own.made_layers = {k: v for k, v in own.made_layers.items() if k != "lettering"} or None
         if image is not None and analysis.on():  # (what the fit took: `typeset.letter_text`'s frame and layout)
             for name, took in (("fit_turned", done.frame == "turned"), ("fit_overrun", done.frame == "overrun"),
                                ("fit_condensed", "+condensed" in done.won), ("fit_hyphenated", "+hyphens" in done.won),
@@ -7754,18 +8174,30 @@ class Pipeline:
         given up or was done by the pass (`refine`) is marked so (`TextRegion.inpainted`: `artwork.LATER`,
         `artwork.DROPPED`, `artwork.FILLED`). In a step of the
         refinement pass (`refine`), the first region in order whose inpainting is owed is filled by the model now
-        (`_refine_one`), and a region after it whose erase may read what that fill changed is erased again."""
+        (`_refine_one`), and a region after it whose erase may read what that fill changed is erased again. A region
+        whose erase the person asked for in the region editor (`artwork.asked_in_editor`), when the editor asks for it
+        now (`artwork.editing`: its Save, a resize or a move), does not take a first fill whose inpainting is owed or
+        was given up: it is erased again, and the eraser makes the model's fill at once (`artwork.ArtEraser._now`); so
+        is a rectangle the person just drew (`add_region`, `_framed_now`) in the page read again for it. So on a
+        computer with a GPU for an erase whose fill at its size is owed (`artwork.ArtEraser.mends`)."""
+        later = bool(getattr(self.art_eraser, "later", False)) or _mends(self.art_eraser)
+        if later and not quick and not artwork.edited_now(r) and self._framed_now(r):
+            with artwork.editing(r):
+                return self._erase_one(out, r, key, takes, quick)
         step: _RefineStep | None = getattr(_REFINE, "step", None)
         if step is not None and takes and not quick:
             if step.done is None and self._owed_state(key) == artwork.LATER:
                 return self._refine_one(out, r, key, step)
             if step.touched and any(_meets(self._erase_reach(out, r), box) for box in step.touched):
                 return self._erase_kept(out, r, key)  # (after the fill, as it would have been erased)
+        if (later and takes and not quick and artwork.edited_now(r) and artwork.asked_in_editor(r)
+                and self._owed_state(key) in (artwork.LATER, artwork.DROPPED)):
+            return self._erase_kept(out, r, key)  # (the person waits for the model's fill: made now, kept in its place)
         kept = self.erased_regions.take(key, out) if takes else None
         if kept is not None:  # erased so before this session: the same erase
             kept.settle(r)
             state = self._owed_state(key)
-            if state:
+            if state and not (state == artwork.FILLED and isinstance(r.inpainted, tuple)):  # (pixels kept: they stay)
                 r.inpainted = state
             return kept.background
         if quick:
@@ -7780,6 +8212,11 @@ class Pipeline:
         with self._owed_lock:
             return self._owed.get(key, "")
 
+    def _owes_any(self) -> bool:
+        """Whether an erase of this session still owes its inpainting (`artwork.LATER`)."""
+        with self._owed_lock:
+            return any(state == artwork.LATER for state in self._owed.values())
+
     def _owe(self, key: bytes) -> str:
         """The erase under *key* gave its region its first fill, the inpainting owed (`artwork.ArtEraser.owes`): kept
         as owed - one filled before whose erase the session's erases let go of too - but one given up stays given up.
@@ -7791,6 +8228,19 @@ class Pipeline:
             while len(self._owed) > self.OWED_HELD:
                 self._owed.popitem(last=False)
         return state
+
+    def _filled_now(self, key: bytes, owed_only: bool = False) -> None:
+        """The erase under *key* had the model's fill made at once, for the region editor (`artwork.ArtEraser._now`):
+        kept as filled (`artwork.FILLED`), as the pass keeps what it filled - owed or given up before, it is no longer
+        (its showings from the session's erases say so: `_erase_one`). *owed_only* (a computer with a GPU, where every
+        such erase is made at once at its size but those owed): only where it was owed or given up."""
+        with self._owed_lock:
+            if owed_only and key not in self._owed:
+                return
+            self._owed[key] = artwork.FILLED
+            self._owed.move_to_end(key)
+            while len(self._owed) > self.OWED_HELD:
+                self._owed.popitem(last=False)
 
     def _refine_budget(self, key: bytes, area: int) -> tuple[budget.PageBudget, set[bytes]]:
         """The budget for the inpainting model in the refinement pass of the page kept under *key* in `shown_pages`
@@ -7883,23 +8333,31 @@ class Pipeline:
         its hole takes (`artwork.around` its lettering box, grown by `artwork.TONE_GROW` and a pixel: what the
         inpainting, the ground and tone fills paint; the paper fill and the stray lettering's stay in the box); the
         lettering reads and writes its room (`_art_room`) and its box grown by `OVERRUN_PX` at the page's scale and
-        `FINISH_INK_PX`; a region kept as drawn (`TextRegion.kept`) also its plate's frame (`render.plate.plate_frame`:
-        a plate past its box). A finish checks what it changed against these (`PageFill._finish_group`)."""
+        `FINISH_INK_PX`, and as far as its lettering's effects may draw past it (`_effects_reach`); a region kept as
+        drawn (`TextRegion.kept`, or by the person: `RegionStyle.erase` "none") also its plate's frame
+        (`render.plate.plate_frame`: a plate past its box); a region erased as the person set it the most its hole
+        takes (`_own_reach`). A finish checks what it changed against these (`PageFill._finish_group`)."""
         h, w = page.shape[:2]
         scale = pagescale.of(r)
         ax0, ay0, ax1, ay1 = artwork.around(page, artwork.box_of(page, r), scale)
         g = artwork.TONE_GROW + 1
         erase = _union(r.bbox, (max(0, ax0 - g), max(0, ay0 - g), min(w, ax1 + g), min(h, ay1 + g)))
+        own = _own_reach(page, r)
+        if own is not None:
+            erase = _union(erase, own)
         room = _art_room(r, (w, h), large)
-        ink = _grow(_union(r.bbox, room.bbox), pagescale.px(OVERRUN_PX, scale) + FINISH_INK_PX, w, h)
-        if r.kept or _plated_beside(r):  # (a page in colour: an erase judged failed goes on a plate beside it too)
+        ink = _grow(_union(r.bbox, room.bbox), pagescale.px(OVERRUN_PX, scale) + FINISH_INK_PX + _effects_reach(r),
+                    w, h)
+        if r.kept or _left_as_drawn(r) or _plated_beside(r):  # (a page in colour: an erase judged failed goes on a
+            #                                                   plate beside it too)
             ink = _union(ink, plates.plate_frame(r, w, h, self._plate_top(r), self.settings.line_spacing))
         return _union(self._erase_reach(page, r), ink), _union(erase, ink), erase
 
     def _erase_reach(self, out: np.ndarray, r: TextRegion) -> tuple[int, int, int, int]:
         """The part of the page *out* erasing *r* may change: `ERASE_REACH` round its box, and with the inpainting
         model the window it sees and may fill in; with none, the most the tone fill's hole takes (`artwork.around` its
-        lettering box, grown by `artwork.TONE_GROW` and a pixel)."""
+        lettering box, grown by `artwork.TONE_GROW` and a pixel); with the erase the person set, the most its hole
+        takes (`_own_reach`) and the window LaMa sees round it."""
         h, w = out.shape[:2]
         reach = self.ERASE_REACH
         x0, y0 = max(0, r.x0 - reach), max(0, r.y0 - reach)
@@ -7912,6 +8370,19 @@ class Pipeline:
             ax0, ay0, ax1, ay1 = artwork.around(out, (bx0, by0, bx1, by1), pagescale.of(r))
             wx0, wy0, wx1, wy1 = max(0, ax0 - g), max(0, ay0 - g), min(w, ax1 + g), min(h, ay1 + g)
         x0, y0, x1, y1 = min(x0, wx0), min(y0, wy0), max(x1, wx1), max(y1, wy1)
+        own = _own_reach(out, r)
+        if own is not None:
+            x0, y0, x1, y1 = _union((x0, y0, x1, y1), own)
+            if self.art_eraser is not None:
+                ox0, oy0, ox1, oy1 = own
+                x0, y0, x1, y1 = _union((x0, y0, x1, y1), artwork.window(out.shape, ox0, oy0, oy1 - oy0, ox1 - ox0))
+        lay = r.layers
+        if lay is not None and lay.hole is not None:  # (a file's hole as placed, grown into the ground and the fills)
+            g = pagescale.px(layerdraw.HOLE_GROW, pagescale.of(r)) + artwork.TONE_GROW + 2
+            hx, hy = lay.at
+            hh, hw = lay.hole.shape
+            x0, y0, x1, y1 = _union((x0, y0, x1, y1), (max(0, hx - g), max(0, hy - g), min(w, hx + hw + g),
+                                                       min(h, hy + hh + g)))
         return x0, y0, x1, y1
 
     def _erased_record(self, out: np.ndarray, r: TextRegion, key: bytes
@@ -7924,11 +8395,14 @@ class Pipeline:
         mask = r.mask
         eraser = self.art_eraser
         later = bool(getattr(eraser, "later", False))
-        if later:
+        owing = later or _mends(eraser)  # (a computer with a GPU: the editor's erases' fills at their size alone)
+        if owing:
             eraser.owes()  # (what an erase before it left forgotten: a region kept as drawn is not erased at all)
         background = self._erase_or_plate(out, r)
-        if later and eraser.owes():  # (its first fill: the model's owed, `refine`)
+        if owing and eraser.owes():  # (its first fill: the model's owed, `refine`)
             r.inpainted = self._owe(key)
+        elif owing and eraser.made_now():  # (the model's fill the region editor waited for: as the pass's; the region
+            self._filled_now(key, not later)  # keeps its pixels, `TextRegion.inpainted`)
         (cx0, cy0, cx1, cy1), part = changed_pixels(before, out[y0:y1, x0:x1])
         box = (x0 + cx0, y0 + cy0, x0 + cx1, y0 + cy1) if part is not None else (0, 0, 0, 0)
         changed = np.packbits(part.ravel()).tobytes() if part is not None else b""
@@ -7961,7 +8435,8 @@ class Pipeline:
                              region.bbox, region.text_box, region.letter_box, region.kind, region.tier,
                              region.from_model, region.glyph, region.scale, list(region.char_boxes), is_dark(region),
                              np.asarray(region.mask), crop, region.kept, region.status == ERASED,
-                             *(("slant", region.angle, region.char_quads) if region.char_quads else ()))
+                             *(("slant", region.angle, region.char_quads) if region.char_quads else ()),
+                             *_own_erase_key(region))
 
     def page_without(self, result: PageResult, region: TextRegion) -> np.ndarray:
         """*result*'s page lettered as `rerender` letters it, but for *region*, which is left as it was captured:
@@ -7977,10 +8452,13 @@ class Pipeline:
         """A copy of *page* (`page_without`) with *region* erased and *text* lettered in it as *style* formats it
         (an empty style: automatic), *part* of it set larger (the editor's: a range of *text* and a ratio, or None;
         by default the region's own while *text* is its translation), and what the lettering did: the region
-        editor's live preview. Nothing is stored, and the region is not changed."""
+        editor's live preview. Nothing is stored, and the region is not changed. Its erase is the one the editor asks
+        for now (`artwork.editing`): one the person asked for there (`artwork.asked_in_editor`) is made at the page's
+        own resolution, and at once on a computer without a GPU."""
         out = page.copy()
         part = locate_large.checked(text, part) if part is not OWN_PART and part is not None else part
-        _box, done = self._letter_region(out, region, text, RegionStyle() if style is None else style, part=part)
+        with artwork.editing(region):
+            _box, done = self._letter_region(out, region, text, RegionStyle() if style is None else style, part=part)
         return out, done
 
 
@@ -8054,6 +8532,13 @@ _DIGEST_SEEN: list[Any] = [None]  # (a weak reference to the last capture digest
 _ON_SHOW = threading.local()  # the capture `process` detects on this thread now, and its units
 # (`Pipeline.refine`, on this thread now) .step: the page's step of the refinement pass (`_RefineStep`), or none
 _REFINE = threading.local()
+
+
+def _mends(eraser: Any) -> bool:
+    """Whether *eraser* owes, on a computer with a GPU, the fills at their size of the erases asked for in the region
+    editor that a page read along shows first with a page's own fill (`artwork.ArtEraser.mends`)."""
+    mends = getattr(eraser, "mends", None)
+    return bool(callable(mends) and mends())
 
 
 @dataclass
@@ -8139,11 +8624,13 @@ def _beside(future: Future, cancel: Any) -> list[TextRegion]:
 
 
 def _place(region: TextRegion, unit: Any, scale: float) -> None:
-    """*region* placed on the page unit *unit* (`fp.PageUnit`, `ScannedUnit`): its index, and *scale*, the scale of
-    its page (`Pipeline.page_scale`) at which the erase takes its measures in px; the other region of its bubble that
-    it holds (`TextRegion.spare`) with it."""
+    """*region* placed on the page unit *unit* (`fp.PageUnit`, `ScannedUnit`): its index, *scale*, the scale of
+    its page (`Pipeline.page_scale`) at which the erase takes its measures in px, and the unit's height, to which the
+    reader's pixel sizes are scaled (`TextRegion.page_height`); the other region of its bubble that it holds
+    (`TextRegion.spare`) with it."""
     region.unit = unit.index
     region.scale = scale
+    region.page_height = max(0, int(unit.box[3] - unit.box[1]))
     spare = getattr(region, "spare", None)
     if spare is not None:
         _place(spare, unit, scale)
@@ -8611,19 +9098,166 @@ def _own_ground(linked: np.ndarray, mask: np.ndarray) -> np.ndarray:
     return np.isin(labels, seeds[seeds > 0])
 
 
-def _around(region: TextRegion, shape: tuple[int, ...]) -> Box:
+def _around(region: TextRegion, shape: tuple[int, ...], style: RegionStyle | None = None) -> Box:
     """The part of the page (of *shape*) a region's erase and lettering may change (`Pipeline.letter_region`): its box
-    grown by its own width and height, and where its plate may go on a page in colour (`render.plate.plate_reach`)."""
+    grown by its own width and height and by as far as its lettering's effects may draw past it (`_effects_reach`),
+    and where its plate may go on a page in colour (`render.plate.plate_reach`). *style*: the one it is lettered in
+    (the region editor's), else its own."""
     h, w = shape[:2]
-    box = (max(0, region.x0 - region.width), max(0, region.y0 - region.height), min(w, region.x1 + region.width),
-           min(h, region.y1 + region.height))
-    return _union(box, plates.plate_reach(region, w, h)) if _plated_beside(region) else box
+    reach = _effects_reach(region, style)
+    gx, gy = region.width + reach, region.height + reach
+    box = (max(0, region.x0 - gx), max(0, region.y0 - gy), min(w, region.x1 + gx), min(h, region.y1 + gy))
+    return _union(box, plates.plate_reach(region, w, h)) if _plated_beside(region, style) else box
 
 
-def _plated_beside(region: TextRegion) -> bool:
-    """Whether *region* may be set on a plate beside it on a page in colour (`TextRegion.beside`): kept as drawn, or
-    lettering set on the page whose erase may be judged failed."""
-    return region.beside is not None and (bool(region.kept) or (PLATE_FAILED and region.kind in ON_ART_KINDS))
+OWN_PLATE = "own"  # `TextRegion.plate` of a region the person had left as drawn (`RegionStyle.erase` "none")
+
+
+def _style_of(region: TextRegion, style: RegionStyle | None = None) -> RegionStyle | None:
+    """The style *region* is erased and lettered in: *style* (the region editor's, not saved yet), else its own."""
+    return style if style is not None else getattr(region, "style", None)
+
+
+def _left_as_drawn(region: TextRegion, style: RegionStyle | None = None) -> bool:
+    """Whether the person had *region*'s original lettering left as drawn (`RegionStyle.erase` "none", in *style* or
+    its own: `_style_of`): its translation goes on a plate beside it, as lettering the erase keeps does. An "erase
+    only" region is erased all the same."""
+    own = _style_of(region, style)
+    return own is not None and own.erase == "none" and region.status != ERASED
+
+
+def _erased_as_set(region: TextRegion, style: RegionStyle | None = None) -> RegionStyle | None:
+    """The style (`_style_of`) where the person set how *region*'s lettering is erased ("fill", "inpaint":
+    `RegionStyle.own_erase`, `Pipeline._own_erase`); None for the automatic erase."""
+    own = _style_of(region, style)
+    return own if own is not None and own.own_erase else None
+
+
+def _own_erase_key(region: TextRegion) -> tuple[Any, ...]:
+    """What of the person's own erase (`RegionStyle.erase` and its colour and growth) the region's erase depends on,
+    for its key (`Pipeline.erase_key`); nothing for the automatic erase, whose key is as it was. A region a translation
+    file gave its mask (`TextRegion.layers`) adds the hole as placed and its erase layer."""
+    own = getattr(region, "style", None)
+    lay = getattr(region, "layers", None)
+    extra: tuple[Any, ...] = ()
+    if lay is not None and lay.hole is not None:
+        item = line_layers.layer(lay.record, "erase")
+        extra = ("layers", lay.at, lay.hole.shape, hashlib.sha256(np.packbits(lay.hole).tobytes()).hexdigest(),
+                 lay.place.trusted, hashlib.sha256(item["svg"].encode("utf-8")).hexdigest() if item else "")
+    if own is None or not own.erase:
+        return extra
+    return ("own", own.erase, own.erase_colour, own.erase_grow) + extra
+
+
+IMPORT_ORIGIN = "import:"  # what a line a translation file brought has as its origin (`packs.ORIGIN`)
+_READ_FRAME = threading.local()  # rgb: the frame this thread's page was read on (`_read_on`)
+
+
+@contextmanager
+def _read_on(rgb: np.ndarray | None) -> Iterator[None]:
+    """Within: the lines this thread stores were read on the frame *rgb* (`Pipeline._store_regions`,
+    `_add_completed`: their lettering masks, `_mask_record`). Passed beside the calls, not through them, so that
+    the stores' call shape stays as it was."""
+    saved = getattr(_READ_FRAME, "rgb", None)
+    _READ_FRAME.rgb = rgb
+    try:
+        yield
+    finally:
+        _READ_FRAME.rgb = saved
+
+
+def _take_note(region: TextRegion, note: Any) -> None:
+    """The reader's facts about a region and its formatting (*note*: `annotations.RegionNote`) put on *region*: who says
+    it, its kind, whether its sentence goes on, the remark, the subject it leaves out, the region editor's formatting
+    (None where it formats nothing)."""
+    region.speaker, region.tag, region.continues, region.remark = note.speaker, note.kind, note.continues, note.note
+    region.subject = note.subject
+    region.style = None if note.style.is_empty else note.style
+
+
+def _placeable(cb: CachedBubble) -> bool:
+    """Whether a cached line a translation file brought carries its lettering's mask: then it is shown where the mask
+    lies, found by the page's reading or not (`Pipeline._apply_cached`)."""
+    return bool(cb.layers and cb.layers.get("mask") and cb.origin.startswith(IMPORT_ORIGIN))
+
+
+def _styled_lettering(region: TextRegion, style: RegionStyle | None = None) -> bool:
+    """Whether *region*'s lettering formatted as *style* (None: its own, `TextRegion.style`) is the person's drawn
+    lettering - effects set, or the erase chosen (`RegionStyle.effects`, `RegionStyle.erase` "fill" or "inpaint") -,
+    which a translation file holds as outlines (`Pipeline._set_text` keeps the calls that draw it); never a line a file
+    brought that is still as it came."""
+    style = style if style is not None else getattr(region, "style", None)
+    lay = getattr(region, "layers", None)
+    if lay is not None and lay.intact:
+        return False
+    return line_layers.drawn_style(style)
+
+
+def _moved_calls(calls: Sequence[recorder.Call], dx: int, dy: int) -> list[recorder.Call]:
+    """*calls* drawn on a part of the page whose corner is (*dx*, *dy*), as drawn on the page."""
+    shift = np.array([[1.0, 0.0, dx], [0.0, 1.0, dy]])
+    out = []
+    for c in calls:
+        frame = shift if c.frame is None else np.hstack([c.frame[:, :2], c.frame[:, 2:] + shift[:, 2:]])
+        clip = None if c.clip is None else tuple(np.asarray(ring) + (dx, dy) for ring in c.clip)
+        out.append(replace(c, frame=frame, clip=clip))
+    return out
+
+
+def _own_reach(page: np.ndarray, r: TextRegion) -> Box | None:
+    """The most of the page (*page*'s size) that *r*'s erase as the person set it ("fill", "inpaint":
+    `Pipeline._own_erase`) may paint: its box and its lettering's (`artwork.around`, what `artwork.art_mask` follows),
+    grown by the hole's widening (`RegionStyle.erase_grow`) and what the fills take past a hole (`artwork.TONE_GROW`
+    and a pixel); None for the automatic erase and a region left as drawn."""
+    own = _erased_as_set(r)
+    if own is None:
+        return None
+    h, w = page.shape[:2]
+    d = int(round(max(0.0, own.erase_grow) * max(0, r.height))) + artwork.TONE_GROW + 1
+    x0, y0, x1, y1 = _union(r.bbox, artwork.around(page, artwork.box_of(page, r), pagescale.of(r)))
+    return max(0, x0 - d), max(0, y0 - d), min(w, x1 + d), min(h, y1 + d)
+
+
+EFFECTS_EXTRA_EMS = 0.2  # em past the effects' own reach: the automatic outline their stroke stands in for, rounding
+
+
+def _effects_reach(region: TextRegion, style: RegionStyle | None = None) -> int:
+    """How far (px) past *region*'s box its lettering's effects may draw (`RegionStyle.effects`, in *style* or its own:
+    `_style_of`): their strokes, shadow and treatments at the largest size it may be set at - its fixed size at its
+    page's height, else its box's longer side -, `EFFECTS_EXTRA_EMS` more, half of what the spaces of its text widen by
+    (`compose.word_room`: a line keeps its middle; at most the longer side), and its box's longer side again where the
+    letters are moved one by one, leant or made wider, or the word is bent; 0 without effects.
+    (`render.effects.Picture.bounds` holds what they drew; this is the room they are drawn in.)"""
+    own = _style_of(region, style)
+    effects = effects_of(own)
+    if own is None or effects is None:
+        return 0
+    from .render.effects import compose, sizing  # (the effects' own reach: what the drawing's canvas takes)
+
+    longer = max(region.width, region.height, 1)
+    size = own.at_height(region.page_height).size or longer
+    reach = (compose._margin(effects, effects.strokes) + EFFECTS_EXTRA_EMS) * size
+    widen = compose.word_room(effects)
+    if widen > 0:
+        spaces = sum(1 for ch in (region.translated_text or "").strip() if ch.isspace())
+        room = widen * size + 2.0 * sizing.EDGE_PX * len(effects.strokes)  # (each ring at least its floor)
+        reach += min(longer, room * spaces / 2.0)
+    if effects.warp.active or effects.per_letter or effects.shaped:
+        reach += longer
+    return int(math.ceil(reach))
+
+
+def _plated_beside(region: TextRegion, style: RegionStyle | None = None) -> bool:
+    """Whether *region* may be set on a plate beside it on a page in colour (`TextRegion.beside`): kept as drawn (by
+    the erase, `TextRegion.kept`, or by the person: `_left_as_drawn`), or lettering set on the page whose erase may be
+    judged failed; never where the person set how it is erased (`_erased_as_set`). *style* as for `_style_of`."""
+    if region.beside is None:
+        return False
+    if _left_as_drawn(region, style):
+        return True
+    if _erased_as_set(region, style) is not None:
+        return False
+    return bool(region.kept) or (PLATE_FAILED and region.kind in ON_ART_KINDS)
 
 
 def _changed_box(box: Box, window: Box, before: np.ndarray, page: np.ndarray) -> Box:

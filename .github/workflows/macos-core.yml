@@ -16,7 +16,8 @@
 # tests send input - to their own stand-in viewer alone, on the runner's own desktop session.
 #
 # It runs for a push to any ci/ branch (ci/see-..., ci/linux-..., ci/mac-..., as tests.yml does: TASlation is released
-# for Linux and macOS too, so every push meant for a release is checked there) and when started by hand. The same push
+# for Linux and macOS too, so every push meant for a release is checked there) but ci/promo-... (promo-record.yml's
+# alone, as for tests.yml and gpu-checks.yml), and when started by hand. The same push
 # starts tests.yml, gpu-checks.yml and linux-core.yml: it is checked on Windows and Linux as well. No Intel leg:
 # PyTorch publishes no build for macOS on Intel processors since its version 2.3, and the Intel runners are being
 # retired.
@@ -38,7 +39,7 @@ name: macOS core
 
 on:
   push:
-    branches: ['ci/**']
+    branches: ['ci/**', '!ci/promo-**']
   workflow_dispatch:
 
 permissions:

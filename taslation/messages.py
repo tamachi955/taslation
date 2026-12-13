@@ -229,11 +229,11 @@ TEMPLATES: dict[str, str] = {
                        "another Windows user or on another computer, or damaged. TASlation never writes over them: such "
                        "a book starts afresh, and its file is kept beside it under a new name. To bring a book's "
                        "translations here, export them where they were saved (File > Translation bookshelf... > "
-                       "Export (encrypted)...) and import that file here (Import...)."),
+                       "Export translations...) and import that file here (Import...)."),
     "store.set_aside": ("A saved file of this book cannot be opened by this Windows user on this computer: saved by "
                         "another Windows user or on another computer, or damaged. It is kept as {path}, and the book "
                         "starts afresh here. To bring its translations here, export them where they were saved (File > "
-                        "Translation bookshelf... > Export (encrypted)...) and import that file here (Import...)."),
+                        "Translation bookshelf... > Export translations...) and import that file here (Import...)."),
 }
 
 # code -> its English text on Linux and macOS, for the codes whose Windows text names install.cmd: there TASlation is
@@ -275,11 +275,11 @@ TEMPLATES_WORDS: dict[str, str] = {
                        "another user or on another computer, or damaged. TASlation never writes over them: such a book "
                        "starts afresh, and its file is kept beside it under a new name. To bring a book's translations "
                        "here, export them where they were saved (File > Translation bookshelf... > Export "
-                       "(encrypted)...) and import that file here (Import...)."),
+                       "translations...) and import that file here (Import...)."),
     "store.set_aside": ("A saved file of this book cannot be opened by this user on this computer: saved by another "
                         "user or on another computer, or damaged. It is kept as {path}, and the book starts afresh "
                         "here. To bring its translations here, export them where they were saved (File > Translation "
-                        "bookshelf... > Export (encrypted)...) and import that file here (Import...)."),
+                        "bookshelf... > Export translations...) and import that file here (Import...)."),
 }
 TEMPLATES_MAC_WORDS: dict[str, str] = {
     "ollama.http_error": ("The translation program refused ({status}). Press Translate to try again; if it repeats, "

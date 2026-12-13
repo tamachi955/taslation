@@ -25,7 +25,7 @@ import pytest
 import torch
 from conftest import darwin_only
 
-from taslation import applegpu, backup, devices, llama_server, mpscheck, torchdev
+from taslation import applegpu, devices, llama_server, mpscheck, torchdev
 from taslation.config import LAMA_MODEL, LAYOUT_MODEL, Settings
 from taslation.detect import layout as layout_mod
 from taslation.detect.layout import LayoutModel
@@ -446,8 +446,33 @@ def test_doctor_s_lines(monkeypatch, tmp_path):
     assert mpscheck.describe()[1] == "The layout model on Apple silicon's GPU: not installed"
 
 
-def test_the_file_is_never_exported_and_is_listed_where_the_state_folder_s_files_are():
-    assert mpscheck.FILE in backup.NEVER_EXPORTED
+def test_the_file_is_never_exported_and_is_listed_where_the_state_folder_s_files_are(tmp_path):
+    """An export holds only what the stores give of the book (`packs.export_translations`) or of its series
+    (`packs.export_dictionary`): the checks' file, which lies in the same state folder, goes into neither file."""
+    import zipfile
+
+    from taslation import packs
+    from taslation.annotations import AnnotationStore, GlossaryStore
+    from taslation.cache import CacheStore, CachedBubble, CachedPage
+    from taslation.rename import Stores
+
+    state = tmp_path / "state"
+    stores = Stores(CacheStore(state / "cache"), AnnotationStore(state / "annotations"),
+                    GlossaryStore(state / "glossary"))
+    cache = stores.cache.open("Lantern Quay 1", "fake", "English")
+    cache.add(CachedPage(fingerprint="a" * 80, aspect=0.7, bubbles=[CachedBubble(box=(0.1, 0.1, 0.2, 0.2), text="Hi")]))
+    cache.save()
+    sheet = stores.sheets.open("Lantern Quay", "English")
+    sheet.set("灯台", "the lighthouse")
+    sheet.save()
+    (state / mpscheck.FILE).write_text(json.dumps({"marker": "MARKMPSCHECK"}), encoding="utf-8")
+    book, series = tmp_path / "book.mangamod", tmp_path / "series.mangamod"
+    packs.export_translations(stores, "Lantern Quay 1", "English", book)
+    packs.export_dictionary(stores, "Lantern Quay", "English", series)
+    for path, wanted in ((book, "Hi"), (series, "the lighthouse")):
+        with zipfile.ZipFile(path) as z:
+            held = "".join(z.read(name).decode("utf-8") for name in z.namelist())
+        assert wanted in held and "MARKMPSCHECK" not in held and mpscheck.FILE not in held
     assert f"`~/.taslation/{mpscheck.FILE}`" in (ROOT / "docs" / "ARCHITECTURE.md").read_text(encoding="utf-8")
 
 

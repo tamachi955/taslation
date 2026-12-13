@@ -96,6 +96,7 @@ from __future__ import annotations
 import copy
 import functools
 import hashlib
+import math
 import re
 import threading
 import unicodedata
@@ -114,7 +115,7 @@ from PIL import Image
 from ..config import DEFAULT_FIT_TRIES, FIT_TRIES  # noqa: F401 - (FIT_TRIES' names: `fitted_frame`'s tries)
 from .. import analysis
 from ..regions import Box, TextRegion
-from . import breaks
+from . import breaks, recorder
 from .fonts import NO_SPACE_SCRIPTS, RTL_SCRIPTS, FontT, drawable, script_of
 from .lettering import Lettering, StyledFont, emphasis_marks, shaped_rows, strip_marks, styled_font
 
@@ -597,15 +598,27 @@ def fit_text(text: str, font_path: str | Lettering | None, box_w: int, box_h: in
     size = hi
     while size >= min_size:
         font = styled_font(font_path, size, bold_variation)
+        bw, bh = _inset(font, box_w, box_h)
         # Prefer a smaller size over splitting a word across lines.
-        if all(_display_width(font, w, script) <= box_w for w in words):
-            lines = wrap_lines(text, font, box_w, script)
+        if all(_display_width(font, w, script) <= bw for w in words):
+            lines = wrap_lines(text, font, bw, script)
             line_h = size * line_spacing
-            if lines and len(lines) * line_h <= box_h and all(_display_width(font, ln, script) <= box_w for ln in lines):
+            if lines and len(lines) * line_h <= bh and all(_display_width(font, ln, script) <= bw for ln in lines):
                 return font, lines, size
         size -= 1 if size <= 24 else 2
     font = styled_font(font_path, min_size, bold_variation)
-    return font, wrap_lines(text, font, box_w, script, stats=stats, language=language, hyphen=hyphen), min_size
+    return (font, wrap_lines(text, font, _inset(font, box_w, box_h)[0], script, stats=stats, language=language,
+                             hyphen=hyphen), min_size)
+
+
+def _inset(font: Any, box_w: int, box_h: int) -> tuple[int, int]:
+    """A rectangle's room for a font's lines: as it is, but for drawn lettering less what its effects reach past the
+    letters on every side and its ramp's and baseline wave's rise (`effects.measure`)."""
+    reach = effects_reach(font)
+    if not reach and getattr(getattr(font, "lettering", None), "effects", None) is None:
+        return box_w, box_h
+    rise = font.lettering.effects.rise(font.size, font.size)
+    return max(4, int(box_w - 2 * reach)), max(4, int(box_h - 2 * (reach + rise)))
 
 
 def _fill_line(tokens: list[str], start: int, font: FontT, width: int, script: str, allow_break: bool,
@@ -912,6 +925,20 @@ def region_cap(kind: str, original: float, script: str, least: int = 0) -> int:
 
 MARGIN_EM = 0.3  # how far the lines' ink keeps off the bubble's outline, of the size ...
 MARGIN_PX = 3  # ... and at least this many pixels
+
+
+def effects_reach(font: Any) -> float:
+    """How far past its letters' ink a font's drawn lettering reaches (pixels, `effects.measure.Look.reach`): the
+    effects its fit measures with (`Lettering.effects`); 0 for plain lettering."""
+    look = getattr(getattr(font, "lettering", None), "effects", None)
+    return 0.0 if look is None else look.reach(font.size)
+
+
+def fit_margin(font: Any, size: float) -> float:
+    """How far a line's letters keep off the outline at *size*: `MARGIN_EM` of it, `MARGIN_PX` at least, and what its
+    drawn lettering's effects reach past them (`effects_reach`), so that an effected line keeps the margin a plain one
+    does."""
+    return max(float(MARGIN_PX), MARGIN_EM * size) + effects_reach(font)
 TAIL_OPEN = 0.14  # a tail is cut off by an opening this wide (of the mask's shorter side) before the body is measured
 ROUND_FILL = 0.88  # a body that fills less of its bounding box than this is round
 LOBE_CORES = (0.55, 0.7, 0.85)  # two bubbles joined at a neck: the parts of the body deeper than one of these (of its
@@ -1264,10 +1291,14 @@ def _cut(paras: list[list[str]], script: str, language: str, hyphenate: int, too
 
 
 def _measure(pieces: _Pieces, font: Any, script: str) -> None:
-    """The widths of *pieces* in *font* (as drawn: right-to-left scripts turned round), their glue's and their sums."""
+    """The widths of *pieces* in *font* (as drawn: right-to-left scripts turned round), their glue's and their sums.
+    With the effects a drawn lettering's fit measures with (`Lettering.effects`), as the effects draw them
+    (`effects.measure`, `effects.glyphs`): each piece and its glue at the size ramp's scale of its letters' place in
+    the text and at the letters' width, then each space between two words widened by the room the drawing gives it."""
     styled = isinstance(font, StyledFont)
     scale = font.lettering.condense if styled else 1.0
     tracking = font.lettering.tracking * scale if styled else 0.0
+    look = font.lettering.effects if styled else None
 
     def wide(text: str) -> float:
         if not text:
@@ -1279,6 +1310,24 @@ def _measure(pieces: _Pieces, font: Any, script: str) -> None:
     pieces.width = [wide(t) for t in pieces.text]
     pieces.gap = [space if g == 1 else tracking if g in (2, 3, 4) else 0.0 for g in pieces.glue]
     pieces.hyphen = wide("-") + tracking
+    if look is not None and look.effects.ramp != 1.0:  # (each letter at the ramp's scale of its place: `glyphs`)
+        counts = [sum(1 for ch in t if not ch.isspace() and not unicodedata.combining(ch)) for t in pieces.text]
+        last = max(1, sum(counts) - 1)
+        scales, k = [], 0
+        for c in counts:
+            mine = [look.scale(min(1.0, (k + q) / last)) for q in range(c)] or [look.scale(min(1.0, k / last))]
+            scales.append(sum(mine) / len(mine))
+            k += c
+        pieces.width = [w * f for w, f in zip(pieces.width, scales)]
+        pieces.gap = [g * (f + scales[i - 1]) / 2.0 if i else g * f for i, (g, f) in enumerate(zip(pieces.gap, scales))]
+        pieces.hyphen *= look.largest
+    if look is not None and look.wide != 1.0:  # (the letters and the room the font gives them, wider or narrower)
+        pieces.width = [w * look.wide for w in pieces.width]
+        pieces.gap = [g * look.wide for g in pieces.gap]
+        pieces.hyphen *= look.wide
+    if look is not None and look.room(font.size) > 0:  # (pixels, whatever the letters' size and width)
+        room = look.room(font.size)
+        pieces.gap = [g + room if glue == 1 else g for g, glue in zip(pieces.gap, pieces.glue)]
     cum = [0.0]
     for w, g in zip(pieces.width, pieces.gap):
         cum.append(cum[-1] + w + g)
@@ -1473,7 +1522,12 @@ def _ink_rows(font: Any, text: str, script: str = "") -> tuple[int, int]:
             a, b = shaped if shaped is not None else _rows_of(loaded, part)
             if b > a:
                 top, bottom = min(top, a - stroke), max(bottom, b + stroke)
-    return (top, bottom) if bottom > top else _rows_of(faces[0][1], "H")
+    top, bottom = (top, bottom) if bottom > top else _rows_of(faces[0][1], "H")
+    look = getattr(getattr(font, "lettering", None), "effects", None)
+    if look is not None:  # (drawn lettering: its ramp's largest letters and its baseline wave, `effects.measure`)
+        rise = int(math.ceil(look.rise(font.size, bottom - top)))
+        top, bottom = top - rise, bottom + rise
+    return top, bottom
 
 
 def _defects(pieces: _Pieces, ends: list[int], widths: list[int], round_room: bool) -> float:
@@ -1517,7 +1571,7 @@ def _plan(body: _Body, paras: list[list[str]], text: str, font_path: str | Lette
     of its hyphenation points at the most, at more of them only with *twice* (`_Pieces.twice`)."""
     font = styled_font(font_path, size, bold_variation)
     lh = size * line_spacing
-    margin = max(float(MARGIN_PX), MARGIN_EM * size)
+    margin = fit_margin(font, size)
     left, right = body.extent(margin)
     rows = np.flatnonzero(right - left >= size)
     if rows.size == 0:
@@ -1537,7 +1591,8 @@ def _plan(body: _Body, paras: list[list[str]], text: str, font_path: str | Lette
         if cut is not None:
             cut[key] = pieces
     _measure(pieces, font, script)
-    pieces.allow = 2.0 * (margin - MARGIN_PX)  # what hangs reaches no nearer the outline than the smallest margin
+    # what hangs reaches no nearer the outline than the smallest margin (and an effected line's reach)
+    pieces.allow = 2.0 * (margin - effects_reach(font) - MARGIN_PX)
     pieces.again = twice
     h = left.shape[0]
     y_lo, y_hi = int(rows[0]), int(rows[-1]) + 1
@@ -1753,7 +1808,7 @@ def _split_fallback(body: _Body, paras: list[list[str]], text: str, font_path: s
     the block so, a word two lines cannot hold), then the fewest split, then its middle nearest the body's centre (the
     topmost one put a narrow bubble's block in its top third)."""
     font = styled_font(font_path, size, bold_variation)
-    ok = body.depth > MARGIN_PX
+    ok = body.depth > MARGIN_PX + effects_reach(font)
     h, w = ok.shape
     c = min(w - 1, max(0, int(body.cx)))
     cols = np.arange(w)
@@ -2051,7 +2106,7 @@ def _layout_text(mask: np.ndarray, text: str, font_path: str | Lettering | None,
         whole = broken.get("whole", 0)
         fit = Fit(font, [(ln, (rx0 + rx1) / 2.0, top + i * line_h) for i, ln in enumerate(lines)], size, line_h, "rect",
                   clean=size > min_size or _rect_holds(text, font, lines, line_h, rx1 - rx0, ry1 - ry0, script),
-                  measure=rx1 - rx0, split=broken.get("breaks", 0) - whole, whole=whole)
+                  measure=_inset(font, rx1 - rx0, ry1 - ry0)[0], split=broken.get("breaks", 0) - whole, whole=whole)
     if hyphenate or condense:
         fit = _rescue(mask, text, font_path, fit, max_size, line_spacing, bold_variation, script, centre, rects,
                       TextFormat(), False, hyphenate, condense, room, language, hyphen_first) or fit
@@ -2065,7 +2120,7 @@ def _layout_text(mask: np.ndarray, text: str, font_path: str | Lettering | None,
 
 def _rect_holds(text: str, font: FontT, lines: list[str], line_h: float, box_w: int, box_h: int, script: str) -> bool:
     """Whether fit_text's *lines* fit its box (box_w x box_h) with every word whole: what its smallest size need not."""
-    box_w, box_h = max(4, box_w), max(4, box_h)
+    box_w, box_h = _inset(font, max(4, box_w), max(4, box_h))
     words = _whole_words(text, script)
     return (bool(lines) and len(lines) * line_h <= box_h and all(_display_width(font, w, script) <= box_w for w in words)
             and all(_display_width(font, ln, script) <= box_w for ln in lines))
@@ -2181,8 +2236,10 @@ def _fit_at(mask: np.ndarray, text: str, font_path: str | Lettering | None, size
         fitted = _rect_fit(text, face, rect[2] - rect[0], rect[3] - rect[1], size, size, line_spacing, bold_variation,
                            script, keep_blank, hyphenate, stats, True, language)
         if fitted is not None and (twice or not stats.get("again")):
-            return Fit(fitted[0], _placed(fitted[1], line_h, rect, fmt), size, line_h, "rect", fmt.align,
-                       hyphens=stats.get("hyphens", 0), condense=factor, measure=rect[2] - rect[0])
+            placed = _placed(fitted[1], line_h, rect, fmt, fitted[0])
+            return Fit(fitted[0], placed, size, line_h, "rect", fmt.align,
+                       hyphens=stats.get("hyphens", 0), condense=factor,
+                       measure=_inset(fitted[0], rect[2] - rect[0], rect[3] - rect[1])[0])
     return None
 
 
@@ -2335,13 +2392,14 @@ def _rect_fit(text: str, font_path: str | Lettering | None, box_w: int, box_h: i
     size = max(lo, min(hi, int(box_h / line_spacing)))
     while size >= lo:
         font = styled_font(font_path, size, bold_variation)
-        if hyphenate or all(_display_width(font, w, script) <= box_w for w in words):
+        bw, bh = _inset(font, box_w, box_h)
+        if hyphenate or all(_display_width(font, w, script) <= bw for w in words):
             tried: dict[str, int] = {}
-            lines = wrap_lines(text, font, box_w, script, keep_blank, hyphenate, tried, language)
+            lines = wrap_lines(text, font, bw, script, keep_blank, hyphenate, tried, language)
             line_h = size * line_spacing
             tall = (len(lines) - 1) * line_h + max(line_h, sum(font.getmetrics())) if ink else len(lines) * line_h
-            if (lines and not tried.get("breaks") and tall <= box_h
-                    and all(_display_width(font, ln, script) <= box_w for ln in lines)):
+            if (lines and not tried.get("breaks") and tall <= bh
+                    and all(_display_width(font, ln, script) <= bw for ln in lines)):
                 if stats is not None:
                     stats.update(tried)
                 return font, lines, size
@@ -2349,10 +2407,15 @@ def _rect_fit(text: str, font_path: str | Lettering | None, box_w: int, box_h: i
     return None
 
 
-def _placed(lines: list[str], line_h: float, rect: Box, fmt: TextFormat) -> list[tuple[str, float, float]]:
+def _placed(lines: list[str], line_h: float, rect: Box, fmt: TextFormat,
+            font: Any = None) -> list[tuple[str, float, float]]:
     """*lines* in *rect* as *fmt* places them: each at the rectangle's left end, centre or right end, the block at
-    its top, middle or bottom (a block taller than the rectangle runs past it at the other end)."""
+    its top, middle or bottom (a block taller than the rectangle runs past it at the other end); for drawn lettering
+    (*font* with effects) the rectangle less what they reach past the letters (`_inset`)."""
     rx0, ry0, rx1, ry1 = rect
+    w, h = _inset(font, rx1 - rx0, ry1 - ry0) if font is not None else (rx1 - rx0, ry1 - ry0)
+    dx, dy = (rx1 - rx0 - w) / 2.0, (ry1 - ry0 - h) / 2.0
+    rx0, ry0, rx1, ry1 = rx0 + dx, ry0 + dy, rx1 - dx, ry1 - dy
     block = line_h * len(lines)
     if fmt.valign == "top":
         top = float(ry0)
@@ -2406,8 +2469,8 @@ def layout_formatted(mask: np.ndarray, text: str, font_path: str | Lettering | N
                       split=shaped.breaks - shaped.whole, whole=shaped.whole)
     if fit is None and best is not None:
         (font, lines, size), rect = best
-        fit = Fit(font, _placed(lines, size * ls, rect, fmt), size, size * ls, "rect", fmt.align,
-                  measure=rect[2] - rect[0])
+        fit = Fit(font, _placed(lines, size * ls, rect, fmt, font), size, size * ls, "rect", fmt.align,
+                  measure=_inset(font, rect[2] - rect[0], rect[3] - rect[1])[0])
     condense = fmt.condense if fmt.condense is not None else condense and not fmt.size
     base = fit if fit is not None else Fit(None, [], lo, lo * ls, "box", fmt.align, overflow=True, clean=False)
     better = _rescue(mask, text, font_path, base, hi, ls, bold_variation, script, centre, rects, fmt, True, hyphenate,
@@ -2596,7 +2659,7 @@ def letter_text(image: Image.Image | None, region: TextRegion, text: str, font_p
                 fmt: TextFormat | None = None, *, hyphenate: bool = True, condense: bool = True,
                 direction: str = "", color: Colour | None = None, outline_color: Colour | None = None,
                 large: tuple[int, int, float] | None = None, floor: int = 0, hyphen_first: bool = False,
-                tries: Sequence[str] | None = None) -> Lettered:
+                tries: Sequence[str] | None = None, effects: Any = None) -> Lettered:
     """Draw *text* inside the bubble (on no *image*: only find out how it would be set): as layout_text sets it (at
     the limit hyphenated or condensed when *hyphenate*, *condense* allow it, the hyphens first with *hyphen_first*),
     or with *fmt* as the reader formatted it (layout_formatted; a text that does not fit at its
@@ -2624,11 +2687,24 @@ def letter_text(image: Image.Image | None, region: TextRegion, text: str, font_p
     no larger and no format (`frames_for`) another room (`fitted_frame`, *floor* the readable size): the line turned a
     quarter clockwise, as "down" sets it ("turn"), or the bubble's interior grown over its outline, the letters edged
     in the paper's colour (*background*) where they cross it ("overrun", `overrun_region`). The room taken is said
-    (`Lettered.frame`)."""
+    (`Lettered.frame`).
+
+    *effects* (`render.effects.Effects`; None, or settings with no effect at all: none) draws the lines - wherever
+    and however large the lettering sets them, in every direction and at a slant, which turns the effects with the
+    lettering's own frame - as one picture with those effects (`render.effects.draw_lines`): the paint, the strokes
+    in place of the automatic outline where they set any, the shadow, the warp, the treatments. The lines are fitted
+    as the effects draw them (`effects.measure`: their spaces widened, the size ramp and the letters' width, what the
+    effects reach past the letters kept off the outline as the margin is); where the measure cannot know the drawing
+    (an arc's bend, a mitred corner: `effects.measure.Look.unmeasured`) or the text is at its smallest, the drawing
+    is checked (`effects_overflow`) and the text set smaller where it would still come nearer the outline than plain
+    lettering's margin (too near at the smallest size: `TIGHT`). The checks are the plain letters'. Stacked lettering
+    is fitted as without the effects."""
     lead = len(text) - len(text.lstrip())
     text = text.strip()
     if not text:
         return Lettered(0)
+    if effects is not None and getattr(effects, "plain", True):
+        effects = None  # (no effect: the lettering drawn as it always is, pixel for pixel)
     analysis.count("fit.probe" if image is None else "fit.draw")  # (the analysis log: the tries made, drawn or not)
     if large is not None:
         large = (large[0] - lead, large[1] - lead, large[2])
@@ -2644,7 +2720,7 @@ def letter_text(image: Image.Image | None, region: TextRegion, text: str, font_p
                                    background, bold_variation, language, True if over else outline, None,
                                    hyphenate=h, condense=c, direction="down" if frame == "turn" else "", color=color,
                                    outline_color=tuple(background) if over else outline_color, floor=floor,
-                                   hyphen_first=first)
+                                   hyphen_first=first, effects=effects)
 
             def sized(frame: str, sets: Sequence[str]) -> tuple[int, bool, bool]:
                 done = lettered(None, frame, sets)
@@ -2666,7 +2742,7 @@ def letter_text(image: Image.Image | None, region: TextRegion, text: str, font_p
         return letter_slanted(image, turned, lambda im, upright: letter_text(
             im, upright, text, font_path, min_size, max_size, line_spacing, uppercase, background, bold_variation,
             language, outline, fmt, hyphenate=hyphenate, condense=condense, direction=inner, color=color,
-            outline_color=outline_color, large=large, floor=floor, hyphen_first=hyphen_first))
+            outline_color=outline_color, large=large, floor=floor, hyphen_first=hyphen_first, effects=effects))
     script = script_of(text, language)
     parts = None
     least = floor
@@ -2688,29 +2764,44 @@ def letter_text(image: Image.Image | None, region: TextRegion, text: str, font_p
     anchor = (tx0 - region.x0, ty0 - region.y0, tx1 - region.x0, ty1 - region.y0)
     on_page = region.kind in ("text", "text-dark")
     color = ground_ink(background) if color is None else tuple(color)  # type: ignore[assignment]
+    plain_path = font_path
+    outlined = outline is True or (outline is None and on_page)  # (the outline the fit counts on, `_looked`)
+    if effects is not None:  # drawn lettering: fitted as its effects draw it (`effects.measure`)
+        font_path = _looked(font_path, bold_variation, effects, color, outline_color if outlined else None, outlined)
     if parts is not None and large is not None:  # a part set larger, where it can be (else as without one)
         done = emphasis.letter_large(image, region, parts, emphasis.ratio_of(large), font_path, min_size, max_size,
                                      line_spacing, bold_variation, script, outline, fmt, direction, color,
-                                     outline_color, on_page, anchor, least)
+                                     outline_color, on_page, anchor, least, effects)
         if done is not None:
             return done
     if direction == "stacked":  # vertical writing, column by column
         from . import vertical
 
         size, overflow = vertical.letter_stacked(
-            image, region, text, font_path, min_size, (fmt.size if fmt is not None and fmt.size else max_size),
+            image, region, text, plain_path, min_size, (fmt.size if fmt is not None and fmt.size else max_size),
             (fmt.line_spacing if fmt is not None and fmt.line_spacing else line_spacing), color, bold_variation,
             outline, _text_centre(on_page, anchor), fmt.size if fmt is not None else 0,
-            fmt.valign if fmt is not None else "middle", busy_under, outline_color)
+            fmt.valign if fmt is not None else "middle", busy_under, outline_color, effects)
         return Lettered(size, (NO_FIT,) if overflow and fmt is not None else (), "stacked")
     if fmt is not None:
         fit = layout_formatted(region.mask, text, font_path, fmt, min_size, max_size, line_spacing, bold_variation,
                                script, on_page, anchor, language, hyphenate, condense, hyphen_first)
+        if effects is not None and not fmt.size and not fit.overflow:
+            fit, _over = _within(fit, lambda hi: layout_formatted(
+                region.mask, text, font_path, fmt, min_size, hi, line_spacing, bold_variation, script, on_page, anchor,
+                language, hyphenate, condense, hyphen_first), region.mask, script, effects, color, outline_color,
+                outlined, min_size)
         if image is None:
             return Lettered(fit.size, (NO_FIT,) if fit.overflow else (), fit.won)
-        return _draw_fit(image, region, fit, script, color, outline, outline_color)
+        return _draw_fit(image, region, fit, script, color, outline, outline_color, effects)
     fit = layout_text(region.mask, text, font_path, min_size, max_size, line_spacing, bold_variation, script,
                       on_page, anchor, hyphenate, condense, language, hyphen_first)
+    over = 0.0
+    if effects is not None:
+        fit, over = _within(fit, lambda hi: layout_text(
+            region.mask, text, font_path, min_size, hi, line_spacing, bold_variation, script, on_page, anchor,
+            hyphenate, condense, language, hyphen_first), region.mask, script, effects, color, outline_color, outlined,
+            min_size)
     if image is None:
         return Lettered(fit.size, (), fit.won, broken=fit.split + fit.whole)
     font, placed, size = fit
@@ -2724,18 +2815,134 @@ def letter_text(image: Image.Image | None, region: TextRegion, text: str, font_p
         outline = busy_under(image, box)
     contour = _contour(color, outline_color, size, outline)
     ground = np.asarray(image.crop((region.x0, region.y0, region.x1, region.y1)).convert("RGB"))
-    for shown, xc, top in lines:
-        font.draw(image, region.x0 + xc - font.width(shown) / 2.0, region.y0 + top, shown, color, contour)
-    return Lettered(size, lettering_flags(ground, region.mask, fit, lines, script, color, bool(outline), on_page),
-                    fit.won, broken=fit.split + fit.whole)
+    draw_lines(image, font, [(shown, region.x0 + xc - font.width(shown) / 2.0, region.y0 + top)
+                             for shown, xc, top in lines], color, contour, effects, size, region.bbox)
+    checked = replace(fit, font=getattr(font, "plain", font))  # (the checks are the plain letters')
+    flags = lettering_flags(ground, region.mask, checked, lines, script, color, bool(outline), on_page)
+    if effects is not None:  # (too near the edge: what the drawing's own check found, `_within`)
+        flags = ((TIGHT,) if over > 0.0 or fit.whole else ()) + tuple(f for f in flags if f != TIGHT)
+    return Lettered(size, flags, fit.won, broken=fit.split + fit.whole)
+
+
+EFFECTS_TRIES = 6  # the most times drawn lettering is set again smaller where its drawing would leave its room
+EFFECTS_SLACK = 1.0  # pixels an effected line's ink may come nearer the outline than the margin (antialiasing)
+EFFECTS_SS = 2  # the check draws the effects at twice the size (finer than the slack it allows; the page's 3 to 6)
+EFFECTS_INK = 0.15  # an output pixel this much covered by drawn lettering's ink counts as inked (`effects_overflow`)
+
+
+def unlooked(font_path: Any) -> Any:
+    """*font_path* without the effects a drawn lettering's fit measures with (`_looked`)."""
+    if isinstance(font_path, Lettering) and font_path.effects is not None:
+        return replace(font_path, effects=None)
+    return font_path
+
+
+def _looked(font_path: str | Lettering | None, bold_variation: bool, effects: Any, color: Colour,
+            outline_color: Colour | None, outlined: bool) -> Lettering:
+    """*font_path* as a Lettering whose fit measures the lines as *effects* draw them (`Lettering.effects`), in
+    *color*, on a drawing with an outline (*outlined*, in *outline_color*: None `opposite_ink`) or on a bubble's plain
+    ground."""
+    from .effects.measure import Look
+
+    rim = (tuple(outline_color) if outline_color is not None else opposite_ink(color)) if outlined else None
+    lettering = font_path if isinstance(font_path, Lettering) else Lettering(font_path, bold_variation)
+    return replace(lettering, effects=Look(effects, tuple(color), rim))
+
+
+def _within(fit: Fit, again: Any, mask: np.ndarray, script: str, effects: Any, color: Colour,
+            outline_color: Colour | None, outlined: bool, least: int) -> tuple[Fit, float]:
+    """*fit*, or where its drawing with *effects* would come nearer the outline than plain lettering's margin
+    (`effects_overflow`) the text set again (*again*: the layout at a largest size given) at a size as much smaller as
+    the overflow is of half the room (at least one smaller), up to `EFFECTS_TRIES` times, never under *least*; and by
+    how much the fit taken still comes too near (0: not). The drawing is made only where the fit's measure does not
+    know it (`effects.measure.Look.unmeasured`), where the lines were not laid along the bubble's shape (a rectangle's
+    layout keeps its lines' height inside it, not their ink off the outline) or where the fit is at *least* (its
+    margin may not have been kept): elsewhere the fit as measured is the drawing's."""
+    from .effects.measure import Look
+
+    unmeasured = Look(effects).unmeasured
+    for tries in range(EFFECTS_TRIES + 1):
+        if fit.font is None or fit.overflow or (not unmeasured and fit.method == "shape" and fit.size > least):
+            return fit, 0.0
+        over = effects_overflow(mask, fit, script, effects, color, _contour(color, outline_color, fit.size, outlined))
+        if over <= 0.0 or fit.size <= least or tries == EFFECTS_TRIES:
+            return fit, over
+        half = max(1.0, 0.5 * min(mask.shape[:2]))
+        fit = again(max(least, min(fit.size - 1, int(fit.size * (1.0 - over / half)))))
+    return fit, 0.0
+
+
+def effects_overflow(mask: np.ndarray, fit: Fit, script: str, effects: Any, color: Colour,
+                     contour: tuple[Colour, int] | None) -> float:
+    """How many pixels *fit*'s lines drawn with *effects* (in *color*, with the outline *contour*) come nearer the
+    outline of *mask* than plain lettering keeps its letters - `MARGIN_EM` of the size, `MARGIN_PX` at least -,
+    `EFFECTS_SLACK` allowed; 0 where they keep that margin. What the fit's measure cannot know before the drawing
+    (`effects.measure`): an arc's bend of the whole block, a sharp mitred corner. Drawn without the treatments that
+    only take ink away (the dry brush, the cracks: `effects.filters.reach` 0), which change nothing of it."""
+    from dataclasses import replace
+
+    from .effects import Run, compose, filters
+
+    font = fit.font
+    runs = []
+    for ln, x, top in fit.lines:
+        if not ln:
+            continue
+        shown = display_form(ln, script)
+        w = font.width(shown)
+        runs.append(Run(font, shown, x - w / 2.0 if fit.anchor == "center" else x if fit.anchor == "left" else x - w,
+                        top))
+    if not runs:
+        return 0.0
+    h, w = mask.shape[:2]
+    effects = replace(effects, filters=tuple(f for f in effects.filters if filters.reach(f) > 0))
+    drawn = compose.render(runs, effects, fit.size, color, contour, ss=EFFECTS_SS)
+    if drawn is None:
+        return 0.0
+    hard = None
+    for layer in drawn.layers:  # (a screen's area, not its dots alone)
+        mine = layer.area if layer.area is not None else np.minimum(1.0, layer.alpha / max(layer.opacity, 0.05))
+        hard = mine if hard is None else np.maximum(hard, mine)
+    if hard is None:
+        return 0.0
+    c = drawn.canvas
+    cover = cv2.resize(hard.astype(np.float32), (hard.shape[1] // c.ss, hard.shape[0] // c.ss),
+                       interpolation=cv2.INTER_AREA)
+    ys, xs = np.nonzero(cover > EFFECTS_INK)
+    if ys.size == 0:
+        return 0.0
+    xs, ys = xs + c.left // c.ss, ys + c.top // c.ss
+    kept = (xs >= 0) & (ys >= 0) & (xs < w) & (ys < h)
+    depth = cv2.distanceTransform(np.pad((mask > 0).astype(np.uint8), 1), cv2.DIST_L2, 5)[1:-1, 1:-1]
+    near = np.zeros(xs.shape, np.float32)
+    near[kept] = depth[ys[kept], xs[kept]]
+    need = max(float(MARGIN_PX), MARGIN_EM * fit.size) - EFFECTS_SLACK
+    return max(0.0, need - float(near.min()))
+
+
+def draw_lines(image: Image.Image, font: Any, placed: Sequence[tuple[str, float, float]], color: Colour,
+               contour: tuple[Colour, int] | None, effects: Any = None, size: int = 0, box: Box | None = None) -> None:
+    """*placed* (each line as displayed, its left, its top) drawn on *image* with *font* in *color*, with the outline
+    *contour*; with *effects* (`render.effects`, at the lettering's *size*, *box* the region's box), as one picture
+    with those effects instead (a font fitted with them, `_looked`: each line's left where its width as measured with
+    them starts)."""
+    if effects is None:
+        for shown, left, top in placed:  # (each run recorded where it is drawn: `lettering.StyledFont.draw`)
+            font.draw(image, left, top, shown, color, contour)
+        return
+    from . import effects as fx
+
+    fx.draw_lines(image, [fx.Run(font, shown, left, top) for shown, left, top in placed], effects, size, color,
+                  contour, box)
 
 
 def _draw_fit(image: Image.Image, region: TextRegion, fit: Fit, script: str, color: Colour,
-              outline: bool | None, outline_color: Colour | None = None) -> Lettered:
+              outline: bool | None, outline_color: Colour | None = None, effects: Any = None) -> Lettered:
     """Draw the lines of a formatted *fit* (each anchored at its left end, centre or right end) in *color*, with an
     outline in *outline_color* (None: the opposite colour) as *outline* says; an overflowing text is drawn on a copy
     of the region and only what lies inside its mask goes on the page (`NO_FIT`). A word left whole past its line
-    (`Fit.whole`: the hyphens off) is drawn as it is and said (`TIGHT`)."""
+    (`Fit.whole`: the hyphens off) is drawn as it is and said (`TIGHT`). With *effects*, the lines are drawn as one
+    picture with them (`draw_lines`)."""
     font, size = fit.font, fit.size
     lines = []
     for ln, x, top in fit.lines:
@@ -2753,14 +2960,15 @@ def _draw_fit(image: Image.Image, region: TextRegion, fit: Fit, script: str, col
         outline = busy_under(image, box)
     contour = _contour(color, outline_color, size, outline)
     if not fit.overflow:
-        for shown, left, top, _w in lines:
-            font.draw(image, region.x0 + left, region.y0 + top, shown, color, contour)
+        draw_lines(image, font, [(shown, region.x0 + left, region.y0 + top) for shown, left, top, _w in lines], color,
+                   contour, effects, size, region.bbox)
         return Lettered(size, (TIGHT,) if fit.whole else (), fit.won)
     part = image.crop((region.x0, region.y0, region.x1, region.y1))  # the region alone, cut at its mask below
-    for shown, left, top, _w in lines:
-        font.draw(part, left, top, shown, color, contour)
     mask = region.mask
     if mask.shape != (part.height, part.width):
         mask = cv2.resize(mask, (part.width, part.height), interpolation=cv2.INTER_NEAREST)
+    with recorder.framed(np.array([[1.0, 0.0, region.x0], [0.0, 1.0, region.y0]]), part, mask):
+        draw_lines(part, font, [(shown, left, top) for shown, left, top, _w in lines], color, contour, effects, size,
+                   (0, 0, part.width, part.height))
     image.paste(part, (region.x0, region.y0), Image.fromarray(np.where(mask > 0, 255, 0).astype(np.uint8)))
     return Lettered(size, (NO_FIT,), fit.won)

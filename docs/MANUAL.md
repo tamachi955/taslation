@@ -205,7 +205,7 @@ At the start it comes as soon as the viewer is chosen and its page is seen, whil
 The cache and the series sheet are saved under this name. Some viewers read in a browser have a tab title that is only the viewer's name, whatever book is open,
 and with such a title it always asks (a viewer's or a browser's name is never used as the book's name).
 Which part of a title is the viewer's name is learned on this computer: when you choose a second book in the same viewer, or type the book's name without the viewer's part in "File > Series and Volume...". From then on that part is left out of the book's name. For the first book the whole title may show in the "Series" field; correct the name there. A browser-based viewer whose tab shows only its own name asks for the book's name first, and your answer teaches it that the title names no book.
-What is learned (the titles and program file names of the windows you chose as the viewer, and which parts of titles are a viewer's or a book's) is kept only in `~/.taslation/viewers.json` on this computer. It never goes into a cache export or a log, and it is never sent anywhere. Deleting the file only means choosing the viewer once more.
+What is learned (the titles and program file names of the windows you chose as the viewer, and which parts of titles are a viewer's or a book's) is kept only in `~/.taslation/viewers.json` on this computer. It never goes into an exported file or a log, and it is never sent anywhere. Deleting the file only means choosing the viewer once more.
 A book you have named once is recognised from its translated pages, whatever capture area you read it with, and its name is filled in. If several books look alike, the candidates are offered in the box's list,
 and if it cannot tell, the name last given with the same viewer is filled in ("Last time with this viewer: ...").
 Even after you resize the viewer's window, the book is recognised from its pages the next time you open it (if the two pages of a spread are both close to different pages of the same book, it is taken to be that book). Old caches are matched the way pages were cut out at the time, so they still work as they are.
@@ -369,7 +369,7 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
   An entry that ends in "..." opens a dialog of its own. The entries that need editing, or regions chosen, are greyed until then. A click on a box chooses that region.
 
 * **Copying and pasting formatting**: as with a word processor's format painter, "Copy format" remembers the formatting of the chosen region (font, size, bold and italic,
-  alignment, line and letter spacing, slant, text direction, text colour and outline), and "Paste format" gives it to the regions chosen then
+  alignment, line and letter spacing, slant, text direction, text colour and outline, erase and effects), and "Paste format" gives it to the regions chosen then
   ("Undo" takes it back in one step). The kind (speech, thought, shout and so on) is premise information the model is told when it translates, so it is not copied with the formatting.
   "Paste format on every region of this kind..." applies the copied formatting to every region of this book of the same kind as the chosen region
   (it shows how many and asks first; the kinds are held by the book's premises, so it also applies to regions on pages not shown yet;
@@ -400,18 +400,29 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
   page; neither applies to pages of a very different shape (a spread made into a single image and the like). Adding one can be taken back with one "Undo",
   whatever page is shown. The translations inside the area stay in the cache, so taking it back brings them back as they were. All that is saved is the area's four numbers,
   the side of the spread and the page's aspect ratio.
-* **Editing a region**: a double click on its box opens the region editor beside it (a click selects the box). The formatting fields are folded into the "Formatting" button when the region has no formatting of its own. You can change the **speaker** (chosen from the series sheet's names, or "A woman", "A man" or "Genderless" for someone the line does not name: "A woman" and "A man" go to the model as who says the line, "Genderless" does not; whether this changes a translation was not measured, and it can matter in languages whose words change with the speaker's sex), the **kind** (Speech,
+* **Editing a region**: a double click on its box opens the region editor beside it (a click selects the box). The formatting fields are folded into the "Formatting" button when the region has no formatting of its own. You can change the **speaker** (chosen from the series sheet's names, or "A woman", "A man" or "Genderless" for someone the line does not name: "A woman" and "A man" go to the model as who says the line, "Genderless" does not; whether this changes a translation was not measured, and it can matter in languages whose words change with the speaker's sex. In French and Russian a speaker with a name is written before the line as in a script, "Name：", and the name is taken off the answer again; measured, the speaker's own gender came out wrong less often), the **kind** (Speech,
   Thought, Shout, Narration, Sound effect, Handwritten, Erase only), whether the **sentence continues in the next bubble**, the **hint for the model** (a pun, who is addressed),
   and the translation. Enter starts a new line (the lettering keeps that line break too), and Ctrl+Enter saves.
-  The **subject** (I, We, You, He, She or They; "(not set)" by default) is for a line whose Japanese leaves out who does what it says and whose translation got the person wrong
+  A line that came from an imported file says so under the header: the translators the file names and the date it was imported, or "From an imported file, changed here" once you have changed it.
+  The **subject** (I, We, You (familiar), You (polite), He, She or They; "(not set)" by default) is for a line whose Japanese leaves out who does what it says and whose translation got the person wrong
   (a question put to someone translated as one about "she"): choose it and press "Ask again", and the model is asked for the line with that subject written before it in Japanese
-  (私は, 私たちは, あなたは, 彼は, 彼女は or 彼らは). On the sample pages this put right each such line tried, where telling the model who speaks to whom changed nothing
+  (私は, 私たちは, 君は, あなたは, 彼は, 彼女は or 彼らは). On the sample pages this put right each such line tried, where telling the model who speaks to whom changed nothing
   (docs/OFFLINE_VERIFICATION.md). "Save" keeps it with the region, and the line is asked with it whenever it is translated again; the Japanese shown, the earlier lines
   the model is given and the other lines stay as read. Nothing is chosen for you, the page does not show it, and "Undo" takes it back.
+  For a line said to the person spoken to, choose "You (familiar)" when the speaker is close to them (a friend, family, a child) and "You (polite)" otherwise:
+  into a language with a familiar and a polite "you" (French tu and vous, Russian ты and вы), the translation then takes that one more often (docs/OFFLINE_VERIFICATION.md).
+  A region given "You" before this version keeps it as "You (polite)", asked as before.
+  **Compare**, beside the subject's list, has the model translate the line once with each subject (all seven) and lists the translations under it, the subjects that gave the same translation on one row
+  (into English, "You (familiar)" and "You (polite)" mostly give the same one). Click the row that fits the picture: its translation goes into the box as an answer to "Ask again" does,
+  and the subject becomes the row's. Nothing is kept until "Save". Changing "Read as:" takes the rows away, and pressing "Compare" again asks again.
+  Measured on the sample pages, for 14 of 17 lines whose person came out wrong, a translation with the right person and a sound meaning was among the answers
+  asked with three subjects (私は, 君は, 彼は) (docs/OFFLINE_VERIFICATION.md).
   A **sound effect** is lettered at the slant the drawing gives it, as large as it fits, in the series sheet's lettering for sound effects.
   Where its erase left most of its strokes, and on a page in colour wherever it is drawn on the picture, the original is kept and the translation goes on a backing beside it ("Regions" above).
   TASlation finds the sound words lettered on the drawing itself (from its own list of Japanese sound words): "(not set)" keeps what it found, and another kind turns it off.
+  A rectangle you drew with no kind set is translated as a sound effect too when its text is a sound word of that list; such a rectangle is always lettered, sound word or not.
   Into English, a sound word PLaMo gets wrong is given TASlation's own rendering of it ("Ba-dump" for ドキッ), unless the series sheet has one.
+  Into the other languages PLaMo translates into, a sound word is given the word of that language's table (machine-made, with no native review; a wrong word can be corrected in `taslation/soundword_tables/<code>.txt`, whose first lines say how). Brazilian Portuguese and Turkish get none.
   PLaMo 3 Translate (the model of every target language but Brazilian Portuguese and Turkish, see "Choosing the model") follows a hint only sometimes (about half the time in a test), and the editor says so under it:
   it works best for how a name or a term is read and for who or how many are meant; names and terms that must always come out the same belong in the series sheet. Qwen3.5 4B and a model of your own are given the hint with the bubble.
   A hint can change the wording of its own line even where it does not need to, but it never reaches another line: the request that translates a bubble together with the next one as one sentence carries no hint, and "Ask again" asks the bubble alone, with its hint.
@@ -421,7 +432,9 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
   Where the original letters part of the bubble larger than the rest and that part was found in the translation ("Format > Lettering settings...", `size_emphasis`), those words show larger in the translation's box.
   They follow your typing; an edit that touches them letters the bubble at one size again. "Set larger" and "One size" on the formatting bar set and clear them.
   "Ask again" looks for the part in the new answer too.
-  At the top of the editor, the region as it originally looks is shown, cut out of the captured screen (an image in memory only, saved nowhere); "Show original", held down,
+  At the top of the editor, the region as it originally looks is shown, cut out of the captured screen, and to its left the region as TASlation draws it, erased and lettered
+  (for a wide region, the two are one above the other, the one TASlation draws on top).
+  The one TASlation draws follows what you change in the editor a moment later (both are images in memory only, saved nowhere); "Show original", held down,
   shows the viewer's original in place of the region's lettering.
   A page shown from the cache has no Japanese (the cache keeps only translations), so "Read the Japanese" reads it again there and then;
   "Read as:" then appears, and "Ask again" can be used too (if you press "Ask again" without having read it, it reads first).
@@ -439,8 +452,33 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
   saved in this computer's ui.json), **Size** ("Auto" is the largest size that fits; a fixed size is not shrunk,
   and text that does not fit is cut off at the bubble's edge, which is shown), "Condense to fit" (automatic under 14 points),
   "Set larger" (the words selected in the translation are lettered larger than the rest, as many times larger as the original's larger part where it was measured, else 1.5 times; the box shows them larger) and "One size" (the whole translation at one size),
-  align left, centre and right, and align top, middle and bottom, **Line spacing**, **Letter spacing**, **Slant** (the angle, anticlockwise; "Auto" keeps the original lettering's slant), **Text direction** (as in a Word text box: Auto (across; in a tall, narrow bubble where across would come out small, the line turned as Rotate all text 90° turns it, as "Fitting lettering into bubbles" in "Format > Lettering settings..." says), Horizontal, Rotate all text 90° (reads from the top down, the direction of an English book's spine), Rotate all text 270° (reads from the bottom up), and Stacked (vertical writing: the letters are stacked downward, and the columns run from right to left; the long-vowel mark "ー", dashes, "…" and brackets take their vertical forms, small kana and punctuation sit in their vertical positions, and Latin letters are stacked upright one at a time; horizontal-in-vertical (tate-chū-yoko) and ruby are not supported); combined with a slant, the text in the chosen direction is slanted together with its frame), **Text colour** and **Outline colour** (Auto, Black, White, Custom...; with Custom, you choose any colour in Windows' colour dialog, and clicking the colour swatch beside it lets you choose again; nothing is asked of the network), **Outline** (Auto, With outline, No outline), and "Reset formatting". "Auto" for the colours and the outline follows the colour and outline the series sheet set for that kind; if it set none, the text is black or white to suit the background, the outline is drawn only on art and screentone, and the outline colour is the opposite of the text's. Colours and outlines do not change the text's size or line breaks. "Copy format" (Ctrl+Shift+C) remembers the bar's formatting, and "Paste format" (Ctrl+Shift+V) puts it into the bar of another region's editor (confirmed with "Save").
+  align left, centre and right, and align top, middle and bottom, **Line spacing**, **Letter spacing**, **Slant** (the angle, anticlockwise; "Auto" keeps the original lettering's slant), **Text direction** (as in a Word text box: Auto (across; in a tall, narrow bubble where across would come out small, the line turned as Rotate all text 90° turns it, as "Fitting lettering into bubbles" in "Format > Lettering settings..." says), Horizontal, Rotate all text 90° (reads from the top down, the direction of an English book's spine), Rotate all text 270° (reads from the bottom up), and Stacked (vertical writing: the letters are stacked downward, and the columns run from right to left; the long-vowel mark "ー", dashes, "…" and brackets take their vertical forms, small kana and punctuation sit in their vertical positions, and Latin letters are stacked upright one at a time; horizontal-in-vertical (tate-chū-yoko) and ruby are not supported); combined with a slant, the text in the chosen direction is slanted together with its frame), **Text colour** and **Outline colour** (Auto, Black, White, Custom...; with Custom, you choose any colour in Windows' colour dialog, and clicking the colour swatch beside it lets you choose again; nothing is asked of the network), **Outline** (Auto, With outline, No outline), "Erase" and "Effects" ("Lettering drawn on the picture", below), and "Reset formatting". "Auto" for the colours and the outline follows the colour and outline the series sheet set for that kind; if it set none, the text is black or white to suit the background, the outline is drawn only on art and screentone, and the outline colour is the opposite of the text's. Colours and outlines do not change the text's size or line breaks. "Copy format" (Ctrl+Shift+C) remembers the bar's formatting, and "Paste format" (Ctrl+Shift+V) puts it into the bar of another region's editor (confirmed with "Save").
   After a change, the lettering over the viewer follows a moment later. The formatting is saved with the book's page information.
+  A fixed size and the letter spacing are saved with the height of the page they were set on, and when the viewer shows the page larger or smaller, they are lettered larger or smaller with it
+  (so are a size set with "Format > Set text size..." and a pasted format). A size fixed in an earlier version is lettered at the size it had,
+  and is taken as set at the page's height when the region's formatting is next saved.
+* **Lettering drawn on the picture**: for lettering drawn into the art, such as a sound effect or a sign, open its region in the region editor, unfold "Formatting" and use "Erase" and "Effects" on the formatting bar (they work on any region).
+  "Erase" is how the original lettering is taken off: "Automatic" (as TASlation judges: "Regions" above), "Flat colour" (painted over in one colour, chosen in the colour box beside it from Auto, Black, White and Custom...;
+  "Auto" is the colour right round the lettering), "Redraw the picture" (the drawing is drawn again where the lettering was: by the inpainting model where it runs, otherwise from the drawing around it)
+  or "Leave as drawn" (the original stays, and the translation goes on a backing beside it). Any choice but "Automatic" goes before what TASlation would judge (keeping lettering on the picture of a page in colour,
+  putting back lettering whose erase left most of its strokes, and so on).
+  "Wider" and "Narrower" widen or narrow what "Flat colour" and "Redraw the picture" take off, by 2 % of the region's height a click (20 % at most; never less than the letters themselves).
+  "Erase again" drops what was kept of the region's erase and erases it afresh from the page as it is now (not with "Leave as drawn").
+  A region set to "Redraw the picture", and a region you drew, resized or moved, are drawn again at the page's own resolution (on a page read along, a large part is drawn again from a smaller copy and scaled back).
+  Where the GPU has no room for a part that large, it is drawn again on the CPU, which takes longer (on an 8-thread CPU about 13 seconds for 1400 x 1400 pixels, 41 seconds for 3000 x 2000): in the editor at once, and on a page you read along after the page is shown, while you read (until then the page shows the part drawn from a smaller copy; a page turn pauses it, and it goes on when the page is shown again in the same session; a region the layout model found that is set to "Redraw the picture" is still drawn again before the page is shown). On a computer without a GPU too, it is drawn again as you make the change, not after the page. While you wait, the bar at the foot of the editor runs.
+  "Effects" is how the new lettering looks: "None", or one of 11 presets: "White outline", "Hollow" (white letters in a dark outline), "Double outline", "Screentone", "Shadow", "Slanted", "Arch", "Bulge", "Brush", "Tremble" and "Cracked".
+  "Adjust..." unfolds the adjustments below it: "Rims" (up to three, outermost first, each with a colour and a width; a width of 0 is none), "Shadow" (checked, a copy of the letters behind them, moved right (→) and down (↓) by the numbers beside it, in the colour beside them; "Depth" fills the space between the letters and their shadow, as if the letters stood out of the page),
+  "Fill" (Solid, Gradient, Screentone, Ruled lines, Hatching; with Gradient, the two colour boxes beside it choose its first and last colour, down the letters), "Arc" (the word bent through that many degrees; below 0 it sags), "Wave" (the word waved up and down), "Bulge" (its middle swollen, in %; below 0 it is pinched),
+  "Skew" (the letters leant by that many degrees), "Letter width" (the letters made wider or narrower, in %), "Size ramp" (the last letter's size against the first's, in %), and the three treatments of the letters' strokes, "Dry brush", "Tremble" (a trembling, jagged edge) and "Cracks", each as strong as its %.
+  A rim's width, the shadow's offset and the wave's height are in hundredths of the letters' size.
+  The lettering is fitted to its region as the effects draw it: the rims, the shadow and the rest stay inside the region, and the spaces between the words stay open. Where the letters are small, the effects are drawn in a lighter form that stays legible (a screentone as its grey, hollow letters dark), and the dry brush, the tremble and the cracks in coarser marks, so that they show on letters as small as speech.
+  At the end of Adjust..., "Letter:" moves one letter alone. ◀ and ▶ choose the letter (its number, the count and the letter are shown between them); the arrows move it, ↺ and ↻ turn it, − and + make it smaller or larger.
+  Hold Shift to take five steps at once. "Reset this letter" sets the chosen letter back; "Reset all letters" sets every letter back.
+  The letters are counted on the text in the translation's box, without spaces; if you change the text, a letter that is no longer there loses its adjustment, and the others keep theirs.
+  Once adjusted, the list shows "Custom", and what was not adjusted stays as the preset had it. "Another variation" draws the same effects with other random marks (only where Dry brush, Tremble or Cracks is set).
+  A translation on a backing gets no effects.
+  As with the rest of the formatting, a change shows in the lettering over the viewer a moment later; "Save" keeps it and "Cancel" drops it, and after a Save, "Edit > Undo" takes it back.
+  "Copy format" and "Paste format" carry it to other regions, and "Reset formatting" sets it back to automatic.
 * **Into the series sheet**: when your edit replaces a name or term that the series sheet renders differently, it asks whether to make yours the series sheet's rendering,
   and replaces it on the pages already translated as well (replacing the translations is one change that "Undo" takes back; the series sheet's rendering does not go back).
 * "Reading order": when the order decided automatically is wrong, choose "Reading order" and click the boxes in reading order, then choose "Edit > Finish order"
@@ -464,7 +502,8 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
   It also lists the regions whose automatic lettering could not be set well: letters touching the bubble's edge, the text
   off the bubble's centre (as when one translation for two joined bubbles is set in one of them), a word split with a
   hyphen, a short word alone on a line, a line much narrower than those round it, or letters hard to see on their ground.
-  "Ask again" in the editor has the model translate that bubble again, with the lines before it as context (there is no feature that lists alternatives);
+  "Ask again" in the editor has the model translate that bubble again, with the lines before it as context (alternatives are listed only by subject, with "Compare").
+  For a line read in this session it is asked with the same lines of the earlier pages and of its page as when it was read; on a page shown from the cache of another session and the like, with its page's earlier lines alone;
   in its answer too, names and terms spelled differently from the series sheet are made consistent mechanically.
   A translation reused from an earlier identical line says so in the editor ("Reusing short lines"); "Ask again" gives a fresh one.
   Translations that contain a word the dictionary does not know can be flagged as well, with the spellcheck setting (`spellcheck = true` in the settings file; off by default).
@@ -635,42 +674,58 @@ It is kept beside as `<name>.unreadable-<date>.json`, a line is printed on the c
 When there are files that cannot be opened on this computer, TASlation says at its start how many and how to move the translations (only when the number changes).
 Deleting the book or the series deletes such copies too.
 
-A book's cache can be made into a file encrypted with a passphrase, as a backup for yourself or to move it to another computer of your own ("Translation bookshelf...",
-or `taslation cache export` and `taslation cache import`). The file contains the translations, with the book's page information
-(the rectangles you added or skipped, speakers and notes, the book's settings and the order of its pages), the series sheet the book reads in that language
-and its series' defaults (one copy for all the volumes of a series in the file), so keep it to yourself. Without the passphrase, no one, TASlation included, can open it, and a forgotten passphrase cannot be recovered.
-One file can hold several books: in "Translation bookshelf...", every row chosen; on the command line, a whole series (`--series NAME`: every cached volume of the series in the target language) or every book (`--all`).
-It holds no page images and no line read from the pages, only what the saved files themselves hold.
-Since the saved files cannot be read on another computer even when copied, this is the only way to move translations, page information, series sheets and series' defaults.
+A book's translations and a series' dictionary can be exported to a file, as a backup or to move them to another computer ("File > Translation bookshelf...",
+or `taslation cache export` and `taslation cache import`). The file is in the mangamod format (UTF-8 JSON in a ZIP archive, `docs/MANGAMOD.md`),
+not encrypted and without a passphrase. It holds no page image and no Japanese text.
+For each line read with this version it holds the outlines of the place the original lettering took on the page and of the area erased round it (shapes, no pixels), used to put the line in the right place and to erase there.
+Since the saved files cannot be read on another computer even when copied, this is the only way to move translations, page information and series sheets.
 When an administrator resets your Windows password (changing it yourself is fine), when you move to a new Windows profile,
 or when Windows is reinstalled, the protected files can no longer be opened. If the translations matter to you, keep an exported file.
-Files exported by an earlier version (one book's translations) can still be imported. An earlier version cannot import a file exported by this one:
-it says the file comes from a newer version and imports nothing. Imported files are saved protected as well.
+What is imported is saved protected as well.
 
-* Export and import each start with a warning. An exported file is for you alone (even if the book is yours, giving it to someone else infringes the author's rights),
-  and you import only files you made yourself, on your own computer. "Cancel" there stops before you choose a file.
-* While you type the passphrase, what it still lacks is shown, and "Show" unmasks it. A full-width space is treated as an ordinary space.
-  Without the extra package `cryptography`, export and import are greyed out.
-* An import into a book that already has translations here merges them by default. The file's pages are added or take the place of yours,
-  but a translation you corrected here stays where the file's line for that bubble is the model's (or where the file has none),
-  unless you take the file as it is (`--take-file`; `--replace` replaces the whole cache). Before writing, the import says
-  how many pages it adds and replaces, and how many of your corrections it keeps.
-* Page information you already have here stays unless you take the file's, and so do series' defaults you already have here. A series sheet you already have is joined with the file's,
-  as a rename joins two sheets: what the file adds is added, and where the two say different things, yours stays unless you take the file's.
-* In "Translation bookshelf...", an import of a file that holds several books, or that meets corrections, page information, series' defaults or sheet values of your own,
-  first shows what the file holds and what the import would do, and nothing is written until you press "Import": you choose the books,
-  "Keep my corrections" (the default) or "Take the file as it is", "Keep mine" or "Take the file's" for the page information and for the series' defaults, and for each place where the series sheets differ.
-* `cache import FILE --list` lists the books a file holds without importing anything, and `--book NAME` (again for several) imports only those.
-* Each import keeps every file it changes (cache, page information, series sheet, series' defaults) beside it as `<name>.before-import.<date>.json`,
-  so you can go back by hand. A wrong passphrase, a broken file, a file too large (a book's cache over 5,000 pages,
-  or over 500 bubbles on a page; over 1,000 books or 100,000 pages in one file), or parts made by a newer version of TASlation: in these cases it refuses without writing anything.
-  An export too large to be read back from one file is refused as well: export fewer books at a time.
-* `cache export` does not overwrite an existing file unless you add `--force`.
+* "Export translations..." writes the one book chosen in the list, in its row's language. The file holds the translations and where each goes on its page (the bubble's shape, what is erased, the lettering's format),
+  the page fingerprints, the book's page information (speakers, kinds, formatting, rectangles you drew or skipped, skipped pages, reading orders, the reading direction) and what the colophon says of the book.
+  Before it writes, it shows the book and the language with the numbers of pages and lines. A name typed in "Translator (optional):" goes into the file as well (left empty, none does).
+  The notice the translation model's licence asks for (for PLaMo's translations, the sentence of the PLaMo Community License) goes into the file too, and is shown there.
+  "Export..." then asks where to save it. While the file is written, a small window with "Cancel" shows it and the rest of TASlation goes on; "Cancel" stops it, and no file is written.
+* "Export dictionary..." writes the dictionary of the chosen book's series (the series sheet's characters, terms, style guide and lettering in that language). When the series has no dictionary in that language yet, this is said.
+* Fonts go in by their family names only, never a font file or a path. The book's detection settings, the reading areas, the series' defaults, the short lines kept for reuse
+  ("Reusing short lines") and notes do not go in.
+* For a line read with this version, the file holds the outlines of the place the original lettering took on the page and of the area erased round it (shapes, no pixels), used to put the line in the right place and to erase there.
+  Where you formatted the lettering as drawn (Erase or Effects in the region editor), it holds the lettering as outlines (a gradient as a gradient, a fill of screentone, ruled lines or hatching as its pattern).
+  The outlines are taken from the lettering as TASlation last drew it on the page, so a line whose formatting or
+  translation changed on a page not shown since ("Paste format on every region of this kind...", a formatting set with an
+  earlier version) goes in without them; the export says how many, and showing their pages once puts them in.
+  Where TASlation's own erase drew a screentone again, it holds one period of the tone, 16 x 16 dots of grey, and the lines the inpainting drew through the erased part as outlines.
+* "Import..." reads both kinds of file, and files an earlier version exported encrypted (`.stcache`). A mangamod file is checked whole first;
+  then what it holds (the book or series, the language, the numbers of pages and lines, the translators, the notice of the translation model's licence, fonts this computer does not have) and what the import would do are shown,
+  and nothing is written until you press "Import". The translations go into the book in "Import into:" (by default the series and volume the file names; a name not on your bookshelf makes a new book).
+  Each page of the file is matched with the page of the book whose fingerprint is nearest, and a page that matches none is added. A line you wrote stays. Any other line is replaced by the file's,
+  and the replaced line is kept under the new one. Page information such as speakers goes in only where you have none.
+  A line that has the outline of what is erased is shown where that outline lies on your page, also where TASlation finds no bubble there. Its lettering is the file's
+  until you edit the line; then TASlation letters it. An outline or lettering the file holds in a form the format does not allow is left out (`taslation cache import --list` says how many).
+  A dictionary joins the series sheet of the "Series:" field: what the file adds is added, and for each place where the two differ you choose "Keep yours" (the default) or "Take the file's".
+* Each import keeps every file it changes (cache, page information, series sheet) beside it as `<name>.before-import.<date>.json`.
+  An import that would change nothing (the same file again, for example) writes nothing. A broken file, a file too large, a file in a newer version of the format,
+  or one in a language TASlation does not translate into: in these cases it refuses without writing anything.
+* "Imports of this book..." lists the imports of translations into the chosen book in its language, with their date, kind, translators and numbers of pages and lines. "Take back..." undoes them one at a time:
+  the import's lines that nothing changed since go and the lines they replaced come back; lines and page information you changed since stay. A page it added goes when none of its lines is left.
+  Imports of a dictionary are not listed; the series sheet can be put back by hand from the copy kept beside it.
+* An import of a file an earlier version exported encrypted asks for the passphrase it was made with. While you type it, what it still lacks is shown, and "Show" unmasks it.
+  A full-width space is treated as an ordinary space. Reading such a file needs the extra package `cryptography` (install.cmd installs it); without it,
+  one sentence says to double-click install.cmd, and no passphrase is asked for. Exporting and importing mangamod files need none. This version writes no encrypted file.
+  Such a file is merged with what is there, as before: when it holds several books or meets corrections, page information, series' defaults or sheet values of your own,
+  what it holds and what the import would do are shown first, and you choose the books, "Keep my corrections" (the default) or "Take the file as it is", what to do with the page information and the series' defaults, and with each place where the series sheets differ.
+  A wrong passphrase, a broken file or a file too large (a book's cache over 5,000 pages, or over 500 bubbles on a page; over 1,000 books or 100,000 pages in one file): in these cases it refuses without writing anything.
 
-`cache export` and `cache import` only print what the file is for to standard error before asking for the passphrase,
-and ask nothing more, so they can run unattended from a script. With `--confirm` they ask "Continue? [y/N]",
-and anything but yes ends with exit status 1, reading and writing nothing. An import whose file meets corrections, page information, series' defaults or sheet values of your own
-prints on standard error what it will do with them and, with `--confirm`, asks once more. The passphrase is asked for without being shown. The environment variable
+On the command line, `taslation cache export <book> --out FILE` exports the book's translations in the target language (the `target_language` setting, or `--language`).
+`--translator NAME` (again for several) writes a translator's name, and `--kind dictionary` exports the dictionary of the book's series (or of `--series NAME`) instead. It does not overwrite an existing file unless you add `--force`.
+`taslation cache import FILE` imports a mangamod file: `--book NAME` is the book its translations go into, `--series NAME` the series its dictionary joins, and `--take-file` takes the file's values where the series sheets differ.
+`--list` shows what the file holds without importing anything. `taslation cache imports <book>` lists the imports, and `taslation cache undo <book> --id ID` takes one back.
+`cache export`, `cache import` and `cache undo` only print a short note to standard error before they start, and ask nothing more, so they can run unattended from a script. With `--confirm` they ask "Continue? [y/N]",
+and anything but yes ends with exit status 1, reading and writing nothing. An import that meets lines you wrote or sheet values of your own asks once more with `--confirm`.
+An import of a file an earlier version exported encrypted takes `--book NAME` (only that book; again for several), `--take-file` (your corrections, page information and series' defaults become the file's too)
+and `--replace` (the whole cache is replaced), as before, and asks for the passphrase without showing it. The environment variable
 `TASLATION_PASSPHRASE` is for scripts only, because PowerShell's PSReadLine writes a line such as
 `$env:TASLATION_PASSPHRASE = "…"` to its history file (its filter for secrets reacts to
 "password" but not to "passphrase"). The safe way is to type it at the command's prompt.
@@ -714,9 +769,9 @@ series sheet goes by: the Series field, so a volume still kept under a name type
 What is kept: in the book's cache file, for each such line, a keyed hash of the line (HMAC-SHA-256 with a random key of
 the book's own, kept in the same file) and its translation; the Japanese is not written. It is protected like the rest
 of the file, counted by `taslation cache list` ("line(s) kept for reuse"), deleted with the book's translations,
-carried by the encrypted export and brought back by an import (an import into a cache that has its own lines adds only
-the lines it lacks). Since the key is in the file, whoever can open the file (your Windows user, or anyone with an
-export and its passphrase) can test whether a line they guess was in the book, and a short exclamation is easy to
+left out of an exported file (what a file of the earlier encrypted export holds is brought back by its import, which adds
+only the lines a cache with its own lacks). Since the key is in the file, whoever can open the file (your Windows user,
+or anyone with a file of the earlier encrypted export and its passphrase) can test whether a line they guess was in the book, and a short exclamation is easy to
 guess. With the setting off nothing is reused or kept from then on; what was kept stays in the cache until the book's
 translations are deleted. The report ("File > Copy a report", "Reporting a problem") counts the lines this session reused.
 
@@ -740,9 +795,11 @@ taslation gui --window "<title>"   start with the viewer chosen (Auto-translate 
 taslation windows              list the windows that can be captured
 taslation doctor               check the models, fonts, the translation program, the network guard, and whether each stage runs on the GPU or the CPU
 taslation notice [--country CODE] [--reset]   show the legal notice of the start for a country (ISO code); --reset shows it again at the next start
-taslation cache export <book> --out FILE [--force] [--confirm]   export the book's translations, page information, series sheet and series' defaults to a file encrypted with your own passphrase (a backup for yourself, or for another computer of yours); --force overwrites an existing FILE
-taslation cache export --series NAME | --all --out FILE   every cached volume of a series in the target language, or every book, in one file
-taslation cache import FILE [--list] [--book NAME] [--take-file] [--replace] [--confirm]   read that file back (merged with what is there, your corrections, page information, series' defaults and sheet values kept unless --take-file; --replace replaces the cache); --list only lists the books it holds
+taslation cache export <book> --out FILE [--translator NAME] [--force] [--confirm]   export the book's translations with its page information to a mangamod file (not encrypted, docs/MANGAMOD.md) as a backup, or to move them to another computer; --translator writes a translator's name; --force overwrites an existing FILE
+taslation cache export <book> --kind dictionary --out FILE   export the dictionary of the book's series (with --series NAME, of that series in place of the book's)
+taslation cache import FILE [--list] [--book NAME] [--series NAME] [--take-file] [--confirm]   import that file (lines you wrote and your page information stay; --take-file takes the file's values where the series sheets differ); files of the earlier encrypted export are read too (the passphrase is asked for; --replace replaces the cache); --list only shows what it holds
+taslation cache imports <book>   list the imports into the book
+taslation cache undo <book> --id ID [--confirm]   take that import back (its lines that nothing changed since go, the lines they replaced come back)
 taslation read --window "<title>" --book "My Book 1"   capture the window once as it is, translate and show the result
     (it takes the book's name from the viewer window's title; a title with no book's name in it, such as
      "<viewer> - <browser>" with only the viewer's name, is refused, so give --book NAME)
@@ -788,7 +845,7 @@ Each model is one file, fetched from Hugging Face at a fixed revision, checked a
 
 PLaMo 3 Translate is a model made only for translation. TASlation builds its PFML3 prompt itself and sends it as it is to the translation program's raw completion (`/completion`)
 (the form the model's card recommends for production use; the model's own chat template is not used). Each line is one request,
-which carries the earlier lines and their translations, the series sheet as reference information (for a line with a speaker set, that speaker too, except "Genderless"), and, as a glossary, the series sheet's renderings that appear in that line.
+which carries the earlier lines and their translations, the series sheet as reference information (for a line with a speaker set, that speaker too, except "Genderless"; in French and Russian a speaker with a name is written before the line instead), and, as a glossary, the series sheet's renderings that appear in that line.
 The earlier lines grow from page to page and are cut back to the newest 20 only once they pass 60, so that each request's prompt begins with the one before it and the translation program does not compute that part again
 (when they moved on by a page at every page, the first request of each page took about 1,050 ms instead of 142).
 A region's hint for the model goes into the reference information of that line alone: in a test with invented lines it was followed in 38 of 78 answers (17 without it) and spoilt none,
@@ -852,7 +909,7 @@ The part found is lettered larger (never more times larger than in the original,
 The translation cache keeps the part as its place in the translation (no Japanese), so a page from the cache asks nothing. With the setting off, every translation is lettered at one size. The right pane and copying keep the plain text.
 The two page models are not chosen in the settings dialogs: TASlation decides by the GPU.
 The inpainting (erasing lettering on the drawing with LaMa and filling in the drawing) is used as the page is erased only on a computer where the model is installed and there is a GPU TASlation can use (an NVIDIA GPU with CUDA, one that PyTorch can use with CUDA).
-On a computer without such a GPU where the model is installed, the page is shown erased without it first, and once the page is finished and nothing else is being done, LaMa fills in the drawing on the CPU one place at a time, in reading order, under the same translation: nothing waits for it, and a page turn stops it (it goes on when the page is shown again in the same session). Without the model, erasing is done without it, and the model is not even loaded (the erase row of "System" then names the paper fill alone).
+On a computer without such a GPU where the model is installed, the page is shown erased without it first, and once the page is finished and nothing else is being done, LaMa fills in the drawing on the CPU one place at a time, in reading order, under the same translation: nothing waits for it, and a page turn stops it (it goes on when the page is shown again in the same session); a region you drew, resized or moved, or set to "Redraw the picture", is filled at once as you draw, resize or move it and as the region editor shows or saves it ("Lettering drawn on the picture", above). Without the model, erasing is done without it, and the model is not even loaded (the erase row of "System" then names the paper fill alone).
 Without it too, lettering on a screentone, a hatching or another pattern that repeats itself is painted over with that pattern (no model takes part in that).
 Lettering in a bubble the layout model found and the usual detection could not outline, drawn see-through over the drawing (the drawing's lines cross the lettering), counts as lettering on the drawing too. Where the inpainting is not used, the straight lines of the drawing through it are kept.
 `install.cmd` installs PyTorch's GPU build (the CUDA build) on a computer with an NVIDIA GPU, so there it is used as it is.
@@ -1207,7 +1264,7 @@ The window, the panes, the menus, editing and the settings are as this manual de
 * **Saved files.** In place of Windows' data protection, the saved files are sealed with AES-256-GCM under a key the system keeps for your user: on Linux in the desktop's keyring (the Secret Service: GNOME Keyring, KDE Wallet, KeePassXC), on macOS in the login keychain.
   As on Windows, there is no passphrase, a program running as your user can open them, and copied to another computer they cannot be read; the key deleted from the keyring or keychain, they can no longer be opened.
   Where no keyring or keychain answers (none running, or a locked one), TASlation saves nothing with text of a book: the session's translations stay in memory and are gone when it closes, and the files saved before stay as they are. The window says so once, and `taslation doctor` prints `Saved files: CANNOT BE PROTECTED here` with what is needed.
-  A file saved on one system opens there only: translations move between computers, and between Windows, Linux and macOS, with the encrypted export ("The translation cache and backups").
+  A file saved on one system opens there only: translations move between computers, and between Windows, Linux and macOS, with an export to a mangamod file ("The translation cache and backups").
 * **Files and folders.** The data folder is `~/.taslation` on every system (the log is `log.txt` in it). The program is `.venv/bin/taslation` in the folder, and the translation program `llama-server` in `engine`.
   "Delete" in "File > Translation bookshelf..." moves the files to the trash (the desktop's trash on Linux, the Trash on macOS).
 * **Colours.** "As the system is set" (in place of "As Windows is set") follows macOS's light or dark appearance, and on Linux the desktop's (the colour scheme of the desktop portal, the GTK theme and settings, or KDE's colours); where none can be read, the choice is "Light" or "Dark".

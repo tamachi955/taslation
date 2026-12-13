@@ -18,10 +18,16 @@ the premises and a hint there (`PlamoTranslator._context`):
 * ``position``: the words lettered, after ten made-up earlier pairs (`HISTORIES`), with nothing, with the standing
   line and the kind at the front of the prompt (where the premises and a hint go), and with both in a second
   ``context`` element after the pairs (`late_prompt`: the prompt then shares its beginning with the lines before it).
-* ``renderings``: the words `taslation.soundwords.RENDERINGS_TEXT` gives a rendering, after ten made-up earlier pairs
-  in the target language (`HISTORIES`), with nothing (``none``), with the standing line and the kind, the meaning
-  after the kind (``meaning``), with the English rendering there (``english``, the default beside English), or with
-  no ``context`` and the English rendering as the word's glossary entry (``glossary``, the default for English).
+* ``renderings``: the words the English table gives a rendering (`taslation.soundwords.read_table`,
+  ``taslation/soundword_tables/en.txt``), after ten made-up earlier pairs in the target language (`HISTORIES`), with
+  nothing (``none``), with the standing line and the kind, the meaning after the kind (``meaning``), with the English
+  rendering there (``english``, the default beside English), or with no ``context`` and the English rendering as the
+  word's glossary entry (``glossary``, the default for English); or, with the condition ``table``, the words the target
+  language's own table gives a rendering, with no ``context`` and that rendering as the word's glossary entry - what
+  `PlamoTranslator._sound` sends for a language of `plamo.SOUND_TARGETS` (into English the same as ``glossary``). Per
+  condition it prints how many answers are romanised, how many hold the rendering of the target language's table, and
+  how many differ from ``none``; ``--show`` prints them all for a person to judge. A language PLaMo does not write
+  (Brazilian Portuguese, Turkish: the chat translator, which takes no glossary) is skipped.
 * ``chat``: every third base form, lettered, through the chat translator (`ChatTranslator.translate_page`),
   ``CHAT_BATCH`` words a request as one page's bubbles, without facts and with the kind "sfx" in each one's facts.
 
@@ -34,6 +40,7 @@ the earlier server on 2026-11-28: docs/OFFLINE_VERIFICATION.md, "Sound effects, 
 usage: python tools/sfx_eval.py lines [--seeds 3] [--out sfx_eval.json] [--show]
        python tools/sfx_eval.py words --language English --language French [--out ...] [--show]
        python tools/sfx_eval.py position|renderings|chat [--language ...] [--conditions a,b] [--out ...]
+       python tools/sfx_eval.py renderings --language French --conditions none,table [--out ...] [--show]
 """
 
 from __future__ import annotations
@@ -95,13 +102,49 @@ HISTORY = [("おはよう", "Good morning."), ("今日も暑いね", "It's hot a
            ("まだ半分しか", "Only half of it."), ("図書館に行こうか", "Shall we go to the library?"),
            ("うん、そうしよう", "Yeah, let's."), ("あれ、鍵がない", "Huh? My key's gone."),
            ("ポケットの中は？", "What about your pocket?"), ("あった！", "Found it!"), ("よかった", "Thank goodness.")]
-# ... and in the other target languages measured (``renderings``), by PLaMo's code
-HISTORIES = {"en": HISTORY, "fr": list(zip((ja for ja, _en in HISTORY), (
-    "Bonjour.", "Il fait encore chaud aujourd'hui.", "Tu as fait tes devoirs ?", "Seulement la moitié.",
-    "On va à la bibliothèque ?", "Oui, allons-y.", "Hein ? Ma clé a disparu.", "Et dans ta poche ?", "Je l'ai !",
-    "Ouf, tant mieux."))), "zh-hans": list(zip((ja for ja, _en in HISTORY), (
-        "早上好。", "今天也好热啊。", "作业做了吗？", "才做了一半。", "我们去图书馆吧？", "嗯，就这么办。", "咦，钥匙不见了。",
-        "口袋里呢？", "找到了！", "太好了。")))}
+# ... and in the other target languages PLaMo writes (``renderings``), by PLaMo's code: the same ten lines, written for
+# the test
+_THEIRS = {
+    "fr": ("Bonjour.", "Il fait encore chaud aujourd'hui.", "Tu as fait tes devoirs ?", "Seulement la moitié.",
+           "On va à la bibliothèque ?", "Oui, allons-y.", "Hein ? Ma clé a disparu.", "Et dans ta poche ?", "Je l'ai !",
+           "Ouf, tant mieux."),
+    "zh-hans": ("早上好。", "今天也好热啊。", "作业做了吗？", "才做了一半。", "我们去图书馆吧？", "嗯，就这么办。", "咦，钥匙不见了。", "口袋里呢？", "找到了！", "太好了。"),
+    "zh-hant": ("早安。", "今天也好熱啊。", "作業寫了嗎？", "才寫了一半。", "我們去圖書館吧？", "嗯，就這麼辦。", "咦，鑰匙不見了。", "口袋裡呢？", "找到了！", "太好了。"),
+    "es": ("Buenos días.", "Hoy también hace calor.", "¿Hiciste los deberes?", "Solo la mitad.",
+           "¿Vamos a la biblioteca?", "Sí, vamos.", "¿Eh? No está mi llave.", "¿Y en el bolsillo?", "¡Aquí está!",
+           "Menos mal."),
+    "de": ("Guten Morgen.", "Heute ist es wieder heiß.", "Hast du die Hausaufgaben gemacht?", "Erst die Hälfte.",
+           "Gehen wir in die Bibliothek?", "Ja, machen wir.", "Hä? Mein Schlüssel ist weg.", "Und in deiner Tasche?",
+           "Da ist er!", "Zum Glück."),
+    "it": ("Buongiorno.", "Anche oggi fa caldo.", "Hai fatto i compiti?", "Solo metà.", "Andiamo in biblioteca?",
+           "Sì, andiamo.", "Eh? La mia chiave non c'è.", "E in tasca?", "Trovata!", "Meno male."),
+    "ru": ("Доброе утро.", "Сегодня опять жарко.", "Ты сделал домашку?", "Только половину.", "Пойдём в библиотеку?",
+           "Ага, пойдём.", "А? Ключа нет.", "А в кармане?", "Нашёл!", "Слава богу."),
+    "pl": ("Dzień dobry.", "Dziś znowu gorąco.", "Zrobiłeś zadanie domowe?", "Dopiero połowę.",
+           "Pójdziemy do biblioteki?", "Tak, chodźmy.", "Co? Nie ma mojego klucza.", "A w kieszeni?", "Jest!",
+           "Całe szczęście."),
+    "nl": ("Goedemorgen.", "Het is weer warm vandaag.", "Heb je je huiswerk gemaakt?", "Pas de helft.",
+           "Zullen we naar de bibliotheek gaan?", "Ja, laten we dat doen.", "Hè? Mijn sleutel is weg.", "En in je zak?",
+           "Gevonden!", "Gelukkig."),
+    "id": ("Selamat pagi.", "Hari ini panas lagi, ya.", "Sudah mengerjakan PR?", "Baru setengah.",
+           "Mau ke perpustakaan?", "Iya, ayo.", "Lho, kunciku tidak ada.", "Di saku sudah dicek?", "Ketemu!",
+           "Syukurlah."),
+    "vi": ("Chào buổi sáng.", "Hôm nay lại nóng nữa nhỉ.", "Cậu làm bài tập chưa?", "Mới được một nửa.",
+           "Mình đi thư viện nhé?", "Ừ, đi thôi.", "Ơ, chìa khóa đâu mất rồi.", "Trong túi thì sao?", "Thấy rồi!",
+           "May quá."),
+    "th": ("อรุณสวัสดิ์", "วันนี้ร้อนอีกแล้วนะ", "ทำการบ้านหรือยัง", "เพิ่งได้ครึ่งเดียว", "ไปห้องสมุดกันไหม",
+           "อืม ไปกันเถอะ", "อ้าว กุญแจหายไปไหน", "ในกระเป๋าล่ะ", "เจอแล้ว!", "ค่อยยังชั่ว"),
+    "ko": ("좋은 아침.", "오늘도 덥네.", "숙제 했어?", "아직 절반밖에.", "도서관 갈까?", "응, 그러자.", "어라, 열쇠가 없어.", "주머니 속은?", "찾았다!", "다행이다."),
+    "ar": ("صباح الخير.", "الجو حار اليوم أيضًا.", "هل أنهيت الواجب؟", "النصف فقط.", "هل نذهب إلى المكتبة؟",
+           "نعم، هيا بنا.", "ماذا؟ مفتاحي ليس هنا.", "ماذا عن جيبك؟", "وجدته!", "الحمد لله."),
+    "he": ("בוקר טוב.", "גם היום חם.", "עשית שיעורי בית?", "רק חצי.", "נלך לספרייה?", "כן, בוא נלך.",
+           "מה? המפתח שלי נעלם.", "ומה עם הכיס?", "מצאתי!", "איזה מזל."),
+    "hi": ("सुप्रभात।", "आज भी बहुत गर्मी है।", "होमवर्क कर लिया?", "अभी आधा ही।", "लाइब्रेरी चलें?", "हाँ, चलो।",
+           "अरे, मेरी चाबी नहीं मिल रही।", "जेब में देखा?", "मिल गई!", "शुक्र है।"),
+    "bn": ("সুপ্রভাত।", "আজও খুব গরম।", "হোমওয়ার্ক করেছ?", "মাত্র অর্ধেক।", "লাইব্রেরিতে যাবে?", "হ্যাঁ, চলো।",
+           "আরে, আমার চাবি নেই।", "পকেটে দেখেছ?", "পেয়েছি!", "যাক, বাঁচা গেল।"),
+}
+HISTORIES = {"en": HISTORY, **{code: list(zip((ja for ja, _en in HISTORY), lines)) for code, lines in _THEIRS.items()}}
 CHAT_BATCH = 20  # words a request of the chat translator (``chat``), as one page's bubbles
 
 
@@ -288,26 +331,37 @@ def _run(args: argparse.Namespace, s: Settings) -> int:
             report_words(got, bases, code, conditions, args.show)
         print(f"{asked} requests in {time.monotonic() - t0:.0f} s, prompt tokens {tokens['prompt']}")
         return 0
-    meanings = renderings_of()
+    meanings = renderings_of("en")
     for language in languages:
         s.target_language = language
         code = plamo_code(language)
+        if code is None:  # (the chat translator's language: no glossary goes to it)
+            print(f"{language}: not written by PLaMo, skipped")
+            continue
         conditions = (args.conditions.split(",") if args.conditions
                       else ["none", "meaning", "glossary" if code == "en" else "english"])
+        own = renderings_of(code)
+        words = own if "table" in conditions else meanings
+        if not words:
+            print(f"{language}: no table of its own ({code}), skipped")
+            continue
+        if not HISTORIES.get(code):
+            print(f"{language}: no made-up earlier pairs, asked without them")
         tr = make_translator(s, PLAMO, seed=1)
-        for n, (base, (english, meaning)) in enumerate(meanings.items()):
+        for n, base in enumerate(words):
+            english = meanings.get(base, ("", ""))[0]
+            meaning = words[base][1]
             ja = lettered(base)
             if n % 50 == 49:
                 args.out.write_text(json.dumps(got, ensure_ascii=False, indent=1), "utf-8")
             for c in conditions:
-                ask(tr, f"renderings|{c}|{code}|1|{ja}", ja, *rendering_prompt(c, english, meaning, ja),
+                if c in ("english", "glossary") and not english:
+                    continue  # (a word the English table has none for)
+                ask(tr, f"renderings|{c}|{code}|1|{ja}", ja,
+                    *rendering_prompt(c, english, meaning, ja, own.get(base, ("", ""))[0]),
                     history=HISTORIES.get(code, ()))
         args.out.write_text(json.dumps(got, ensure_ascii=False, indent=1), "utf-8")
-        if args.show:
-            for base, (english, meaning) in meanings.items():
-                ja = lettered(base)
-                print(f"{code} {ja} [{english}] | " + " | ".join(
-                    got[f"renderings|{c}|{code}|1|{ja}"] for c in conditions))
+        report_renderings(got, words, own, code, conditions, args.show)
     print(f"{asked} requests in {time.monotonic() - t0:.0f} s")
     return 0
 
@@ -322,20 +376,22 @@ def late_prompt(source: str, target: str, front: str, history, late: str, glossa
     return head[:cut] + TAG + "context" + MSG + late + tail
 
 
-def renderings_of() -> dict[str, tuple[str, str]]:
-    """The base forms `soundwords.RENDERINGS_TEXT` gives a rendering, each with (English rendering, meaning)."""
-    out = {}
-    for line in soundwords.RENDERINGS_TEXT.strip().splitlines():
-        base, rest = line.split(" ", 1)
-        english, meaning = (part.strip() for part in rest.split("|", 1))
-        out[base] = (english, meaning)
-    return out
+def renderings_of(language: str = "en") -> dict[str, tuple[str, str]]:
+    """The base forms the table of *language* (a name or a code: `soundwords.read_table`) gives a rendering, in its
+    order, each with (rendering, meaning); {} for a language without one. A line the loader leaves out is said."""
+    lines, problems = soundwords.read_table(language)
+    for problem in problems:
+        print(f"the table of {language}, {problem}: left out")
+    return {line.base: (line.rendering, line.meaning) for line in lines}
 
 
-def rendering_prompt(condition: str, english: str, meaning: str, ja: str) -> tuple[str, list[tuple[str, str]]]:
+def rendering_prompt(condition: str, english: str, meaning: str, ja: str,
+                     own: str = "") -> tuple[str, list[tuple[str, str]]]:
     """The ``context`` and the glossary of a sound word under a renderings *condition*: ``none`` (neither), ``both``
     (the standing line and the kind), ``meaning`` (both, the meaning after the kind), ``english`` (the same with the
-    English rendering), ``glossary`` (no ``context``, the English rendering as the word's glossary entry)."""
+    English rendering), ``glossary`` (no ``context``, the English rendering as the word's glossary entry), ``table``
+    (no ``context``, *own* - the target language's table's rendering - as the word's glossary entry, as
+    `PlamoTranslator._sound` sends it)."""
     sfx = KIND_LINES["sfx"].rstrip(".")
     if condition == "none":
         return "", []
@@ -345,7 +401,37 @@ def rendering_prompt(condition: str, english: str, meaning: str, ja: str) -> tup
         return "\n\n".join((STANDING, f"{sfx}: {english} in English.")), []
     if condition == "glossary":
         return "", [(ja, english)]
+    if condition == "table":
+        return "", [(ja, own)] if own else []
     return context("both", "sfx"), []
+
+
+def says(answer: str, rendering: str) -> bool:
+    """Whether *answer* holds *rendering* (case, marks and spaces aside)."""
+    def norm(text: str) -> str:
+        return re.sub(r"[\W_]+", "", unicodedata.normalize("NFKC", text).casefold())
+
+    return bool(norm(rendering)) and norm(rendering) in norm(answer)
+
+
+def report_renderings(got: dict[str, str], words: dict[str, tuple[str, str]], own: dict[str, tuple[str, str]],
+                      code: str, conditions: list[str], show: bool) -> None:
+    """Per condition, of the *words* asked into *code*: the answers romanised (`sort_answer`), those that hold the
+    rendering of the language's own table (*own*: `says`, where it has one) and those that differ from ``none``; with
+    *show* every answer, the table's rendering in brackets."""
+    for c in conditions:
+        keys = [(base, f"renderings|{c}|{code}|1|{lettered(base)}") for base in words]
+        keys = [(base, k) for base, k in keys if k in got]
+        roman = sum(sort_answer(lettered(base), got[k]) == "romaji" for base, k in keys)
+        held = sum(says(got[k], own[base][0]) for base, k in keys if base in own)
+        changed = sum(got[k] != got.get(f"renderings|none|{code}|1|{lettered(base)}", got[k]) for base, k in keys)
+        print(f"{code} {c:8s} romanised {roman}, the table's rendering {held}, other than none {changed} "
+              f"(of {len(keys)})")
+    if show:
+        for base in words:
+            ja = lettered(base)
+            print(f"{code} {ja} [{own.get(base, ('-', ''))[0]}] | " + " | ".join(
+                got.get(f"renderings|{c}|{code}|1|{ja}", "-") for c in conditions))
 
 
 def report_lines(got: dict[str, str], seeds: list[int], conditions: list[str], show: bool) -> None:

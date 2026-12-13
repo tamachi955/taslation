@@ -1,7 +1,7 @@
-"""The window's strings for a series' defaults (`annotations.SeriesDefaults`) beyond Book settings: what the Translation
-bookshelf says of them after an export and an import (`ui.dialogs.caches`), the import review's choice where
-the defaults here differ from the file's (`ui.dialogs.import_review`), and the tip of Edit > Use these areas for the
-series (`ui.book_areas`; the entry's label is Book settings' button, in `series_defaults`). Terms as those dialogs have
+"""The window's strings for a series' defaults (`annotations.SeriesDefaults`) beyond Book settings: the import
+review's choice, for a file of the earlier encrypted export, where the defaults here differ from the file's
+(`ui.dialogs.import_review`), and the tip of Edit > Use these areas for the series (`ui.book_areas`; the entry's
+label is Book settings' button, in `series_defaults`). Terms as those dialogs have
 them: the series' defaults ja 「シリーズの既定値」, de „Vorgaben der Serie“, fr « valeurs par défaut de la série »; the
 areas ja 「範囲」, de „Stellen“, fr « emplacements »; "Keep mine" / "Take the file's" as the review's other choices.
 
@@ -43,24 +43,6 @@ TEXTS: dict[str, dict[str, str]] = {
         "zh-tw": "系列預設值：新增 {added}，採用檔案的 {taken}，保留你的 {kept}。",
         "ko": "시리즈 기본값: 추가 {added}, 파일 것을 사용 {taken}, 내 것 유지 {kept}.",
         "th": "ค่าเริ่มต้นของซีรีส์: เพิ่ม {added} ใช้ของไฟล์ {taken} คงของคุณไว้ {kept}",
-    },
-    "Also with them: the defaults of {n} series.": {
-        "ja": "シリーズ {n} 件の既定値も入っています。",
-        "es": "También: los valores predeterminados de {n} serie(s).",
-        "pt": "Também: os padrões de {n} série(s).",
-        "fr": "Aussi : les valeurs par défaut de {n} série(s).",
-        "de": "Außerdem: die Vorgaben von {n} Serie(n).",
-        "it": "Inoltre: i predefiniti di {n} serie.",
-        "nl": "Ook: de standaardwaarden van {n} serie(s).",
-        "pl": "Także: domyślne ustawienia serii ({n}).",
-        "ru": "А также: значения по умолчанию для серий ({n}).",
-        "tr": "Ayrıca: {n} serinin varsayılanları.",
-        "id": "Juga: bawaan {n} seri.",
-        "vi": "Kèm theo cả: mặc định của {n} bộ truyện.",
-        "zh": "另外还有：{n} 个系列的默认值。",
-        "zh-tw": "另外還有：{n} 個系列的預設值。",
-        "ko": "그리고: 시리즈 {n}개의 기본값.",
-        "th": "และ: ค่าเริ่มต้นของซีรีส์ {n} เรื่อง",
     },
     "Start every new volume of this book's series with the areas this book ignores on all pages. A volume that has areas of its own keeps them.": {
         "ja": "この本が全ページで無視している範囲から、この本のシリーズの新しい巻をすべて始めます。自分の範囲がある巻はそれを使い続けます。",

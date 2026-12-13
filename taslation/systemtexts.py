@@ -9,7 +9,7 @@ Two kinds of text say it, and each has a whole sentence of its own for each side
 together from parts, so that no language is left with half a sentence of Windows in it:
 
 * the window's own keys (`taslation.i18n`, English is the key): `ELSEWHERE` maps the Windows key to the key shown on
-  Linux and macOS, a key of its own translated in the same feature module as the Windows one (``caches_help``,
+  Linux and macOS, a key of its own translated in the same feature module as the Windows one (``translation_files``,
   ``script_shaping``, ``updates``); the window says ``_(for_system(key))``, and the key scanner of the catalogue's
   tests reads both sides of the pair from that call;
 * the working parts' Messages (`taslation.messages`): the code stays, the template is chosen by the system -
@@ -50,9 +50,12 @@ INSTALLER = "./install.sh"  # what the texts of Linux and macOS name: the instal
 
 # Windows' key -> the key the window shows in its place on Linux and macOS (both translated in the same feature module)
 ELSEWHERE: dict[str, str] = {
-    # the encrypted export's package (cryptography) missing: the Translation bookshelf (ui/dialogs/caches.py)
-    "Export and import are not installed. Double-click install.cmd in the TASlation folder.":
-        "Export and import are not installed. Open a terminal in the TASlation folder and run ./install.sh.",
+    # the package (cryptography) that reads a file of the earlier encrypted export missing: the Translation bookshelf's
+    # Import... (ui/dialogs/caches.py)
+    "This file of an earlier version of TASlation needs a part that is not installed: double-click install.cmd in "
+    "the TASlation folder.":
+        "This file of an earlier version of TASlation needs a part that is not installed: open a terminal in the "
+        "TASlation folder and run ./install.sh.",
     # a script that cannot be shaped here (uharfbuzz missing): the setup banner's notice (ui/status.py)
     "Lettering in {language} cannot be shaped on this computer: its letters are drawn one by one, so conjuncts and "
     "vowel signs come out wrong. Run install.cmd again to install what is missing.":
@@ -111,14 +114,16 @@ WORDS: dict[str, str] = {
         "another computer, or opened by another user, they cannot be read. Programs you run yourself can still read "
         "them.",
     # Help > Your data: what leaves the saved files unreadable there
-    "To keep a spare, or to move a book's translations to another computer, make an encrypted copy of them in File "
-    "> Translation bookshelf...; series sheets and notes stay on this computer. If the translations matter to you, "
-    "keep such a copy: an administrator's reset of your Windows password, a new Windows profile or a reinstalled "
-    "Windows leaves the saved files unreadable.":
-        "To keep a spare, or to move a book's translations to another computer, make an encrypted copy of them in "
-        "File > Translation bookshelf...; series sheets and notes stay on this computer. If the translations matter "
-        "to you, keep such a copy: a keyring made afresh (as when its password is lost), a new user account or a "
-        "reinstalled system leaves the saved files unreadable.",
+    "To keep a spare, or to move a book's translations to another computer, export them in File > Translation "
+    "bookshelf...: Export translations... writes the chosen book's translations to a file, Export dictionary... the "
+    "dictionary of its series, and Import... reads such a file back in. Notes stay on this computer. If the "
+    "translations matter to you, keep such files: an administrator's reset of your Windows password, a new Windows "
+    "profile or a reinstalled Windows leaves the saved files unreadable.":
+        "To keep a spare, or to move a book's translations to another computer, export them in File > Translation "
+        "bookshelf...: Export translations... writes the chosen book's translations to a file, Export dictionary... "
+        "the dictionary of its series, and Import... reads such a file back in. Notes stay on this computer. If the "
+        "translations matter to you, keep such files: a keyring made afresh (as when its password is lost), a new user "
+        "account or a reinstalled system leaves the saved files unreadable.",
     # a font of the series sheet or of a lettering kind (ui/dialogs/glossary.py, ui/dialogs/review.py): Japanese
     # この PC
     "Installed here: {file}":
@@ -195,14 +200,16 @@ MAC_WORDS: dict[str, str] = {
     "that does not help, restart your PC.":
         "The translation program starts by itself. If new pages are not translated, press Translate in a moment; if "
         "that does not help, restart your Mac.",
-    "To keep a spare, or to move a book's translations to another computer, make an encrypted copy of them in File "
-    "> Translation bookshelf...; series sheets and notes stay on this computer. If the translations matter to you, "
-    "keep such a copy: an administrator's reset of your Windows password, a new Windows profile or a reinstalled "
-    "Windows leaves the saved files unreadable.":
-        "To keep a spare, or to move a book's translations to another computer, make an encrypted copy of them in "
-        "File > Translation bookshelf...; series sheets and notes stay on this computer. If the translations matter "
-        "to you, keep such a copy: a login keychain reset (as when your password is reset without the old one), a "
-        "new user account or a reinstalled macOS leaves the saved files unreadable.",
+    "To keep a spare, or to move a book's translations to another computer, export them in File > Translation "
+    "bookshelf...: Export translations... writes the chosen book's translations to a file, Export dictionary... the "
+    "dictionary of its series, and Import... reads such a file back in. Notes stay on this computer. If the "
+    "translations matter to you, keep such files: an administrator's reset of your Windows password, a new Windows "
+    "profile or a reinstalled Windows leaves the saved files unreadable.":
+        "To keep a spare, or to move a book's translations to another computer, export them in File > Translation "
+        "bookshelf...: Export translations... writes the chosen book's translations to a file, Export dictionary... "
+        "the dictionary of its series, and Import... reads such a file back in. Notes stay on this computer. If the "
+        "translations matter to you, keep such files: a login keychain reset (as when your password is reset without "
+        "the old one), a new user account or a reinstalled macOS leaves the saved files unreadable.",
     "Installed here: {file}":
         "Installed on this Mac: {file}",
     "Not installed on this computer: the automatic font is used instead.":

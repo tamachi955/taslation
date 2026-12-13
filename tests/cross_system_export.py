@@ -5,10 +5,12 @@ export-from-<system>.json (the system, the versions of Python, NumPy and OpenCV,
 fingerprint OpenCV computed of them there).
 
 The saved files themselves never move to another system: Windows seals them with DPAPI for one Windows user on one
-computer, Linux and macOS with a key that user's secret store keeps (`taslation.protect`). The export is the one form
-that moves (`taslation.backup`: scrypt and AES-256-GCM, its passphrase its only protection), and an import saves what it
-holds through the stores, sealed again in the importing system's way. So each system's file is made by its own code
-and read by the other's: a test on the same system would only show the code agrees with itself.
+computer, Linux and macOS with a key that user's secret store keeps (`taslation.protect`). An export is what moves:
+this one is the earlier encrypted export (`taslation.backup`: scrypt and AES-256-GCM, its passphrase its only
+protection), which TASlation no longer writes - a book's translations go out as mangamod files (`taslation.packs`) -
+but still imports; its writer is the tests' own, `tests/old_export.py`, byte for byte that version's format. An import
+saves what the file holds through the stores, sealed again in the importing system's way. So each system's file is
+made on that system and read by the other's: a test on the same system would only show the code agrees with itself.
 
 Made once on each system, from the repository's folder, with a state folder of its own (nothing of a reader's is read:
 the stores it fills lie in a temporary folder of its own, deleted afterwards)::
@@ -342,8 +344,10 @@ def this_system() -> str:
 def make(out: Path) -> dict[str, Any]:
     """Write the invented book's export to *out*, made here: its stores filled in a temporary folder of their own
     (sealed as this system seals saved files), exported with the real scrypt parameters (`backup.KDF`) under
-    `TYPED_WHEN_MADE`; and beside it, *out* with ``.json`` for its suffix, what it was made with. Returns that."""
+    `TYPED_WHEN_MADE` by the earlier version's writer (`old_export`); and beside it, *out* with ``.json`` for its
+    suffix, what it was made with. Returns that."""
     import cv2
+    import old_export
 
     import taslation
     from taslation import backup
@@ -351,7 +355,7 @@ def make(out: Path) -> dict[str, Any]:
     with tempfile.TemporaryDirectory(prefix="taslation-fixture-") as folder:
         stores = stores_in(Path(folder))
         units = build(stores)
-        done = backup.export_books(stores, [(BOOK, LANGUAGE)], out, TYPED_WHEN_MADE)
+        done = old_export.export_books(stores, [(BOOK, LANGUAGE)], out, TYPED_WHEN_MADE)
     if (done.books, done.pages, done.annotations, done.sheets, done.defaults, done.left_out) != (1, len(PAGES), 1, 1,
                                                                                                     1, 0):
         raise AssertionError(f"the export holds less than the book has: {done}")

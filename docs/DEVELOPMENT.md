@@ -18,10 +18,11 @@ python setup_models.py --translator-for English   # PLaMo 3 Translate 2B, after 
 taslation doctor
 ```
 
-`backup` brings `cryptography`, needed only for encrypted cache exports. `--font` fetches Comic Neue Bold and Bold Italic for English
-lettering, `--fonts` the Noto Sans family for other scripts (both SIL Open Font License); without them Windows' own fonts are used.
+`backup` brings `cryptography`, needed only to import files of the earlier encrypted cache export, which no part of
+TASlation writes any longer: the bookshelf's export and `taslation cache export` write mangamod files, docs/MANGAMOD.md,
+with the standard library alone (the earlier writer lives on in `tests/old_export.py`, for the tests that make such files). `--font` fetches Comic Neue Bold and Bold Italic for English lettering, `--fonts` the Noto Sans family for other scripts (both SIL Open Font License); without them Windows' own fonts are used.
 
-**On Linux** (EXPERIMENTAL: released as such in 2.6.0, not verified on a real Linux PC; "Other operating systems:
+**On Linux** (EXPERIMENTAL: to be released as such, not verified on a real Linux PC; "Other operating systems:
 where the port stands" below) `./install.sh` does all of this in the repository's folder, in English alone: it
 checks the system and prints the distribution's command for the packages that lack (apt, dnf or pacman - it never
 runs sudo), chooses PyTorch's build and the translation program's as install.ps1 does (`Select-EngineVariant`,
@@ -47,7 +48,7 @@ What the system must have (Debian's and Ubuntu's names; install.sh names Fedora'
 window loads (`libx11-6`, `libxext6`, `libxcomposite1`, `libxdamage1`, `libxrandr2`, `libxres1`) and, for the Vulkan
 build, `libvulkan1` and `mesa-vulkan-drivers`; the window wants an X11 session with a compositing manager.
 
-**On macOS** (EXPERIMENTAL: released as such in 2.6.0, not verified on a real Mac; a Mac with Apple silicon and
+**On macOS** (EXPERIMENTAL: to be released as such, not verified on a real Mac; a Mac with Apple silicon and
 macOS 14 or newer) the same `./install.sh` does it, run in Terminal from the repository's folder: it checks the Mac,
 finds a Python 3.11 or newer of python.org's or Homebrew's (it installs none and runs no Homebrew command: what
 lacks is named with where to get it; python.org's installer recommended, Homebrew's for a person who uses Homebrew),
@@ -186,6 +187,74 @@ the file lists what differs. A title's context never reaches another title; what
 run of the whole is that a line asked for before in another title is drawn anew there, and that each part's server
 starts without the caches of the titles before it.
 
+`python tools/layer_bench.py --work DIR all` measures what the erase layer and the added-lettering layer of the open
+translation file (the mangamod draft in `docs/research`, sections 5 and 8c) keep of a page when the reader shows
+another master of it: the regions on the page's ground the pipeline reads on the sample pages, erased as the program
+erases them (LaMa on the processor), each sorted by the ground round its erase mask (flat white, flat black, line art
+crossing, screentone, gradient, busy drawing), laid on masters made from the same page (scaled by 0.5 to 2, JPEG 60
+and 90, gamma 0.95 and 1.05, half a pixel and 0.3 % of the page box off) as a raster patch (with a feathered edge,
+with and without a gain the reader fits, and erased again on a hole grown by 3 px into the ground, short of the
+drawing), a screentone by its parameters (the dot lattice fitted round the mask, its phase as stored or fitted again
+by the reader) and vector outlines (the lines in the erase and the original lettering as fitted Bezier curves; the
+layer clipped to the tight mask and to the grown hole), with real lettering masks also planted on squares of
+screentone, gradient and flat black the pages hold (the sample's bubbles seldom lie there), against the reader's own
+erase of its master and the page's own texture round the mask; and the bytes of each. It runs on the processor alone
+(it hides the GPU itself), in steps cached in `--work` (about an hour and a half in all), which must lie outside the
+repository like `--report` and `--sheets`: the caches, the contact sheets and the report hold crops and numbers of the
+sample pages. The tool's docstring lists the steps and every measure.
+
+`python tools/layer_bench_r2.py --work DIR --out OUT squares|measure|sheets|report` is its second round, on the same
+work folder: each failure of the vector layers stated as a cause and put to one measurement (the screentone, the page
+box off, lines and grey in outlines, flat grounds under JPEG, gradients), and better candidates, every one written as
+an SVG layer and drawn by the program's own profile (`taslation.svglayer`): the screentone as one lattice cell's tile
+in a pattern, refitted or rebuilt by the reader; a registration of each region against the reader's page, less the
+bias the writer finds by registering the region on its own page; paths fitted within a finer tolerance; the flat
+ground's colour from farther out. Every candidate, raster and vector alike, is measured placed by the page box alone
+and placed by the reader's registration. Planted regions are scored against the page as it was before the lettering
+was planted; since every master is made from the one page the raster is cut from, a print drawn at three sizes shows
+which layer follows the reader's resolution, and the edges of lettering and lines drawn at three and four times the
+page are measured for their width. VTracer (the `vtracer` package), a ready-made tracer, is measured as one more
+candidate when it is installed: an optional measuring aid of this tool only, not a dependency of the project; without
+it the tool says so and leaves its candidates out. `squares` takes about twenty minutes, `measure` about thirty more;
+OUT must lie outside the repository like DIR.
+
+`python tools/layer_bench_r3.py --work DIR --out OUT plant|measure|sheets|report` is its third round, on line art:
+the drawing's lines that cross the erased lettering. `plant` puts real lettering masks of the sample on squares of
+plain line art and of busy drawing (none where the sample annotates text), each where its grown hole meets the most
+line, spread over the series and over thin, thick, bundled lines and lines that end under the lettering, and erases
+them by LaMa, so that the page before planting is the truth; every candidate is scored against it line by line (found
+or not, the distance of the centre lines, the width and grey, the breaks, lines made up) besides the mean difference,
+split into the error by the lines and on the ground. Beside round 2's candidates it measures lines stored as stubs and
+connections: where the ring's lines meet the hole and which of them the erase joins, the reader finding its own stubs
+on its own page, matching them, and drawing each connection between them with its own widths and greys (the curve's
+shape kept, or joined from the stubs alone, or the reader's own pairing with nothing stored); the shift the stubs
+agree on as a second anchor, and every layer also at the content's true place, which parts what a layer is worth
+from what its placement costs; registration variants on line art; a line finder against the ground
+closed over the line (and on a tone against the tile) next to round 1's; a tile with its lines drawn over it; a
+feathered clip for the vector layers; and busy drawing with stubs on a flat ground. `measure --part i/n` runs every
+n-th region from the i-th, so that parts can run side by side; `plant` takes about two minutes, `measure` about an hour
+on one process. OUT must lie outside the repository like DIR.
+
+What the program took of these rounds lives in the package, and the tools import it from there, so that a change to
+it shows in their results: round 2's lattice and tile (`taslation/render/tone.py`), round 2's registration
+(`taslation/render/register.py`), round 1's Bezier fitting (`taslation/svglayer/curves.py`) and round 3's line
+finder (`taslation/render/linefind.py`). A line's layers are
+made and drawn in `taslation/render/layerdraw.py`; tests/test_tone.py, tests/test_register.py, tests/test_layers.py
+and tests/test_layer_pages.py pin them (the last end to end: a styled region on a dot tone written into a file and
+shown from it on a page where nothing is found, the lines an inpainting drew on a tone kept over its tile and drawn
+over the reader's tile only where the placement is trusted, no layer code run on a page without a line from a file, and no
+lettering layer made on a page's way or an edit's); tests/test_layer_lettering.py draws the lettering layer made from
+the recorded calls (`taslation/render/recorder.py`) over the page's own lettering on every path that letters a region
+(across, stacked, slanted, with effects, stressed words, a region larger than its part, an edit's crop, an overflowing
+fit cut at the region; each effects preset fitted in a bubble on several lines, its layer all outlines - a screentone,
+ruled lines and hatching as patterns, a gradient as a gradient -, and a call a development build wrote with the
+bubble's shape read without it). tests/test_render_effects.py checks the fit with every preset in an oval and a box at
+24 and 13 px (the ink as far off the outline as plain lettering keeps, the size never above what fits, the ramp, the
+letters' width and the widened spaces measured as drawn, the drawing checked only where the measure does not know
+it), every preset at 13, 24 and 48 px in a bubble made for the line (inside it, legible, its word spaces kept), several
+lines on a curve (no line's ink on another's, no line squeezed), a development build's effects read without the ones
+2.6.0 does not offer, and that nothing in the lettering's code or words still names them.
+
 ## Whether a frame shows a page of a book
 
 A browser window picked in the viewer chooser is read only once a frame under its tab is judged a page of a book
@@ -229,13 +298,21 @@ judgement took some 25-30 ms (100 ms at the most) on a 1900 x 915 frame.
 
 ## Sound words
 
-`taslation/soundwords.py` is the program's own list of Japanese sound words (some 680 base forms in katakana, written
+`taslation/soundwords.py` is the program's own list of Japanese sound words (677 base forms in katakana, written
 from general knowledge of the language, no dictionary or site copied; their lengthened, repeated, small-tsu, hiragana
 and voiced forms come by rule, `skeleton` and `KNOWN`). `Pipeline._sound_word` uses it on lettering set on the page
 whose reading to translate is short kana: what the readers read alike stands (a sound word of the list makes the
 region's kind "sfx"; one that is none is no reading to set right), and only where each reader read another thing is
 one of theirs taken, or one with a kana they mix up changed (`CONFUSABLE`); where then none is a sound word the region
-is left as drawn (the interim rule: neither erased nor lettered).
+is left as drawn (the interim rule: neither erased nor lettered). A rectangle the reader drew and gave no kind
+("(not set)", `MANUAL_KINDS`) takes the kind "sfx" in the same way where a sound word of the list is found in it, so
+that it is asked as a sound effect (its rendering as the line's glossary); it is never left as drawn - the reader asked
+for it to be lettered -, neither where none is found nor without `Settings.translate_sfx`, and one they gave a kind
+(Speech, Narration, ...) is as read. The kind "sfx" also lifts the size cap that a rectangle, whose original
+lettering is not measured, otherwise takes from the book's usual character size (`typeset.UNCAPPED_KINDS`), keeps a
+slant the measure doubts (`_doubtful_slant`), sets the series sheet's sound-effect lettering where the sheet styles
+one, keeps the line out of a run of joined bubbles (`continuation`), and goes with the line into the cache, the line
+memo's key and a translation file's kind; the erase of a rectangle is the same either way.
 
 It was measured on OpenMantra's 214 pages at full size and 1000 px high, through the whole pipeline with no
 translation, each region `_sound_word` saw noted in memory (numbers only; the readings and the gold lines never
@@ -281,13 +358,57 @@ purpose, its translation on a plate (`TextRegion.plate`: display lettering on a 
 of a page in colour, an erase judged a failure or refused; `taslation.render.plate`), gets `PLATE` (S4) and no residue
 codes, and its text counts as taken.
 
-`soundwords.RENDERINGS_TEXT` holds an English rendering and a short meaning for the 395 base forms PLaMo 3 Translate
-gets wrong as a sound effect into English, written for the program like the list (no dictionary or site copied);
-`tools/sfx_eval.py words` and `renderings` (after earlier pairs, as the app asks) are how they were found, and
-docs/OFFLINE_VERIFICATION.md, "Sound effects, the kind of a line and PLaMo", has the numbers. A base form gets an
-entry only where the model's own answer is wrong: run `words` and `renderings` again for a model or a list that
-changes, judge the answers by eye, and add or drop entries; `rendering` looks a reading up by its `long_form` (the
-lengthening kept: ガン is a clang, ガーン a shock), so two entries must not share one.
+The renderings of the sound words are tables, one a target language, in `taslation/soundword_tables/<code>.txt` (the
+code is PLaMo's for the languages it writes, pt-br and tr for the other two: `soundwords.table_code`), installed with
+the package (pyproject's package data). Each is plain UTF-8 text that a person who does not program can correct, and its
+header says how: one sound word a line - its base form in katakana as `BASES` writes it (or its `long_form`), a tab or
+two spaces or more, the word to letter, " | " and what the sound means in English -, " | checked" after a line that a
+reader of the language has checked, and `#` before a note. `soundwords.parse_table` reads it: a line that names no
+sound word of the list, a sound an earlier line has, no rendering or no meaning, or a rendering longer than 40
+characters is left out, logged by the app (`table`; never an exception while a page is read) and a failure of
+tests/test_soundword_tables.py, which also holds every table to the script of its language, to the English table's
+sound words and meanings, and to no copy of the English word but the ones it lists. A correction may come as plain
+text through the project's issue tracker - the line as it is and as it should be -: change the line, run that test,
+and end the line with " | checked" when a reader of the language sent it.
+
+`en.txt` holds an English rendering and a short meaning for the 396 base forms PLaMo 3 Translate gets wrong as a sound
+effect into English (ゲコ, a frog's call, added on 2026-12-13 with the rendering of ケロ, "Ribbit": a reader's rectangle
+round ゲコゲコゲコ came out romanised; the other tables with a line for ケロ took ゲコ with that line's rendering), written for the program like the list (no dictionary or site copied); `tools/sfx_eval.py words`
+and `renderings` (after earlier pairs, as the app asks) are how they were found, and docs/OFFLINE_VERIFICATION.md,
+"Sound effects, the kind of a line and PLaMo", has the numbers. A base form gets an entry only where the model's own
+answer is wrong: run `words` and `renderings` again for a model or a list that changes, judge the answers by eye, and
+add or drop entries; `rendering` looks a reading up by its `long_form` (the lengthening kept: ガン is a clang, ガーン a
+shock), so two entries must not share one. Until 2.6.0 they were `soundwords.RENDERINGS_TEXT`; the test holds the
+English table to what that gave, reading by reading (tests/fixtures/soundword_renderings_en_before.txt), but for
+the entries added since (the test's `ADDED_EN`: ゲコ).
+
+The other 19 tables were made for the program on 2026-12-12 from general knowledge of the languages (no dictionary,
+site or book copied), each headed "Machine-made; no native review.": for each word of the English table, the word a
+comic in the language letters for it, and no line where the language has none (most of the words for a look, a mood
+or a feel in the Romance languages, most of all in Arabic and Hebrew), so that the model answers alone there:
+
+| Table | Entries | Table | Entries | Table | Entries | Table | Entries |
+|---|---|---|---|---|---|---|---|
+| es | 175 | it | 169 | tr | 173 | zh-hans | 352 |
+| pt-br | 161 | ru | 234 | id | 140 | zh-hant | 352 |
+| fr | 193 | pl | 219 | vi | 259 | ko | 380 |
+| de | 335 | nl | 290 | th | 255 | ar | 47 |
+| he | 54 | hi | 103 | bn | 120 | | |
+
+Their renderings go to the model into the languages of `plamo.SOUND_TARGETS`: every language PLaMo writes that has a
+table, the 17 other languages since 2026-12-13, when the rendering as glossary was measured into each of them, on the
+GPU (docs/OFFLINE_VERIFICATION.md, "The sound-word tables of the other languages": the table's word written in 3,657
+of the 3,662 answers given it):
+
+    TASLATION_STATE_DIR=<a folder of its own> python tools/sfx_eval.py renderings --language French --conditions none,table --out sfx_tables_fr.json --show
+
+asks each word of the language's table after ten made-up earlier pairs in that language (`HISTORIES`), with nothing and
+with the table's rendering as the word's glossary entry, as `PlamoTranslator._sound` would send it, and prints per
+condition the answers romanised, those that hold the table's rendering and those that differ from nothing, every
+answer with ``--show`` for a person to judge against nothing; run it again for a table that changes much. Brazilian
+Portuguese and Turkish are translated by the chat translator, which takes no glossary: the tool skips them, and their
+tables are not sent. A table holds no word a reader of the language checked yet: a wrong word is corrected in the
+table's file, as its header says.
 
 ## The analysis log
 
@@ -370,7 +491,12 @@ is bounded by it:
   window is never refused for its pixels or its hole. A refused window is filled by OpenCV's inpainting
   (`artwork.telea`, milliseconds, a smoother fill). Each window is scaled down to `LAMA_PART_PX` (768 x 768 on the GPU)
   or `LAMA_PART_CPU_PX` (512 x 640 on the processor) before LaMa and its fill scaled back, only the hole pasted (the
-  hole widened 5 x 5 before the scaling, so the cubic scaling back takes nothing of the lettering into it).
+  hole widened 5 x 5 before the scaling, so the cubic scaling back takes nothing of the lettering into it). An erase
+  the person asked for in the region editor (a rectangle of theirs, "Redraw the picture") is neither scaled nor refused
+  nor charged, and its time is set aside (`budget.aside`): it is run at the part's own size, bounded by memory alone
+  (`artwork.ArtEraser._full`). On a computer with a GPU, a page read along where that run would leave the GPU for the
+  processor gets the capped fill (and the page's budget) as any region, and the fill at its size comes in the pass
+  after the page (`artwork.ArtEraser.mends`, `Pipeline.refine`), on a copy of the model on the processor.
 * **The tone fill** looks at no window of more than `TONE_MOST_PX` (900,000 px) and tries `TONE_ROUNDS` (400) rounds of
   shifts at the most.
 * **The shade and grain fill** (`artwork.fill_fine`, with no inpainting model) looks at no window of more than
@@ -1166,7 +1292,8 @@ of each request), the session's `analysis.jsonl`, `log.txt` (the session's lines
   looked at, the kind appended, `CallNextHookEx`), plus the wait for Python's interpreter lock where another thread
   holds it (handed over every 5 ms); nothing at all while they are not installed.
 * **Never read again, never sent, never exported.** The program never reads the folder afterwards; the offline guard
-  holds as ever; an export of the books never includes it (`backup.NEVER_EXPORTED`; tested). The tools never open the
+  holds as ever; an export never includes it: a mangamod file is written from the stores alone (`packs.py`; tested in
+  `tests/test_analysis_log.py`). The tools never open the
   kept pictures or texts: `tools/analysis_summary.py` reads `analysis.jsonl` and `input.jsonl` alone.
 * Tools > Developer measuring > Open the folder, and Delete all sessions... (asked first; the session under way stays);
   `python tools/dev_measure.py list | delete NAME... | delete --all | open` does the same from a shell.
@@ -1231,7 +1358,13 @@ rows' languages.
   in the state folder, so give `TASLATION_STATE_DIR` a scratch one), and adds the server's own counters per reason -
   the prompt's tokens it computed and those it held, its prompt and answer times. `--warm` does after every page
   what the window does while the reader reads (`Pipeline.warm_soon`) and says whether the page requests' prompts
-  are the very same with it and without it (their number and a digest of them in their order).
+  are the very same with it and without it (their number and a digest of them in their order). `--ask-again K` asks
+  the K-th line of every page again after it, as the region editor's Ask again does (`Pipeline.ask_again`: after the
+  pairs the reading asked that line after, `PlamoTranslator.read_after` / `translate_again`), its requests counted as
+  ``ask-again`` and the next page's first one as ``after ask-again`` where it would have extended the page's last one;
+  with `--answers live` the server's ``computed_n`` of the two says what Ask again costs and what it costs the
+  reading's next request (`python tools/prompt_replay.py --answers live --pages 8 --seed 1 --ask-again 1 --out
+  FILE`, against the same run without `--ask-again`; the page requests' prompts stay the very same).
 * `tools/make_icon.py` draws the window's icon with Pillow alone.
 * `tools/demo_video.py` made a recording of a whole-book run (`docs/media/whole-book-demo.gif` by default; the README's
   recording until November 15, 2026): the real window, the real OCR and the real translator over OpenMantra pages in a
@@ -1771,7 +1904,71 @@ rows' languages.
   original under the pointer) - a needed scene that fails ends it, an optional one (add, sheet, find and replace) is
   noted and its tile left out of the video -, and
   `features-record --beat background` turns three screens past and one back in Reader mode while the right pane counts
-  the pages to go. What the scenes note is moments, boxes and counts (`check_no_text`). `features --recording
+  the pages to go; `features-record --out DRAWN.zip --beat drawn` takes the drawn beat, editing, on series 4 from page
+  7 unless `--series`/`--first` say otherwise (page 7, the right one of its screen, has a large word drawn in brush
+  strokes with a white rim across a grey wall, outside any bubble; LaMa on the processor redrew the wall whole in an
+  offscreen look): the regions found over the word dropped, the page held in Reader mode, a rectangle dragged round
+  the word (its lower edge above the figure under it: "Redraw the picture" gives the model the lettering found in the
+  rectangle, followed past its edges, and a figure the edge crosses goes with it) - the program reads it, translates
+  it as a sound effect (the frog's call is a sound word of its list: "Ribbit" in the English table) and letters it as
+  large as it fits -, its region editor opened with its Kind in sight, Erase set to "Redraw the picture", the
+  program's translation selected and RIBBIT RIBBIT typed in its place, the preset Tremble chosen and Adjust...'s Letter
+  width, Skew and Tremble stepped to 60, 8 and 40, Bold pressed in the format bar, the size left automatic where it
+  fills the place (at least 0.85 of 0.56 of the region's height; it came to 0.90 to 1.03 of it offscreen) and only
+  where it does not, the size's Auto unticked and that size typed, the page following each change, Save, then Reader
+  mode checked: the finished page as a reader sees it, with no box. The window's session has art_erase "lama"
+  (standin_e2e's `--set`): the program erases as it does by default on a computer with a GPU - the model fills every
+  region before the page is shown, and the layout model comes with it -, here on the processor ("auto" without a GPU
+  shows the page first with the fill without the model and fills it after the page, without the layout model; an
+  erase the region editor asks for is made at once either way). `--dry` prints those steps, the page, the word's box
+  (shares of the page), the session's settings and the video's moments (and the two a take that types the size
+  adds), and opens nothing. `features --only --with drawn=DRAWN.zip --out promo/NAME.mp4` makes that beat alone with
+  its headline and the end card (28 s): the page close round the word as each step is taken, the region editor's part
+  in use, then the page before and after; the report's `drawn_take` says what the take did (what the program made of
+  the framed word: `kind`, "sfx" for a sound effect, its answer `auto_text`, printable ASCII only, and its size
+  `read_size`; the erase and what drew the word's place again, `erased_with`: "model", "later" or "none"; whether the
+  preset took, the numbers set, the automatic size after Bold `auto_size`, whether a size was typed `size_typed`, the
+  size the lettering has and whether it took it whole; whether Reader mode came on at the end, `reader_mode`; the
+  lists that fell back to their handlers, the changes the page did not follow) and `word_changed` how much the word's
+  place differs between the page before and after (about 0: nothing was done).
+  `features-record --out COMPARE.zip --beat compare` takes the compare beat, editing, in the drawn beat's session
+  (art_erase "lama"), on series 5 from page 18 unless `--series`/`--first` say otherwise: on the right page of that
+  screen a bubble (`COMPARE_BOX`, shares of the page) whose line leaves out its subject, which the program translated
+  as speaking of a third person where the speaker addresses the one before him (looked at without a window on
+  2026-12-13 at screen heights of 760, 807 and 860 px and on either side of a spread, on the GPU as the program places
+  it by default, and at 807 px on the processor: the same line before, the row of "you" a translation that addresses
+  him, its subject and the possessive at its end changed; Compare 1.3 to 1.4 s on the GPU, 5.8 s on the processor).
+  The take holds the page in Reader mode with the line as translated, opens the line's region editor with a double
+  click on its box, presses Compare and waits for its rows (the model asked once with each subject), holds them 4.2 s,
+  clicks the row of `COMPARE_SUBJECT` ("you-familiar", on the row of both "you") on its translation (the row's
+  button's own action: the translation goes into the box, the Subject list to "You (familiar)") and holds the rows
+  1.3 s more with that row marked and the pointer on it, then brings the box into sight, waits for the page to follow,
+  presses Save and checks Reader mode: the finished page with no box. It notes every lettered region of the screen
+  (`lettered`): the video's cuts of the page run through none of them (`clean_crop`: of the cut's shape, as near its
+  size and place as can be, larger to take a neighbour whole or smaller to leave it out), and the editor is kept off
+  the cut as the video makes it. A take whose rows have no row of that subject with a translation other than the
+  program's line fails and says to choose another line; one whose rows did not come (the model not asked, or no
+  answer) fails too. `--dry` prints the steps, the page, the line's box, the subject and the video's moments, and
+  opens nothing. `features --only --with compare=COMPARE.zip --out promo/NAME.mp4` makes the beat alone with its
+  headline and the end card (24 s): the page close round the line (ringed while its step is on), the steps beside it
+  with the region editor's part in use under them (the Subject row, Compare's rows - held 1.2 s with the row taken
+  marked -, the box with the translation taken, Save; shown 1.5 times its size on the screen), the words that changed
+  set over the page's cut once the page has followed (`changed_words`, `changed_gist`: before in red, after in green),
+  then the line before and after side by side with each line set large under its picture, the words that differ
+  coloured and underlined; the wait for the model is left out, as the page's following is shown from just before it
+  came. The report's `compare_take` says what the take did - the line's answer before (`answer_before`), the rows'
+  count and the subjects of each row (`rows`, `row_subjects`), the seconds Compare took (`compare_s`), the row taken
+  and its answer (`row_taken`, `answer_taken`, `answer_wanted`), whether the box and the Subject list changed
+  (`box_changed`, `subject_changed`, `subject_after`), whether the page followed (`page_followed`), the line and the
+  subject saved (`answer_after`, `subject_saved`) and `reader_mode`; answers printable ASCII only, cut at 100
+  characters - and `line_changed` how much the line's place differs between the page before and after, `close_cuts`
+  and `half_cuts` how many lettered regions the cuts still run through (0 where one could be found that runs through
+  none). The line was chosen on 2026-12-13 among those of series 5 whose translation names another person than the
+  dataset's English, under the beat's conditions on the GPU (every screen of the series): the first take's (from page
+  43) changes one word only; page 12's was already translated with the right person when the session starts at its
+  screen, on either side of a spread; page 11's came out wrong-then-right on the right of a spread only, and it and
+  the line beside it with the most words changing are on pages not shown in a public video.
+  What the scenes note is moments, boxes and counts (`check_no_text`). `features --recording
   FEATURES.zip --assets ASSETS.zip --speed SPEED.zip --with background=BACKGROUND.zip --out promo/NAME.mp4 --stills
   FOLDER` makes the 1280x720 MP4 at 2.5 Mbit/s (Media Foundation's sink writer) and deletes the recordings
   (`--keep-recording` keeps them); `--erase-from ASSETS.zip` cuts the erase beat from another opening-record's assets
@@ -1801,8 +1998,8 @@ hedges exactly as strong. The English takes the window's labels from the app's E
 strings), not from a translation of the Japanese labels. `tests/test_translator_install.py` checks that both READMEs
 carry the PLaMo credit and the download sizes. The README is kept short (what it is, its features, what it does not
 do, installing in three steps, the requirements as a table); the long explanations live in `docs/INSTALL` (every
-question and step of the installer, updating, uninstalling, the measurements) and `docs/LEGAL` (the legal position,
-country by country, what is left out on purpose).
+question and step of the installer, updating, uninstalling, the measurements) and `docs/LEGAL` (what TASlation does in
+legal terms, country by country with the sources, the disclaimer, what it does not do).
 
 The README alone is also there, whole, in the 15 other languages of the window (`taslation.i18n.UI_LANGUAGES`: "pt"
 is Portuguese (Brazil), "zh" Simplified and "zh-tw" Traditional Chinese), as `docs/readme/README.<code>.md`: translated
@@ -2204,8 +2401,8 @@ runner it asks the real `torchdev.mps()` (not available there: nothing due, chec
 (`windows-2025`: 4 processors, 16 GB, no GPU, so the OCR, the layout model and PLaMo run on the CPU). The GPU computer
 keeps only the timing figures (the stand-in's times from the sharp frame to the finished page, the benchmark's seconds
 per stage and tokens a second); what must hold on any computer is judged on the runners. It runs for every push to a
-branch named `ci/...` (one push starts it, `tests.yml`, `linux-core.yml` and `macos-core.yml`), for a push to `main`
-(the caches alone, see below), and
+branch named `ci/...` (one push starts it, `tests.yml`, `linux-core.yml` and `macos-core.yml`) but `ci/promo-...`
+(below), for a push to `main` (the caches alone, see below), and
 when started by hand (Actions > GPU checks on runners > Run workflow), with inputs: which checks (both, stand-in,
 benchmark or none), the stand-in's groups and the benchmark's titles, the benchmark's `detect_model`
 (`on`, the layout model, as a GPU computer's default has it) and pages, the stand-in's `--wait-done` cap (90 s; 0
@@ -2370,6 +2567,30 @@ process of that list still running that is not the browser's). The headless chec
 closes its browser the same way.
 `tests/test_gpu_checks_workflow.py` checks the workflow without running it.
 
+The promotional video's drawn and compare beats can be recorded on runners when the developer's computer cannot give
+a recording its screen: a push to a branch named `ci/promo-...` starts `.github/workflows/promo-record.yml` alone
+(`tests.yml`, `gpu-checks.yml`, `linux-core.yml` and `macos-core.yml` leave those branches out; a workflow not on
+`main` cannot be started by hand). Its
+job runs once for each beat, each on a runner of its own (a matrix of `drawn` and `compare`, with `fail-fast` off: one
+that fails leaves the other going). It prepares as the stand-in jobs do (main's caches read, nothing saved; the
+sample pages from their publisher; the screen at 1920x1080), prints `--dry`'s plan and runs `promo_video.py
+features-record --beat drawn` (or `--beat compare`) with
+`--standin-monitor 1` (the runner's one monitor; the tool's default stays 2), `--timeout 600` for the window's first
+rest, `--tidy-runner-desktop` (the image's terminal, console and dialog do not count against the stand-in's clean
+1500x900 place, as the run minimises them before its checks begin; any other window there still refuses it) and
+`--evidence-dir` (a picture of the desktop when the place is not clean); then `features --only --with drawn=...`
+(or `compare=...`) `--stills ... --stills-only` and the MP4. Every wait of either take ends on its state, at the most
+a slow computer's (`DRAWN_WORK_S`, `DRAWN_FOLLOW_S`: the page waited for until it shows the editor's newest change;
+Compare's rows waited for until the model has answered, the model asked seven times on the processor), and each beat
+shows each moment from just before it, so the waits are never on the screen. The MP4 is Media Foundation's, which a
+Windows Server may lack: that step may fail without failing the job, and the MP4 is then made from the recording on
+a developer's computer (the render opens no window). The artifacts `promo-drawn` (DRAWN.zip, the stills, the MP4)
+and `promo-compare` (COMPARE.zip, the stills, the MP4) - pictures of the public sample pages - are kept for one day:
+`gh run list --branch ci/promo-1` for the run's id, then `gh run download RUN-ID -n promo-drawn -D FOLDER` (or `-n
+promo-compare`; a scratch folder); a failed take keeps `promo-drawn-failed` or `promo-compare-failed` (the console
+output and the evidence), one day too. `tests/test_promo_record_workflow.py` checks the workflow and the branches
+each workflow runs for.
+
 ## Releases
 
 What people download is GitHub's source ZIP of `main`, and `install.cmd` or `update.cmd` in it does the rest. Nothing is
@@ -2388,11 +2609,36 @@ tag and fails when a file a person installs differs while the version has not go
 entry for it. `tests/test_version.py` keeps the two places and the changelog's top entry in step. `.gitattributes`
 keeps CRLF for `*.cmd` and `*.ps1` in the ZIP, and leaves `docs/media` and `.github` out of it.
 
+### The prepared CHANGELOG entry for the Linux and macOS release (not released yet)
+
+The port's branch prepared its changelog entry under 2.6.0, dated 2026-12-10, a number `main` has since released for
+other work. CHANGELOG.md takes only released entries (every `## ` heading must be `## X.Y.Z - YYYY-MM-DD`:
+`check_update.py` stops at the first that is not, `tools/version_check.py` and `tests/test_version.py` read the top
+one as the version), so the entry waits here until the release that brings Linux and macOS, when it goes to the top of
+CHANGELOG.md under that release's version and date:
+
+```
+- TASlation for Linux and macOS, experimental: built and tested on GitHub's hosted machines only, it has not yet
+  been run on a real Mac or a real Linux PC. On Linux it needs an x86-64 processor and an X11 session; on macOS, a
+  Mac with Apple silicon and macOS 14 or newer. It is installed with `bash install.sh` in a terminal in the
+  unpacked folder (in English only; it installs nothing into the system and never runs sudo) and updated with
+  Help → "Check for updates..." or `./update.sh`. What it needs, what differs from Windows and what has not been
+  verified are in docs/INSTALL.md ("Linux (experimental)", "macOS (experimental)") and docs/MANUAL.md ("On Linux
+  and macOS (experimental)").
+- When Windows' data protection refuses to protect the saved translations, the status line now says that
+  TASlation saves them protected or not at all and keeps them in memory until a save works. Before, it asked to
+  free disk space or close what holds the file, which does not help there.
+- `taslation translate --book ...` and `taslation read` print a warning with the reason when the book's
+  translations could not be saved. Before, the command line said nothing of it.
+- `taslation windows` says in one line why the windows could not be listed, where it showed Python's error
+  report before.
+```
+
 ## Other operating systems: where the port stands
 
-TASlation runs on Windows, and since 2.6.0 on Linux and macOS as EXPERIMENTAL: released as such, built and tested
-on GitHub's hosted machines only, not verified on a real Linux PC or a real Mac (README, docs/INSTALL.md, "Linux
-(experimental)" and "macOS (experimental)"). The port goes in four stages; the first is done, the second and the
+TASlation runs on Windows, and on Linux and macOS as EXPERIMENTAL: to be released as such (its changelog entry waits
+in "Releases" above), built and tested on GitHub's hosted machines only, not verified on a real Linux PC or a real
+Mac (README, docs/INSTALL.md, "Linux (experimental)" and "macOS (experimental)"). The port goes in four stages; the first is done, the second and the
 third under way:
 
 1. **The seam and the headless core** (done). What differs by system is behind `taslation/osys/` (docs/ARCHITECTURE.md,
@@ -3155,7 +3401,8 @@ after the page was secured. A Retina display (Tk's places in
 points against the layer's pixels), a full-screen viewer and a real viewer are for a real Mac; the hints that name
 Windows' keys (the action keys) are not changed for macOS yet.
 
-**macOS's install path** (install.sh on a Mac, EXPERIMENTAL; in README, INSTALL and CHANGELOG since 2.6.0). One
+**macOS's install path** (install.sh on a Mac, EXPERIMENTAL; in README and INSTALL, and in the changelog entry
+prepared for the port's release, "Releases" above). One
 script for Linux and macOS, not a second one: the most of install.sh is the same on both - the options, the venv, the
 pip installs, the three runs of setup_models.py with their exit codes, the final check and its words -, and what
 differs is the look at the system (`linux_system`, `macos_system`) and macOS's last words (`macos_after`). It runs in
@@ -3414,8 +3661,10 @@ first start, the two permissions given in System Settings and counted after Term
 from that Terminal, and the removal's steps.
 
 **An export between systems.** The saved files never move between systems (DPAPI's seal opens for one Windows user
-on one computer, the key format's for the user whose secret store keeps the key); the encrypted export does
-(`backup.py`), and tests/test_cross_system_export.py shows it with real files each system's own code wrote:
+on one computer, the key format's for the user whose secret store keeps the key); an export does. Here it is the
+earlier encrypted export, which TASlation no longer writes but still imports (`backup.py`; the files are written by
+the tests' own writer of that format, `tests/old_export.py`; the mangamod files TASlation writes now, `packs.py`, have
+no leg between systems yet), and tests/test_cross_system_export.py shows it with real files written on each system:
 `tests/fixtures/export-from-windows.taslation-cache`, made on Windows, `export-from-linux.taslation-cache`, made on
 Linux, and `export-from-macos.taslation-cache`, made on macOS, each read on every system (its own too; marked binary
 in .gitattributes, so no checkout changes a byte). Both hold one invented book (tests/cross_system_export.py,
@@ -3423,8 +3672,8 @@ their maker: three pages drawn with NumPy in whole numbers - no font, no smoothi
 invented lines, page information, a series sheet and series defaults: every part of the payload's schema 2), under the
 test's passphrase written as a Japanese input method types it (full-width spaces, the accent apart), with the real
 scrypt parameters; beside each, a `.json` of what it was made with (the system, Python's, NumPy's and OpenCV's
-versions, each page's pixels' SHA-256 and fingerprint). The test checks each file's format against what this version
-writes (a silent change of the first line, the header's fields, scrypt's parameters or the payload's version fails
+versions, each page's pixels' SHA-256 and fingerprint). The test checks each file's format against what the earlier
+version wrote (a silent change of the first line, the header's fields, scrypt's parameters or the payload's version fails
 there), that the pages drawn here are the maker's pixels and that OpenCV's fingerprints of them here are bit for bit
 the maker's (a difference is a finding: the distance is said), that the passphrase typed otherwise opens it, that the
 import is sealed in this system's way and holds what the same book made here holds, that the pipeline finds each

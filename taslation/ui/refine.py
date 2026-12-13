@@ -6,7 +6,10 @@ there is without the model (nothing waits for it), and each region the model wou
 refinement pass is queued for the worker (`tick`): the model fills the first owed region in reading order on the
 processor, from the page as it was, and the page is lettered again from the cache; the window then shows that page in
 place of the one on show (`shown`) when it is still the page on show and its lettering is the very same - the drawing
-comes back under the same translation, nothing moves. One region a step, until none is owed.
+comes back under the same translation, nothing moves. One region a step, until none is owed. On a computer with a GPU
+the same pass runs only for an erase asked for in the region editor whose fill at its size a page read along owes,
+which would have left the GPU for the processor (`render.artwork.ArtEraser.mends`; `Pipeline.refines` is false while
+none is owed).
 
 What comes first: a page job, a turn (the step under way stops at once, between regions and while the model runs:
 `backlog.Preempt`, as the backlog's step stops; the model's run on its own thread pauses after the network's layer at

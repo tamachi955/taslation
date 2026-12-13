@@ -1,0 +1,2792 @@
+{
+ "English": {
+  "asked": [
+   {
+    "prompt": "43caa159a1292e93ac57365a275baba7517341de27c24dfb0d907f3a9dfd21d4",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "3abab56f32f5a7646e8afbe4870892c9340192e653f4a93b89a4ca458f2fc29c",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "e42edbce29044b29edbcc3df5ccc25928da66fddfc49890f9b02574d93b69b2e",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "8db96774c8da4544a38fbf38449c6536e18b48c483f18f466fc2f1c96e3a06ad",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "f064f79c1a82c4ed069bfeea2e5b92154c42530094da28e4400c24ac1c4b9b64",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "aeee2d17c9e70d7e8aeebdd8ca0796dd72a402c1e3620445a0de404bb2d42b79",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "23c161a6e5cd13b8b56ffbeab833cfe90921c0b59c20b50171f3aa80b8793856",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "168e7271e3b2d82ce424a4241d7e84ed23167a4ddb88e7121c7404ff144e398e",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "ab94ee72c4e06602fa3947a05e033667daf6a65c62a9f1226b70446d1fc24651",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "358929ffa37715958028efd5aebb62eaace9ff4f3fc016fd4bc54e0812f6400b",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "4da52824ff670ba01f48616ba77d86d810221f3f8320d76f8fc668dbfbbf1d6a",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "5077a8be3d8004d2941d0f402863054900ed5c75679269dc84566e3b47783974",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "82500a0a696f48664c4b7d19a24a691b917d3f721895bc5707d4d84fdbdad387",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "bf33f4c2699ba7804766f11ebf5c15f4df6c2d0b59d183aec8fae5585e073174",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "7e343d70e12e0927be8406e843db004c549f26f750c17f0270e6df6c2c355de4",
+    "max_tokens": 128,
+    "offset": 0
+   }
+  ],
+  "computed": [
+   [
+    "灯台が見えるか？",
+    "Answer 2.0"
+   ],
+   [
+    "先輩、待ってください！",
+    "Answer 3.0"
+   ],
+   [
+    "もう遅いぞ。",
+    "Answer 4.0"
+   ],
+   [
+    "誰だ、お前は？",
+    "Answer 5.0"
+   ],
+   [
+    "ここは危ないわ。",
+    "Answer 6.0"
+   ],
+   [
+    "早く逃げろ！",
+    "Answer 7.0"
+   ],
+   [
+    "グルル……",
+    "Answer 8.0"
+   ],
+   [
+    "私はずっと\nここで待っていた。",
+    "Answer 9.0\nAnswer 9.1"
+   ],
+   [
+    "あなたが",
+    "Answer 10.0"
+   ],
+   [
+    "来るとは。",
+    "Answer 11.0"
+   ],
+   [
+    "行くよ。",
+    "Answer 12.0"
+   ],
+   [
+    "それでいい。",
+    "Answer 13.0"
+   ],
+   [
+    "ドン",
+    "Answer 14.0"
+   ],
+   [
+    "ユズハ、こっちだ！",
+    "Answer 15.0"
+   ]
+  ],
+  "outs": [
+   "Answer 2.0",
+   "Answer 3.0",
+   "Answer 4.0",
+   "Answer 5.0",
+   "Answer 6.0",
+   "Answer 7.0",
+   "Answer 8.0",
+   "Answer 9.0",
+   "Answer 9.1",
+   "Answer 10.0",
+   "Answer 11.0",
+   "Answer 12.0",
+   "Answer 13.0",
+   "Answer 14.0",
+   "Answer 15.0",
+   "Answer 2.0"
+  ]
+ },
+ "Spanish": {
+  "asked": [
+   {
+    "prompt": "f5fdef90c2578171035d15c398448163d4c3a1cefbe3aaf8dc88343da9ec2895",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "7311dd476536b7d4185853318e4e639448bb0796dd83826945539d25ab1f9f21",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "9bfff3deb465a51da20c5cc5b4faaaacf62487f925863b08c6bcad8728f93770",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "5d461755582b51b8883771d3b8b32bac9b700b429b4d7cfd90fe5e8dfb21af79",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "9e9b4ec09d8023e206d5e46edc91f1da7851e367e836d214fb786966d1e58d0a",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "d84207117a565b3214f430410ca781ea6134e059b86e820ba663e2b7f7532f2b",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "647d8b2d9ad17ebcc318e07ae98890805bb4e4525d58d42f27836531ad9a753d",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "9c78ecff30961a8fdff87cbed6ad773582b371e8287002a45271ea3738abff0f",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "93408a4957efc6a540cb720d3c536c395bed8f8c4e248c21b3dd37fc51748f93",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "088f4310649304032f72cec636114c977354380936d886fb85b3e989a001b5cd",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "214498d97839d85d8c832c85b159f51659a8887f109f396d14ed8aa4c24f9b38",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "0a1b2604e1259e07463c35a4bce84f5e67233ff89e73a66c7842a80efcced811",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "f6230b60849d2778bffb9e4ab7868382ec7d2bfdee9213a3d3a75164d5e8f497",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "50d4684087eccd95a51a43d87c21bb677436be02966310b82cfa6c5655e1c185",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "d532e1b710fc297b91e118f6c93ce44c18aa9d40f341465f0781f0c9011f91be",
+    "max_tokens": 128,
+    "offset": 0
+   }
+  ],
+  "computed": [
+   [
+    "灯台が見えるか？",
+    "Answer 2.0"
+   ],
+   [
+    "先輩、待ってください！",
+    "Answer 3.0"
+   ],
+   [
+    "もう遅いぞ。",
+    "Answer 4.0"
+   ],
+   [
+    "誰だ、お前は？",
+    "Answer 5.0"
+   ],
+   [
+    "ここは危ないわ。",
+    "Answer 6.0"
+   ],
+   [
+    "早く逃げろ！",
+    "Answer 7.0"
+   ],
+   [
+    "グルル……",
+    "Answer 8.0"
+   ],
+   [
+    "私はずっと\nここで待っていた。",
+    "Answer 9.0\nAnswer 9.1"
+   ],
+   [
+    "あなたが",
+    "Answer 10.0"
+   ],
+   [
+    "来るとは。",
+    "Answer 11.0"
+   ],
+   [
+    "行くよ。",
+    "Answer 12.0"
+   ],
+   [
+    "それでいい。",
+    "Answer 13.0"
+   ],
+   [
+    "ドン",
+    "Answer 14.0"
+   ],
+   [
+    "ユズハ、こっちだ！",
+    "Answer 15.0"
+   ]
+  ],
+  "outs": [
+   "Answer 2.0",
+   "Answer 3.0",
+   "Answer 4.0",
+   "Answer 5.0",
+   "Answer 6.0",
+   "Answer 7.0",
+   "Answer 8.0",
+   "Answer 9.0",
+   "Answer 9.1",
+   "Answer 10.0",
+   "Answer 11.0",
+   "Answer 12.0",
+   "Answer 13.0",
+   "Answer 14.0",
+   "Answer 15.0",
+   "Answer 2.0"
+  ]
+ },
+ "French": {
+  "asked": [
+   {
+    "prompt": "<|plamo:bos|><|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>context<|plamo:msg|>Characters (provided by the reader; use these names and keep each voice):\n- ユズハ = Yuzuha (female; calls 先輩 \"Senpai\")\n- トオル = Toru (male)\n\nGlossary (provided by the reader; use these renderings exactly):\n- 灯台 = lighthouse<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>前の行です。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>The line before.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>一行目で\n二行目だ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>On the first line\nand the second.<|plamo:tag|>glossary<|plamo:index|>灯台<|plamo:item|>lighthouse<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>灯台が見えるか？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "<|plamo:bos|><|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>context<|plamo:msg|>Characters (provided by the reader; use these names and keep each voice):\n- ユズハ = Yuzuha (female; calls 先輩 \"Senpai\")\n- トオル = Toru (male)\n\nGlossary (provided by the reader; use these renderings exactly):\n- 灯台 = lighthouse\n\nSpeaker of the line: ユズハ<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>前の行です。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>The line before.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>一行目で\n二行目だ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>On the first line\nand the second.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>灯台が見えるか？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 2.0<|plamo:tag|>glossary<|plamo:index|>先輩<|plamo:item|>Senpai<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>先輩、待ってください！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "<|plamo:bos|><|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>context<|plamo:msg|>Characters (provided by the reader; use these names and keep each voice):\n- ユズハ = Yuzuha (female; calls 先輩 \"Senpai\")\n- トオル = Toru (male)\n\nGlossary (provided by the reader; use these renderings exactly):\n- 灯台 = lighthouse\n\nSpeaker of the line: Toru<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>前の行です。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>The line before.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>一行目で\n二行目だ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>On the first line\nand the second.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>灯台が見えるか？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 2.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>先輩、待ってください！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 3.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>もう遅いぞ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "<|plamo:bos|><|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>context<|plamo:msg|>Characters (provided by the reader; use these names and keep each voice):\n- ユズハ = Yuzuha (female; calls 先輩 \"Senpai\")\n- トオル = Toru (male)\n\nGlossary (provided by the reader; use these renderings exactly):\n- 灯台 = lighthouse\n\nSpeaker of the line: カイ<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>前の行です。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>The line before.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>一行目で\n二行目だ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>On the first line\nand the second.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>灯台が見えるか？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 2.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>先輩、待ってください！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 3.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>もう遅いぞ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 4.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>誰だ、お前は？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "<|plamo:bos|><|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>context<|plamo:msg|>Characters (provided by the reader; use these names and keep each voice):\n- ユズハ = Yuzuha (female; calls 先輩 \"Senpai\")\n- トオル = Toru (male)\n\nGlossary (provided by the reader; use these renderings exactly):\n- 灯台 = lighthouse\n\nSpeaker of the line: a woman<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>前の行です。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>The line before.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>一行目で\n二行目だ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>On the first line\nand the second.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>灯台が見えるか？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 2.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>先輩、待ってください！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 3.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>もう遅いぞ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 4.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>誰だ、お前は？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 5.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>ここは危ないわ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "<|plamo:bos|><|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>context<|plamo:msg|>Characters (provided by the reader; use these names and keep each voice):\n- ユズハ = Yuzuha (female; calls 先輩 \"Senpai\")\n- トオル = Toru (male)\n\nGlossary (provided by the reader; use these renderings exactly):\n- 灯台 = lighthouse\n\nSpeaker of the line: a man<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>前の行です。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>The line before.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>一行目で\n二行目だ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>On the first line\nand the second.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>灯台が見えるか？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 2.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>先輩、待ってください！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 3.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>もう遅いぞ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 4.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>誰だ、お前は？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 5.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>ここは危ないわ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 6.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>早く逃げろ！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "<|plamo:bos|><|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>context<|plamo:msg|>Characters (provided by the reader; use these names and keep each voice):\n- ユズハ = Yuzuha (female; calls 先輩 \"Senpai\")\n- トオル = Toru (male)\n\nGlossary (provided by the reader; use these renderings exactly):\n- 灯台 = lighthouse<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>前の行です。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>The line before.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>一行目で\n二行目だ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>On the first line\nand the second.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>灯台が見えるか？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 2.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>先輩、待ってください！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 3.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>もう遅いぞ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 4.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>誰だ、お前は？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 5.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>ここは危ないわ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 6.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>早く逃げろ！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 7.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>グルル……<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "<|plamo:bos|><|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>context<|plamo:msg|>Characters (provided by the reader; use these names and keep each voice):\n- ユズハ = Yuzuha (female; calls 先輩 \"Senpai\")\n- トオル = Toru (male)\n\nGlossary (provided by the reader; use these renderings exactly):\n- 灯台 = lighthouse\n\nSpeaker of the line: ユズハ<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>前の行です。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>The line before.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>一行目で\n二行目だ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>On the first line\nand the second.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>灯台が見えるか？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 2.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>先輩、待ってください！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 3.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>もう遅いぞ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 4.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>誰だ、お前は？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 5.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>ここは危ないわ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 6.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>早く逃げろ！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 7.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>グルル……<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 8.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>私はずっと\nここで待っていた。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "<|plamo:bos|><|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>context<|plamo:msg|>Characters (provided by the reader; use these names and keep each voice):\n- ユズハ = Yuzuha (female; calls 先輩 \"Senpai\")\n- トオル = Toru (male)\n\nGlossary (provided by the reader; use these renderings exactly):\n- 灯台 = lighthouse\n\nSpeaker of the line: ユズハ\n\n来るとは。<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>前の行です。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>The line before.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>一行目で\n二行目だ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>On the first line\nand the second.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>灯台が見えるか？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 2.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>先輩、待ってください！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 3.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>もう遅いぞ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 4.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>誰だ、お前は？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 5.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>ここは危ないわ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 6.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>早く逃げろ！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 7.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>グルル……<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 8.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>私はずっと\nここで待っていた。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 9.0\nAnswer 9.1<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>あなたが<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "<|plamo:bos|><|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>context<|plamo:msg|>Characters (provided by the reader; use these names and keep each voice):\n- ユズハ = Yuzuha (female; calls 先輩 \"Senpai\")\n- トオル = Toru (male)\n\nGlossary (provided by the reader; use these renderings exactly):\n- 灯台 = lighthouse\n\nSpeaker of the line: トオル<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>前の行です。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>The line before.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>一行目で\n二行目だ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>On the first line\nand the second.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>灯台が見えるか？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 2.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>先輩、待ってください！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 3.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>もう遅いぞ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 4.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>誰だ、お前は？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 5.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>ここは危ないわ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 6.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>早く逃げろ！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 7.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>グルル……<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 8.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>私はずっと\nここで待っていた。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 9.0\nAnswer 9.1<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>あなたが<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 10.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>来るとは。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "<|plamo:bos|><|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>context<|plamo:msg|>Characters (provided by the reader; use these names and keep each voice):\n- ユズハ = Yuzuha (female; calls 先輩 \"Senpai\")\n- トオル = Toru (male)\n\nGlossary (provided by the reader; use these renderings exactly):\n- 灯台 = lighthouse\n\nSpeaker of the line: ユズハ<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>前の行です。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>The line before.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>一行目で\n二行目だ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>On the first line\nand the second.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>灯台が見えるか？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 2.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>先輩、待ってください！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 3.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>もう遅いぞ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 4.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>誰だ、お前は？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 5.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>ここは危ないわ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 6.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>早く逃げろ！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 7.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>グルル……<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 8.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>私はずっと\nここで待っていた。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 9.0\nAnswer 9.1<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>あなたが<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 10.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>来るとは。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 11.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>君は行くよ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "<|plamo:bos|><|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>context<|plamo:msg|>Characters (provided by the reader; use these names and keep each voice):\n- ユズハ = Yuzuha (female; calls 先輩 \"Senpai\")\n- トオル = Toru (male)\n\nGlossary (provided by the reader; use these renderings exactly):\n- 灯台 = lighthouse\n\nSpeaker of the line: トオル\n\nsaid with a smile<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>前の行です。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>The line before.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>一行目で\n二行目だ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>On the first line\nand the second.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>灯台が見えるか？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 2.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>先輩、待ってください！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 3.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>もう遅いぞ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 4.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>誰だ、お前は？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 5.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>ここは危ないわ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 6.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>早く逃げろ！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 7.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>グルル……<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 8.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>私はずっと\nここで待っていた。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 9.0\nAnswer 9.1<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>あなたが<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 10.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>来るとは。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 11.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>行くよ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 12.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>それでいい。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "<|plamo:bos|><|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>context<|plamo:msg|>Characters (provided by the reader; use these names and keep each voice):\n- ユズハ = Yuzuha (female; calls 先輩 \"Senpai\")\n- トオル = Toru (male)\n\nGlossary (provided by the reader; use these renderings exactly):\n- 灯台 = lighthouse\n\nSpeaker of the line: ユズハ<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>前の行です。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>The line before.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>一行目で\n二行目だ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>On the first line\nand the second.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>灯台が見えるか？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 2.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>先輩、待ってください！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 3.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>もう遅いぞ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 4.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>誰だ、お前は？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 5.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>ここは危ないわ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 6.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>早く逃げろ！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 7.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>グルル……<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 8.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>私はずっと\nここで待っていた。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 9.0\nAnswer 9.1<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>あなたが<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 10.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>来るとは。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 11.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>行くよ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 12.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>それでいい。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 13.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>ドン<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "<|plamo:bos|><|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>context<|plamo:msg|>Characters (provided by the reader; use these names and keep each voice):\n- ユズハ = Yuzuha (female; calls 先輩 \"Senpai\")\n- トオル = Toru (male)\n\nGlossary (provided by the reader; use these renderings exactly):\n- 灯台 = lighthouse\n\nSpeaker of the line: トオル<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>前の行です。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>The line before.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>一行目で\n二行目だ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>On the first line\nand the second.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>灯台が見えるか？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 2.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>先輩、待ってください！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 3.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>もう遅いぞ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 4.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>誰だ、お前は？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 5.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>ここは危ないわ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 6.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>早く逃げろ！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 7.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>グルル……<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 8.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>私はずっと\nここで待っていた。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 9.0\nAnswer 9.1<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>あなたが<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 10.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>来るとは。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 11.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>行くよ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 12.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>それでいい。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 13.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>ドン<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>Answer 14.0<|plamo:tag|>glossary<|plamo:index|>ユズハ<|plamo:item|>Yuzuha<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>ユズハ、こっちだ！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "<|plamo:bos|><|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>context<|plamo:msg|>Characters (provided by the reader; use these names and keep each voice):\n- ユズハ = Yuzuha (female; calls 先輩 \"Senpai\")\n- トオル = Toru (male)\n\nGlossary (provided by the reader; use these renderings exactly):\n- 灯台 = lighthouse\n\nSpeaker of the line: ユズハ\n\nうん。\nじゃあね。<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>前の行です。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>The line before.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>一行目で\n二行目だ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>On the first line\nand the second.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>また明日。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>fr<|plamo:msg|>",
+    "max_tokens": 128,
+    "offset": 0
+   }
+  ],
+  "computed": [
+   [
+    "灯台が見えるか？",
+    "Answer 2.0"
+   ],
+   [
+    "先輩、待ってください！",
+    "Answer 3.0"
+   ],
+   [
+    "もう遅いぞ。",
+    "Answer 4.0"
+   ],
+   [
+    "誰だ、お前は？",
+    "Answer 5.0"
+   ],
+   [
+    "ここは危ないわ。",
+    "Answer 6.0"
+   ],
+   [
+    "早く逃げろ！",
+    "Answer 7.0"
+   ],
+   [
+    "グルル……",
+    "Answer 8.0"
+   ],
+   [
+    "私はずっと\nここで待っていた。",
+    "Answer 9.0\nAnswer 9.1"
+   ],
+   [
+    "あなたが",
+    "Answer 10.0"
+   ],
+   [
+    "来るとは。",
+    "Answer 11.0"
+   ],
+   [
+    "行くよ。",
+    "Answer 12.0"
+   ],
+   [
+    "それでいい。",
+    "Answer 13.0"
+   ],
+   [
+    "ドン",
+    "Answer 14.0"
+   ],
+   [
+    "ユズハ、こっちだ！",
+    "Answer 15.0"
+   ]
+  ],
+  "outs": [
+   "Answer 2.0",
+   "Answer 3.0",
+   "Answer 4.0",
+   "Answer 5.0",
+   "Answer 6.0",
+   "Answer 7.0",
+   "Answer 8.0",
+   "Answer 9.0",
+   "Answer 9.1",
+   "Answer 10.0",
+   "Answer 11.0",
+   "Answer 12.0",
+   "Answer 13.0",
+   "Answer 14.0",
+   "Answer 15.0",
+   "Answer 2.0"
+  ]
+ },
+ "German": {
+  "asked": [
+   {
+    "prompt": "77221b36668b5019b702802db3980bcdf1bd12995c4eff301d2478970505cf2b",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "1e1cc38b34d822f0bfbf8e40a953f899e9df9aa635656ee8320f53412f5094f1",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "42f14afab0db4f6524c8b08bd2ab1cbbc773cc73bed0ca9746910e12686fc321",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "b770a9c8c8b28b397ec87f9e7d5947735fe8660287d66256f74cb61e8ddcbda7",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "135d033e5e4400c0d8004e0a3e199000e174e6c34071fd034c51f33061bebad9",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "51d39ec7d3dd6b77541a89ab0cd626b840b7f2323a4de7ea4760bf39b7b13a31",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "b6715a49674c3352486d5bc3487fe75b306c7d80a61753ef448f9aaf8fec7e50",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "2a3980ad8b7fab8843ba6c737c3a852bbc13eb619728b57e2639843d05406bef",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "90b35ea65463e83fc015cb4f25dcf4d23cfd17e24402c489b887ad85b071c2c8",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "cb2d5058530a0e670d02d3c64f72be65e3fad4d00bb552db75ddfdcc9f7ce8b9",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "4f4c4ae068aa599d6311d0964e3aecb5168ae752ad9a968778e9485bd89fac16",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "ea64c8864f74bc463c5a8890b85c54ea5c5f6b99bc9e149a7e79e52325e4ab94",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "95f4f5d283568f07a461d31c2ff62fe5ae771bbd598711e6f7dfe37686ee9641",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "491d70a0a21882d01bf89e0c4b6efdf222ca32045cfc89a720dbca581dfa24e6",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "f1c7f68f13496c0aa212dd508abd2a38aebb0993a7d10af0d42e08469145a91d",
+    "max_tokens": 128,
+    "offset": 0
+   }
+  ],
+  "computed": [
+   [
+    "灯台が見えるか？",
+    "Answer 2.0"
+   ],
+   [
+    "先輩、待ってください！",
+    "Answer 3.0"
+   ],
+   [
+    "もう遅いぞ。",
+    "Answer 4.0"
+   ],
+   [
+    "誰だ、お前は？",
+    "Answer 5.0"
+   ],
+   [
+    "ここは危ないわ。",
+    "Answer 6.0"
+   ],
+   [
+    "早く逃げろ！",
+    "Answer 7.0"
+   ],
+   [
+    "グルル……",
+    "Answer 8.0"
+   ],
+   [
+    "私はずっと\nここで待っていた。",
+    "Answer 9.0\nAnswer 9.1"
+   ],
+   [
+    "あなたが",
+    "Answer 10.0"
+   ],
+   [
+    "来るとは。",
+    "Answer 11.0"
+   ],
+   [
+    "行くよ。",
+    "Answer 12.0"
+   ],
+   [
+    "それでいい。",
+    "Answer 13.0"
+   ],
+   [
+    "ドン",
+    "Answer 14.0"
+   ],
+   [
+    "ユズハ、こっちだ！",
+    "Answer 15.0"
+   ]
+  ],
+  "outs": [
+   "Answer 2.0",
+   "Answer 3.0",
+   "Answer 4.0",
+   "Answer 5.0",
+   "Answer 6.0",
+   "Answer 7.0",
+   "Answer 8.0",
+   "Answer 9.0",
+   "Answer 9.1",
+   "Answer 10.0",
+   "Answer 11.0",
+   "Answer 12.0",
+   "Answer 13.0",
+   "Answer 14.0",
+   "Answer 15.0",
+   "Answer 2.0"
+  ]
+ },
+ "Italian": {
+  "asked": [
+   {
+    "prompt": "9dbf7cf5ad01763c768d1dd89260d1729194a90cd4a16827ee8e0ac5b16fa89d",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "d04b4a0a730b558d623b50390dd998c097c86f9c7a5c74566173f55b51563214",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "e64b82caa0516b5e66b9bf2a38fe3c3767a20ea552107ffca14c7f1ec88aac1d",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "2b51f4cb29484686b0ef71aab937af62249958031a9721f3347839531f43584e",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "f3f42bd94f1b1249e32f29fff1d7eda80170a6bc03504ce4016adf2a40bb9335",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "7ef7790a7f53e5a65ed32fb3508d1a82e8b83bf900f84a0dba48e919d2492216",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "0a188a0219a3494be2efbbb7e6a56fce6104d0cf3c21792187e0da8909c670dd",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "3560679707db6e9d94c8d7b9533a51770bdf41399c47b756c1738fe4527a2d14",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "3e5ec618a8a9bc4eb9925ca9152a2c1bbbb3aaa42675a87d46fcc8c96ed93781",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "a82459ae746b427aea4858c22db30363bcb4ff648553dbf34191274f2f77013d",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "86cddf021ec86063d8b2a244f8c9750044c8e42f79b4d3f53793d3900800e827",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "aed3a2104daffc871d2ee3a0eb1573d8c3c82db704a794d167201d0937336b3f",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "823f3c82756ab26889485333ce7be9a631b43b5cd7297ad40e5c92db572cc341",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "1653ccd6aee2c8ef590e034e5e2e8f74f4d5467b21fb2535c7e37b25af020d7d",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "ff2e8fcbd5d7a76e120fcc90e3c645068d945cd30d8a9079da8a9d10162cf1fa",
+    "max_tokens": 128,
+    "offset": 0
+   }
+  ],
+  "computed": [
+   [
+    "灯台が見えるか？",
+    "Answer 2.0"
+   ],
+   [
+    "先輩、待ってください！",
+    "Answer 3.0"
+   ],
+   [
+    "もう遅いぞ。",
+    "Answer 4.0"
+   ],
+   [
+    "誰だ、お前は？",
+    "Answer 5.0"
+   ],
+   [
+    "ここは危ないわ。",
+    "Answer 6.0"
+   ],
+   [
+    "早く逃げろ！",
+    "Answer 7.0"
+   ],
+   [
+    "グルル……",
+    "Answer 8.0"
+   ],
+   [
+    "私はずっと\nここで待っていた。",
+    "Answer 9.0\nAnswer 9.1"
+   ],
+   [
+    "あなたが",
+    "Answer 10.0"
+   ],
+   [
+    "来るとは。",
+    "Answer 11.0"
+   ],
+   [
+    "行くよ。",
+    "Answer 12.0"
+   ],
+   [
+    "それでいい。",
+    "Answer 13.0"
+   ],
+   [
+    "ドン",
+    "Answer 14.0"
+   ],
+   [
+    "ユズハ、こっちだ！",
+    "Answer 15.0"
+   ]
+  ],
+  "outs": [
+   "Answer 2.0",
+   "Answer 3.0",
+   "Answer 4.0",
+   "Answer 5.0",
+   "Answer 6.0",
+   "Answer 7.0",
+   "Answer 8.0",
+   "Answer 9.0",
+   "Answer 9.1",
+   "Answer 10.0",
+   "Answer 11.0",
+   "Answer 12.0",
+   "Answer 13.0",
+   "Answer 14.0",
+   "Answer 15.0",
+   "Answer 2.0"
+  ]
+ },
+ "Russian": {
+  "asked": [
+   {
+    "prompt": "<|plamo:bos|><|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>context<|plamo:msg|>Characters (provided by the reader; use these names and keep each voice):\n- ユズハ = Yuzuha (female; calls 先輩 \"Senpai\")\n- トオル = Toru (male)\n\nGlossary (provided by the reader; use these renderings exactly):\n- 灯台 = lighthouse<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>前の行です。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>The line before.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>一行目で\n二行目だ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>On the first line\nand the second.<|plamo:tag|>glossary<|plamo:index|>灯台<|plamo:item|>lighthouse<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>灯台が見えるか？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "<|plamo:bos|><|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>context<|plamo:msg|>Characters (provided by the reader; use these names and keep each voice):\n- ユズハ = Yuzuha (female; calls 先輩 \"Senpai\")\n- トオル = Toru (male)\n\nGlossary (provided by the reader; use these renderings exactly):\n- 灯台 = lighthouse\n\nSpeaker of the line: ユズハ<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>前の行です。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>The line before.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>一行目で\n二行目だ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>On the first line\nand the second.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>灯台が見えるか？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 2.0<|plamo:tag|>glossary<|plamo:index|>先輩<|plamo:item|>Senpai<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>先輩、待ってください！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "<|plamo:bos|><|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>context<|plamo:msg|>Characters (provided by the reader; use these names and keep each voice):\n- ユズハ = Yuzuha (female; calls 先輩 \"Senpai\")\n- トオル = Toru (male)\n\nGlossary (provided by the reader; use these renderings exactly):\n- 灯台 = lighthouse\n\nSpeaker of the line: Toru<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>前の行です。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>The line before.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>一行目で\n二行目だ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>On the first line\nand the second.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>灯台が見えるか？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 2.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>先輩、待ってください！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 3.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>もう遅いぞ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "<|plamo:bos|><|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>context<|plamo:msg|>Characters (provided by the reader; use these names and keep each voice):\n- ユズハ = Yuzuha (female; calls 先輩 \"Senpai\")\n- トオル = Toru (male)\n\nGlossary (provided by the reader; use these renderings exactly):\n- 灯台 = lighthouse\n\nSpeaker of the line: カイ<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>前の行です。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>The line before.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>一行目で\n二行目だ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>On the first line\nand the second.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>灯台が見えるか？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 2.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>先輩、待ってください！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 3.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>もう遅いぞ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 4.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>誰だ、お前は？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "<|plamo:bos|><|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>context<|plamo:msg|>Characters (provided by the reader; use these names and keep each voice):\n- ユズハ = Yuzuha (female; calls 先輩 \"Senpai\")\n- トオル = Toru (male)\n\nGlossary (provided by the reader; use these renderings exactly):\n- 灯台 = lighthouse\n\nSpeaker of the line: a woman<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>前の行です。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>The line before.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>一行目で\n二行目だ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>On the first line\nand the second.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>灯台が見えるか？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 2.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>先輩、待ってください！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 3.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>もう遅いぞ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 4.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>誰だ、お前は？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 5.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>ここは危ないわ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "<|plamo:bos|><|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>context<|plamo:msg|>Characters (provided by the reader; use these names and keep each voice):\n- ユズハ = Yuzuha (female; calls 先輩 \"Senpai\")\n- トオル = Toru (male)\n\nGlossary (provided by the reader; use these renderings exactly):\n- 灯台 = lighthouse\n\nSpeaker of the line: a man<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>前の行です。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>The line before.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>一行目で\n二行目だ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>On the first line\nand the second.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>灯台が見えるか？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 2.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>先輩、待ってください！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 3.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>もう遅いぞ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 4.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>誰だ、お前は？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 5.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>ここは危ないわ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 6.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>早く逃げろ！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "<|plamo:bos|><|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>context<|plamo:msg|>Characters (provided by the reader; use these names and keep each voice):\n- ユズハ = Yuzuha (female; calls 先輩 \"Senpai\")\n- トオル = Toru (male)\n\nGlossary (provided by the reader; use these renderings exactly):\n- 灯台 = lighthouse<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>前の行です。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>The line before.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>一行目で\n二行目だ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>On the first line\nand the second.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>灯台が見えるか？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 2.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>先輩、待ってください！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 3.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>もう遅いぞ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 4.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>誰だ、お前は？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 5.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>ここは危ないわ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 6.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>早く逃げろ！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 7.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>グルル……<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "<|plamo:bos|><|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>context<|plamo:msg|>Characters (provided by the reader; use these names and keep each voice):\n- ユズハ = Yuzuha (female; calls 先輩 \"Senpai\")\n- トオル = Toru (male)\n\nGlossary (provided by the reader; use these renderings exactly):\n- 灯台 = lighthouse\n\nSpeaker of the line: ユズハ<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>前の行です。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>The line before.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>一行目で\n二行目だ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>On the first line\nand the second.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>灯台が見えるか？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 2.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>先輩、待ってください！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 3.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>もう遅いぞ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 4.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>誰だ、お前は？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 5.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>ここは危ないわ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 6.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>早く逃げろ！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 7.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>グルル……<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 8.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>私はずっと\nここで待っていた。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "<|plamo:bos|><|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>context<|plamo:msg|>Characters (provided by the reader; use these names and keep each voice):\n- ユズハ = Yuzuha (female; calls 先輩 \"Senpai\")\n- トオル = Toru (male)\n\nGlossary (provided by the reader; use these renderings exactly):\n- 灯台 = lighthouse\n\nSpeaker of the line: ユズハ\n\n来るとは。<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>前の行です。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>The line before.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>一行目で\n二行目だ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>On the first line\nand the second.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>灯台が見えるか？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 2.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>先輩、待ってください！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 3.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>もう遅いぞ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 4.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>誰だ、お前は？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 5.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>ここは危ないわ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 6.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>早く逃げろ！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 7.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>グルル……<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 8.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>私はずっと\nここで待っていた。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 9.0\nAnswer 9.1<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>あなたが<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "<|plamo:bos|><|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>context<|plamo:msg|>Characters (provided by the reader; use these names and keep each voice):\n- ユズハ = Yuzuha (female; calls 先輩 \"Senpai\")\n- トオル = Toru (male)\n\nGlossary (provided by the reader; use these renderings exactly):\n- 灯台 = lighthouse\n\nSpeaker of the line: トオル<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>前の行です。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>The line before.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>一行目で\n二行目だ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>On the first line\nand the second.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>灯台が見えるか？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 2.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>先輩、待ってください！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 3.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>もう遅いぞ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 4.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>誰だ、お前は？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 5.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>ここは危ないわ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 6.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>早く逃げろ！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 7.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>グルル……<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 8.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>私はずっと\nここで待っていた。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 9.0\nAnswer 9.1<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>あなたが<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 10.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>来るとは。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "<|plamo:bos|><|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>context<|plamo:msg|>Characters (provided by the reader; use these names and keep each voice):\n- ユズハ = Yuzuha (female; calls 先輩 \"Senpai\")\n- トオル = Toru (male)\n\nGlossary (provided by the reader; use these renderings exactly):\n- 灯台 = lighthouse\n\nSpeaker of the line: ユズハ<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>前の行です。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>The line before.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>一行目で\n二行目だ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>On the first line\nand the second.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>灯台が見えるか？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 2.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>先輩、待ってください！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 3.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>もう遅いぞ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 4.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>誰だ、お前は？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 5.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>ここは危ないわ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 6.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>早く逃げろ！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 7.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>グルル……<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 8.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>私はずっと\nここで待っていた。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 9.0\nAnswer 9.1<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>あなたが<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 10.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>来るとは。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 11.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>君は行くよ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "<|plamo:bos|><|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>context<|plamo:msg|>Characters (provided by the reader; use these names and keep each voice):\n- ユズハ = Yuzuha (female; calls 先輩 \"Senpai\")\n- トオル = Toru (male)\n\nGlossary (provided by the reader; use these renderings exactly):\n- 灯台 = lighthouse\n\nSpeaker of the line: トオル\n\nsaid with a smile<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>前の行です。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>The line before.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>一行目で\n二行目だ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>On the first line\nand the second.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>灯台が見えるか？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 2.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>先輩、待ってください！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 3.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>もう遅いぞ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 4.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>誰だ、お前は？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 5.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>ここは危ないわ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 6.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>早く逃げろ！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 7.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>グルル……<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 8.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>私はずっと\nここで待っていた。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 9.0\nAnswer 9.1<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>あなたが<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 10.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>来るとは。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 11.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>行くよ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 12.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>それでいい。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "<|plamo:bos|><|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>context<|plamo:msg|>Characters (provided by the reader; use these names and keep each voice):\n- ユズハ = Yuzuha (female; calls 先輩 \"Senpai\")\n- トオル = Toru (male)\n\nGlossary (provided by the reader; use these renderings exactly):\n- 灯台 = lighthouse\n\nSpeaker of the line: ユズハ<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>前の行です。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>The line before.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>一行目で\n二行目だ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>On the first line\nand the second.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>灯台が見えるか？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 2.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>先輩、待ってください！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 3.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>もう遅いぞ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 4.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>誰だ、お前は？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 5.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>ここは危ないわ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 6.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>早く逃げろ！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 7.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>グルル……<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 8.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>私はずっと\nここで待っていた。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 9.0\nAnswer 9.1<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>あなたが<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 10.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>来るとは。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 11.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>行くよ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 12.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>それでいい。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 13.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>ドン<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "<|plamo:bos|><|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>context<|plamo:msg|>Characters (provided by the reader; use these names and keep each voice):\n- ユズハ = Yuzuha (female; calls 先輩 \"Senpai\")\n- トオル = Toru (male)\n\nGlossary (provided by the reader; use these renderings exactly):\n- 灯台 = lighthouse\n\nSpeaker of the line: トオル<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>前の行です。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>The line before.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>一行目で\n二行目だ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>On the first line\nand the second.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>灯台が見えるか？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 2.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>先輩、待ってください！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 3.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>もう遅いぞ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 4.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>誰だ、お前は？<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 5.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>ここは危ないわ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 6.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>早く逃げろ！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 7.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>グルル……<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 8.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>私はずっと\nここで待っていた。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 9.0\nAnswer 9.1<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>あなたが<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 10.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>来るとは。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 11.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>行くよ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 12.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>それでいい。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 13.0<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>ドン<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>Answer 14.0<|plamo:tag|>glossary<|plamo:index|>ユズハ<|plamo:item|>Yuzuha<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>ユズハ、こっちだ！<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "<|plamo:bos|><|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>context<|plamo:msg|>Characters (provided by the reader; use these names and keep each voice):\n- ユズハ = Yuzuha (female; calls 先輩 \"Senpai\")\n- トオル = Toru (male)\n\nGlossary (provided by the reader; use these renderings exactly):\n- 灯台 = lighthouse\n\nSpeaker of the line: ユズハ\n\nうん。\nじゃあね。<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>前の行です。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>The line before.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>一行目で\n二行目だ。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>On the first line\nand the second.<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>また明日。<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ru<|plamo:msg|>",
+    "max_tokens": 128,
+    "offset": 0
+   }
+  ],
+  "computed": [
+   [
+    "灯台が見えるか？",
+    "Answer 2.0"
+   ],
+   [
+    "先輩、待ってください！",
+    "Answer 3.0"
+   ],
+   [
+    "もう遅いぞ。",
+    "Answer 4.0"
+   ],
+   [
+    "誰だ、お前は？",
+    "Answer 5.0"
+   ],
+   [
+    "ここは危ないわ。",
+    "Answer 6.0"
+   ],
+   [
+    "早く逃げろ！",
+    "Answer 7.0"
+   ],
+   [
+    "グルル……",
+    "Answer 8.0"
+   ],
+   [
+    "私はずっと\nここで待っていた。",
+    "Answer 9.0\nAnswer 9.1"
+   ],
+   [
+    "あなたが",
+    "Answer 10.0"
+   ],
+   [
+    "来るとは。",
+    "Answer 11.0"
+   ],
+   [
+    "行くよ。",
+    "Answer 12.0"
+   ],
+   [
+    "それでいい。",
+    "Answer 13.0"
+   ],
+   [
+    "ドン",
+    "Answer 14.0"
+   ],
+   [
+    "ユズハ、こっちだ！",
+    "Answer 15.0"
+   ]
+  ],
+  "outs": [
+   "Answer 2.0",
+   "Answer 3.0",
+   "Answer 4.0",
+   "Answer 5.0",
+   "Answer 6.0",
+   "Answer 7.0",
+   "Answer 8.0",
+   "Answer 9.0",
+   "Answer 9.1",
+   "Answer 10.0",
+   "Answer 11.0",
+   "Answer 12.0",
+   "Answer 13.0",
+   "Answer 14.0",
+   "Answer 15.0",
+   "Answer 2.0"
+  ]
+ },
+ "Polish": {
+  "asked": [
+   {
+    "prompt": "33bd13ff611c4ff0dc37273aa0e5262666d2985a9ab32b41c0320ea523b87f21",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "9de4b262b2679e22809a35af9afbb6d05170ee7b6b6f6d8fd4ce777ecadc9320",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "d819b12e8a6ba8c267bb1178a277bcfd872621f938d25f127e80e40aaeda41d6",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "10c3023f430edc8c0ce0aea1455ec4f152a83ab0cdd05a9cea006aabdc1df790",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "55b5846f42f86d4b02cb3157ebf22346f4f122bd6e64228d76a43d92d1716107",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "f8fc33a488f00fda5b69953c33e2d4c45b28fc5eb4fd17eca11c49e49415b3c9",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "0b5cb2d00d8ec006d83854f069e36ea49a6ef0dc59b97a1ecac4d74388d33281",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "a239ab1aa6592456a36480076cc9737ef804857e397ed21354c01cf793b7e03a",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "171db0e6472a9903515d95f17081173cd56cb0f4cffbf59bc9069498cc40bc44",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "ab3ccb8c9859ab7ce3a74cc9f3c6331f71523022cedcab8f16123464f8894733",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "d3b46d319a13faf50a9e091544b81a11ed5444ec635ce55e755ae5bed7303134",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "47e075b91c3a28df9d370b71da389f2c78500da339fdf757556e655c7d461605",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "7d44b480a735b7c0d0eca7829bcef67b9cce494d8488a06a5eb281db8d6a158b",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "3e6fbc7f77929c9a22b0a908e5396394d945030e3ac4691ee6ac5b5109bdec57",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "06dd6fb943d72d3024f04ac950efc7ca3996d8599f6d5a75aec124c458d634d3",
+    "max_tokens": 128,
+    "offset": 0
+   }
+  ],
+  "computed": [
+   [
+    "灯台が見えるか？",
+    "Answer 2.0"
+   ],
+   [
+    "先輩、待ってください！",
+    "Answer 3.0"
+   ],
+   [
+    "もう遅いぞ。",
+    "Answer 4.0"
+   ],
+   [
+    "誰だ、お前は？",
+    "Answer 5.0"
+   ],
+   [
+    "ここは危ないわ。",
+    "Answer 6.0"
+   ],
+   [
+    "早く逃げろ！",
+    "Answer 7.0"
+   ],
+   [
+    "グルル……",
+    "Answer 8.0"
+   ],
+   [
+    "私はずっと\nここで待っていた。",
+    "Answer 9.0\nAnswer 9.1"
+   ],
+   [
+    "あなたが",
+    "Answer 10.0"
+   ],
+   [
+    "来るとは。",
+    "Answer 11.0"
+   ],
+   [
+    "行くよ。",
+    "Answer 12.0"
+   ],
+   [
+    "それでいい。",
+    "Answer 13.0"
+   ],
+   [
+    "ドン",
+    "Answer 14.0"
+   ],
+   [
+    "ユズハ、こっちだ！",
+    "Answer 15.0"
+   ]
+  ],
+  "outs": [
+   "Answer 2.0",
+   "Answer 3.0",
+   "Answer 4.0",
+   "Answer 5.0",
+   "Answer 6.0",
+   "Answer 7.0",
+   "Answer 8.0",
+   "Answer 9.0",
+   "Answer 9.1",
+   "Answer 10.0",
+   "Answer 11.0",
+   "Answer 12.0",
+   "Answer 13.0",
+   "Answer 14.0",
+   "Answer 15.0",
+   "Answer 2.0"
+  ]
+ },
+ "Dutch": {
+  "asked": [
+   {
+    "prompt": "4f41deaf59805d8c48ba67ec1f81529b95c24f391989be3d17c95ddd552db3c8",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "5152ecdf243c22dc657070dfad0e663ce9aacc82d433ba7a6f2ea3d50b6a8ea8",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "db6105e958260a9ebc2ce382c780c1eabae3266165d5c30412cbb2eac0e7ef5e",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "e022ea34e826415d5258020cd813ef6d197957122c4060e21b5d4cee8870c57f",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "f25493f5dfb91e8576d81e957ff575b7f6dd69b9145aca360c2f29b2ebffc8c7",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "dff94bc53ff3e213a00712bd90a6c3ccd7534ae9b1f53a5dd29cc58fc95bc455",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "35a63739256a6b8a89de0a9aa9c409d9b302e97ab485c63d28bb02002f4e3f19",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "f4765c5c01a09b8fa1654d216aeb15972bcf465bf6eb2336d3bd8f8ca97bfa3e",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "eb1a49d3076423723ca073ee81a4136f325192ec4da67b3d069eec05169aec5d",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "fd77b9edbbb867df32fbaea117fd252f89f4f96e2e70fe02923da33b79a37c30",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "a2ee6aaf059cf85d5852a3cd89518e05a0d1ed90ef5835ad600902c6261fe0a9",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "d921100b264690d6c91c7c8f3a1b54aa54db570078b2eb6c80b4dfda396753d8",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "04e0782fb12bbd0d20482596029291b03571766fdce7d93e6222d71ccd68e84f",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "07453db0fa4512ee5747cc9e594809ac4de15f800c56784f5b8220f763805c0f",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "6dddcf4bf9edd2889a4c78d43b5cd65eccd13fee562a33e4ce9186d4cf045fcb",
+    "max_tokens": 128,
+    "offset": 0
+   }
+  ],
+  "computed": [
+   [
+    "灯台が見えるか？",
+    "Answer 2.0"
+   ],
+   [
+    "先輩、待ってください！",
+    "Answer 3.0"
+   ],
+   [
+    "もう遅いぞ。",
+    "Answer 4.0"
+   ],
+   [
+    "誰だ、お前は？",
+    "Answer 5.0"
+   ],
+   [
+    "ここは危ないわ。",
+    "Answer 6.0"
+   ],
+   [
+    "早く逃げろ！",
+    "Answer 7.0"
+   ],
+   [
+    "グルル……",
+    "Answer 8.0"
+   ],
+   [
+    "私はずっと\nここで待っていた。",
+    "Answer 9.0\nAnswer 9.1"
+   ],
+   [
+    "あなたが",
+    "Answer 10.0"
+   ],
+   [
+    "来るとは。",
+    "Answer 11.0"
+   ],
+   [
+    "行くよ。",
+    "Answer 12.0"
+   ],
+   [
+    "それでいい。",
+    "Answer 13.0"
+   ],
+   [
+    "ドン",
+    "Answer 14.0"
+   ],
+   [
+    "ユズハ、こっちだ！",
+    "Answer 15.0"
+   ]
+  ],
+  "outs": [
+   "Answer 2.0",
+   "Answer 3.0",
+   "Answer 4.0",
+   "Answer 5.0",
+   "Answer 6.0",
+   "Answer 7.0",
+   "Answer 8.0",
+   "Answer 9.0",
+   "Answer 9.1",
+   "Answer 10.0",
+   "Answer 11.0",
+   "Answer 12.0",
+   "Answer 13.0",
+   "Answer 14.0",
+   "Answer 15.0",
+   "Answer 2.0"
+  ]
+ },
+ "Indonesian": {
+  "asked": [
+   {
+    "prompt": "bee5c23d24a5e3efaa7b4e203dbd637e685488c372b58f330474571298ef32d9",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "832384b2a3522dd1c13b220e8fe522e39d1b7f79caee056f12cf9a7eafae21cc",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "ef929b0a858e5bb8ee581ee61e4e13aae293f08bb33f1a4764ecf740488ab661",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "c42a59243a2fe407450de05e3fa8978ed4b133c2c3aadb7bf6d8275f9d40659f",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "1aed18459554411e9690496f59831f8237aee57d7ff127d6a2ef65d894484e11",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "1e4be43692a88af86bdb976980f29988dc96d2a1984163dc73885c49e154bcde",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "81d688b1830ab0cf53ef03448879ae347ea47a7dc30babfea67a746763794088",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "60f4d47d792e7ac849ad1f381250a04f07d1cfcd961a8a2e56287963ed91256e",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "ef8b12e8237a7ad3ffd79b685030d6de5b115d4845b5946a708539cac6609f13",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "df58d37b888a79bf9375a21d64be5f43a8d9a5ad2d712ee830f38c8787c7bb19",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "ad92131664cdf56ad964857abe5a537279fa19b7aec6c00dff1161d75124a05c",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "cfa42207a940f4fe3518cedc32bafa464a04454cf10ee97395f77b7cf5df850e",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "68e579c737fd07441a2e443412c2c800b7cf0d35ed1e9c0d34cc1109b24123c2",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "45a4e17cb10a7d34b462c59d7283bf467caf0fea38a713692974e770bc7dea4a",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "a92b78b9716f84baef268cd8119ebf3260a35659ae6b8590c504afd6bf810f89",
+    "max_tokens": 128,
+    "offset": 0
+   }
+  ],
+  "computed": [
+   [
+    "灯台が見えるか？",
+    "Answer 2.0"
+   ],
+   [
+    "先輩、待ってください！",
+    "Answer 3.0"
+   ],
+   [
+    "もう遅いぞ。",
+    "Answer 4.0"
+   ],
+   [
+    "誰だ、お前は？",
+    "Answer 5.0"
+   ],
+   [
+    "ここは危ないわ。",
+    "Answer 6.0"
+   ],
+   [
+    "早く逃げろ！",
+    "Answer 7.0"
+   ],
+   [
+    "グルル……",
+    "Answer 8.0"
+   ],
+   [
+    "私はずっと\nここで待っていた。",
+    "Answer 9.0\nAnswer 9.1"
+   ],
+   [
+    "あなたが",
+    "Answer 10.0"
+   ],
+   [
+    "来るとは。",
+    "Answer 11.0"
+   ],
+   [
+    "行くよ。",
+    "Answer 12.0"
+   ],
+   [
+    "それでいい。",
+    "Answer 13.0"
+   ],
+   [
+    "ドン",
+    "Answer 14.0"
+   ],
+   [
+    "ユズハ、こっちだ！",
+    "Answer 15.0"
+   ]
+  ],
+  "outs": [
+   "Answer 2.0",
+   "Answer 3.0",
+   "Answer 4.0",
+   "Answer 5.0",
+   "Answer 6.0",
+   "Answer 7.0",
+   "Answer 8.0",
+   "Answer 9.0",
+   "Answer 9.1",
+   "Answer 10.0",
+   "Answer 11.0",
+   "Answer 12.0",
+   "Answer 13.0",
+   "Answer 14.0",
+   "Answer 15.0",
+   "Answer 2.0"
+  ]
+ },
+ "Vietnamese": {
+  "asked": [
+   {
+    "prompt": "b26db371622a707906030a9ef698260375841e026f32d765cae2a68c77fc53a0",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "8a9352c282bf67f64ecc095be76e682abc38c3b7eaea3574b36d4babb22330e0",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "902f0dd6cc58c9965227b9ad805a6c702b5fee546279a45fc9d2ebfde19562a1",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "029f009237fae1541a5a3c65841045e23ccb13aca4e223ca9b84dfcd82630c6c",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "581f96141133f7eab260bf89f60b9a3af1849934a71a02edf5686fb328d25528",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "e6ee3cbd740e88abdaf4ff68ea5d5a69b078ba8f4d25e8b5fb1855452382ca1c",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "7d483d1697070619812547d30cc0f26016dd92f2312ec608def0deee25f4a64c",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "fc3b77a733535fd832ed1ac7876fad26aed0f137eddafdf9a76670d9c8d4a085",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "cb4f1e2fa9b998963f4b642d5c8fff3276ed51b738ce502a9f3ec2af58758128",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "fc3ad780da704d01615718ba8b5c1f4aed697398db856a5eca905e3bb4de921b",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "0c8085cdff43d9abc969228658cba5b28d7fe911a41f55e30c5bfd5fed99b804",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "1ebf2b74de9024d99d23b954311495c4caf8e5d39708e44ac7870b2a57e0ad49",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "1be8fe23ddb8bff2bdf4114c87cc5ffa6a8c8ac3a8a542c9bc6b34414f14498e",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "109bbb50dbf7fdb5db47ae47ce435e3b6b29ca5c80625c12323305685287e7dd",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "16a4c51ff2119d22fdd0903c804aee4a491725d821ce71e4a98ac2c22a542775",
+    "max_tokens": 128,
+    "offset": 0
+   }
+  ],
+  "computed": [
+   [
+    "灯台が見えるか？",
+    "Answer 2.0"
+   ],
+   [
+    "先輩、待ってください！",
+    "Answer 3.0"
+   ],
+   [
+    "もう遅いぞ。",
+    "Answer 4.0"
+   ],
+   [
+    "誰だ、お前は？",
+    "Answer 5.0"
+   ],
+   [
+    "ここは危ないわ。",
+    "Answer 6.0"
+   ],
+   [
+    "早く逃げろ！",
+    "Answer 7.0"
+   ],
+   [
+    "グルル……",
+    "Answer 8.0"
+   ],
+   [
+    "私はずっと\nここで待っていた。",
+    "Answer 9.0\nAnswer 9.1"
+   ],
+   [
+    "あなたが",
+    "Answer 10.0"
+   ],
+   [
+    "来るとは。",
+    "Answer 11.0"
+   ],
+   [
+    "行くよ。",
+    "Answer 12.0"
+   ],
+   [
+    "それでいい。",
+    "Answer 13.0"
+   ],
+   [
+    "ドン",
+    "Answer 14.0"
+   ],
+   [
+    "ユズハ、こっちだ！",
+    "Answer 15.0"
+   ]
+  ],
+  "outs": [
+   "Answer 2.0",
+   "Answer 3.0",
+   "Answer 4.0",
+   "Answer 5.0",
+   "Answer 6.0",
+   "Answer 7.0",
+   "Answer 8.0",
+   "Answer 9.0",
+   "Answer 9.1",
+   "Answer 10.0",
+   "Answer 11.0",
+   "Answer 12.0",
+   "Answer 13.0",
+   "Answer 14.0",
+   "Answer 15.0",
+   "Answer 2.0"
+  ]
+ },
+ "Thai": {
+  "asked": [
+   {
+    "prompt": "8d4518b94c155f4cc4f1281a76530bd5c988889dab12a833407802ef45eb5831",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "fdceea6a67b17938b66cb6b04c203f9fbe1f888f05b04bd76c61469e61c5cd01",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "114c07614186df10211a5f099286178d2a97f6441c9ca9cdba352d8ca1427588",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "df9100521e71ecbac3a73cdc7fe1741d7a9e5ae2b97efbdd2896095a3de0708e",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "70776f401272c9dc029a8c71014f0bfc0b4e92b22c52626a2b10f4373105c7c3",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "7deb484221c3064cfe5a58b95735e9890775765811d265145a7b3c9beca0072f",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "fc4d3e0a1575a38f81a3e3b775d1c1604cec7b054377d4c3944512161feafba5",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "a1e1ed2aae6125128c6d2f264bc9bff7a2e3928d5be33f33b6236c7e70ef76e0",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "a041606a52e519262a4f6ed77525b43547c078e25e00cebd18e34a1d08e7e3e1",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "0e76ea1ab56b29752087c70d20680da04cdf2bbc51192965ed68d13730e0a9c4",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "1be35c75069a8c4b25310521f7693b19fb7295d7dc7677c0fea4619deb3c6e2d",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "a758a63ec1b39072e37cbf47fb119524cc61d93fed6885c356ab665716539fa2",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "6ac5a85d5bcc9d0932b15919500c331efd0446a609c50a452e3ebe3bf47773f8",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "45b3c8dab90152386c56eea327cd42b7fe7b132bc67277106a6d1d997735f28e",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "3fbc75f9936e735fbde7e497ad7abcbda858a4e2419415e1bf072951a8c10994",
+    "max_tokens": 128,
+    "offset": 0
+   }
+  ],
+  "computed": [
+   [
+    "灯台が見えるか？",
+    "Answer 2.0"
+   ],
+   [
+    "先輩、待ってください！",
+    "Answer 3.0"
+   ],
+   [
+    "もう遅いぞ。",
+    "Answer 4.0"
+   ],
+   [
+    "誰だ、お前は？",
+    "Answer 5.0"
+   ],
+   [
+    "ここは危ないわ。",
+    "Answer 6.0"
+   ],
+   [
+    "早く逃げろ！",
+    "Answer 7.0"
+   ],
+   [
+    "グルル……",
+    "Answer 8.0"
+   ],
+   [
+    "私はずっと\nここで待っていた。",
+    "Answer 9.0\nAnswer 9.1"
+   ],
+   [
+    "あなたが",
+    "Answer 10.0"
+   ],
+   [
+    "来るとは。",
+    "Answer 11.0"
+   ],
+   [
+    "行くよ。",
+    "Answer 12.0"
+   ],
+   [
+    "それでいい。",
+    "Answer 13.0"
+   ],
+   [
+    "ドン",
+    "Answer 14.0"
+   ],
+   [
+    "ユズハ、こっちだ！",
+    "Answer 15.0"
+   ]
+  ],
+  "outs": [
+   "Answer 2.0",
+   "Answer 3.0",
+   "Answer 4.0",
+   "Answer 5.0",
+   "Answer 6.0",
+   "Answer 7.0",
+   "Answer 8.0",
+   "Answer 9.0",
+   "Answer 9.1",
+   "Answer 10.0",
+   "Answer 11.0",
+   "Answer 12.0",
+   "Answer 13.0",
+   "Answer 14.0",
+   "Answer 15.0",
+   "Answer 2.0"
+  ]
+ },
+ "Chinese (Simplified)": {
+  "asked": [
+   {
+    "prompt": "b8fbe015e9889411772f111aa4e3c4747abaccc3a635651e393c7349ebecdec1",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "d61df93298d3e9729b7bb8f2c063e7d9e889bb775c0a6e1598c74acec568e26a",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "e066bff72d043bcf7cad5ef621fb052bb6fd0f8dfdadfc9a943eebdf6fc8080f",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "0c3040cd0611af4d8600856da44866f2fddaeb3671d4c6398789453519b69f6a",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "52d50a6f06a55433313d93d673f28beedcdecd5adb391732c5b6b3062a918303",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "8aa516b18c2c0d4a23ddf6779d7d195c327680ff177e0e55bfa94a4a30b11e20",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "4d17b60ca479cb268072ed1dfc45c6e23cf7f4a016a47fb691dd78b56cd29e93",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "0f65e9760f92b713e2d68a1ed95b7f2f8399cded0cd907a7dbdfe7ce662cc46e",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "b42269605da52b51ec1a410b2ea6a186743f65293086488e1d38cd23f8fab9c9",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "1dc8561097c90386e753b2316794ae41c450820422026ce72dadc579eeb0d640",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "28f3ae8fccc943daa4e0eed32584d455fe167793af61cb51c7a9aac24e8e137c",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "55d99b7d006952a7ac6572d016f0b670a98789400241b0ffe0ab1a2d80e0c2bb",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "a3acf0c5dfd7ebe238081da14250740a0651d1f2900188b59569a94917971ba7",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "0cdf2abbbd610177ee55e95c676b44e90ea467e3939d02f4503baff66bf9de57",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "02e9c6c6116182879ee7407b6d66d0cdfed0e9f95c1bf9c7a8d1d8e3627d2e7a",
+    "max_tokens": 128,
+    "offset": 0
+   }
+  ],
+  "computed": [
+   [
+    "灯台が見えるか？",
+    "Answer 2.0"
+   ],
+   [
+    "先輩、待ってください！",
+    "Answer 3.0"
+   ],
+   [
+    "もう遅いぞ。",
+    "Answer 4.0"
+   ],
+   [
+    "誰だ、お前は？",
+    "Answer 5.0"
+   ],
+   [
+    "ここは危ないわ。",
+    "Answer 6.0"
+   ],
+   [
+    "早く逃げろ！",
+    "Answer 7.0"
+   ],
+   [
+    "グルル……",
+    "Answer 8.0"
+   ],
+   [
+    "私はずっと\nここで待っていた。",
+    "Answer 9.0\nAnswer 9.1"
+   ],
+   [
+    "あなたが",
+    "Answer 10.0"
+   ],
+   [
+    "来るとは。",
+    "Answer 11.0"
+   ],
+   [
+    "行くよ。",
+    "Answer 12.0"
+   ],
+   [
+    "それでいい。",
+    "Answer 13.0"
+   ],
+   [
+    "ドン",
+    "Answer 14.0"
+   ],
+   [
+    "ユズハ、こっちだ！",
+    "Answer 15.0"
+   ]
+  ],
+  "outs": [
+   "Answer 2.0",
+   "Answer 3.0",
+   "Answer 4.0",
+   "Answer 5.0",
+   "Answer 6.0",
+   "Answer 7.0",
+   "Answer 8.0",
+   "Answer 9.0",
+   "Answer 9.1",
+   "Answer 10.0",
+   "Answer 11.0",
+   "Answer 12.0",
+   "Answer 13.0",
+   "Answer 14.0",
+   "Answer 15.0",
+   "Answer 2.0"
+  ]
+ },
+ "Chinese (Traditional)": {
+  "asked": [
+   {
+    "prompt": "a2357ec5c9729d6545283846c5553e4eccda258c34337925d9a49209447a2ad6",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "d4041389be09c8ba0aa1ef9a200b825257bef7447724c0811021c886e188fb91",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "aa847540701b7fbf56f2814776016e556d2c73d06dc14b52ba79f5e024b5a5b1",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "99a9a20881ccbb8544f3b8fd8c0559b052a8c6d2d0484488fce7ee63a2415019",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "7ff6b133930791b7fd1141b64e53da84f651f5d1c91144ef1f91f0250d4f0a27",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "57fb02f7cfc4142796ba2743cf78b5ede9377bfd0ae6a64d32dc45a67e82b26f",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "7582ac166b66d9e4bd4d417a1113f478974eb4e7442bbd760b15c53c8318279f",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "61587d5d622fee6d0c15dd8917629759eb706feb94bda8a3704b8b6f18c9d060",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "3ceff2cb921a0899e48a5435f058ddc108b1749c06c812d741b4b14e86058ba8",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "8bed948b8ae2e837fbd3230e2d004e5303a569990249eb0859b41f47a239cd49",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "2608b07deb73f9c19fcd41aa1cf3c0552f3f3c92653a2c253aed845ecbe8dec9",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "67885fb32d858bcc5df326765e97ef83926d9a39e74e27036fd68c06288bc950",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "4ac5cc7fe75b63a7a9a661426853d57775646536a746e47d3c89289fcfc1fcea",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "7889acb1a17fabf6497ad38d6dda88c0d9bc9d5be17949bc590e97e7e42e1f0d",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "0525e188e57abda6e86f4e10a0b8d0533679d2b915d1a320c7417b7b5a6b7915",
+    "max_tokens": 128,
+    "offset": 0
+   }
+  ],
+  "computed": [
+   [
+    "灯台が見えるか？",
+    "Answer 2.0"
+   ],
+   [
+    "先輩、待ってください！",
+    "Answer 3.0"
+   ],
+   [
+    "もう遅いぞ。",
+    "Answer 4.0"
+   ],
+   [
+    "誰だ、お前は？",
+    "Answer 5.0"
+   ],
+   [
+    "ここは危ないわ。",
+    "Answer 6.0"
+   ],
+   [
+    "早く逃げろ！",
+    "Answer 7.0"
+   ],
+   [
+    "グルル……",
+    "Answer 8.0"
+   ],
+   [
+    "私はずっと\nここで待っていた。",
+    "Answer 9.0\nAnswer 9.1"
+   ],
+   [
+    "あなたが",
+    "Answer 10.0"
+   ],
+   [
+    "来るとは。",
+    "Answer 11.0"
+   ],
+   [
+    "行くよ。",
+    "Answer 12.0"
+   ],
+   [
+    "それでいい。",
+    "Answer 13.0"
+   ],
+   [
+    "ドン",
+    "Answer 14.0"
+   ],
+   [
+    "ユズハ、こっちだ！",
+    "Answer 15.0"
+   ]
+  ],
+  "outs": [
+   "Answer 2.0",
+   "Answer 3.0",
+   "Answer 4.0",
+   "Answer 5.0",
+   "Answer 6.0",
+   "Answer 7.0",
+   "Answer 8.0",
+   "Answer 9.0",
+   "Answer 9.1",
+   "Answer 10.0",
+   "Answer 11.0",
+   "Answer 12.0",
+   "Answer 13.0",
+   "Answer 14.0",
+   "Answer 15.0",
+   "Answer 2.0"
+  ]
+ },
+ "Korean": {
+  "asked": [
+   {
+    "prompt": "ada57546cf0dc78958294eb5157abb2044203e0cb2fd055a45730e529d0255e2",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "db6a7eb24bb4acecce1a8733d6367b11132782e03f1b9a7acabf00e770719311",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "63a557d0a23b6ba9348094348130a16e42699a04ffffb6af497b42efb1304537",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "6f0326f28f44a09dd41dc1b4c8ff2aafb1dbae7b002fefdf6106d61c8b60bfd1",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "c382b1e033d8d8a97873044adff89fd8da7b34a72af63350a7c451e7af975324",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "6472594342a651be50dcda432ca7d9f52c360bb448f9ebf55a9c07b6f72f1456",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "9f461aa32f0e311166c1de6a0e3a7de8265011af8b01d718ca7cdb7314233a68",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "3ba4abf8d69d8312946c8b836eb853fa52b6fb5568ff28bad633dd12222f0692",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "4c16268c1e92ce4b9af58affd74cd15182c0ca4b9ccc982e681f956fd80fd998",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "54fc51c832dfccbdff15b55f30b3c62f48dec138235e0145acf01d26af394bf6",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "9e4486ac3444cab53cabd9a8f9dcd46d2fea7583c5b3b81948e69055eb5f6e42",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "e71919336c456f3fb721c075dac0ce9a721eef807f417147e65f3292fadcac41",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "256485d56e797c68067ee64abcbdd462ee5cc29cbbbce181e8abf324fefc18ef",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "d60d961726eea361a28439778bf9e260b6f6443b05930796af6d879cbb98ebcb",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "9263b4d8ef353a401327d67f1275ea2614c83f7ae14418ce17218c0431474aa4",
+    "max_tokens": 128,
+    "offset": 0
+   }
+  ],
+  "computed": [
+   [
+    "灯台が見えるか？",
+    "Answer 2.0"
+   ],
+   [
+    "先輩、待ってください！",
+    "Answer 3.0"
+   ],
+   [
+    "もう遅いぞ。",
+    "Answer 4.0"
+   ],
+   [
+    "誰だ、お前は？",
+    "Answer 5.0"
+   ],
+   [
+    "ここは危ないわ。",
+    "Answer 6.0"
+   ],
+   [
+    "早く逃げろ！",
+    "Answer 7.0"
+   ],
+   [
+    "グルル……",
+    "Answer 8.0"
+   ],
+   [
+    "私はずっと\nここで待っていた。",
+    "Answer 9.0\nAnswer 9.1"
+   ],
+   [
+    "あなたが",
+    "Answer 10.0"
+   ],
+   [
+    "来るとは。",
+    "Answer 11.0"
+   ],
+   [
+    "行くよ。",
+    "Answer 12.0"
+   ],
+   [
+    "それでいい。",
+    "Answer 13.0"
+   ],
+   [
+    "ドン",
+    "Answer 14.0"
+   ],
+   [
+    "ユズハ、こっちだ！",
+    "Answer 15.0"
+   ]
+  ],
+  "outs": [
+   "Answer 2.0",
+   "Answer 3.0",
+   "Answer 4.0",
+   "Answer 5.0",
+   "Answer 6.0",
+   "Answer 7.0",
+   "Answer 8.0",
+   "Answer 9.0",
+   "Answer 9.1",
+   "Answer 10.0",
+   "Answer 11.0",
+   "Answer 12.0",
+   "Answer 13.0",
+   "Answer 14.0",
+   "Answer 15.0",
+   "Answer 2.0"
+  ]
+ },
+ "Arabic": {
+  "asked": [
+   {
+    "prompt": "4bc7d81d6eadbfb0ceb8e735c2a543ba3eed2c891f0097757f279a1f74079edc",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "5d8cb40cb103ab7633c13588606f2bc028c864fa1f7ac15aaf350fb9f2ed6ffa",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "15b861bf1414e9b8b60bfe7d9cfa837f07bd426684b608438d761c8f368ced2e",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "9bf7afdc05ff3fe3528bc8535b420fcd617569962dad3e6c31176b69c050a00a",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "697aeede10a903d22a8ce7cc827550de89a8007f31af4754cea508f6fec0589b",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "05bb8c60d553fcd60f5304050b02f50e0a530bff6b5f056371951f320b923864",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "190465a85666873515c8219f0d201b0af6ce036859cfcefd3d1b114ef008397a",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "32020226ab9c996078b31af35f9a79d91f42a166ea5b0870a3e6c7db033654a2",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "588f2322498bd7d2f60ba11812eeb4e8bba377d598418455d15c5e985907cd15",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "4c2efee76e6ff934d6e3e2de2bcfad6644f5482e55a8ec014571a60420934e33",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "73b0fdfa931b9d4f00b88b1f8c6f64bb5851b9de64ee0eb606483500169854b1",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "d48f5a78b9c4a714a6b2743e6046aec3c119c26c9bfa716df6d14dbbf06b14ba",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "71182eb11bbf021e81c492d63803c60bfc63845538791aa37bf952b0dc9f4eae",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "2bb05dd36382db37cb9aac1ecc755e85bc235abd5eebf54b43241be2efd780bb",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "9e2b3375b7e62157c6499c9b97e44abf90b8e860a93a5f4f6d22d3134b8969a2",
+    "max_tokens": 128,
+    "offset": 0
+   }
+  ],
+  "computed": [
+   [
+    "灯台が見えるか？",
+    "Answer 2.0"
+   ],
+   [
+    "先輩、待ってください！",
+    "Answer 3.0"
+   ],
+   [
+    "もう遅いぞ。",
+    "Answer 4.0"
+   ],
+   [
+    "誰だ、お前は？",
+    "Answer 5.0"
+   ],
+   [
+    "ここは危ないわ。",
+    "Answer 6.0"
+   ],
+   [
+    "早く逃げろ！",
+    "Answer 7.0"
+   ],
+   [
+    "グルル……",
+    "Answer 8.0"
+   ],
+   [
+    "私はずっと\nここで待っていた。",
+    "Answer 9.0\nAnswer 9.1"
+   ],
+   [
+    "あなたが",
+    "Answer 10.0"
+   ],
+   [
+    "来るとは。",
+    "Answer 11.0"
+   ],
+   [
+    "行くよ。",
+    "Answer 12.0"
+   ],
+   [
+    "それでいい。",
+    "Answer 13.0"
+   ],
+   [
+    "ドン",
+    "Answer 14.0"
+   ],
+   [
+    "ユズハ、こっちだ！",
+    "Answer 15.0"
+   ]
+  ],
+  "outs": [
+   "Answer 2.0",
+   "Answer 3.0",
+   "Answer 4.0",
+   "Answer 5.0",
+   "Answer 6.0",
+   "Answer 7.0",
+   "Answer 8.0",
+   "Answer 9.0",
+   "Answer 9.1",
+   "Answer 10.0",
+   "Answer 11.0",
+   "Answer 12.0",
+   "Answer 13.0",
+   "Answer 14.0",
+   "Answer 15.0",
+   "Answer 2.0"
+  ]
+ },
+ "Hebrew": {
+  "asked": [
+   {
+    "prompt": "6775df9aba14ca34ec3bb5cf69b457a0a409a0cf8e063d77609e796c6e3a36b8",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "bea54f12144936050a0e7b34e4b11c117ca54619520eaf5891f833cf9bbbb7cc",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "2e0120e69d60dfca18b0958ffa5dd7c6339e887a43358ceabff7244e04fcb979",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "be1f03afe7b07d3183fd42a7120e48b09c1c6ac184822a3ea3909ed0086a9a32",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "f2eac790c4439ea943ae265c702ba0eb9ad616ee35ea630576f00c6d773f97a1",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "2a4a40bd1b32cf58f7ba0cb3db6ac0abe04be848f6e8cda5f068256d925e27e7",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "7d31a8d49a41364600d456cc4989e7ad8c9622f1e19873a70f2275caaca755d2",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "48f2d0c349ac03939d7ccb08f6a846649b2da8b8ea2865e0fa45d507630a72a1",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "49a1d0ddad0066228d3688cb610967229652c8a10a17099a409b417bd5fe5206",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "ac636b09ec5334b4408a7429b923eccaf377b04f500b16a422ae379f9e7151f6",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "0d369a048ae914427a541d074d7d80c412bdd8e0a164f2da09125fa3aec5464b",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "0b97184f33ff86d99f0eb51cf1eefbf94c6653a1a3f7e6477dc2e2e028219ad8",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "d92526bef680543c13125fbf3cbab619715491d9d6bb013819d4c7f304df681e",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "c2160b995832b098272f99c17b545460b5a476341f7ed9783c8edc130b4160b1",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "49913278e52cb50c4381851730fe7599d81ca9ec0973276f40a2ace352c963ab",
+    "max_tokens": 128,
+    "offset": 0
+   }
+  ],
+  "computed": [
+   [
+    "灯台が見えるか？",
+    "Answer 2.0"
+   ],
+   [
+    "先輩、待ってください！",
+    "Answer 3.0"
+   ],
+   [
+    "もう遅いぞ。",
+    "Answer 4.0"
+   ],
+   [
+    "誰だ、お前は？",
+    "Answer 5.0"
+   ],
+   [
+    "ここは危ないわ。",
+    "Answer 6.0"
+   ],
+   [
+    "早く逃げろ！",
+    "Answer 7.0"
+   ],
+   [
+    "グルル……",
+    "Answer 8.0"
+   ],
+   [
+    "私はずっと\nここで待っていた。",
+    "Answer 9.0\nAnswer 9.1"
+   ],
+   [
+    "あなたが",
+    "Answer 10.0"
+   ],
+   [
+    "来るとは。",
+    "Answer 11.0"
+   ],
+   [
+    "行くよ。",
+    "Answer 12.0"
+   ],
+   [
+    "それでいい。",
+    "Answer 13.0"
+   ],
+   [
+    "ドン",
+    "Answer 14.0"
+   ],
+   [
+    "ユズハ、こっちだ！",
+    "Answer 15.0"
+   ]
+  ],
+  "outs": [
+   "Answer 2.0",
+   "Answer 3.0",
+   "Answer 4.0",
+   "Answer 5.0",
+   "Answer 6.0",
+   "Answer 7.0",
+   "Answer 8.0",
+   "Answer 9.0",
+   "Answer 9.1",
+   "Answer 10.0",
+   "Answer 11.0",
+   "Answer 12.0",
+   "Answer 13.0",
+   "Answer 14.0",
+   "Answer 15.0",
+   "Answer 2.0"
+  ]
+ },
+ "Hindi": {
+  "asked": [
+   {
+    "prompt": "f166983b2c68dcaf907129263600422d562e0f79b7fa66504da8c4d1439927f7",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "ef94b59e91c06dce14433058289728abfca648083b1d0ecc6460cfa3f64ef110",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "60b763b6358ab8d743258abe1d29bb6907b95bb53b3da153b910426fa34743d8",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "c06fc57961f3bc52a9af15a94cc8113db6842331b3385cf092198b57fd161156",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "176827b78cf9eae89118662c53e4c056b910865ceff7c98814a575fd4e6ab223",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "65ba4ddb468aebf140782f6484e54d17c63adf3a482797cd0244754d40d0991a",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "a7b1c0e17d7633e564291ba6bbe934abd4f587a73b8e54a20da30d09d11dda55",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "76c5af9ffcdc803a7a059f9d910b5d89c0e9f2aafa19b1ac1518cea7fa409fe9",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "4d83b634f338cb9432372e07bfb81f50ef9e9c47760a6c768e9e29a53aaa5184",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "966c25a197a22b5c936f05b946fb99d78401cf549ef8e6d911307ad10a03485a",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "725adbb40c065292ea5b9b8dfdc73bd1724a867e311bd5fb85d3da8cd49cafee",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "16233bfb0f2204ec34ef6cd49036f2792616d80042e7693e0c7b4fd242879183",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "86a54d387a2b5b9970d5eb26f224a3ca2be646c1f4fb4ab818765949a9397c79",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "edcc6b395797419dd3f4254182f6944c6b208566ebc671ae20da946389490500",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "7f6ea75d987213ba005495f56b9db9dd7d0e2187e45ca0b88f0dd4fcdd8d14b6",
+    "max_tokens": 128,
+    "offset": 0
+   }
+  ],
+  "computed": [
+   [
+    "灯台が見えるか？",
+    "Answer 2.0"
+   ],
+   [
+    "先輩、待ってください！",
+    "Answer 3.0"
+   ],
+   [
+    "もう遅いぞ。",
+    "Answer 4.0"
+   ],
+   [
+    "誰だ、お前は？",
+    "Answer 5.0"
+   ],
+   [
+    "ここは危ないわ。",
+    "Answer 6.0"
+   ],
+   [
+    "早く逃げろ！",
+    "Answer 7.0"
+   ],
+   [
+    "グルル……",
+    "Answer 8.0"
+   ],
+   [
+    "私はずっと\nここで待っていた。",
+    "Answer 9.0\nAnswer 9.1"
+   ],
+   [
+    "あなたが",
+    "Answer 10.0"
+   ],
+   [
+    "来るとは。",
+    "Answer 11.0"
+   ],
+   [
+    "行くよ。",
+    "Answer 12.0"
+   ],
+   [
+    "それでいい。",
+    "Answer 13.0"
+   ],
+   [
+    "ドン",
+    "Answer 14.0"
+   ],
+   [
+    "ユズハ、こっちだ！",
+    "Answer 15.0"
+   ]
+  ],
+  "outs": [
+   "Answer 2.0",
+   "Answer 3.0",
+   "Answer 4.0",
+   "Answer 5.0",
+   "Answer 6.0",
+   "Answer 7.0",
+   "Answer 8.0",
+   "Answer 9.0",
+   "Answer 9.1",
+   "Answer 10.0",
+   "Answer 11.0",
+   "Answer 12.0",
+   "Answer 13.0",
+   "Answer 14.0",
+   "Answer 15.0",
+   "Answer 2.0"
+  ]
+ },
+ "Bengali": {
+  "asked": [
+   {
+    "prompt": "753f63a5589bbf3de7248aba10810bb7b218554ed18350f794bab4250db9d65e",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "4702462d5a2c52c40060a5259ee9ff4af43dceb292c748d270654264340f044c",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "8449d5ff9985ef49e602bfb811c00b48ca99c7dbea8e4b48a304020bda260cd4",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "3524371abda7bd7b9ff63ea7b19d4ddc659273d99aaf86190c9696395298a64f",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "1dd3dd36610931d856e585eb37c4097061b1e4f2c7dee338d20aa11e59d8f9a7",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "a440478cf351c63a0d4d90861bf6466ba638b1a82e649a3744ba7ce3e04fcd23",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "3101e5c34ebea2403160e2e8c8b460d078b3aad2f066b308e651ef1d55060707",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "353c3696a05b933ffe8f2898142d1f5418c125e127a768d5e9bfd59858c0cb87",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "4f41f269942b1f656fcddf2e309bbbe1637b35b3404bf54f0d742511d0e6272d",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "bebcfb81c86a4d98a81023e0909f8258c1365aa249f789021c2c9ec1ed3225ca",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "d144db6c420bb1562c434bd36c709fa68ca184419b0ddd8a5b162e062c4275be",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "2a5d8046a89b99870d4b36a82104a7e35163e7a707ce2b4c57926283a0b104f3",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "01bcdf42e58763b322095e2e689e28bf8d7e0720dba750c2c55356aa8334c74a",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "fc1c7dd06a37c44d045b0976e880f71b3b5a683d3c0a735cb452c7a4d41a94e1",
+    "max_tokens": 128,
+    "offset": 0
+   },
+   {
+    "prompt": "20cd40761af78fe426cd3f37cc0ac248941911f272062bfaab3ebec06d993cd1",
+    "max_tokens": 128,
+    "offset": 0
+   }
+  ],
+  "computed": [
+   [
+    "灯台が見えるか？",
+    "Answer 2.0"
+   ],
+   [
+    "先輩、待ってください！",
+    "Answer 3.0"
+   ],
+   [
+    "もう遅いぞ。",
+    "Answer 4.0"
+   ],
+   [
+    "誰だ、お前は？",
+    "Answer 5.0"
+   ],
+   [
+    "ここは危ないわ。",
+    "Answer 6.0"
+   ],
+   [
+    "早く逃げろ！",
+    "Answer 7.0"
+   ],
+   [
+    "グルル……",
+    "Answer 8.0"
+   ],
+   [
+    "私はずっと\nここで待っていた。",
+    "Answer 9.0\nAnswer 9.1"
+   ],
+   [
+    "あなたが",
+    "Answer 10.0"
+   ],
+   [
+    "来るとは。",
+    "Answer 11.0"
+   ],
+   [
+    "行くよ。",
+    "Answer 12.0"
+   ],
+   [
+    "それでいい。",
+    "Answer 13.0"
+   ],
+   [
+    "ドン",
+    "Answer 14.0"
+   ],
+   [
+    "ユズハ、こっちだ！",
+    "Answer 15.0"
+   ]
+  ],
+  "outs": [
+   "Answer 2.0",
+   "Answer 3.0",
+   "Answer 4.0",
+   "Answer 5.0",
+   "Answer 6.0",
+   "Answer 7.0",
+   "Answer 8.0",
+   "Answer 9.0",
+   "Answer 9.1",
+   "Answer 10.0",
+   "Answer 11.0",
+   "Answer 12.0",
+   "Answer 13.0",
+   "Answer 14.0",
+   "Answer 15.0",
+   "Answer 2.0"
+  ]
+ }
+}

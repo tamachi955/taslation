@@ -71,8 +71,8 @@ check's figures - nothing of a book): what was found per model, rewritten whole 
 and modification time are those remembered is taken to have the digest remembered with them; another is read whole to
 hash it (some 0.1-0.2 s for LaMa's 200 MB on Apple silicon, not measured) - at the start only where all else of a
 remembered pass matches, so that the digest decides; without a pass to compare with, behind the reader, right before
-its check (`check_due`). Never exported (`backup.NEVER_EXPORTED`), gone with the state folder; deleting it only makes
-the next session check again."""
+its check (`check_due`). Never exported (an export holds only what the stores give: `packs`), gone with the state
+folder; deleting it only makes the next session check again."""
 
 from __future__ import annotations
 
