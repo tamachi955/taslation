@@ -86,7 +86,8 @@ What the pipeline hands a translator maps to it like this:
   lines (what the pipeline gives where nothing is kept: `Pipeline.ask_again`), the measurement of 2026-12-12 had its
   meaning or person wrong more often than the reading's (French 17 of 76 against 14, English 14 against 9);
 * a region's kind and its room -> nothing, but for a sound effect (the kind "sfx": `PROMPT_KINDS`) into a language of
-  `SOUND_TARGETS` (English alone so far) whose word the model gets wrong: its rendering in that language's table
+  `SOUND_TARGETS` (every language PLaMo writes that has a table) whose word has a line in that language's table (into
+  English: a word the model gets wrong): its rendering in that language's table
   (`soundwords.rendering`, ``taslation/soundword_tables``) -> that line's ``glossary``, after the sheet's (`_sound`; the
   prompt shares its beginning with the lines before it as without it). Measured on 2026-11-28
   (tools/sfx_eval.py, docs/OFFLINE_VERIFICATION.md, "Sound effects, the kind of a line and PLaMo"): a line of
@@ -99,7 +100,10 @@ What the pipeline hands a translator maps to it like this:
   all 395; into French neither the meaning nor the English rendering helped, into Chinese the meaning mended 13 of
   the first 149 words and spoiled 3 (not taken on one language and part of the list). Earlier, as a line of
   ``context``, the kind "shout" gave 3 of 30 answers an exclamation mark (1 without it) and the room in characters
-  brought none of 30 within it.
+  brought none of 30 within it. Into the other 17 languages, measured on 2026-12-13 after ten made-up earlier pairs in
+  the language (docs/OFFLINE_VERIFICATION.md, "The sound-word tables of the other languages"), the table's word was
+  written in 3,657 of 3,662 answers given it and in 188 without it; of the 1,773 words into a language in Latin
+  letters, 820 came back romanised without it.
 
 Translating is all it does, as for the other translator: TASlation has no notes of the model's own, no review pass, no
 shortening and no alternatives (removed 2026-11-06). A line whose reply copied the Japanese or came back empty is asked
@@ -192,9 +196,12 @@ RATE_LEAST_TOKENS = 64
 # rendering `soundwords.rendering` gives where the model gets the word wrong
 PROMPT_KINDS = frozenset({"sfx"})
 # the target languages a sound effect's rendering (`soundwords.rendering`: the table of the target language) goes to as
-# its ``glossary`` entry, by PLaMo's code: English, measured; every other language has its table, and joins here only
-# once the rendering as glossary is measured into it (tools/sfx_eval.py renderings --conditions none,table)
-SOUND_TARGETS: tuple[str, ...] = ("en",)
+# its ``glossary`` entry, by PLaMo's code: every language with a table that PLaMo writes. English measured on
+# 2026-11-28, the other 17 on 2026-12-13 (tools/sfx_eval.py renderings --conditions none,table: the table's word written
+# in 3,657 of the 3,662 answers; docs/OFFLINE_VERIFICATION.md, "The sound-word tables of the other languages"). Brazilian
+# Portuguese and Turkish have tables too but go to the chat translator, which has no place for a rendering
+SOUND_TARGETS: tuple[str, ...] = ("en", "es", "fr", "de", "it", "ru", "pl", "nl", "id", "vi", "th", "zh-hans", "zh-hant",
+                                  "ko", "ar", "he", "hi", "bn")
 # the target languages, by PLaMo's code, a line whose region has a speaker the reader named goes into with that name
 # before it (`speaker_line`: ``名前：…``, the answer's label taken off again), in place of the speaker's line in its
 # ``context``: French and Russian, whose words follow the speaker's sex and where the name mended it (measured

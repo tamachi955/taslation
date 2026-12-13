@@ -343,16 +343,20 @@ or a feel in the Romance languages, most of all in Arabic and Hebrew), so that t
 | de | 335 | nl | 290 | th | 255 | ar | 47 |
 | he | 54 | hi | 103 | bn | 120 | | |
 
-Their renderings go to the model only into the languages of `plamo.SOUND_TARGETS` (English alone so far). A language
-joins it once the rendering as glossary is measured into it, on the GPU:
+Their renderings go to the model into the languages of `plamo.SOUND_TARGETS`: every language PLaMo writes that has a
+table, the 17 other languages since 2026-12-13, when the rendering as glossary was measured into each of them, on the
+GPU (docs/OFFLINE_VERIFICATION.md, "The sound-word tables of the other languages": the table's word written in 3,657
+of the 3,662 answers given it):
 
     TASLATION_STATE_DIR=<a folder of its own> python tools/sfx_eval.py renderings --language French --conditions none,table --out sfx_tables_fr.json --show
 
 asks each word of the language's table after ten made-up earlier pairs in that language (`HISTORIES`), with nothing and
 with the table's rendering as the word's glossary entry, as `PlamoTranslator._sound` would send it, and prints per
 condition the answers romanised, those that hold the table's rendering and those that differ from nothing, every
-answer with ``--show`` for a person to judge against nothing. Brazilian Portuguese and Turkish are translated by the
-chat translator, which takes no glossary: the tool skips them, and their tables are not sent.
+answer with ``--show`` for a person to judge against nothing; run it again for a table that changes much. Brazilian
+Portuguese and Turkish are translated by the chat translator, which takes no glossary: the tool skips them, and their
+tables are not sent. A table holds no word a reader of the language checked yet: a wrong word is corrected in the
+table's file, as its header says.
 
 ## The analysis log
 

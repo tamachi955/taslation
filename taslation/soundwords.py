@@ -222,9 +222,10 @@ def long_form(text: str) -> str:
 # the art, with no earlier pairs, and the ones it got wrong after ten earlier pairs with nothing said, as the app asks;
 # the cries and laughs it romanised as English letters them (Ah, Ahaha, Kyaa) are not there. The other languages' tables
 # hold those words with a word of their own where the language letters one (written for TASlation from general
-# knowledge of the languages, no dictionary or site copied; not measured yet). `rendering` looks a reading up;
-# `plamo.PlamoTranslator._sound` gives a sound effect's rendering to the model as the line's glossary entry, into the
-# languages of `plamo.SOUND_TARGETS` alone.
+# knowledge of the languages, no dictionary or site copied, no native review; measured as glossary on 2026-12-13: the
+# model writes the table's word). `rendering` looks a reading up; `plamo.PlamoTranslator._sound` gives a sound
+# effect's rendering to the model as the line's glossary entry, into the languages of `plamo.SOUND_TARGETS` (every
+# language PLaMo writes; Brazilian Portuguese and Turkish go to the chat translator, which takes none).
 TABLES_DIR = Path(__file__).resolve().parent / "soundword_tables"
 TABLE_SUFFIX = ".txt"
 CHECKED = "checked"  # the mark after a line a reader of the language checked

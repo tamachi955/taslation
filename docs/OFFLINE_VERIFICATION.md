@@ -5650,3 +5650,44 @@ translator), it asks as before.
 **Not shown here.** Lines of real books; Spanish, German and the other languages whose words follow the speaker's
 sex; a judge who is a native speaker; the server's own counts round an Ask again (`tools/prompt_replay.py --answers
 live --ask-again 1`, docs/DEVELOPMENT.md).
+
+## The sound-word tables of the other languages (2026-12-13)
+
+Measured at development time with `tools/sfx_eval.py renderings --language <language> --conditions none,table` (at
+b588f127, before ゲコ was added), PLaMo 3 Translate 2B on the GPU: every word of a language's table, lettered as a page
+letters it, asked after ten made-up earlier pairs in that language, once with nothing and once with the table's word
+as the line's glossary entry, as the app sends it. No page of a book and no line of the sample set is in it.
+
+| Language | Table's word written, with the table | ... without it (the model alone) | Romanised without it |
+|---|---|---|---|
+| French | 192 of 192 | 6 | 81 |
+| Spanish | 174 of 174 | 5 | 86 |
+| Italian | 168 of 168 | 3 | 78 |
+| German | 332 of 334 | 9 | 165 |
+| Dutch | 289 of 289 | 14 | 142 |
+| Polish | 218 of 218 | 8 | 117 |
+| Indonesian | 140 of 140 | 5 | 77 |
+| Vietnamese | 258 of 258 | 8 | 74 |
+| Russian | 233 of 233 | 9 | - |
+| Thai | 254 of 254 | 7 | - |
+| Chinese (Simplified) | 349 of 351 | 41 | - |
+| Chinese (Traditional) | 350 of 351 | 36 | - |
+| Korean | 379 of 379 | 30 | - |
+| Hindi | 102 of 102 | 1 | - |
+| Bengali | 119 of 119 | 1 | - |
+| Hebrew | 54 of 54 | 4 | - |
+| Arabic | 46 of 46 | 1 | - |
+
+"-": a language not written in Latin letters, where a count of romanised answers says nothing (there the model wrote
+the Japanese sound in the language's own script). In all, the table's word was written in 3,657 of the 3,662 answers
+given it and in 188 without it; of the 1,773 words into a language in Latin letters, 820 came back romanised without
+it.
+
+**Decision** (`plamo.SOUND_TARGETS`). Every language PLaMo writes that has a table gets the table's word as the
+glossary entry of a sound effect whose word has a line there, as English does. Every other request is byte for byte
+the one made before (`tests/test_plamo.py`). The tables are machine-made and no reader of these languages has checked
+them; a wrong word can be corrected in the table's file. Brazilian Portuguese and Turkish go to the chat translator,
+which has no place for the word.
+
+**Not shown here.** Whether the word is the one a comic in the language would letter (no native speaker judged it);
+words in real books.

@@ -20,6 +20,11 @@ What changed for someone who uses TASlation, newest first. The version is under 
   file's lettering until it is edited. The lettering's outlines are those TASlation last drew on the page: the
   export says how many lines formatted as drawn went without them (their pages not shown since the formatting or the
   translation changed), and showing those pages once puts them in.
+- Sound effects into every language PLaMo translates into get TASlation's own word for the sound from that language's
+  table, as English already did (Brazilian Portuguese and Turkish, which the other model translates, do not). The
+  tables are machine-made, with no native review. A wrong word can be corrected in the table's file
+  (`taslation/soundword_tables/<code>.txt`, whose first lines say how), and a correction can be sent as plain text
+  through the project's issue tracker.
 - A rectangle you drew round a sound effect, and gave no kind, is now translated as a sound effect when its reading is
   a sound word TASlation knows: before, it was asked as a line of dialogue, and a frog's call (ゲコゲコゲコ) came out
   romanised. Its lettering is then sized as a sound effect's (no longer held to the book's usual dialogue size). It is
