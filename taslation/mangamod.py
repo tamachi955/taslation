@@ -131,7 +131,7 @@ PLAMO_NOTICE = ("Machine translation made with {name} (PLaMo Community License: 
 
 class PackError(backup.BackupError):
     """A file this version cannot take as a mangamod file, with a sentence that says why (a ValueError, as the
-    encrypted export's errors are)."""
+    earlier encrypted export's errors are)."""
 
 
 class TooLarge(PackError, backup.TooLarge):

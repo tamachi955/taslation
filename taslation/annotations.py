@@ -38,9 +38,12 @@ plain file name holds another one whose name gives the same file name, the file
 is ``<book>-<hash>.json`` (``<series>-<hash>[.<language>].json``) instead
 (`names.py`). Each is written protected at rest, so that only the Windows user
 who saved it can open it, on this computer (`protect.py`; a plain file of an
-earlier version is read as it is). They leave the computer they were made on
-only in the reader's encrypted export (`backup.py`), the series' defaults with
-them. A file this version cannot read (damaged, written
+earlier version is read as it is). What of them leaves the computer they were
+made on goes in an export to a mangamod file (`packs.py`: the person's facts of
+the pages with the book's translations, a series sheet as its dictionary; the
+detection settings, areas and series' defaults stay); a file of the earlier
+encrypted export, which is no longer written, brings them all back, the
+series' defaults with them (`backup.py`). A file this version cannot read (damaged, written
 by a newer TASlation, or protected for another Windows user or computer) is
 kept beside as ``<file stem>.unreadable-<date>.json`` before a fresh one takes
 its place, never written over (`names.set_aside`).

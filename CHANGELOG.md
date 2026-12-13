@@ -3,6 +3,12 @@
 What changed for someone who uses TASlation, newest first. The version is under Help → "About TASlation", and
 `update.cmd` shows it before it updates.
 
+## 2.7.1 - 2026-12-14
+
+- The line of plain words at the top of each protected saved file, and the documents, no longer point to the
+  encrypted export, which 2.6.0 replaced: they name File → "Translation bookshelf..." with its "Export
+  translations..." and "Export dictionary...". Files saved before open as they did. Nothing else changed.
+
 ## 2.7.0 - 2026-12-13
 
 - The region editor has **Compare** beside its Subject list: it asks the model for the line once with each subject

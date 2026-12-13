@@ -22,13 +22,14 @@ until a person corrects it once.
 
 Where it is kept: in the book's cache file (`cache.BookCache.lines`, the ``lines`` field before its pages), sealed
 with it (`protect.py`), so that everything a cache goes through - ``taslation cache list`` and ``delete``, the Saved
-translations dialog, the encrypted export and import (`backup.py`), a rename of the book, uninstall - takes it too.
+translations dialog, the import of a file of the earlier encrypted export (`backup.py`), a rename of the book,
+uninstall - takes it too; an export to a mangamod file leaves it out (`packs.py`).
 A line is found by its keyed hash alone: HMAC-SHA-256 of the key material (`KEY_VERSION`, the normalised line, the
 speaker, the kind, a subject chosen) with a random secret of the book's own (`SECRET_BYTES`, made with its first
 entry, kept in the same file), cut to `DIGEST_BYTES`; per translator, model and target language (`scope`: another
 model or language never reuses), the translation and whether a person wrote it. The Japanese is never written: the
 hash is all the file holds of it. What that reveals, to whoever can open the file (its Windows user, or anyone with
-an export and its passphrase): the translations (the cache holds them all already), how many short lines were kept,
+a file of the earlier encrypted export and its passphrase): the translations (the cache holds them all already), how many short lines were kept,
 and - since the secret is in the file - whether a line they guess was among them; a short exclamation is easy to
 guess, so the file says which short lines the book has to someone who tries them. Without the secret (another book's file, another
 book's secret) two hashes of one line cannot be told to be the same line.

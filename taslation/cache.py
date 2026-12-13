@@ -11,8 +11,8 @@ Files are JSON under ``~/.taslation/cache``, protected at rest so that only the
 Windows user who saved them can open them, on this computer (`protect.py`:
 Windows DPAPI; a file of an earlier version, plain JSON, is read as it is and
 protected at the next start or save). Copied to another computer or opened by
-another Windows user they cannot be read; the passphrase-encrypted export
-(`backup.py`) is what moves a book's translations. A book's file is
+another Windows user they cannot be read; an export to a mangamod file
+(`packs.py`) is what moves a book's translations. A book's file is
 ``<name>[.<language>].json``; when that file
 already holds another book whose name gives the same file name (letter case on
 Windows, punctuation, the 120-character cut), it is ``<name>-<hash>[.<language>].json``
