@@ -88,6 +88,29 @@ def test_the_key_format_round_trip(keyed):
     assert protect.available() and protect.missing() == ""
 
 
+# the key format's second line up to TASlation 2.7.0 (2.7.1 names the window's export in its place)
+KEY_NOTE_UP_TO_2_7_0 = (b"Protected by TASlation with a key this user's secret store keeps: only this user can open it, on "
+                        b"the computer it was saved on. Not JSON; TASlation reads it. To move it to another computer, use "
+                        b"TASlation's encrypted export.\n")
+
+
+def test_a_key_format_file_with_the_old_note_and_one_with_the_new_note_both_open(keyed, tmp_path):
+    """The note line is read to its end and is not the cipher's associated data (the first line and the key's id
+    are: `protect._open_keyed`): a file saved by 2.7.0 or earlier, with the note that pointed to the encrypted
+    export, opens as one saved now; the note written now names the window's export, plain ASCII, one line."""
+    assert b"encrypted export" not in protect.KEY_NOTE and b"Export translations..." in protect.KEY_NOTE
+    assert protect.KEY_NOTE.count(b"\n") == 1 and all(32 <= c < 127 for c in protect.KEY_NOTE[:-1])
+    assert len(protect.KEY_NOTE) < protect.MAX_LINE and len(KEY_NOTE_UP_TO_2_7_0) < protect.MAX_LINE
+    payload = json.dumps({"schema": 1, "book": BOOK, "pages": []}, ensure_ascii=False).encode("utf-8")
+    new = protect.seal(payload)
+    assert new.startswith(protect.KEY_HEADER + protect.KEY_NOTE)
+    old = protect.KEY_HEADER + KEY_NOTE_UP_TO_2_7_0 + new[len(protect.KEY_HEADER + protect.KEY_NOTE):]
+    for name, sealed in (("old.json", old), ("new.json", new)):
+        assert protect.open_(sealed) == payload == protect.readable(sealed)
+        (tmp_path / name).write_bytes(sealed)
+        assert protect.read(tmp_path / name) == payload
+
+
 def test_a_changed_byte_a_cut_another_key_or_a_newer_version_cannot_be_opened(keyed):
     sealed = protect.seal(b'{"schema": 1}')
     start = len(protect.KEY_HEADER + protect.KEY_NOTE)

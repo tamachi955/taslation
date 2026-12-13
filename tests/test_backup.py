@@ -243,7 +243,17 @@ def test_without_the_library_one_line_says_what_to_install(cli, monkeypatch):
         main(["cache", "import", "x.stcache"])
     message = str(raised.value.code)
     assert "pip install cryptography" in message and "earlier encrypted export" in message and "\n" not in message
-    assert main(["cache", "export", BOOK, "--out", str(cli / "x.mangamod")]) == 0  # an export needs no library
+    export = ["cache", "export", BOOK, "--out", str(cli / "x.mangamod")]
+    if sys.platform == "win32":
+        assert main(export) == 0  # an export needs no library (the cache is sealed with Windows' DPAPI)
+        return
+    # (Linux, macOS: the cache itself is sealed with that package's cipher, `protect`'s key format, so without it no
+    # command reads the book; the export says so in one line, naming the package, and writes nothing)
+    with pytest.raises(SystemExit) as raised:
+        main(export)
+    message = str(raised.value.code)
+    assert "cryptography package is missing" in message and "\n" not in message
+    assert not (cli / "x.mangamod").exists()
 
 
 def test_the_passphrase_dialog_asks_for_the_one_a_file_was_made_with(hidden_root):

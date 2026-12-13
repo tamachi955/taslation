@@ -19,9 +19,10 @@ copied out of the folder - by hand, by a sync or backup tool, by someone who get
 no readable translation. It is not a protection against the owner of the computer: any program that runs as the same
 Windows user can open the files as TASlation does. The key goes with the Windows profile: an administrator who resets
 the user's password (without the user's own password change), a new Windows profile or a reinstalled system loses it,
-and with it every protected file; an export (a mangamod file, `packs.py`, or the window's passphrase-encrypted export,
-`backup.py`) is the copy that survives that, and the way to move a book's translations to another computer, since it
-does not depend on this computer.
+and with it every protected file; an export to a mangamod file (File > Translation bookshelf..., Export
+translations... and Export dictionary...: `packs.py`) is the copy that survives that, and the way to move a book's
+translations to another computer, since it does not depend on this computer. (A file of the earlier encrypted export,
+which no part of TASlation writes any more, is still imported: `backup.py`.)
 
 The format, version 1: two lines of ASCII, then the DPAPI blob::
 
@@ -31,7 +32,8 @@ The format, version 1: two lines of ASCII, then the DPAPI blob::
 
 The first line is the magic and the version (`HEADER`): a file that begins with ``TASLATION-PROTECTED-`` is a protected
 one, and one with a higher version comes from a newer TASlation (`Newer`). The second line (`NOTE`) says in plain words
-what the file is, for whoever opens it in an editor; it is read up to its end and not compared. The bytes inside are
+what the file is, for whoever opens it in an editor; it is read up to its end and not compared (`_body`), so a file
+whose note an earlier version worded otherwise opens as one with today's (2.7.1 changed it). The bytes inside are
 the store's file as it was before (its JSON in UTF-8), compressed first: DPAPI moves some 18 MB a second through the
 Windows security service (measured on the development machine: 65 ms for a 1.1 MB cache, 1.5 ms once compressed),
 and a cache's JSON shrinks five to fifty times. DPAPI checks the blob's integrity: a changed byte cannot be opened.
@@ -115,8 +117,9 @@ MAGIC = b"TASLATION-PROTECTED-"  # what a protected file begins with
 VERSION = 1
 HEADER = MAGIC + str(VERSION).encode("ascii") + b"\n"
 NOTE = (b"Protected by TASlation with Windows DPAPI: only the Windows user who saved it can open it, on the computer "
-        b"it was saved on. Not JSON; TASlation reads it. To move it to another computer, use TASlation's encrypted "
-        b"export.\n")
+        b"it was saved on. Not JSON; TASlation reads it. To move a book's translations or a series sheet to another "
+        b"computer, export them in TASlation (File > Translation bookshelf..., then Export translations... or Export "
+        b"dictionary...).\n")
 _FIRST_LINE = re.compile(rb"TASLATION-PROTECTED-([0-9]{1,9})")
 MAX_LINE = 4096  # the most the note line may be (a file whose second line does not end before is damaged)
 # TASlation's own entropy: a DPAPI call of another program with none (or another) does not open these files
@@ -142,8 +145,9 @@ KEY_VERSION = 1
 KEY_MAGIC = MAGIC + b"KEY-"
 KEY_HEADER = KEY_MAGIC + str(KEY_VERSION).encode("ascii") + b"\n"
 KEY_NOTE = (b"Protected by TASlation with a key this user's secret store keeps: only this user can open it, on the "
-            b"computer it was saved on. Not JSON; TASlation reads it. To move it to another computer, use TASlation's "
-            b"encrypted export.\n")
+            b"computer it was saved on. Not JSON; TASlation reads it. To move a book's translations or a series sheet "
+            b"to another computer, export them in TASlation (File > Translation bookshelf..., then Export "
+            b"translations... or Export dictionary...).\n")
 _KEY_FIRST_LINE = re.compile(rb"TASLATION-PROTECTED-KEY-([0-9]{1,9})")
 NONCE_BYTES = 12  # AES-GCM's nonce, random for each file
 TAG_BYTES = 16  # ... and its tag, after the ciphertext

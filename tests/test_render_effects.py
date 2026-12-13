@@ -660,9 +660,9 @@ def _no_specks(ink: np.ndarray, em: float) -> np.ndarray:
     return keep[lab]
 
 
-def _word_gaps(ink: np.ndarray, em: float, count: int) -> list[int]:
-    """The *count* widest gaps (pixels) along one line of *ink*: runs of columns with no ink within a fifth of an em
-    of the line's middle there (its running middle: an arc or a wave moves it), widest first."""
+def _gap_runs(ink: np.ndarray, em: float) -> list[tuple[int, int]]:
+    """The gaps along one line of *ink*, left to right, as (first column, width in pixels): runs of columns with no
+    ink within a fifth of an em of the line's middle there (its running middle: an arc or a wave moves it)."""
     ys = np.arange(ink.shape[0])[:, None]
     kernel = np.ones(2 * max(1, int(0.75 * em)) + 1)
     weight = np.convolve(ink.sum(axis=0).astype(float), kernel, "same")
@@ -670,22 +670,32 @@ def _word_gaps(ink: np.ndarray, em: float, count: int) -> list[int]:
     core = (ink & (np.abs(ys - middle[None, :]) <= 0.2 * em)).any(axis=0)
     filled = np.flatnonzero(core)
     gaps, run = [], 0
-    for c in core[filled[0]:filled[-1] + 1] if filled.size else []:
-        if not c:
+    for x in range(filled[0], filled[-1] + 1) if filled.size else []:
+        if not core[x]:
             run += 1
         elif run:
-            gaps.append(run)
+            gaps.append((x - run, run))
             run = 0
-    return sorted(gaps, reverse=True)[:count]
+    return gaps
+
+
+def _word_gaps(ink: np.ndarray, em: float, count: int) -> list[int]:
+    """The *count* widest gaps (pixels) along one line of *ink* (`_gap_runs`), widest first."""
+    return sorted((g for _x, g in _gap_runs(ink, em)), reverse=True)[:count]
+
+
+def _gap_at(ink: np.ndarray, em: float, x: int) -> tuple[int, int]:
+    """The gap along one line of *ink* (`_gap_runs`) that holds column *x*, as (first column, width); (x, 0) where
+    there is ink there."""
+    return next(((x0, g) for x0, g in _gap_runs(ink, em) if x0 <= x < x0 + g), (x, 0))
 
 
 def _letters(runs, effects, em: float, shape: tuple[int, int]) -> np.ndarray:
-    """The letters alone (no rim, no shadow): the plain lettering's (*effects* None), else the fill's silhouette."""
-    if effects is None:
-        image = Image.new("L", (shape[1], shape[0]), 0)
-        for r in runs:
-            r.font.draw(image, r.x, r.y, r.text, 255)
-        return _no_specks(np.asarray(image) >= 128, em)
+    """The letters alone (no rim, no shadow) as the effects draw them, placed and shaped by *effects* (`_geometry`;
+    with none, where the plain lettering has them): the fill's silhouette, of the letters' outlines. (Not the plain
+    lettering's own drawing: the face's hints can draw a small size's word gap a pixel wider than its outlines leave
+    it, which no effect drawn from the outlines keeps - Arial Bold at 13 px, the gap of "Беги отсюда": 6 px hinted,
+    5.0 px of the outlines; Comic Sans Bold 6 px hinted, 6.75 px of the outlines; measured 2026-12-14.)"""
     drawn = compose.render(runs, effects, em)
     c = drawn.canvas
     return _no_specks(_placed(_down(drawn.shape, c.ss) >= 0.5, c.left // c.ss, c.top // c.ss, shape), em)
@@ -696,6 +706,15 @@ def _shown(runs, effects, em: float, shape: tuple[int, int]) -> np.ndarray:
     picture = apply(runs, effects, em, (0, 0, 0), None)
     lum = (picture.premultiplied[..., :3] + (1.0 - picture.premultiplied[..., 3:4])) @ LUMA
     return _no_specks(_placed(lum < (1.0 + lum.min()) / 2.0, picture.x0, picture.y0, shape), em)
+
+
+def _uncracked(effects: Effects) -> Effects:
+    """*effects* without their cracks. A crack only knocks ink out - of the fill, the rings and the shadow alike
+    (`filters.cracks`) - so it can only widen a gap; but it can break a short word into bits smaller than the specks
+    the gaps are measured without (`_no_specks`), and the word is then not there to stand apart from the next: "из"
+    under "cracked" in Arial Bold at 32 px, the widest gaps then [16, 13, 6] against [14, 13, 12] wanted, the 6 one
+    inside "клуба" (measured 2026-12-14)."""
+    return replace(effects, filters=tuple(f for f in effects.filters if f.kind != "cracks"))
 
 
 def _geometry(effects: Effects) -> Effects:
@@ -718,9 +737,9 @@ def test_every_preset_keeps_the_spaces_between_words(name):
             runs = [Run(_font(path, em), text, 3 * em, 2.5 * em)]
             shape = (int(6 * em), int(len(text) * em * 1.2 + 8 * em))
             geometry = _geometry(effects)
-            want = [g for g in _word_gaps(_letters(runs, None if geometry.plain else geometry, em, shape), em,
+            want = [g for g in _word_gaps(_letters(runs, geometry, em, shape), em,
                                           text.count(" ")) if g >= 0.25 * em]
-            got = _word_gaps(_shown(runs, effects, em, shape), em, len(want))
+            got = _word_gaps(_shown(runs, _uncracked(effects), em, shape), em, len(want))
             assert want and len(got) == len(want), (name, script, em, got, want)
             assert min(g / w for g, w in zip(got, want)) >= 0.75, (name, script, em, got, want)
 
@@ -728,7 +747,10 @@ def test_every_preset_keeps_the_spaces_between_words(name):
 @pytest.mark.parametrize("name", list(PRESETS))
 def test_every_preset_keeps_the_spaces_between_words_on_a_drawing(name):
     """On a drawing every ring shows, the white ones too: the words' ink stands at least 0.7 times as far apart as
-    the plain lettering's there - the same letters with its automatic outline."""
+    the plain lettering's there - the same letters with its automatic outline - wherever that leaves a gap at all.
+    (It once had to leave 0.2 em: a face with a narrow space leaves less - Arial Bold at 20 px under arch and slanted,
+    its letters' word gaps 5 to 8 px, 1 to 4 px past the outline, where the effects' are 6 to 8 px; measured
+    2026-12-14.)"""
     effects = PRESETS[name]
     outline = ((255, 255, 255), 2)
     for script, (text, _language) in SPACED.items():
@@ -737,8 +759,8 @@ def test_every_preset_keeps_the_spaces_between_words_on_a_drawing(name):
             runs = [Run(_font(path, em), text, 3 * em, 2.5 * em)]
             shape = (int(6 * em), int(len(text) * em * 1.2 + 8 * em))
             geometry = _geometry(effects)
-            letters = _word_gaps(_letters(runs, None if geometry.plain else geometry, em, shape), em, text.count(" "))
-            want = [g - 2 * outline[1] for g in letters if g - 2 * outline[1] >= 0.2 * em]
+            letters = _word_gaps(_letters(runs, geometry, em, shape), em, text.count(" "))
+            want = [g - 2 * outline[1] for g in letters if g - 2 * outline[1] > 0]
             drawn = compose.render(runs, effects, em, (0, 0, 0), outline)
             c = drawn.canvas
             hard = np.zeros(drawn.shape.shape, np.float32)
@@ -750,10 +772,28 @@ def test_every_preset_keeps_the_spaces_between_words_on_a_drawing(name):
             assert min(g / w for g, w in zip(got, want)) >= 0.7, (name, script, em, got, want)
 
 
+def _spaces_of(run, shape: tuple[int, ...]) -> list[tuple[int, int]]:
+    """Where the plain letters of *run* leave each of its spaces (`_drawn_plain`): the middle row and the last column
+    of the ink of the words before it, drawn alone - the space's gap starts just past that column."""
+    out = []
+    for i, ch in enumerate(run.text):
+        if ch != " " or run.text[i - 1:i] == " " or not run.text[:i].strip() or not run.text[i:].strip():
+            continue
+        image = Image.new("RGB", (shape[1], shape[0]), (255, 255, 255))
+        run.font.draw(image, run.x, run.y, run.text[:i].rstrip(), (0, 0, 0))
+        rows, cols = np.nonzero((np.asarray(image).astype(int) @ LUMA) < 128)
+        if cols.size:
+            out.append((int(rows.mean()), int(cols.max())))
+    return out
+
+
 def test_a_wrapped_line_in_a_bubble_keeps_its_word_spaces():
     """The line of the report, set in an oval bubble with the presets that widen the spaces most (no arc: the lines
-    stay straight, to be measured row by row): each lettered line's widest gaps are at least three quarters of the
-    plain letters' of the same lines in the same place (the calls drawn, `render.recorder`, drawn plain)."""
+    stay straight, to be measured row by row): at each space of each lettered line, the gap is at least three
+    quarters of the plain letters' there (the calls drawn, `render.recorder`, drawn plain). The gaps are found at the
+    spaces, not as a line's widest: two letters of a word can stand apart about as far as a narrow space - DejaVu Sans
+    Bold's T and o of "To" 7 px, its space 8 px at 24 px; Arial Bold's 7 px, its space 7 px at 26 px - and an effect's
+    rims rightly close them (measured 2026-12-14)."""
     text = "To the Astronomy Club—full of balloons and dreams!"
     case = {"text": text, "mask": (230, 200)}
     _skip_without_glyphs(case)
@@ -770,15 +810,19 @@ def test_a_wrapped_line_in_a_bubble_keeps_its_word_spaces():
         bands.append((start, rows[-1] + 1))
         assert len(bands) >= 3
         em = float(again.size)
-        space = _font(find_font("", None, text, "English").path, again.size).width(" ")  # (as wide: a space)
         lum = effected.astype(int) @ LUMA
         dark = lum < (255 + lum.min()) / 2.0
+        runs = [r for call in calls for r in call.runs]
+        spaces = [s for r in runs for s in _spaces_of(r, effected.shape)]
+        assert len(spaces) == sum(len(r.text.strip().split()) - 1 for r in runs) >= 2, (name, spaces)
         for top, bottom in bands:
-            words = _word_gaps(_no_specks(ink[top:bottom], em), em, 4)
-            want = [g for g in words if g >= 0.8 * space]
-            got = _word_gaps(_no_specks(dark[max(0, top - 2):bottom + 2], em), em, len(want))
-            assert len(got) == len(want), (name, top, got, want)
-            assert all(g >= 0.75 * w for g, w in zip(got, want)), (name, top, got, want)
+            line = _no_specks(ink[top:bottom], em)
+            shown = _no_specks(dark[max(0, top - 2):bottom + 2], em)
+            for row, edge in (s for s in spaces if top <= s[0] < bottom):
+                start, want = _gap_at(line, em, edge + 1)
+                assert want > 0, (name, top, edge)  # (the plain letters leave the space)
+                _x, got = _gap_at(shown, em, start + want // 2)  # (the gap the lettering leaves there)
+                assert got >= 0.75 * want, (name, top, edge, got, want)
 
 
 def test_a_line_without_spaces_is_drawn_as_it_was():
@@ -1136,7 +1180,7 @@ def test_every_preset_at_13_24_48_px_in_an_oval_and_a_box(name):
                 assert abs(float(lum[sil >= 0.9].mean()) - float(lum[around].mean())) >= 0.3 * 255, where
                 runs, em = list(call.runs), call.em
                 geometry = _geometry(call.effects)
-                want = [g for g in _word_gaps(_letters(runs, None if geometry.plain else geometry, em, lum.shape), em,
+                want = [g for g in _word_gaps(_letters(runs, geometry, em, lum.shape), em,
                                               text.count(" ")) if g >= 0.25 * em]
                 dark = (lum < (255 + lum[inside].min()) / 2.0) & inside & ~ring
                 got = _word_gaps(_no_specks(dark, em), em, len(want))
@@ -1152,6 +1196,12 @@ def test_the_size_ramp_the_width_and_the_word_room_are_measured_as_drawn(font_pa
     from taslation.render.effects import glyphs
 
     text = "Look at all the stars"
+    ss = glyphs.supersampling(30, compose.SS_EM)
+    plain = glyphs.source([Run(styled_font(Lettering(font_path), 30), text, 10.0, 10.0)], Effects(), 30, ss)
+    big = glyphs.scaled_font(styled_font(Lettering(font_path), 30), ss)
+    # what the ink leaves of the advances: the face's side bearings of the L and the s, as the letters are drawn
+    # (Comic Sans Bold 1.7 px, Arial Bold 3.3 px, DejaVu Sans Bold 4.0 px at 30 px; measured 2026-12-14)
+    bearings = (big.width(text) - (plain.ink[2] - plain.ink[0])) / ss
     for effects in (replace(PRESETS["slanted"], skew=0.0, strokes=()), Effects(ramp=1.5, width=1.3),
                     Effects(width=0.7, shadow=Shadow(dx=0.1)), replace(PRESETS["double-outline"], width=1.2),
                     Effects(ramp=0.6, strokes=(Stroke(colour="black", width=0.08),))):
@@ -1160,12 +1210,15 @@ def test_the_size_ramp_the_width_and_the_word_room_are_measured_as_drawn(font_pa
         pieces = typeset._cut(typeset._words(text, "lgc", False), "lgc", "", 0, lambda _t: False)
         typeset._measure(pieces, font, "lgc")
         measured = pieces.cum[-1]
-        ss = glyphs.supersampling(30, compose.SS_EM)
         room = compose.word_room(effects.checked(), (0, 0, 0)) * 30
         src = glyphs.source(glyphs.plain_runs([Run(font, text, 10.0, 10.0)]), effects.checked(), 30, ss, False, room)
         drawn = (src.ink[2] - src.ink[0]) / ss  # (the ink: the advances less the first and last side bearings)
         assert measured >= drawn - 2.0, (effects, measured, drawn)
-        assert measured <= drawn + 0.12 * 30 * max(1.0, effects.width), (effects, measured, drawn)
+        # (those bearings and 0.06 em, as wide as the letters are made; never less than the 0.12 em it always allowed:
+        # the measure past the ink came to 2.7 px at most in Comic Sans Bold, 4.5 in DejaVu Sans Bold, 5.4 in Arial
+        # Bold)
+        most = max(0.12 * 30, bearings + 0.06 * 30) * max(1.0, effects.width)
+        assert measured <= drawn + most, (effects, measured, drawn, bearings)
         assert font.width(text) >= measured - 1.0  # (where its place is not known: the ramp's largest scale)
 
 

@@ -707,6 +707,7 @@ def test_with_a_gpu_where_the_fill_at_its_size_fits_or_the_editor_asks_it_is_mad
 
 def test_without_a_gpu_nothing_is_mended(tmp_path, small_caps, monkeypatch):
     monkeypatch.setattr(artwork, "has_cuda", lambda: False)
+    monkeypatch.setattr(artwork, "on_apple_gpu", lambda: False)  # (nor Apple silicon's GPU this session)
     monkeypatch.setattr(place, "lama_room_mib", lambda: 300)
     cpu = Model("cpu")
     eraser, _calls = _eraser(tmp_path, cpu, mend=True)
@@ -716,6 +717,33 @@ def test_without_a_gpu_nothing_is_mended(tmp_path, small_caps, monkeypatch):
     assert cpu.sizes == [PART] and not eraser.owes()  # ("lama" there: at once at its size, as before)
     assert not ArtEraser(tmp_path, "auto", later=True, mend=True).mend  # (the pass there is *later*'s)
 
+
+def test_on_apple_silicons_gpu_a_rectangle_read_along_is_mended_as_with_cuda(tmp_path, small_caps, monkeypatch):
+    """A session whose page erase runs on Apple silicon's GPU (`on_apple_gpu`: no CUDA) mends as one on CUDA does
+    (`mends`, the port's rule of `runs_here`): a rectangle of the person's read along whose fill at its size leaves the
+    GPU gets a page's fill first, its fill at its size owed to the pass; in the editor it is made at once. Where LaMa is
+    not on Apple silicon's GPU this session, nothing is mended, as without a GPU."""
+    monkeypatch.setattr(artwork, "has_cuda", lambda: False)
+    monkeypatch.setattr(artwork, "on_apple_gpu", lambda: True)
+    monkeypatch.setattr(place, "lama_room_mib", lambda: 300)
+    gpu = Model("mps")
+    eraser, calls = _eraser(tmp_path, gpu, mend=True)
+    assert eraser.mends()
+    page, before = lettered(), lettered()
+    r = manual_region(page, (100, 100, 200, 300))
+    eraser.erase(page, r)
+    small, _taken = artwork.scaled_part(before, np.zeros(before.shape[:2], bool), GPU_CAP)
+    assert gpu.sizes == [small.shape[0] * small.shape[1]] and not calls  # (the cap, at once: a page's own fill)
+    assert eraser.owes() and eraser.counts["later"] == 1 and r.inpainted is None
+    cpu = CopyModel()
+    loaded = _loads_on_cpu(eraser, monkeypatch, cpu)
+    page = lettered()
+    asked = manual_region(page, (100, 100, 200, 300))
+    with artwork.editing(asked):
+        eraser.erase(page, asked)
+    assert cpu.sizes == [PART] and loaded == ["cpu"] and eraser.made_now() and isinstance(asked.inpainted, tuple)
+    monkeypatch.setattr(artwork, "on_apple_gpu", lambda: False)
+    assert not eraser.mends()  # (LaMa not on Apple silicon's GPU this session: as on a computer without a GPU)
 
 def test_with_a_gpu_the_page_is_shown_with_a_pages_fill_and_the_pass_mends_it_with_a_copy_of_its_own(gpu_pipeline):
     p, gpu, made = gpu_pipeline
