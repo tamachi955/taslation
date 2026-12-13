@@ -10,14 +10,16 @@ never committed or shipped.
     python tools/promo_video.py features-record --out FEATURES.zip                    (the feature run's scenes)
     python tools/promo_video.py features-record --out BACKGROUND.zip --beat background
     python tools/promo_video.py features-record --out DRAWN.zip --beat drawn [--dry]
+    python tools/promo_video.py features-record --out COMPARE.zip --beat compare [--dry]
         every recorder also takes [--fps 12] [--standin-size 1500x900] [--standin-monitor 2] [--browser auto|chrome|
         edge] [--series 1] [--first N] [--models DIR] [--beside-a-running-one]
     python tools/promo_video.py features --out NAME.mp4 (--sample | --recording FEATURES.zip --assets ASSETS.zip
                                          --speed SPEED.zip) [--with background=BACKGROUND.zip] [--no-opening]
                                          [--stills FOLDER] [--turn-stills FOLDER] [--stills-only] [--parts a,b]
                                          [--bitrate 2.5] [--profile baseline|main|high] [--keep-recording]
-    python tools/promo_video.py features --only --with drawn=DRAWN.zip --out NAME.mp4 [--stills FOLDER]
-                                         [--stills-only] [--keep-recording]          (a beat alone, --sample too)
+    python tools/promo_video.py features --only --with drawn=DRAWN.zip [--with compare=COMPARE.zip] --out NAME.mp4
+                                         [--stills FOLDER] [--stills-only] [--keep-recording]
+                                                                                     (a beat alone, --sample too)
     python tools/promo_video.py opening --out NAME.mp4 (--sample | --assets ASSETS.zip) [--speed SPEED.zip |
                                         --no-speed] [--size 1280x720] [--fps 30] [--end-card [--news LINE]]
                                         [--stills FOLDER]
@@ -81,8 +83,16 @@ checked: the finished page as a reader sees it, with no box, held. The window's 
 layout model with it, here on the processor), and the take notes what drew the word's place again (``erased_with``:
 "model", "later", "none"). Its lists are chosen with their own selection event, its buttons by their
 own actions; what the take did is printed (``drawn_take``: numbers and ids). *--dry* prints the take's steps, the
-page, the word's box, the session's settings and the video's moments, and opens nothing. Every wait of the take ends
-on its state, at the most a slow computer's (DRAWN_FIRST_S, DRAWN_WORK_S, DRAWN_FOLLOW_S: the page until it shows the
+page, the word's box, the session's settings and the video's moments, and opens nothing. *--beat compare*
+(`compare_program`, editing, in the drawn beat's session; its page by default COMPARE_SERIES and COMPARE_FIRST, chosen
+for a line whose translation the program gives with the wrong person and whose right one Compare lists - looked at
+without a window, the translator on the processor): the page held in Reader mode with that line on it as the program
+translated it (``answer_before``), the line's region editor opened with a double click (its Subject row and Compare
+in sight), Compare pressed and its rows waited for (``rows``, ``row_subjects``, ``compare_s``: the take fails where
+no row of the subject COMPARE_SUBJECT holds a translation other than the line's own), that row clicked - its
+translation in the box, the Subject list set to it (``answer_taken``, ``subject_after``) -, the page following, Save
+(``answer_after``), then Reader mode checked, held; printed as ``compare_take``. Every wait of either take ends on its
+state, at the most a slow computer's (DRAWN_FIRST_S, DRAWN_WORK_S, DRAWN_FOLLOW_S: the page until it shows the
 editor's newest change, `preview_caught_up`), so that it holds on GitHub's runners, the CPU doing it all
 (.github/workflows/promo-record.yml, with *--standin-monitor 1*, *--timeout*, *--tidy-runner-desktop* and
 *--evidence-dir*, the last two refused on any other computer).
@@ -102,8 +112,11 @@ faster. *--only* makes the beats *--with* names alone, each with its headline, t
 feature run, no *--recording*): the drawn beat (`drawn_plan`) shows the page close round the word at the left as each
 step is taken, the region editor's part in use at the right under the steps, then the page before and after one above
 the other; the report says what the take did and how much the word's place changed between them (``word_changed``:
-about 0 where nothing was done). *--stills* writes frames of the opening's parts, a frame of each beat at its fullest
-(of the erase beat, each state; of the drawn beat, each step's end) and one of the end card, *--turn-stills* the
+about 0 where nothing was done). The compare beat (`compare_plan`) shows the page close round the line at the left,
+the steps and the region editor's part in use at the right - its Subject row and Compare, the rows, the translation's
+box -, then the line before and after side by side (``line_changed``). *--stills* writes frames of the opening's
+parts, a frame of each beat at its fullest (of the erase beat, each state; of the drawn and the compare beat, each
+step's end) and one of the end card, *--turn-stills* the
 frames where texts take their turns, *--parts* a preview of some parts; *--sample* draws made-up pictures (no window,
 no model, no manga page). The recordings are deleted once the video is written (*--keep-recording* keeps them).
 
@@ -3968,9 +3981,10 @@ class Tile:
 @dataclass(frozen=True)
 class Feature:
     """A beat of the feature run: its headline, the entry of the README's Features list it follows (its bold name; None
-    where the list does not name it), how it is laid out ("languages", "not_done", "background": drawn; "row",
-    "grid": its tiles side by side, or two by two), its tiles, the line under its headline (or none) and how long it
-    takes; for a beat the run leaves out unless asked (`OPTIONAL_FEATURES`), the beat it goes before."""
+    where the list does not name it), how it is laid out ("not_done", "background", "erase", "drawn", "compare": drawn
+    each in a way of its own; "row", "grid": its tiles side by side, or two by two), its tiles, the line under its
+    headline (or none) and how long it takes; for a beat the run leaves out unless asked (`OPTIONAL_FEATURES`), the beat
+    it goes before."""
 
     id: str
     headline: Said
@@ -4051,6 +4065,19 @@ REDRAW = "\"Redraw the picture\" (the drawing is drawn again where the lettering
 SAVED = "a change shows in the lettering over the viewer a moment later; \"Save\" keeps it"
 SOUND_RECT = ("A rectangle you drew with no kind set is translated as a sound effect too when its text is a sound word "
               "of that list")
+# The compare beat (`features-record --beat compare`): a line of a sample page whose Japanese leaves out who does what
+# it says and whose translation the program gave with the wrong person, its region editor opened with a double click,
+# Compare pressed (the model asked for the line once with each subject, the translations listed under the Subject
+# row), the row of the right subject clicked (its translation in the box, the Subject list set to it), the page
+# following, saved and seen in Reader mode; then the line before and after, side by side (`compare_plan`).
+COMPARE_S = 20.5  # the beat's seconds (`COMPARE_SHOW` and the before and after after them; `features_problems` checks)
+SUBJECT_MANUAL = ("is for a line whose Japanese leaves out who does what it says and whose translation got the person "
+                  "wrong")
+COMPARE_MANUAL = ("**Compare**, beside the subject's list, has the model translate the line once with each subject (all "
+                  "seven) and lists the translations under it")
+PICK_MANUAL = ("Click the row that fits the picture: its translation goes into the box as an answer to \"Ask again\" "
+               "does, and the subject becomes the row's.")
+OPEN_MANUAL = "a double click on its box opens the region editor beside it"
 OPTIONAL_FEATURES: tuple[Feature, ...] = (
     Feature("background", Said("Background translation", follows=cites(README, "**Background translation**")),
             "Background translation", "background", seconds=5.5,
@@ -4078,9 +4105,24 @@ OPTIONAL_FEATURES: tuple[Feature, ...] = (
                    Tile("effects", Said("Lettered with an effect like the original", own=LABEL)),
                    Tile("save", Said("Saved: lettered over the viewer", follows=cites(MANUAL, SAVED)))),
             before="editing"),
+    Feature("compare", Said("A line with no subject: compare all seven",
+                            follows=cites(MANUAL, SUBJECT_MANUAL, COMPARE_MANUAL)), EDITING, "compare",
+            seconds=COMPARE_S,
+            sub=Said("Its translation got the person wrong? Pick the one that fits the picture.",
+                     follows=cites(MANUAL, SUBJECT_MANUAL, PICK_MANUAL)),
+            tiles=(Tile("line", Said("A line whose translation got the person wrong",
+                                     follows=cites(MANUAL, SUBJECT_MANUAL))),
+                   Tile("open", Said("A double click opens its region editor", follows=cites(MANUAL, OPEN_MANUAL))),
+                   Tile("compare", Said("Compare: the line translated with each subject",
+                                        follows=cites(MANUAL, COMPARE_MANUAL))),
+                   Tile("pick", Said("Click the row that fits the picture", follows=cites(MANUAL, PICK_MANUAL))),
+                   Tile("save", Said("Saved: lettered over the viewer",
+                                     follows=cites(MANUAL, SAVED, "Nothing is kept until \"Save\".")))),
+            before="editing"),
 )
 BEHIND_PARTS = ("turning", "on_show", "behind", "back")  # the background beat's steps' parts, in the tiles' order
 DRAWN_PARTS = ("frame", "erase", "type", "effects", "save")  # the drawn beat's steps' parts, in the tiles' order
+COMPARE_PARTS = ("line", "open", "compare", "pick", "save")  # the compare beat's steps' parts, in the tiles' order
 
 # The erase, close: the run's first beat whenever the video has the opening's assets (`features --assets`, or
 # `--sample`) and they hold lettering on the drawing - what the opening's ERASE layer shows small, large enough to
@@ -4650,12 +4692,15 @@ class FeatureRun:
         self.clips = clips
         self.extra = dict(extra or {})
         plans = dict(plans or {})
-        lacking = [f.id for f in self.features if f.layout in ("background", "drawn") and f.id not in self.extra]
+        lacking = [f.id for f in self.features if f.layout in ("background", "drawn", "compare")
+                   and f.id not in self.extra]
         if lacking:
             raise SystemExit(f"the beat {', '.join(lacking)} needs its own recording (--with ID=RECORDING)")
         self.behind = {f.id: plans[f.id] if f.id in plans else behind_plan(self.extra[f.id], f.seconds)
                        for f in self.features if f.layout == "background"}
         self.drawn = {f.id: drawn_plan(self.extra[f.id], f.seconds) for f in self.features if f.layout == "drawn"}
+        self.compare = {f.id: compare_plan(self.extra[f.id], f.seconds) for f in self.features
+                        if f.layout == "compare"}
         self.size, self.fps = (int(size[0]), int(size[1])), float(fps)
         w, h = self.size
         self.s = min(w / OPENING_SIZE[0], h / OPENING_SIZE[1])
@@ -4737,6 +4782,9 @@ class FeatureRun:
         if f.layout == "drawn":
             parts = self.drawn[f.id].parts
             return [(tile.label.text, parts[part][0]) for tile, part in zip(f.tiles, DRAWN_PARTS)]
+        if f.layout == "compare":
+            parts = self.compare[f.id].parts
+            return [(tile.label.text, parts[part][0]) for tile, part in zip(f.tiles, COMPARE_PARTS)]
         return [(tile.label.text, tile_turn(cuts)) for tile, cuts in self.tiles[f.id]]
 
     # the drawn beats
@@ -5021,6 +5069,63 @@ class FeatureRun:
                 c.text((x + 44, y), line, 21, colour=turn_colour(O_INK, colour, u, turn))
                 y += 30
             y += DRAWN_STEPS_GAP
+
+    def draw_compare(self, c: Canvas, f: Feature, u: float) -> None:
+        """The compare beat (`compare_plan`): at the left a cut of the page close round the line, its moments in real
+        time (the waits between them cut), its frame in the colour of the step under way and a ring round the line
+        while the first step is; at the right the steps, each lit at its turn, and under them the part of the region
+        editor in use (with the tool's pointer), larger than the drawn beat's so that its rows can be read; at the end
+        the line before and after side by side, coming in over all of it (DRAWN_SPLIT_IN_S) and still to the beat's
+        end."""
+        plan = self.compare[f.id]
+        split = ease(ramp(u, plan.split_at, plan.split_at + DRAWN_SPLIT_IN_S))
+        rest = 1.0 - split  # (what the before and after come in over goes as they come)
+        turns = [plan.parts[part][0] for part in COMPARE_PARTS]
+        now = max((i for i, at in enumerate(turns) if u >= at), default=-1)
+        if split < 1.0:
+            x0, y0, x1, y1 = COMPARE_PAGE_SLOT
+            self.draw_cut(c, plan.page, COMPARE_PAGE_SLOT, u)
+            if now >= 0:
+                at, colour = turns[now], COMPARE_COLOURS[now]
+                edge = turn_colour(colour, colour, u, at)
+                if now:  # (from the colour of the step before)
+                    edge = mix(COMPARE_COLOURS[now - 1], edge, ease(ramp(u, at, at + FLASH_S)))
+                c.round_box((x0 - 3, y0 - 3, x1 + 3, y1 + 3), 6, None, edge,
+                            lerp(2.5, 4.0, lit(u, at)) + 2.0 * pulse(u, at), rest)
+            ring = lit(u, turns[0]) * (1.0 - ramp(u, turns[1], turns[1] + COMPARE_RING_S))
+            if ring > 0 and plan.mark is not None:  # the line whose translation got the person wrong
+                a = slot_point(plan.page, COMPARE_PAGE_SLOT, plan.mark[:2])
+                b = slot_point(plan.page, COMPARE_PAGE_SLOT, plan.mark[2:])
+                c.round_box((a[0] - 8, a[1] - 8, b[0] + 8, b[1] + 8), 12, None, COMPARE_COLOURS[0],
+                            4.0 + 2.0 * pulse(u, turns[0]), ring * rest)
+            box = plan.editor_at(u)
+            if box is not None and split <= 0.0:  # the region editor's part in use
+                self.draw_cut(c, replace(plan.page, box=box, within=None, zoom=COMPARE_PART_ZOOM),
+                              COMPARE_EDITOR_SLOT, u)
+            # the steps: all there (dimmed) from the beat's start, each lit at its turn
+            x, y = COMPARE_STEPS_X, COMPARE_STEPS_Y
+            face = font(21)
+            for i, (tile, colour, turn) in enumerate(zip(f.tiles, COMPARE_COLOURS, turns)):
+                lines = wrap(tile.label.text, face, COMPARE_STEPS_W)
+                p = pulse(u, turn)
+                if p > 0:
+                    c.round_box((x - 6, y - 7, x + 44 + COMPARE_STEPS_W + 6, y + 30 * len(lines) + 1), 9, colour,
+                                alpha=0.2 * p * rest)
+                c.badge((x + 15, y + 14), str(i + 1), turn_colour(colour, colour, u, turn), 15.0, rest)
+                for line in lines:
+                    c.text((x + 44, y), line, 21, colour=turn_colour(O_INK, colour, u, turn), alpha=rest)
+                    y += 30
+                y += COMPARE_STEPS_GAP
+        if split > 0.0:  # the line before and after
+            for (word, colour, t), slot in zip(((SAID["before"].text, O_NO, plan.before_t),
+                                                (SAID["after"].text, O_GREEN, plan.after_t)), COMPARE_HALVES):
+                px = (max(1, round((slot[2] - slot[0]) * self.s)), max(1, round((slot[3] - slot[1]) * self.s)))
+                put(c, plan.page.clip.cut(t, plan.half, px), slot, split, exact=True)
+                c.round_box((slot[0] - 3, slot[1] - 3, slot[2] + 3, slot[3] + 3), 6, None, colour, 3.0, split)
+                tw = text_width(word, font(18, bold=True))
+                c.round_box((slot[0] + 10, slot[1] + 10, slot[0] + 30 + tw, slot[1] + 42), 8, (14, 16, 20),
+                            alpha=0.9 * split)
+                c.text((slot[0] + 20, slot[1] + 26), word, 18, bold=True, colour=colour, alpha=split, anchor="lm")
 
     # the beats of tiles
     def draw_row(self, c: Canvas, f: Feature, u: float) -> None:
@@ -5459,11 +5564,12 @@ def drawn_moments(noted: Container[str] | None = None) -> tuple[DrawnMoment, ...
 
 @dataclass
 class DrawnPlan:
-    """The drawn beat's cuts of its recording: the page close round the word (*page*: all the beat's moments, its
-    segments), the region editor's part shown (*editor*: from, to - seconds into the beat - and the box, or None), the
-    steps' parts (*parts*: from, to), where the page before and after come in (*split_at*), the moments (ms) of the
-    pictures before and after and the box they are cut to (*half*), and what the recording says of the take
-    (*facts*: numbers and ids only)."""
+    """The cuts of the recording of a beat of the region editor (the drawn beat's, the compare beat's;
+    `editor_beat_plan`): the page close round the region (*page*: all the beat's moments, its segments), the region
+    editor's part shown (*editor*: from, to - seconds into the beat - and the box, or None), the steps' parts (*parts*:
+    from, to), where the page before and after come in (*split_at*), the moments (ms) of the pictures before and after
+    and the box they are cut to (*half*), what the recording says of the take (*facts*: numbers and ids only) and the
+    region's box (*mark*, the copy's pixels)."""
 
     page: Cut
     editor: list[tuple[float, float, tuple[float, float, float, float] | None]]
@@ -5473,6 +5579,7 @@ class DrawnPlan:
     after_t: float
     half: tuple[float, float, float, float]
     facts: dict[str, Any]
+    mark: tuple[float, float, float, float] | None = None  # the region the beat is about (the copy's pixels)
 
     def editor_at(self, u: float) -> tuple[float, float, float, float] | None:
         """The box of the region editor's part shown *u* seconds into the beat, or None."""
@@ -5495,42 +5602,121 @@ def drawn_plan(clips: Any, seconds: float) -> DrawnPlan:
     one before showed, from where that one ends), the page close round the word the region was added on (DRAWN_CLOSE,
     kept on the page); then the page before (Reader mode, before anything was done) and after (Reader mode, saved), cut
     alike, one above the other, to the beat's end. A recording that noted none of a moment it needs makes no beat."""
-    scene = DRAWN_SCENE
+    return editor_beat_plan(clips, seconds, DRAWN_SCENE, drawn_moments(clips.beats.get(DRAWN_SCENE, {})),
+                            DRAWN_PARTS, DRAWN_PAGE_SLOT, DRAWN_CLOSE, DRAWN_HALVES[0], DRAWN_HALF_PAD, "word_changed")
+
+
+def editor_beat_plan(clips: Any, seconds: float, scene: str, moments: Sequence[DrawnMoment], steps: Sequence[str],
+                     page_slot: Sequence[float], close_pad: tuple[float, float], half_slot: Sequence[float],
+                     half_pad: tuple[float, float], changed: str,
+                     part_box: Callable[[Any, str], tuple[float, float, float, float]] | None = None) -> DrawnPlan:
+    """A beat of the region editor (the drawn beat's, `drawn_plan`, and the compare beat's, `compare_plan`) from its
+    recording *clips* (the scene *scene*), *seconds* in all: each of *moments* in real time from the moment the
+    recording noted (where it would show again what the one before showed, from where that one ends), with the box of
+    the editor's part it names (*part_box*: how a part's box is made of the boxes noted, else the one noted last), the
+    steps *steps* each from its moment to the next one's, the last to the page before and after; the page close round
+    the region the recording noted (*close_pad*, shaped as *page_slot*, kept on the page), the pictures before (the
+    moment ``before``) and after (``after``) cut alike round it (*half_pad*, shaped as *half_slot*), and the take's
+    facts with *changed*: how much the region's place differs between them (0-255: nothing done, about 0). A recording
+    that noted none of a moment it needs makes no beat."""
     beats = clips.beats.get(scene, {})
 
     def m(name: str) -> float:
         got = beats.get(name)
         if got is None:
-            raise SystemExit(f"the drawn beat's recording noted no {name!r}: record it again")
+            raise SystemExit(f"the {scene} beat's recording noted no {name!r}: record it again")
         return float(got)
 
-    word = clips.need(scene, "region")
+    region = clips.need(scene, "region")
     page = clips.page_box_at(0.0)
-    moments = drawn_moments(beats)
     starts, split_at = drawn_timeline(moments)
     if split_at + DRAWN_SPLIT_IN_S + BEAT_STILL_S > seconds + 1e-9:
-        raise SystemExit(f"the drawn beat's moments take {split_at:.2f} s: no room for the page before and after in "
+        raise SystemExit(f"the {scene} beat's moments take {split_at:.2f} s: no room for the page before and after in "
                          f"{seconds:.2f} s")
     segments, editor, parts = [], [], {}
     for (beat, lead, show, cut, part), at in zip(moments, starts):
         segments.append((m(beat) - lead, show))
-        editor.append((at, at + show, clips.need(scene, cut) if cut is not None else None))
+        box = None if cut is None else part_box(clips, cut) if part_box is not None else clips.need(scene, cut)
+        editor.append((at, at + show, box))
         if part is not None:
             parts[part] = (at, at)
-    turns = [parts[p][0] for p in DRAWN_PARTS]
-    for p, end in zip(DRAWN_PARTS, [*turns[1:], split_at]):
+    turns = [parts[p][0] for p in steps]
+    for p, end in zip(steps, [*turns[1:], split_at]):
         parts[p] = (parts[p][0], end)
-    close = shaped(grown(word, *DRAWN_CLOSE), (DRAWN_PAGE_SLOT[2] - DRAWN_PAGE_SLOT[0],
-                                               DRAWN_PAGE_SLOT[3] - DRAWN_PAGE_SLOT[1]))
-    half_slot = DRAWN_HALVES[0]
-    half = kept_in(shaped(grown(word, *DRAWN_HALF_PAD), (half_slot[2] - half_slot[0], half_slot[3] - half_slot[1])),
-                   page)
+    close = shaped(grown(region, *close_pad), (page_slot[2] - page_slot[0], page_slot[3] - page_slot[1]))
+    half = kept_in(shaped(grown(region, *half_pad), (half_slot[2] - half_slot[0], half_slot[3] - half_slot[1])), page)
     before_t, after_t = m("before") + 300.0, m("after") + 300.0
-    facts = dict(clips.src.meta.get("drawn") or {})
-    a, b = small_grey(clips, before_t, word), small_grey(clips, after_t, word)
-    facts["word_changed"] = round(float(np.abs(a - b).mean()), 1)  # (0-255: nothing done, about 0)
+    facts = dict(clips.src.meta.get(scene) or {})
+    a, b = small_grey(clips, before_t, region), small_grey(clips, after_t, region)
+    facts[changed] = round(float(np.abs(a - b).mean()), 1)
     return DrawnPlan(Cut(clips, close, forward(segments), within=page), editor, parts, split_at, before_t, after_t,
-                     half, facts)
+                     half, facts, region)
+
+
+def slot_point(cut: Cut, slot: Sequence[float], point: Sequence[float]) -> tuple[float, float]:
+    """Where *point* (the copy's pixels) of *cut* is in *slot* (layout pixels), as `FeatureRun.draw_cut` puts the cut
+    there."""
+    sw, sh = slot[2] - slot[0], slot[3] - slot[1]
+    box = kept_in(shaped(cut.box, (sw, sh), "centre", cut.zoom), cut.within)
+    k = sw / (box[2] - box[0])
+    return slot[0] + (float(point[0]) - box[0]) * k, slot[1] + (float(point[1]) - box[1]) * k
+
+
+# The compare beat's composition: the page's cut round the line at the left (a bubble is taller than wide), the steps
+# at the right and the region editor's part in use under them, larger than the drawn beat's so that the rows' words
+# can be read in the video; at the end the line before and after side by side, over all of it.
+COMPARE_SCENE = "compare"
+COMPARE_PAGE_SLOT = (40.0, 132.0, 400.0, 660.0)  # the cut of the page close round the line fills this
+COMPARE_HALVES = ((40.0, 132.0, 630.0, 660.0), (650.0, 132.0, 1240.0, 660.0))  # ... the line before and after, at the
+# end (as large as the frame leaves room for: what the beat is about)
+COMPARE_STEPS_X, COMPARE_STEPS_Y, COMPARE_STEPS_W, COMPARE_STEPS_GAP = 432.0, 146.0, 764.0, 14.0  # the steps: where,
+# their words wrapped this wide, this far apart
+COMPARE_EDITOR_SLOT = (432.0, 368.0, 1240.0, 664.0)  # the region editor's part in use, under the steps
+COMPARE_PART_ZOOM = 1.5  # ... shown at most this much larger than on the screen (within MAX_ZOOM): the rows' words some
+# 18 px high in the video
+COMPARE_COLOURS = (O_NO, O_SHOT, O_VIOLET, O_GREEN, O_KEY)  # the steps' (the line got wrong, the editor, ...)
+COMPARE_CLOSE = (30.0, 0.12)  # the page's cut shows this many pixels and this much of the line's larger side round it
+COMPARE_HALF_PAD = (16.0, 0.05)  # ... and the pictures before and after
+COMPARE_RING_S = 0.3  # the ring round the line goes in this long once the next step begins
+# Each moment of the beat, one after another, in real time (`compare_plan`; rows as `DRAWN_SHOW`'s): the moment the
+# recording noted, shown from this many ms before it, for this many seconds; the region editor's part shown meanwhile
+# (a box the recording noted, or none: the editor is not open); the step whose turn it begins (or none). The wait for
+# Compare's answers - the model asked seven times, some seconds on a computer without a GPU - is left out, as the
+# page's following the editor's change is shown from just before it came.
+COMPARE_SHOW: tuple[DrawnMoment, ...] = (
+    ("before", -200.0, 0.8, None, None),  # the page as the viewer shows it (Reader mode, no box on it) ...
+    ("translated", 0.0, 1.6, None, "line"),  # ... the line as the program translated it, ringed
+    ("double", 900.0, 1.5, None, "open"),  # editing: the pointer on the line's box, the double click
+    ("opened", 150.0, 1.0, "subject", None),  # its editor open: the Subject row, "(not set)", and Compare
+    ("compare", 700.0, 1.2, "subject", "compare"),  # Compare pressed ...
+    ("compared", 150.0, 4.0, "rows", None),  # ... its rows under the Subject row, held to be read
+    ("picked", 800.0, 1.3, "pick_rows", "pick"),  # the right subject's row clicked: marked, the Subject list set to it
+    ("taken", 0.0, 1.3, "text", None),  # its translation in the box (lit a moment)
+    ("followed", 100.0, 1.4, "text", None),  # the page followed: the line lettered anew
+    ("save", 450.0, 0.6, "save", "save"),  # Save pressed
+    ("done", 100.0, 1.4, None, None),  # the editor closed, Reader mode: the finished page with no box on it
+)
+
+
+def compare_part(clips: Any, cut: str) -> tuple[float, float, float, float]:
+    """The box of the compare beat's editor part *cut* as noted, but the Subject row's before the rows came
+    (``subject``): as large as the rows' box (``rows``, the Subject row and the rows under it) from the row's own top
+    left, so that the view stays where it is as the rows come in under it."""
+    box = clips.need(COMPARE_SCENE, cut)
+    rows = clips.box(COMPARE_SCENE, "rows") if cut == "subject" else None
+    if rows is not None:
+        box = (box[0], box[1], box[0] + rows[2] - rows[0], box[1] + rows[3] - rows[1])
+    return box
+
+
+def compare_plan(clips: Any, seconds: float) -> DrawnPlan:
+    """The compare beat's moments in its recording *clips* (`WindowClips`; `features-record --beat compare`),
+    *seconds* in all: each of `COMPARE_SHOW` in real time from the moment the recording noted, the page close round the
+    line (COMPARE_CLOSE), the region editor's parts (`compare_part`), then the line before (Reader mode, before
+    anything was done) and after (Reader mode, saved) side by side to the beat's end; ``line_changed`` says how much
+    the line's place differs between them (`editor_beat_plan`)."""
+    return editor_beat_plan(clips, seconds, COMPARE_SCENE, COMPARE_SHOW, COMPARE_PARTS, COMPARE_PAGE_SLOT,
+                            COMPARE_CLOSE, COMPARE_HALVES[0], COMPARE_HALF_PAD, "line_changed", compare_part)
 
 
 class FeaturesVideo:
@@ -5649,6 +5835,25 @@ def features_problems() -> list[str]:
                 y += 30 * len(wrap(tile.label.text, font(21), DRAWN_STEPS_W)) + DRAWN_STEPS_GAP
             if y - DRAWN_STEPS_GAP > DRAWN_EDITOR_SLOT[1] - 12:
                 problems.append(f"{f.id}'s steps run into the region editor's part under them")
+        if f.layout == "compare":
+            if [t.kind for t in f.tiles] != list(COMPARE_PARTS) or len(COMPARE_COLOURS) != len(COMPARE_PARTS):
+                problems.append(f"{f.id} has not its five steps")
+            starts, split_at = drawn_timeline(COMPARE_SHOW)
+            shown = [part for *_rest, part in COMPARE_SHOW if part is not None]
+            if shown != list(COMPARE_PARTS):
+                problems.append(f"{f.id}'s moments do not begin its steps in their order")
+            if split_at + DRAWN_SPLIT_IN_S + BEAT_STILL_S > f.seconds + 1e-9:
+                problems.append(f"{f.id}'s moments leave the line before and after no room before its still end")
+            y = COMPARE_STEPS_Y
+            for tile in f.tiles:
+                lines = wrap(tile.label.text, font(21), COMPARE_STEPS_W)
+                if len(lines) > 1:  # (a step a line: the editor's part under them as large as it can be)
+                    problems.append(f"{tile.label.text!r} takes more than one line")
+                y += 30 * len(lines) + COMPARE_STEPS_GAP
+            if y - COMPARE_STEPS_GAP > COMPARE_EDITOR_SLOT[1] - 12:
+                problems.append(f"{f.id}'s steps run into the region editor's part under them")
+            if COMPARE_STEPS_X + 44 + COMPARE_STEPS_W > OPENING_SIZE[0] - 36 or COMPARE_PART_ZOOM > MAX_ZOOM:
+                problems.append(f"{f.id}'s steps or the editor's part go past what the frame shows well")
         if 56 + text_width(filled(f.headline.text), font(HEADLINE_SIZE, bold=True)) > OPENING_SIZE[0] - 40:
             problems.append(f"{f.id}'s headline is too wide")
         if f.sub is not None and 58 + text_width(f.sub.text, font(SUB_LINE_SIZE)) > OPENING_SIZE[0] - 40:
@@ -5699,10 +5904,12 @@ def features_stills(video: FeaturesVideo, folder: Path) -> list[str]:
         if f.layout == "erase":  # (each state at its fullest, just before the next one comes)
             at = [int(round(turn * video.fps)) - 1 for turn in ERASE_AT[1:]]
             names = [f"beat_{k + 1}_{f.id}_{state}.png" for state in ERASE_STATES]
-        elif f.layout == "drawn":  # (each step at its end, just before the next one's turn; then before and after)
-            parts = video.run.drawn[f.id].parts
-            at = [int(round(parts[part][1] * video.fps)) - 1 for part in DRAWN_PARTS]
-            names = [f"beat_{k + 1}_{f.id}_{part}.png" for part in DRAWN_PARTS] + [f"beat_{k + 1}_{f.id}.png"]
+        elif f.layout in ("drawn", "compare"):  # (each step at its end, just before the next one's turn; then before
+            # and after)
+            plan, steps = ((video.run.drawn[f.id], DRAWN_PARTS) if f.layout == "drawn"
+                           else (video.run.compare[f.id], COMPARE_PARTS))
+            at = [int(round(plan.parts[part][1] * video.fps)) - 1 for part in steps]
+            names = [f"beat_{k + 1}_{f.id}_{part}.png" for part in steps] + [f"beat_{k + 1}_{f.id}.png"]
         else:
             at, names = [], [f"beat_{k + 1}_{f.id}.png"]
         at.append(video.run.lengths[k] - int(round(0.2 * video.fps)))
@@ -5820,8 +6027,8 @@ def features_command(args: argparse.Namespace) -> dict[str, Any]:
         elif erase:
             report["erase_cut"] = [round(v, 1) for v in run.erase.box]  # type: ignore[union-attr]
             report["erase_from"] = "opening" if cut_from is assets else "erase-from"
-        for beat, plan in run.drawn.items():  # (what the recording says of the take: `drawn_program`'s notes)
-            report[f"{beat}_take"] = plan.facts
+        for beat, plan in [*run.drawn.items(), *run.compare.items()]:  # (what the recording says of the take: the
+            report[f"{beat}_take"] = plan.facts  # notes of `drawn_program`, `compare_program`)
         if stills is not None:
             report["stills"] = features_stills(video, stills)
         if turn_folder is not None:
@@ -6206,9 +6413,169 @@ def sample_drawn_source() -> WindowClips:
     return WindowClips(iv.MemorySource(meta, images))
 
 
+SAMPLE_COMPARE = {  # the made-up compare recording's moments (ms from its start), in the order `compare_program`
+    # notes them
+    "before": 1000, "translated": 1600, "editing": 4400, "double": 5800, "opened": 6700, "compare_go": 7700,
+    "compare": 8300, "compared": 9900, "pick_go": 14300, "picked": 14900, "taken": 15400, "followed": 15900,
+    "save": 18700, "saved": 19300, "done": 20500, "after": 21100}
+SAMPLE_COMPARE_END = 23600.0
+SAMPLE_COMPARE_ROWS = (  # the made-up model's answers, a row each (`subjects.grouped`: the subjects that gave the same
+    # one on one row); made-up words, none of a page's
+    (("i",), "I made it in time."), (("we",), "We made it in time."),
+    (("you-familiar", "you"), "You made it in time."), (("he",), "He made it in time."),
+    (("she",), "She made it in time."), (("they",), "They made it in time."))
+SAMPLE_COMPARE_BEFORE = "You made it in time."  # the made-up program's line: the wrong person
+SAMPLE_COMPARE_BOXES = {  # where the made-up window has the page, the line and the region editor's parts (copy px)
+    "page": (250, 30, 550, 440), "bubble": (436, 96, 534, 264), "region": (440, 100, 530, 260),
+    "other": (270, 280, 340, 400), "editor": (14, 40, 300, 430), "subject": (20, 50, 294, 68),
+    "subject_box": (78, 50, 160, 68), "compare_btn": (214, 50, 294, 68), "frame": (20, 72, 294, 182),
+    "text": (20, 300, 294, 350), "save": (230, 400, 294, 420), "left": (14, 40, 110, 200),
+    "right": (690, 40, 786, 160)}
+SAMPLE_ROW_Y = (74, 90, 106, 134, 150, 166)  # each made-up row's top (the third one two lines high)
+
+
+def sample_compare_window(t: float) -> tuple[tuple[Any, ...], Callable[[], Image.Image]]:
+    """The made-up compare recording's window *t* ms after its start: what it shows (a key: the same key, the same
+    picture) and how to draw it - a drawn page with a tall bubble lettered with a made-up line, another bubble, the
+    region editor at the left while it is open (its Subject row, Compare, the rows once the made-up model answered,
+    the translation's box lit a moment when a row is taken, Save), the line lettered anew when the page follows, then
+    Reader mode; marked MADE-UP FRAMES (no window, no model, no manga page)."""
+    from taslation import subjects
+
+    m, b = SAMPLE_COMPARE, SAMPLE_COMPARE_BOXES
+    reader = m["before"] - 200 <= t < m["editing"] - 200 or t >= m["done"] - 300
+    editor = m["double"] + 400 <= t < m["save"] + 200
+    asking = m["compare"] <= t < m["compared"]
+    rows = editor and t >= m["compared"]
+    picked = t >= m["picked"]
+    lit_box = editor and m["picked"] <= t < m["picked"] + 1200  # (`review.FLASH_MS`)
+    followed = t >= m["followed"]
+    key = (reader, editor, asking, rows, picked, lit_box, followed)
+
+    def draw() -> Image.Image:
+        w, h = SAMPLE_DRAWN_SIZE
+        image = Image.new("RGB", (w, h), (32, 32, 32))
+        d = ImageDraw.Draw(image)
+        d.rectangle((0, 0, w, 20), fill=(52, 54, 60))  # (the stand-in's band, cut off by the render)
+        d.rectangle(b["page"], fill=(236, 236, 236))
+        for k in range(6):  # (the drawing round the bubbles)
+            y = b["page"][1] + 30 + 66 * k
+            d.line((b["page"][0] + 10, y, b["page"][0] + 160, y + 40), fill=(150, 150, 156), width=3)
+        d.ellipse(b["bubble"], fill=(252, 252, 252), outline=(20, 20, 20), width=3)
+        d.ellipse(b["other"], fill=(252, 252, 252), outline=(20, 20, 20), width=3)
+        words = (SAMPLE_COMPARE_ROWS[0][1] if followed else SAMPLE_COMPARE_BEFORE).upper().split()
+        mid = ((b["region"][0] + b["region"][2]) / 2, (b["region"][1] + b["region"][3]) / 2)
+        for k, word in enumerate(words):  # (the line lettered a word a row, as in a tall bubble)
+            d.text((mid[0], mid[1] + 22 * (k - (len(words) - 1) / 2)), word, fill=(10, 10, 10),
+                   font=font(17, bold=True), anchor="mm")
+        d.text((b["page"][0] + 12, b["page"][3] - 10), "MADE-UP FRAMES", fill=(120, 120, 126), font=font(14, bold=True),
+               anchor="ld")
+        if not reader:  # editing: the boxes of the page's regions (Reader mode: none)
+            for k, box in enumerate((b["other"], b["region"])):
+                d.rectangle(box, outline=O_KEY, width=2)
+                d.rectangle((box[0], box[1] - 14, box[0] + 16, box[1]), fill=O_KEY)
+                d.text((box[0] + 8, box[1] - 7), str(k + 1), fill=(0, 0, 0), font=font(11, bold=True), anchor="mm")
+        for side in ("left", "right"):
+            d.rounded_rectangle(b[side], radius=8, fill=(28, 29, 33))
+        d.rectangle((24, 56, 36, 68), outline=(200, 200, 206), width=2, fill=(72, 160, 255) if reader else None)
+        d.text((42, 62), "Reader mode", fill=(200, 200, 206), font=font(12), anchor="lm")
+        if editor:  # the region editor (a made-up one)
+            ink, field_bg = (230, 230, 236), (60, 62, 70)
+            d.rounded_rectangle(b["editor"], radius=6, fill=(44, 46, 52), outline=(90, 94, 104))
+            sy = (b["subject"][1] + b["subject"][3]) / 2
+            d.text((b["subject"][0] + 2, sy), "Subject:", fill=ink, font=font(12), anchor="lm")
+            d.rectangle(b["subject_box"], fill=field_bg)
+            d.text((b["subject_box"][0] + 6, sy), subjects.WORDS["i" if picked else ""], fill=ink, font=font(12),
+                   anchor="lm")
+            d.rectangle(b["compare_btn"], fill=(56, 58, 64) if asking else (90, 94, 110))
+            d.text(((b["compare_btn"][0] + b["compare_btn"][2]) / 2, sy), "Compare",
+                   fill=(130, 132, 140) if asking else ink, font=font(12), anchor="mm")
+            if rows:  # Compare's rows: a button, the subjects, the translation
+                for k, ((keys, said), y) in enumerate(zip(SAMPLE_COMPARE_ROWS, SAMPLE_ROW_Y)):
+                    on = picked and k == 0
+                    d.ellipse((24, y + 2, 34, y + 12), outline=ink, width=1, fill=(72, 160, 255) if on else None)
+                    who = " / ".join(subjects.WORDS[key] for key in keys)
+                    if len(keys) > 1:
+                        who = who.replace(" / ", " /\n")
+                    d.multiline_text((40, y), who, fill=ink, font=font(11), spacing=2)
+                    d.text((132, y), said, fill=ink, font=font(11))
+            for k in range(2):  # (the hint and the reader's note: their boxes)
+                d.rectangle((20, 196 + 40 * k, 294, 212 + 40 * k), fill=field_bg)
+            d.rectangle(b["text"], fill=(255, 236, 150) if lit_box else (250, 250, 250))
+            d.text((b["text"][0] + 6, b["text"][1] + 6),
+                   SAMPLE_COMPARE_ROWS[0][1] if picked else SAMPLE_COMPARE_BEFORE, fill=(0, 0, 0), font=font(13))
+            d.rectangle(b["save"], fill=(72, 120, 200))
+            d.text(((b["save"][0] + b["save"][2]) / 2, b["save"][1] + 10), "Save", fill=(255, 255, 255),
+                   font=font(12, bold=True), anchor="mm")
+        return image
+
+    return key, draw
+
+
+def sample_compare_source() -> WindowClips:
+    """A made-up recording of the compare beat's (`sample_compare_window`'s pictures, a picture every 100 ms, the
+    tool's pointer going where `compare_program` takes it and pressed where it presses; no window, no model, no manga
+    page)."""
+    iv = intro_tool()
+    m, b = SAMPLE_COMPARE, SAMPLE_COMPARE_BOXES
+    t0 = 1_700_000_000_000.0
+    images: dict[str, Image.Image] = {}
+    names: dict[tuple[Any, ...], str] = {}
+    frames = []
+    for step in range(0, int(SAMPLE_COMPARE_END), 100):
+        key, draw = sample_compare_window(float(step))
+        if key not in names:
+            names[key] = f"frames/c{len(names)}.png"
+            images[names[key]] = draw()
+        frames.append([t0 + step, names[key]])
+
+    def middle(box: Sequence[float]) -> tuple[float, float]:
+        return (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+
+    line, row = middle(b["region"]), (200, SAMPLE_ROW_Y[0] + 6)
+    ways = [(0, (60, 230), 0), (m["before"] - 600, (30, 62), 0), (m["before"] - 300, (30, 62), 1),
+            (m["before"] - 200, (30, 62), 0), (m["before"] + 300, (60, 230), 0), (m["editing"] - 600, (30, 62), 0),
+            (m["editing"] - 300, (30, 62), 1), (m["editing"] - 200, (30, 62), 0), (m["editing"] + 300, (60, 230), 0),
+            (m["double"] - 1500, line, 0), (m["double"], line, 1), (m["double"] + 50, line, 0),
+            (m["double"] + 100, line, 1), (m["double"] + 150, line, 0), (m["opened"], (150, 120), 0),
+            (m["compare_go"], (150, 120), 0), (m["compare"] - 120, middle(b["compare_btn"]), 1),
+            (m["compare"], middle(b["compare_btn"]), 0), (m["pick_go"], middle(b["compare_btn"]), 0),
+            (m["picked"] - 120, row, 1), (m["picked"], row, 0), (m["save"] - 700, row, 0),
+            (m["save"] - 120, middle(b["save"]), 1), (m["save"], middle(b["save"]), 0),
+            (m["saved"] + 300, (60, 62), 0), (m["done"] - 400, (30, 62), 1), (m["done"] - 300, (30, 62), 0),
+            (m["done"] + 200, (60, 230), 0), (SAMPLE_COMPARE_END, (60, 230), 0)]
+    pointer = []
+    for (ta, pa, down), (tb, pb, _d) in zip(ways, ways[1:]):
+        for step in range(int(ta), int(tb), 50):
+            u = (step - ta) / max(1.0, tb - ta)
+            pointer.append([t0 + step, round(lerp(pa[0], pb[0], u), 1), round(lerp(pa[1], pb[1], u), 1), down])
+    beats = {name: t0 + at for name, at in m.items()}
+    rows = union(b["subject"], b["frame"])
+    meta: dict[str, Any] = {
+        "intro_format": iv.FORMAT, "made_up": True, "client": list(SAMPLE_DRAWN_SIZE), "crop_top": 20,
+        "page": list(b["page"]),
+        "scenes": [{"id": COMPARE_SCENE, "t0": t0, "t1": t0 + SAMPLE_COMPARE_END, "failed": ""}],
+        "beats": {COMPARE_SCENE: beats}, "pointer": pointer, "frames": frames, "panes": [], "foot": [],
+        "regions": [{"t": t0 + m["before"], "what": what, "box": list(b["region"]), "scene": COMPARE_SCENE}
+                    for what in ("target", "region")],
+        "cuts": [{"t": t0 + m[when], "what": what, "box": list(box), "scene": COMPARE_SCENE}
+                 for what, box, when in (("editor", b["editor"], "opened"), ("subject", b["subject"], "opened"),
+                                         ("rows", rows, "compared"), ("pick_rows", rows, "pick_go"),
+                                         ("text", b["text"], "taken"), ("save", b["save"], "followed"))],
+        COMPARE_SCENE: {
+            "made_up": 1, "index": 1, "answer_before": answer_of(SAMPLE_COMPARE_BEFORE), "subject_before": "",
+            "rows": len(SAMPLE_COMPARE_ROWS), "row_subjects": [list(keys) for keys, _t in SAMPLE_COMPARE_ROWS],
+            "wanted": COMPARE_SUBJECT, "answer_wanted": answer_of(SAMPLE_COMPARE_ROWS[0][1]), "compare_s": 1.6,
+            "row_taken": 0, "answer_taken": answer_of(SAMPLE_COMPARE_ROWS[0][1]), "box_changed": 1,
+            "subject_after": COMPARE_SUBJECT, "subject_changed": 1, "page_followed": 1, "saved_new_set": 1,
+            "answer_after": answer_of(SAMPLE_COMPARE_ROWS[0][1]), "subject_saved": COMPARE_SUBJECT,
+            "reader_mode": 1}}
+    return WindowClips(iv.MemorySource(meta, images))
+
+
 def sample_beat_source(beat: str) -> WindowClips:
     """A made-up recording of the optional beat *beat* (`features --sample --with ID`)."""
-    makers = {"background": sample_behind_source, "drawn": sample_drawn_source}
+    makers = {"background": sample_behind_source, "drawn": sample_drawn_source, "compare": sample_compare_source}
     if beat not in makers:
         raise SystemExit(f"no made-up recording of the beat {beat} (there are: {', '.join(makers)})")
     return makers[beat]()
@@ -6788,14 +7155,18 @@ def act_add(stage: Stage, scene: str) -> Iterator[Any]:
     yield 1.5
 
 
-def open_editor(stage: Stage, index: int, box: Sequence[int]) -> Iterator[Any]:
-    """The region editor opened on Edit's box with a double click (posted), beside its region; the editor."""
+def open_editor(stage: Stage, index: int, box: Sequence[int], clicking: Callable[[], None] | None = None
+                ) -> Iterator[Any]:
+    """The region editor opened on Edit's box with a double click (posted), beside its region; the editor.
+    *clicking*: called just before the double click (a scene notes its moment)."""
     iv = stage.iv
     inside = iv.middle(box)
     yield from stage.glide(stage.screen(inside), 0.7)
     yield 0.3
     rest = iv.double_click_s() + 0.2  # (no double click with a click before it)
     yield rest
+    if clicking is not None:
+        clicking()
     yield from iv.double_click_at(stage.run, stage.over(), inside)
     yield from stage.wait(lambda: getattr(stage.app, "_editor", None) is not None
                           and stage.app._editor.winfo_exists() and stage.run.watch._editor_window() != 0, 20.0,
@@ -7585,12 +7956,15 @@ def move_window(window: Any, dx: int, dy: int) -> None:
         window.update_idletasks()
 
 
-def editor_in_sight(stage: Stage, editor: Any, region: Sequence[int], widget: Any) -> tuple[float, ...] | None:
+def editor_in_sight(stage: Stage, editor: Any, region: Sequence[int], widget: Any,
+                    close_of: Callable[[Sequence[float]], tuple[float, float, float, float]] | None = None,
+                    scene: str = DRAWN_SCENE) -> tuple[float, ...] | None:
     """The region editor over the stand-in on the side of the page away from the word (`Stage.beside_page`), *widget*
     of it scrolled into sight in its middle part (`ScrolledPage.show`, as when the keyboard goes to it), the editor
     moved up or down where that widget would be off the copy (below the stand-in's bottom, or above its page), and
-    away from the page's cut round the word (`drawn_close`) as far as the widget stays on the copy (whether it still
-    meets the cut is noted: ``editor_over_cut``); the widget's box (the copy's pixels), or None where it is gone."""
+    away from the page's cut round the word (*close_of*: the beat's cut of a region, the drawn beat's `drawn_close` by
+    default) as far as the widget stays on the copy (whether it still meets the cut is noted among the take's notes of
+    *scene*: ``editor_over_cut``); the widget's box (the copy's pixels), or None where it is gone."""
     iv = stage.iv
     with contextlib.suppress(Exception):
         editor.update_idletasks()
@@ -7604,7 +7978,7 @@ def editor_in_sight(stage: Stage, editor: Any, region: Sequence[int], widget: An
             (cx, cy), (w, h) = stage.copy_xy(), stage.copy_size()
             low, high = cy + h - 10, cy + int(stage.run.crop_top or 0) + 10
             move_window(editor, 0, low - box[3] if box[3] > low else high - box[1] if box[1] < high else 0)
-            close = drawn_close(stage.page_to_copy(region))
+            close = (close_of or drawn_close)(stage.page_to_copy(region))
             close = (close[0] + cx, close[1] + cy, close[2] + cx, close[3] + cy)
             ed, box = iv.widget_box(editor), iv.widget_box(widget)
             if ed is not None and box is not None:
@@ -7614,7 +7988,7 @@ def editor_in_sight(stage: Stage, editor: Any, region: Sequence[int], widget: An
                     dx = max(0, min(close[2] + 8 - ed[0], cx + w - 4 - box[2]))
                 move_window(editor, dx, 0)
                 ed = iv.widget_box(editor)
-                take = stage.notes.extra.setdefault("drawn", {})
+                take = stage.notes.extra.setdefault(scene, {})
                 over = int(ed is not None and boxes_meet(ed, close))
                 take["editor_over_cut"] = max(int(take.get("editor_over_cut", 0)), over)
     return stage.widget_copy(widget)
@@ -7633,18 +8007,18 @@ def preview_caught_up(app: Any) -> bool:
 
 
 def page_follows(stage: Stage, before: int | None, step: str, beat: str | None = None,
-                 pause: float = 0.5) -> Iterator[Any]:
+                 pause: float = 0.5, scene: str = DRAWN_SCENE) -> Iterator[Any]:
     """The page shown again after a change in the editor (a set of another serial than *before*, None: any) with the
     editor's newest change on it (`preview_caught_up`: on a slow computer the first preview after a change may not
-    be the last), noted as the moment *beat*, then *pause* for the eye; where it does not come in DRAWN_FOLLOW_S the
-    take goes on and says so (``not_followed``)."""
+    be the last), noted as the moment *beat* of *scene*, then *pause* for the eye; where it does not come in
+    DRAWN_FOLLOW_S the take goes on and says so (``not_followed``, among *scene*'s notes)."""
     try:
         yield from stage.wait(lambda: (lambda s: s is not None and s != before)(stage.serial())
                               and preview_caught_up(stage.app), DRAWN_FOLLOW_S, f"the page after {step}")
     except stage.iv.SceneFailed:
-        stage.notes.extra.setdefault("drawn", {}).setdefault("not_followed", []).append(step)
+        stage.notes.extra.setdefault(scene, {}).setdefault("not_followed", []).append(step)
     if beat is not None:
-        stage.notes.beat(DRAWN_SCENE, beat)
+        stage.notes.beat(scene, beat)
     if pause > 0:
         yield pause
 
@@ -7731,7 +8105,6 @@ def kind_cut(stage: Stage, editor: Any) -> tuple[float, float, float, float] | N
 def act_drawn(stage: Stage, scene: str) -> Iterator[Any]:
     """The drawn beat's take (`DRAWN_STEPS`)."""
     from taslation import drawn_lettering as dl
-    from taslation.ui import see_edit
 
     iv, notes = stage.iv, stage.notes
     take: dict[str, Any] = notes.extra.setdefault("drawn", {})
@@ -7934,7 +8307,14 @@ def act_drawn(stage: Stage, scene: str) -> Iterator[Any]:
     yield 0.4
     take["erase"] = str(d.erase or "auto")
     take["effects_set"] = int(bool(d.effects))
-    # Save
+    yield from editor_saved(stage, editor, scene, take)
+    yield from finished_page(stage, scene, take, DRAWN_HOLD_S[1])
+
+
+def editor_saved(stage: Stage, editor: Any, scene: str, take: dict[str, Any]) -> Iterator[Any]:
+    """The region editor's Save pressed (its own action; the moment ``save``), the editor waited for until it has
+    closed and the page until it is lettered again (``saved_new_set``: 1, else 0 and the page at rest; ``saved``)."""
+    iv, notes = stage.iv, stage.notes
     notes.box("cuts", scene, "save", stage.widget_copy(editor.save_btn))
     shown = stage.serial()
     box = iv.widget_box(editor.save_btn)
@@ -7956,18 +8336,25 @@ def act_drawn(stage: Stage, scene: str) -> Iterator[Any]:
         take["saved_new_set"] = 0
         yield from stage.wait(stage.settled, DRAWN_WORK_S, "the page at rest")
     notes.beat(scene, "saved")
-    # the finished page as a reader sees it: Reader mode (no box, the region no longer selected)
+
+
+def finished_page(stage: Stage, scene: str, take: dict[str, Any], hold: float) -> Iterator[Any]:
+    """The finished page as a reader sees it: Reader mode checked (no box, the region no longer selected; noted:
+    ``reader_mode``), the moment ``done``, then the picture after (``after``), held *hold* seconds."""
+    from taslation.ui import see_edit
+
     yield from reader_mode(stage, True)
     take["reader_mode"] = int(bool(see_edit.reader_mode(stage.app)))
-    notes.beat(scene, "done")
+    stage.notes.beat(scene, "done")
     yield 0.6
-    notes.beat(scene, "after")
-    yield DRAWN_HOLD_S[1]
+    stage.notes.beat(scene, "after")
+    yield hold
 
 
-def drawn_program(notes: Notes) -> Callable[[Any, Any], Iterator[Any]]:
-    """The drawn beat's recording (`act_drawn`, `DRAWN_STEPS`) on the first screen, editing; one scene, which must
-    not fail."""
+def beat_program(notes: Notes, scene: str, act: Callable[[Stage, str], Iterator[Any]]
+                 ) -> Callable[[Any, Any], Iterator[Any]]:
+    """The recording of a beat of its own taken on the first screen, editing (`drawn_program`, `compare_program`):
+    the screen translated and at rest, the page noted, then *act* as the one scene *scene*, which must not fail."""
 
     def program(director: Any, run: Any) -> Iterator[Any]:
         stage = Stage(director, run, notes)
@@ -7983,9 +8370,9 @@ def drawn_program(notes: Notes) -> Callable[[Any, Any], Iterator[Any]]:
         run.on.set()
         yield 0.6
         stage.note_page()
-        run.begin(DRAWN_SCENE)
-        yield from act_drawn(stage, DRAWN_SCENE)
-        run.end(DRAWN_SCENE)
+        run.begin(scene)
+        yield from act(stage, scene)
+        run.end(scene)
         run.on.clear()
         run.watch.fake_point = None
         yield 0.2
@@ -7993,14 +8380,257 @@ def drawn_program(notes: Notes) -> Callable[[Any, Any], Iterator[Any]]:
     return program
 
 
+def drawn_program(notes: Notes) -> Callable[[Any, Any], Iterator[Any]]:
+    """The drawn beat's recording (`act_drawn`, `DRAWN_STEPS`) on the first screen, editing; one scene, which must
+    not fail (`beat_program`)."""
+    return beat_program(notes, DRAWN_SCENE, act_drawn)
+
+
+# The compare beat's take (`features-record --beat compare`): its page, the line on it and what is done to it. The
+# line is chosen among the public sample set's (the series by its place in the sorted list only, as everywhere in this
+# tool) where the program's translation has the wrong person and Compare lists the right one: looked at without a
+# window on 2026-12-13 (2.7.0, English, the drawn beat's session, the screen as the stand-in shows it at heights of
+# 760, 807 and 860 px; the translator on the GPU as the program places it by default, Compare 0.8 s, and on the
+# processor, 3.4 to 3.6 s) - the program's line had the person spoken to where the speaker means himself, the row of
+# "I" held the line with the speaker as its subject, the other rows the other persons (six or seven rows), each of the
+# three heights and both places alike, and so on the screen one page earlier (the page on its left); two other lines
+# first thought of were put right by the reading itself under these conditions, or not fit to be shown.
+COMPARE_SERIES, COMPARE_FIRST = 5, 43  # --series and --first of the compare beat when they are not given
+COMPARE_SIDE = "right"  # the page --first opens on, on a screen of two (the stand-in puts the first of a pair right)
+COMPARE_BOX = (0.69, 0.413, 0.886, 0.653)  # the line's bubble on that page (x0, y0, x1, y1: shares of the page's width
+# and height), as the program found it at those heights (within 0.001)
+COMPARE_SUBJECT = "i"  # the subject whose row is clicked (`subjects.KEYS`): the one the line leaves out
+COMPARE_SETTINGS = DRAWN_SETTINGS  # the window's session for the take: the drawn beat's (the page as a computer with
+# a GPU erases it by default), in which the line was chosen
+COMPARE_HOLD_S = (1.8, 2.0)  # the page held with the line as the program translated it (Reader mode), and after
+COMPARE_OPEN_S = 1.2  # the editor's Subject row and Compare in sight this long before Compare is pressed
+COMPARE_ROWS_S = 4.2  # Compare's rows on the screen this long before the row is clicked (the video holds them 4 s)
+COMPARE_AFTER_S = 0.8  # the page with the line lettered anew in sight this long more before Save at the least ...
+COMPARE_SAVE_GO_S = 0.82  # ... Save's press this long after the pointer sets off for it (`editor_saved`: its glide,
+# then the button down)
+COMPARE_STEPS = (  # what the take does, in its order (`features-record --beat compare --dry` lists it)
+    ("first_page", "the stand-in's first screen translated (the models loaded), editing, the page's boxes at rest"),
+    ("target", "the line's box: COMPARE_BOX on --first's page of the screen (the right one of a spread); Edit's box "
+               "over it and its region, translated (noted: answer_before)"),
+    ("before", "Reader mode checked in the left pane (no boxes): the page as the viewer shows it, the line as the "
+               "program translated it, held"),
+    ("editing", "Reader mode unchecked: editing again"),
+    ("open", "the line's region editor opened with a double click, moved over the stand-in on the side away from the "
+             "line, its Subject row and Compare in sight (noted: subject_before)"),
+    ("compare", "Compare pressed (its own action) and its rows waited for: the line asked once with each subject "
+                "(noted: rows, row_subjects, compare_s); no row of COMPARE_SUBJECT with a translation other than the "
+                "program's line fails the take (noted: answer_wanted)"),
+    ("pick", "the row of COMPARE_SUBJECT clicked (its button's own action): its translation in the box, the Subject "
+             "list set to it (noted: row_taken, answer_taken, box_changed, subject_after, subject_changed); the page "
+             "follows (page_followed)"),
+    ("save", "Save (its own action): the editor closed, the page lettered (noted: answer_after, subject_saved)"),
+    ("done", "Reader mode checked in the left pane: the finished page as a reader sees it (no box, no selection), "
+             "held: the last moment and the picture after"),
+)
+
+
+def shown_until(beats: dict[str, float], moments: Sequence[DrawnMoment]) -> float:
+    """Where *moments* of a take that noted *beats* end in its recording (ms) when shown one after another as the
+    beat shows them (`editor_beat_plan`: each from just before its moment, or from where the one before ends): a
+    moment after them whose lead begins earlier is shown from there, its start cut off. 0 where none was noted."""
+    segments = forward([(float(beats[b]) - lead, show) for b, lead, show, _cut, _part in moments if b in beats])
+    return segments[-1][0] + segments[-1][1] * 1000.0 if segments else 0.0
+
+
+def compare_dry(args: argparse.Namespace) -> dict[str, Any]:
+    """What `features-record --beat compare` would do, without a window: the page, the line's box, the subject whose
+    row is taken, the take's steps and the video's moments (`COMPARE_SHOW`) - for a look before a recording."""
+    series, first = recorder_page(args)
+    starts, split_at = drawn_timeline(COMPARE_SHOW)
+    return {"beat": COMPARE_SCENE, "series": series, "first": first, "side": COMPARE_SIDE, "box": list(COMPARE_BOX),
+            "subject": COMPARE_SUBJECT, "settings": list(COMPARE_SETTINGS),
+            "steps": [{"step": s, "does": what} for s, what in COMPARE_STEPS],
+            "video": [{"from_s": round(at, 2), "seconds": show, "moment": beat, "editor_part": cut, "step": part}
+                      for (beat, _lead, show, cut, part), at in zip(COMPARE_SHOW, starts)]
+                     + [{"from_s": round(split_at, 2), "seconds": round(COMPARE_S - split_at, 2),
+                         "moment": "before and after", "editor_part": None, "step": None}],
+            "beat_s": COMPARE_S, "end_card_s": FEATURES_END_S}
+
+
+def compare_close(line: Sequence[float]) -> tuple[float, float, float, float]:
+    """The compare beat's cut of the page round the region *line* (the copy's pixels; `compare_plan`, before it is
+    kept on the page)."""
+    return shaped(grown(line, *COMPARE_CLOSE), (COMPARE_PAGE_SLOT[2] - COMPARE_PAGE_SLOT[0],
+                                                COMPARE_PAGE_SLOT[3] - COMPARE_PAGE_SLOT[1]))
+
+
+def line_box(boxes: Sequence[Sequence[int]], line: Sequence[float]) -> tuple[int, Sequence[int]] | None:
+    """Edit's box over the *line* (page-area px; `over_word`), the one that shares the most of it where more do: its
+    index and box, or None."""
+    def shared(b: Sequence[int]) -> float:
+        return (max(0.0, min(b[2], line[2]) - max(b[0], line[0]))
+                * max(0.0, min(b[3], line[3]) - max(b[1], line[1])))
+
+    found = [(shared(b), i, b) for i, b in enumerate(boxes) if over_word(b, line)]
+    if not found:
+        return None
+    _shared, i, b = max(found, key=lambda x: x[0])
+    return i, b
+
+
+def region_at(stage: Stage, box: Sequence[int]) -> Any:
+    """The translated region of the page on show whose box is Edit's *box* (within 2 px), or None."""
+    return next((r for r in stage.regions() if max(abs(int(a) - int(c)) for a, c in zip(r.bbox, box)) <= 2), None)
+
+
+def subject_cut(stage: Stage, editor: Any) -> tuple[float, float, float, float] | None:
+    """The region editor's Subject row - its label, its list and Compare beside it - as a cut (the copy's pixels), or
+    None where it is gone."""
+    labels = editor.subject_box.master.grid_slaves(row=1, column=0)  # (the "Subject:" label, left of the list)
+    box = stage.widget_copy(editor.subject_box)
+    others = [stage.widget_copy(w) for w in (*labels, editor.compare_btn) if w is not None]
+    return None if box is None else union(box, *others)
+
+
+def rows_cut(stage: Stage, editor: Any) -> tuple[float, float, float, float] | None:
+    """The Subject row and Compare's rows under it (`EditBubbleDialog.compare_frame`) as a cut (the copy's pixels)."""
+    return union(subject_cut(stage, editor), stage.widget_copy(editor.compare_frame))
+
+
+def wanted_row(rows: Sequence[tuple[Sequence[str], str, Any]], before: str, subject: str = COMPARE_SUBJECT
+               ) -> tuple[int | None, str]:
+    """Which of Compare's *rows* (`EditBubbleDialog._compared`: the subjects' keys, the translation, its part set
+    larger) the take clicks: the row of *subject*, where its translation is not the program's line *before* (spaces
+    aside) - its index and translation; else None and the row's translation ("" where no row is the subject's)."""
+    row = next((i for i, (keys, _text, _large) in enumerate(rows) if subject in keys), None)
+    answer = "" if row is None else str(rows[row][1]).strip()
+    if not answer or " ".join(answer.split()) == " ".join(str(before or "").split()):
+        return None, answer
+    return row, answer
+
+
+def act_compare(stage: Stage, scene: str) -> Iterator[Any]:
+    """The compare beat's take (`COMPARE_STEPS`)."""
+    iv, notes = stage.iv, stage.notes
+    take: dict[str, Any] = notes.extra.setdefault(COMPARE_SCENE, {})
+    target = drawn_target(notes.page, COMPARE_BOX, COMPARE_SIDE)
+    if target is None:
+        raise iv.SceneFailed("no page found on the screen")
+    notes.box("regions", scene, "target", target)
+    (ox, oy), (cx, cy) = stage.origin(), stage.copy_xy()
+    line = (target[0] + cx - ox, target[1] + cy - oy, target[2] + cx - ox, target[3] + cy - oy)
+    hit = line_box(stage.boxes(), line)
+    region = None if hit is None else region_at(stage, hit[1])
+    if hit is None or region is None:
+        raise iv.SceneFailed("no translated region where the line is (COMPARE_BOX)")
+    index, box = hit
+    before = str(getattr(region, "translated_text", "") or "").strip()
+    take["index"] = index
+    take["answer_before"] = answer_of(before)
+    notes.box("regions", scene, "region", stage.page_to_copy(box))
+    yield from stage.glide(stage.park(), 0.5)
+    # the page as the viewer shows it, the line as the program translated it
+    yield from reader_mode(stage, True)
+    yield 0.6
+    notes.beat(scene, "before")
+    yield 0.6
+    notes.beat(scene, "translated")
+    yield COMPARE_HOLD_S[0]
+    yield from reader_mode(stage, False)
+    notes.beat(scene, "editing")
+    yield 0.6
+    # its region editor (the line's box as editing shows it again)
+    hit = line_box(stage.boxes(), line)
+    if hit is None:
+        raise iv.SceneFailed("no box over the line once editing again")
+    index, box = hit
+    editor = yield from open_editor(stage, index, box, lambda: notes.beat(scene, "double"))
+    if getattr(editor, "compare_btn", None) is None:
+        raise iv.SceneFailed("the region editor has no Compare")
+    subject_before = editor._subject()
+    take["subject_before"] = subject_before
+    editor_in_sight(stage, editor, box, editor.subject_box, compare_close, COMPARE_SCENE)
+    yield 0.4
+    notes.box("cuts", scene, "editor", stage.widget_copy(editor))
+    notes.box("cuts", scene, "subject", subject_cut(stage, editor))
+    notes.beat(scene, "opened")
+    yield COMPARE_OPEN_S
+    # Compare: the line asked once with each subject, the rows under the Subject row
+    in_box = editor.text.get("1.0", "end").strip()
+    notes.beat(scene, "compare_go")
+    yield from stage.click_widget(editor.compare_btn, 0.5)
+    asked = time.monotonic()
+    notes.beat(scene, "compare")
+    # (asking: at once where the line has its Japanese; once it is read where it has none yet, `_ask_after`; then the
+    # answers, or none where the model cannot be asked)
+    yield from stage.wait(lambda: not editor.winfo_exists() or editor._asking is not None
+                          or getattr(editor, "_ask_after", None) is None, DRAWN_WORK_S, "Compare asking")
+    yield from stage.wait(lambda: not editor.winfo_exists() or editor._asking is None, DRAWN_WORK_S,
+                          "Compare's rows")
+    if not editor.winfo_exists():
+        raise iv.SceneFailed("the region editor closed while Compare asked")
+    take["compare_s"] = round(time.monotonic() - asked, 1)
+    rows = list(editor._compared)
+    take["rows"] = len(rows)
+    take["row_subjects"] = [list(keys) for keys, _text, _large in rows]
+    take["wanted"] = COMPARE_SUBJECT
+    wanted, answer = wanted_row(rows, before)
+    take["answer_wanted"] = answer_of(answer)
+    if not rows:
+        take["model_error"] = int(bool((getattr(editor, "answer", None) or {}).get("error")))
+        raise iv.SceneFailed("Compare listed no rows: the model was not asked or gave no answer")
+    if wanted is None:
+        raise iv.SceneFailed(f"Compare gave the subject {COMPARE_SUBJECT} no translation other than the program's "
+                             f"line: choose another line (COMPARE_BOX)")
+    editor_in_sight(stage, editor, box, editor.compare_frame, compare_close, COMPARE_SCENE)
+    notes.box("cuts", scene, "rows", rows_cut(stage, editor))
+    notes.beat(scene, "compared")
+    yield COMPARE_ROWS_S
+    # the right subject's row clicked (on its translation, the rows still in sight; the row's button's own action):
+    # the row marked, its translation in the box, the Subject list set to its subject
+    notes.box("cuts", scene, "pick_rows", rows_cut(stage, editor))
+    radio = editor._compare_radios[wanted]
+    said = next(iter(editor.compare_frame.grid_slaves(row=wanted, column=2)), None)  # (the row's translation)
+    shown = stage.serial()
+    notes.beat(scene, "pick_go")
+    yield from stage.click_widget(said if said is not None else radio, 0.5, radio.invoke)
+    notes.beat(scene, "picked")
+    now = editor.text.get("1.0", "end").strip()
+    take["row_taken"] = wanted
+    take["answer_taken"] = answer_of(now)
+    take["box_changed"] = int(now != in_box)
+    take["subject_after"] = editor._subject()
+    take["subject_changed"] = int(take["subject_after"] != subject_before)
+    yield 0.5
+    # the translation's box (lit a moment, `review.FLASH_MS`), scrolled into sight only now where the editor is too
+    # short to show it with the rows
+    notes.box("cuts", scene, "text", editor_in_sight(stage, editor, box, editor.text, compare_close, COMPARE_SCENE))
+    notes.beat(scene, "taken")
+    yield from page_follows(stage, shown, "pick", "followed", scene=COMPARE_SCENE)
+    take["page_followed"] = int("pick" not in take.get("not_followed", []))
+    # (Save's moment is shown from just before its press: pressed once the moments before it, as the beat shows them
+    # one after another, have ended - a page that followed at once shows its moment after the box's, later)
+    k = [beat for beat, *_rest in COMPARE_SHOW].index("save")
+    end = shown_until(notes.beats.get(scene, {}), COMPARE_SHOW[:k])
+    yield max(COMPARE_AFTER_S, (end + COMPARE_SHOW[k][1] - now_ms()) / 1000.0 - COMPARE_SAVE_GO_S + 0.2)
+    # Save, then the finished page as a reader sees it
+    yield from editor_saved(stage, editor, scene, take)
+    after = region_at(stage, box) or getattr(editor, "region", None)  # (the page's region, else the editor's)
+    take["answer_after"] = answer_of(getattr(after, "translated_text", "") if after is not None else "")
+    take["subject_saved"] = str(getattr(after, "subject", "") or "") if after is not None else ""
+    yield from finished_page(stage, scene, take, COMPARE_HOLD_S[1])
+
+
+def compare_program(notes: Notes) -> Callable[[Any, Any], Iterator[Any]]:
+    """The compare beat's recording (`act_compare`, `COMPARE_STEPS`) on the first screen, editing; one scene, which
+    must not fail (`beat_program`)."""
+    return beat_program(notes, COMPARE_SCENE, act_compare)
+
+
 def recorder_page(args: argparse.Namespace) -> tuple[int, int]:
     """The sample's series and first page a recorder opens: --series and --first where given, else the drawn beat's
-    own (DRAWN_SERIES, DRAWN_FIRST) for it, else series 1 from the intro tool's first page."""
-    drawn = getattr(args, "beat", "") == DRAWN_SCENE
+    own (DRAWN_SERIES, DRAWN_FIRST) or the compare beat's (COMPARE_SERIES, COMPARE_FIRST) for it, else series 1 from
+    the intro tool's first page."""
+    own = {DRAWN_SCENE: (DRAWN_SERIES, DRAWN_FIRST), COMPARE_SCENE: (COMPARE_SERIES, COMPARE_FIRST)}.get(
+        getattr(args, "beat", ""), (1, int(intro_tool().FIRST_PAGE)))
     series = getattr(args, "series", None)
     first = getattr(args, "first", None)
-    return (int(series) if series is not None else DRAWN_SERIES if drawn else 1,
-            int(first) if first is not None else DRAWN_FIRST if drawn else int(intro_tool().FIRST_PAGE))
+    return (int(series) if series is not None else own[0], int(first) if first is not None else own[1])
 
 
 def record_args(out: Path, args: argparse.Namespace, fps: float = RECORD_FPS) -> argparse.Namespace:
@@ -8087,16 +8717,17 @@ def opening_record(args: argparse.Namespace) -> int:
 def features_record(args: argparse.Namespace) -> int:
     """`features-record`: the feature run's recording (`feature_program`, editing), or with ``--beat background`` the
     background beat's (`behind_program`, Reader mode), or with ``--beat drawn`` the drawn beat's (`drawn_program`,
-    editing; with ``--dry`` what it would do, printed, and no window), into *args.out*."""
+    editing), or with ``--beat compare`` the compare beat's (`compare_program`, editing; with ``--dry`` what either of
+    the last two would do, printed, and no window), into *args.out*."""
     iv = intro_tool()
     if getattr(args, "back", False):
         raise SystemExit("--back is the opening's and the speed's (one turn back to --first's page)")
-    if args.beat not in ("", "background", DRAWN_SCENE):
-        raise SystemExit(f"no beat {args.beat} to record (there are: background, {DRAWN_SCENE})")
+    if args.beat not in ("", "background", DRAWN_SCENE, COMPARE_SCENE):
+        raise SystemExit(f"no beat {args.beat} to record (there are: background, {DRAWN_SCENE}, {COMPARE_SCENE})")
     if getattr(args, "dry", False):
-        if args.beat != DRAWN_SCENE:
-            raise SystemExit("--dry lists the drawn beat's take (--beat drawn)")
-        print(json.dumps(drawn_dry(args), indent=1))
+        if args.beat not in (DRAWN_SCENE, COMPARE_SCENE):
+            raise SystemExit("--dry lists the drawn or the compare beat's take (--beat drawn | compare)")
+        print(json.dumps(drawn_dry(args) if args.beat == DRAWN_SCENE else compare_dry(args), indent=1))
         return 0
     out = check_scratch_path(args.out)
     notes = Notes()
@@ -8108,14 +8739,18 @@ def features_record(args: argparse.Namespace) -> int:
         plan = iv.RecordPlan(drawn_program(notes), (DRAWN_SCENE,), script=("h1",), editing=True, chooser=False,
                              title="the promotional video's drawn beat (tools/promo_video.py)", meta=notes.meta,
                              settings=DRAWN_SETTINGS)
+    elif args.beat == COMPARE_SCENE:
+        plan = iv.RecordPlan(compare_program(notes), (COMPARE_SCENE,), script=("h1",), editing=True, chooser=False,
+                             title="the promotional video's compare beat (tools/promo_video.py)", meta=notes.meta,
+                             settings=COMPARE_SETTINGS)
     else:
         plan = iv.RecordPlan(feature_program(notes), FEATURE_NEEDED, script=("h1",), editing=True, chooser=False,
                              title="the promotional video's features (tools/promo_video.py)", meta=notes.meta)
     code = iv.record(record_args(out, args, args.fps), plan)
     if notes.failed:
         print(json.dumps({"scenes_failed": notes.failed}, indent=1))
-    if args.beat == DRAWN_SCENE:  # (what the take did: numbers and ids)
-        print(json.dumps({"drawn_take": notes.extra.get("drawn", {})}, indent=1))
+    if args.beat in (DRAWN_SCENE, COMPARE_SCENE):  # (what the take did: numbers and ids)
+        print(json.dumps({f"{args.beat}_take": notes.extra.get(args.beat, {})}, indent=1))
     return code
 
 
@@ -8151,9 +8786,10 @@ def recorder_options(p: argparse.ArgumentParser, fps: float = RECORD_FPS) -> Non
     p.add_argument("--browser", default="auto", choices=("auto", "chrome", "edge"))
     p.add_argument("--series", type=int, default=None,
                    help=f"the sample dataset's series, by its place in the sorted list (default 1; the drawn beat's "
-                        f"{DRAWN_SERIES})")
+                        f"{DRAWN_SERIES}, the compare beat's {COMPARE_SERIES})")
     p.add_argument("--first", type=int, default=None,
-                   help=f"its first page, from 1 (default {iv.FIRST_PAGE}; the drawn beat's {DRAWN_FIRST})")
+                   help=f"its first page, from 1 (default {iv.FIRST_PAGE}; the drawn beat's {DRAWN_FIRST}, the compare "
+                        f"beat's {COMPARE_FIRST})")
     p.add_argument("--models", default="", help="the models folder (default: TASLATION_MODELS_DIR)")
     p.add_argument("--back", action="store_true",
                    help="the stand-in opens on the screen after --first's (a book opened where it was left) and the "
@@ -8207,11 +8843,13 @@ def parse(argv: Sequence[str] | None = None) -> argparse.Namespace:
     op_rec = sub.add_parser("opening-record", help="record the opening's pictures (the stand-in viewer, one turn)")
     op_rec.add_argument("--out", type=Path, required=True, help="the assets file (a .zip in a scratch folder)")
     recorder_options(op_rec)
-    fe_rec = sub.add_parser("features-record", help="record the feature run's scenes (or --beat background | drawn)")
+    fe_rec = sub.add_parser("features-record",
+                            help="record the feature run's scenes (or --beat background | drawn | compare)")
     fe_rec.add_argument("--out", type=Path, required=True, help="the recording (a .zip in a scratch folder)")
-    fe_rec.add_argument("--beat", default="", help="background | drawn: that beat's own recording")
+    fe_rec.add_argument("--beat", default="", help="background | drawn | compare: that beat's own recording")
     fe_rec.add_argument("--dry", action="store_true",
-                        help="with --beat drawn: its page, word, steps and the video's moments printed, no window")
+                        help="with --beat drawn or compare: its page, word or line, steps and the video's moments "
+                             "printed, no window")
     recorder_options(fe_rec)
     op = sub.add_parser("opening", help="the opening alone (a video's first part, or a whole video with --end-card)")
     op.add_argument("--out", type=Path, required=True)
@@ -8233,7 +8871,8 @@ def parse(argv: Sequence[str] | None = None) -> argparse.Namespace:
                     help="the erase beat cut from this opening-record's assets in place of the opening's (another "
                          "page, whose lettering on the drawing shows the erase; with --assets)")
     fe.add_argument("--with", dest="with_beats", action="append", default=[], metavar="ID=RECORDING",
-                    help="an optional beat with its own recording (background=REC.zip, drawn=REC.zip)")
+                    help="an optional beat with its own recording (background=REC.zip, drawn=REC.zip, "
+                         "compare=REC.zip)")
     fe.add_argument("--only", action="store_true",
                     help="the beats --with names alone, each with its headline, then the end card (no opening, no "
                          "feature run: no --recording)")

@@ -967,11 +967,20 @@ def drawn_run():
     clips.close()
 
 
+@pytest.fixture(scope="module")
+def compare_run():
+    """The compare beat alone (`features --only --with compare`), from its made-up recording."""
+    clips = pv.sample_compare_source()
+    yield pv.FeatureRun(pv.features_of(["compare"], only=True), None, extra={"compare": clips})
+    clips.close()
+
+
 def test_the_beats_follow_the_order_of_the_readmes_features_list():
     listed = pv.readme_features((ROOT / pv.README).read_text(encoding="utf-8"))
     assert listed[:3] == ["Real-time translation", "Laid over the viewer", "Background translation"]
     for features in (pv.FEATURES, pv.features_of(["background"]), pv.features_of(["drawn"]),
-                     pv.features_of(["background", "drawn"])):
+                     pv.features_of(["background", "drawn"]), pv.features_of(["compare"]),
+                     pv.features_of(["compare", "drawn", "background"])):
         at = [listed.index(f.place) + 1 if f.place is not None else None for f in features]
         placed = [a for a in at if a is not None]
         assert placed == sorted(placed)  # (no beat stands before one that follows an earlier entry)
@@ -979,8 +988,11 @@ def test_the_beats_follow_the_order_of_the_readmes_features_list():
     assert [f.id for f in pv.FEATURES] == ["not_done", "regions", "editing", "more"]
     assert [f.id for f in pv.features_of(["background"])] == ["background", "not_done", "regions", "editing", "more"]
     assert [f.id for f in pv.features_of(["drawn"])] == ["not_done", "regions", "drawn", "editing", "more"]
+    assert [f.id for f in pv.features_of(["compare", "drawn"])] == ["not_done", "regions", "drawn", "compare",
+                                                                     "editing", "more"]
     # --only: the beats asked for alone, in their order (no opening's erase, no feature run)
     assert [f.id for f in pv.features_of(["drawn", "background"], only=True)] == ["background", "drawn"]
+    assert [f.id for f in pv.features_of(["compare", "drawn"], only=True)] == ["drawn", "compare"]
     assert [f.id for f in pv.features_of(["drawn"], ["frame"], erase=True, only=True)] == ["drawn"]
     with pytest.raises(SystemExit, match="--only"):
         pv.features_of([], only=True)
@@ -1058,8 +1070,9 @@ def test_a_cut_shows_its_moments_in_real_time_and_waits_are_cut(run):
 
 
 def test_every_text_with_a_turn_is_there_dimmed_from_its_beats_first_frame_and_lit_inside_it(run, behind_run,
-                                                                                              erase_run, drawn_run):
-    for each in (run, behind_run, erase_run, drawn_run):
+                                                                                              erase_run, drawn_run,
+                                                                                              compare_run):
+    for each in (run, behind_run, erase_run, drawn_run, compare_run):
         for k, f in enumerate(each.features):
             turns = each.turns(k)
             assert len(turns) == len(f.tiles), f.id
@@ -1074,8 +1087,8 @@ def test_every_text_with_a_turn_is_there_dimmed_from_its_beats_first_frame_and_l
                 assert [at for _t, at in turns] == [pv.TILE_FIRST_S + pv.TILE_STAGGER_S * j for j in range(len(turns))]
 
 
-def test_the_last_half_second_of_every_beat_is_still(run, behind_run, erase_run, drawn_run):
-    for each in (run, behind_run, erase_run, drawn_run):
+def test_the_last_half_second_of_every_beat_is_still(run, behind_run, erase_run, drawn_run, compare_run):
+    for each in (run, behind_run, erase_run, drawn_run, compare_run):
         for k, f in enumerate(each.features):
             still = each.beat_image(k, f.seconds - pv.BEAT_STILL_S)
             for u in (f.seconds - pv.BEAT_STILL_S / 2, f.seconds - 1 / each.fps):
@@ -1129,7 +1142,8 @@ def credit_reference(video):
     return ref, box
 
 
-def test_every_frame_of_the_feature_run_carries_the_credit_and_the_end_card_none(run, erase_run, drawn_run):
+def test_every_frame_of_the_feature_run_carries_the_credit_and_the_end_card_none(run, erase_run, drawn_run,
+                                                                                 compare_run):
     video = pv.FeaturesVideo(None, run)
     ref, box = credit_reference(video)
     slides = {s + k for s in run.starts for k in range(int(pv.SLIDE_S * run.fps) + 1)}
@@ -1142,11 +1156,13 @@ def test_every_frame_of_the_feature_run_carries_the_credit_and_the_end_card_none
     assert erase_run.features[0].id == "erase"
     for i in range(erase_run.lengths[0]):
         assert np.abs(np.asarray(video.frame(i).crop(box)).astype(int) - ref).max() <= 4, i
-    # the drawn beat alone (`features --only`): the credit on each of its frames, none on its end card's
-    video = pv.FeaturesVideo(None, drawn_run)
-    for i in range(0, len(drawn_run), 9):
-        assert np.abs(np.asarray(video.frame(i).crop(box)).astype(int) - ref).max() <= 4, i
-    assert np.abs(np.asarray(video.frame(len(video) - 1).crop(box)).astype(int) - pv.O_BG).max() <= 4
+    # the drawn and the compare beat alone (`features --only`): the credit on each of their frames, none on the end
+    # card's
+    for alone in (drawn_run, compare_run):
+        video = pv.FeaturesVideo(None, alone)
+        for i in range(0, len(alone), 9):
+            assert np.abs(np.asarray(video.frame(i).crop(box)).astype(int) - ref).max() <= 4, (alone.features[0].id, i)
+        assert np.abs(np.asarray(video.frame(len(video) - 1).crop(box)).astype(int) - pv.O_BG).max() <= 4
 
 
 def test_the_beats_slide_in_over_the_one_before(run):
@@ -1696,7 +1712,8 @@ def test_no_wait_of_the_drawn_take_ends_on_a_fixed_time_a_slow_computer_would_ov
     import inspect
 
     iv = pv.intro_tool()
-    for function in (pv.act_drawn, pv.drawn_program, pv.reader_mode, pv.page_follows):
+    for function in (pv.act_drawn, pv.drawn_program, pv.beat_program, pv.editor_saved, pv.finished_page,
+                     pv.reader_mode, pv.page_follows):
         source = inspect.getsource(function)
         assert "PAGE_S" not in source and "FIRST_PAGE_S" not in source, function.__name__
         assert not re.search(r"stage\.wait\([^)]*,\s*\d+(\.\d+)?\s*,", source.replace("\n", " ")), function.__name__
@@ -1736,6 +1753,409 @@ def test_a_slow_take_makes_the_same_beat_its_waits_left_out(drawn_run, monkeypat
         assert run.drawn["drawn"].facts["word_changed"] > 20
     finally:
         clips.close()
+
+
+# -------------------------------------------------------------------------------------------------- the compare beat
+def test_the_compare_beats_texts_and_times():
+    beat = next(f for f in pv.OPTIONAL_FEATURES if f.id == "compare")
+    assert [t.kind for t in beat.tiles] == list(pv.COMPARE_PARTS) == ["line", "open", "compare", "pick", "save"]
+    assert (beat.layout, beat.place, beat.before, beat.seconds) == ("compare", pv.EDITING, "editing", pv.COMPARE_S)
+    assert beat.headline.text == "A line with no subject: compare all seven"
+    said = (beat.headline, beat.sub, *(t.label for t in beat.tiles))
+    assert all(s.follows and not s.own for s in said)  # (every text the manual's, none the tool's own)
+    docs = documents()
+    quotes = (pv.SUBJECT_MANUAL, pv.COMPARE_MANUAL, pv.PICK_MANUAL, pv.OPEN_MANUAL)
+    for quote in quotes:  # (word for word: the test fails where the manual no longer says it)
+        assert " ".join(quote.replace("**", "").split()) in docs[pv.MANUAL], quote
+    assert set(quotes) <= {c.quote for s in said for c in s.follows}
+    words = " ".join(s.text for s in said).lower().replace(":", " ").replace(".", " ").replace("?", " ").split()
+    assert not set(words) & {"ai", "law", "legal", "share", "sharing", "shared", "piracy", "free", "gpt"}
+    assert len(beat.headline.text) <= 45  # (short: one line at the headline's size)
+    from taslation import subjects
+
+    assert len(subjects.KEYS) == 7 and "seven" in beat.headline.text  # (all seven, as the manual has it)
+    assert len(pv.COMPARE_COLOURS) == len(beat.tiles) and pv.features_problems() == []
+    assert [part for *_r, part in pv.COMPARE_SHOW if part is not None] == list(pv.COMPARE_PARTS)
+    starts, split_at = pv.drawn_timeline(pv.COMPARE_SHOW)
+    assert starts[0] == 0.0 and split_at + pv.DRAWN_SPLIT_IN_S + pv.BEAT_STILL_S <= beat.seconds
+    assert split_at + 4.0 <= beat.seconds  # (the line before and after side by side, held a while)
+    assert 20.0 <= beat.seconds <= 25.0  # (some 20 to 25 s; with its end card a post's video)
+    shown = {b: (lead, show, cut) for b, lead, show, cut, _p in pv.COMPARE_SHOW}
+    assert shown["compared"][1] >= 4.0 and shown["compared"][2] == "rows"  # (the rows held to be read)
+    assert pv.COMPARE_ROWS_S >= shown["compared"][1] - shown["compared"][0] / 1000  # (... and the take holds them)
+    assert shown["picked"][2] == "pick_rows" and shown["taken"][2] == shown["followed"][2] == "text"
+    assert shown["before"][2] is None and shown["done"][2] is None  # (no editor open: none of it shown)
+    # the take's line, subject and session: the product's own keys and settings, the box within its page
+    assert pv.COMPARE_SUBJECT in subjects.KEYS and pv.COMPARE_SUBJECT == "i"
+    assert (pv.COMPARE_SERIES, pv.COMPARE_FIRST, pv.COMPARE_SIDE) == (5, 43, "right")
+    x0, y0, x1, y1 = pv.COMPARE_BOX
+    assert 0 < x0 < x1 < 1 and 0 < y0 < y1 < 1
+    from taslation.config import Settings
+
+    settings = Settings(state_dir=Path("."), models_dir=Path("."))
+    assert standin_e2e.set_settings(settings, pv.COMPARE_SETTINGS) == {"art_erase": "lama"}
+    settings.validate()
+    # the editor's part is shown larger than the drawn beat's, within the most any cut is
+    assert pv.COMPARE_PART_ZOOM <= pv.MAX_ZOOM and pv.COMPARE_PART_ZOOM > pv.PART_ZOOM
+
+
+def test_the_compare_beat_shows_each_moment_in_real_time_waits_cut_then_the_line_before_and_after(compare_run):
+    plan = compare_run.compare["compare"]
+    f = compare_run.features[0]
+    cut = plan.page
+    beats = cut.clip.beats[pv.COMPARE_SCENE]
+    starts, split_at = pv.drawn_timeline(pv.COMPARE_SHOW)
+    assert plan.split_at == split_at and len(cut.segments) == len(pv.COMPARE_SHOW)
+    for (s0, d0), (s1, _d1) in zip(cut.segments, cut.segments[1:]):
+        assert s1 >= s0 + d0 * 1000 - 1e-6  # (forward, never shown again)
+    for (beat, lead, seconds, part, _step), at, (s, d) in zip(pv.COMPARE_SHOW, starts, cut.segments):
+        assert d == seconds and s >= beats[beat] - lead - 1e-6, beat  # (from just before the moment, or on)
+        assert cut.clock(at) == pytest.approx(s), beat
+        box = plan.editor_at(at + seconds / 2)
+        if part is None:
+            assert box is None, beat
+        else:
+            assert box == pv.compare_part(cut.clip, part), beat
+    # the Subject row shown as large as the rows that come under it, from its own top left: the view stays put
+    subject, rows = pv.compare_part(cut.clip, "subject"), cut.clip.need(pv.COMPARE_SCENE, "rows")
+    assert subject[:2] == tuple(cut.clip.need(pv.COMPARE_SCENE, "subject"))[:2]
+    assert (subject[2] - subject[0], subject[3] - subject[1]) == (rows[2] - rows[0], rows[3] - rows[1])
+    # the model's wait left out: Compare pressed, then the rows from just before they came
+    k = [b for b, *_r in pv.COMPARE_SHOW].index("compared")
+    assert cut.clock(starts[k] - 0.01) < beats["compared"] - 1000
+    assert cut.clock(starts[k] + 0.001) == pytest.approx(beats["compared"] - pv.COMPARE_SHOW[k][1] + 1.0)
+    times = [cut.clock(i / compare_run.fps) for i in range(round(split_at * compare_run.fps))]
+    assert all(b - a > 1000 / compare_run.fps - 0.01 for a, b in zip(times, times[1:]))  # (real time, forward)
+    # each step from its moment to the next one's, the last to the line before and after
+    assert list(plan.parts) == list(pv.COMPARE_PARTS)
+    assert [at for _text, at in compare_run.turns(0)] == [plan.parts[p][0] for p in pv.COMPARE_PARTS]
+    assert plan.parts["line"][0] == starts[1] and plan.parts["save"][1] == split_at
+    for a, b in zip(pv.COMPARE_PARTS, pv.COMPARE_PARTS[1:]):
+        assert plan.parts[a][1] == plan.parts[b][0]
+    # the rows on the screen: the editor's part in its place while they are shown, nothing there before the editor
+    slot = pv.COMPARE_EDITOR_SLOT
+    early = np.asarray(compare_run.beat_image(0, 0.5)).astype(int)
+    assert np.abs(early[int(slot[1]):int(slot[3]), int(slot[0]):int(slot[2])] - pv.O_BG).max() <= 4  # (no editor)
+    during = np.asarray(compare_run.beat_image(0, starts[k] + 2.0)).astype(int)
+    assert np.abs(during[int(slot[1]):int(slot[3]), int(slot[0]):int(slot[2])] - pv.O_BG).max() > 40  # (its part)
+    # the line ringed while its step is on, the page's cut framed in the step's colour
+    ring = np.asarray(compare_run.beat_image(0, starts[1] + 0.6)).astype(int)
+    page = pv.COMPARE_PAGE_SLOT
+    frame = ring[int(page[1]) - 3:int(page[1]), int(page[0]) + 40:int(page[2]) - 40]  # (round the slot, outside it)
+    assert (np.abs(frame - np.array(pv.COMPARE_COLOURS[0])).max(axis=2) <= 40).mean() > 0.6
+    mark = pv.slot_point(cut, page, plan.mark[:2]), pv.slot_point(cut, page, plan.mark[2:])
+    edge = ring[int(mark[0][1]) - 9:int(mark[0][1]) - 6, int(mark[0][0]) + 20:int(mark[1][0]) - 20]
+    assert (np.abs(edge - np.array(pv.COMPARE_COLOURS[0])).max(axis=2) <= 60).mean() > 0.6  # (the ring's top)
+    later = np.asarray(compare_run.beat_image(0, plan.parts["open"][0] + pv.COMPARE_RING_S + 0.05)).astype(int)
+    edge = later[int(mark[0][1]) - 9:int(mark[0][1]) - 6, int(mark[0][0]) + 20:int(mark[1][0]) - 20]
+    assert (np.abs(edge - np.array(pv.COMPARE_COLOURS[0])).max(axis=2) <= 60).mean() < 0.1  # (gone with its step)
+    # the line before (Reader mode, nothing done) and after (Reader mode, saved), side by side at the end
+    assert beats["before"] < plan.before_t < beats["editing"] and plan.after_t > beats["done"] > beats["saved"]
+    left, right = pv.COMPARE_HALVES
+    end = np.asarray(compare_run.beat_image(0, f.seconds - 0.01)).astype(int)
+    a = end[int(left[1]) + 40:int(left[3]) - 8, int(left[0]) + 8:int(left[2]) - 8]
+    b = end[int(right[1]) + 40:int(right[3]) - 8, int(right[0]) + 8:int(right[2]) - 8]
+    assert a.shape == b.shape and (np.abs(a - b).max(axis=2) > 60).sum() > 200  # (the line lettered anew)
+    done = [b for b, *_r in pv.COMPARE_SHOW].index("done")
+    last = np.asarray(compare_run.beat_image(0, starts[done] + 0.6)).astype(int)
+    orange = (np.abs(last[int(page[1]) + 8:int(page[3]) - 8, int(page[0]) + 8:int(page[2]) - 8] - np.array(pv.O_KEY))
+              .max(axis=2) <= 30)
+    assert orange.sum() < 20  # (no box nor number on the finished page)
+    # what the recording says of the take, numbers, keys and ASCII answers only, and whether the line changed
+    facts = plan.facts
+    assert facts["line_changed"] > 1 and facts["rows"] == 6 and facts["wanted"] == "i" and facts["row_taken"] == 0
+    assert (facts["box_changed"], facts["subject_changed"], facts["page_followed"]) == (1, 1, 1)
+    assert facts["answer_before"] != facts["answer_after"] == facts["answer_taken"] == facts["answer_wanted"]
+    assert ["you-familiar", "you"] in facts["row_subjects"]  # (the subjects that gave one translation: one row)
+    pv.intro_tool().check_no_text({"compare": facts})
+    pv.intro_tool().check_no_text(cut.clip.src.meta)
+
+
+def test_the_compare_take_clicks_the_row_of_the_subject_only_where_it_differs_from_the_line():
+    rows = [(("i",), "I made it.", None), (("we",), "We made it.", None), (("you-familiar", "you"), "You made it.", None)]
+    assert pv.wanted_row(rows, "You made it.") == (0, "I made it.")
+    assert pv.wanted_row(rows, "You made it.", "you") == (None, "You made it.")  # (the program's own line)
+    assert pv.wanted_row(rows, " You  made it. ", "you-familiar") == (None, "You made it.")  # (spaces aside)
+    assert pv.wanted_row(rows, "I made it.") == (None, "I made it.")  # (the line was right already: the take fails)
+    assert pv.wanted_row(rows[1:], "You made it.") == (None, "")  # (no row of the subject)
+    assert pv.wanted_row([], "You made it.") == (None, "")
+    assert pv.wanted_row([(("i",), "  ", None)], "You made it.") == (None, "")
+    # the take's failures say what to do, short enough for the notes (`SceneFailed`, at most 120 characters)
+    import inspect
+
+    source = inspect.getsource(pv.act_compare)
+    assert "choose another line (COMPARE_BOX)" in source and "Compare listed no rows" in source
+    # the line's box among Edit's: the one over it, the one sharing the most of it where more are
+    line = (100.0, 100.0, 200.0, 300.0)
+    assert pv.line_box([(0, 0, 50, 50), (110, 120, 190, 280), (150, 100, 400, 300)], line) == (1, (110, 120, 190, 280))
+    assert pv.line_box([(0, 0, 50, 50)], line) is None and pv.line_box([], line) is None
+    # the cut round the line: the page slot's shape, the line within it
+    close = pv.compare_close(line)
+    slot = pv.COMPARE_PAGE_SLOT
+    assert close[0] <= 100 and close[1] <= 100 and close[2] >= 200 and close[3] >= 300
+    assert (close[2] - close[0]) / (close[3] - close[1]) == pytest.approx((slot[2] - slot[0]) / (slot[3] - slot[1]))
+    # the Subject row as a cut: its label, its list and Compare; the rows under it with it
+    label, frame = object(), object()
+    master = SimpleNamespace(grid_slaves=lambda row, column: [label] if (row, column) == (1, 0) else [])
+    editor = SimpleNamespace(subject_box=SimpleNamespace(master=master), compare_btn=object(), compare_frame=frame)
+    places = {id(editor.subject_box): (100, 10, 200, 30), id(label): (40, 12, 96, 28),
+              id(editor.compare_btn): (210, 10, 290, 30), id(frame): (40, 34, 290, 180)}
+    stage = SimpleNamespace(widget_copy=lambda w: places.get(id(w)))
+    assert pv.subject_cut(stage, editor) == (40, 10, 290, 30)
+    assert pv.rows_cut(stage, editor) == (40, 10, 290, 180)
+    assert pv.subject_cut(SimpleNamespace(widget_copy=lambda w: None), editor) is None
+
+
+class MadeUpEditor:
+    """A region editor for `act_compare` without a window: Compare lists *rows* at once, a row's button puts its
+    translation in the box and its first subject in the Subject list."""
+
+    def __init__(self, rows, before):
+        self._asking = self._ask_after = None
+        self._compared, self._compare_radios, self.rows, self.subject = [], [], rows, ""
+        self.box_text = before
+        self.answer = {}
+        self.subject_box = SimpleNamespace(master=SimpleNamespace(grid_slaves=lambda row, column: []))
+        self.compare_frame = SimpleNamespace(grid_slaves=lambda row, column: [])
+        self.text = SimpleNamespace(get=lambda a, b: self.box_text + "\n")
+        self.compare_btn = SimpleNamespace(invoke=self.compare)
+        self.save_btn = object()
+
+    def compare(self):
+        self._compared = list(self.rows)
+        self._compare_radios = [SimpleNamespace(invoke=lambda i=i: self.take(i)) for i in range(len(self.rows))]
+
+    def take(self, i):
+        self.box_text, self.subject = self.rows[i][1], self.rows[i][0][0]
+
+    def _subject(self):
+        return self.subject
+
+    def winfo_exists(self):
+        return True
+
+
+def run_compare_take(monkeypatch, rows, before="You made it."):
+    """`act_compare` on a made-up stage and editor (the window's own steps - Reader mode, the editor opened, moved,
+    the page following, Save - stand-ins that note their moments): its notes, or the failure it raised."""
+    iv = pv.intro_tool()
+    editor = MadeUpEditor(rows, before)
+    region = SimpleNamespace(bbox=(110, 120, 190, 280), translated_text=before, subject="")
+    notes = pv.Notes()
+    notes.page = [0.0, 0.0, 400.0, 400.0]
+
+    def nothing(*_a, **_k):
+        yield from ()
+
+    def opened(stage, index, box, clicking=None):
+        clicking()
+        yield 0.1
+        return editor
+
+    def follows(stage, before, step, beat=None, pause=0.5, scene=pv.DRAWN_SCENE):
+        notes.beat(scene, beat)
+        yield pause
+
+    def saved(stage, ed, scene, take):
+        notes.beat(scene, "save")
+        region.translated_text, region.subject = ed.box_text, ed.subject
+        notes.beat(scene, "saved")
+        yield 0.1
+
+    def finished(stage, scene, take, hold):
+        notes.beat(scene, "done")
+        notes.beat(scene, "after")
+        yield hold
+
+    def waited(cond, seconds, what):
+        if not cond():
+            raise iv.SceneFailed(what)
+        yield iv.TICK_S
+
+    def clicked(widget, seconds=0.5, invoke=None):
+        (invoke or widget.invoke)()
+        yield seconds
+
+    stage = SimpleNamespace(iv=iv, notes=notes, origin=lambda: (0, 0), copy_xy=lambda: (0, 0),
+                            boxes=lambda: [(0, 0, 50, 50), (110, 120, 190, 280)], regions=lambda: [region],
+                            page_to_copy=lambda box: box, glide=nothing, park=lambda: (5, 5), serial=lambda: 7,
+                            widget_copy=lambda w: (10, 10, 60, 30), wait=waited, click_widget=clicked)
+    monkeypatch.setattr(pv, "drawn_target", lambda page, shares, side: (100.0, 100.0, 200.0, 300.0))
+    for name, stand_in in (("reader_mode", nothing), ("open_editor", opened), ("page_follows", follows),
+                           ("editor_saved", saved), ("finished_page", finished)):
+        monkeypatch.setattr(pv, name, stand_in)
+    monkeypatch.setattr(pv, "editor_in_sight", lambda *a, **k: (10, 40, 60, 80))
+    yields = list(pv.act_compare(stage, pv.COMPARE_SCENE))
+    assert all(isinstance(y, (int, float)) and y >= 0 for y in yields)
+    return notes
+
+
+def test_the_compare_take_on_a_made_up_editor_notes_what_it_did_or_fails_where_no_row_differs(monkeypatch):
+    rows = [(("i",), "I made it.", None), (("we",), "We made it.", None), (("you-familiar", "you"), "You made it.", None)]
+    notes = run_compare_take(monkeypatch, rows)
+    take = notes.extra[pv.COMPARE_SCENE]
+    assert (take["index"], take["rows"], take["row_subjects"], take["wanted"]) == (
+        1, 3, [["i"], ["we"], ["you-familiar", "you"]], "i")
+    assert (take["answer_before"], take["answer_wanted"], take["answer_taken"], take["answer_after"]) == (
+        "You made it.", "I made it.", "I made it.", "I made it.")
+    assert (take["row_taken"], take["box_changed"], take["subject_before"], take["subject_after"]) == (0, 1, "", "i")
+    assert (take["subject_changed"], take["page_followed"], take["subject_saved"]) == (1, 1, "i")
+    beats = notes.beats[pv.COMPARE_SCENE]
+    assert {b for b, *_r in pv.COMPARE_SHOW} | {"before", "after"} <= set(beats)
+    order = ["before", "translated", "editing", "double", "opened", "compare_go", "compare", "compared", "pick_go",
+             "picked", "taken", "followed", "save", "saved", "done", "after"]
+    assert sorted(beats, key=lambda b: (beats[b], order.index(b))) == order
+    assert {c["what"] for c in notes.cuts} == {"editor", "subject", "rows", "pick_rows", "text"}
+    pv.intro_tool().check_no_text(notes.meta())
+    # the line right already (the row of "I" the program's own line), or no rows at all: the take fails, saying why
+    with pytest.raises(pv.intro_tool().SceneFailed, match="choose another line"):
+        run_compare_take(monkeypatch, rows, before="I made it.")
+    with pytest.raises(pv.intro_tool().SceneFailed, match="no rows"):
+        run_compare_take(monkeypatch, [])
+
+
+def test_save_is_pressed_once_the_moments_before_it_have_been_shown():
+    """`shown_until`: where the moments before Save end in the recording as the beat shows them one after another -
+    the take presses Save no earlier than its moment's lead after it, so that the page's following is never cut."""
+    moments = pv.COMPARE_SHOW[:[b for b, *_r in pv.COMPARE_SHOW].index("save")]
+    beats = {b: 10_000.0 + 1000.0 * k for k, (b, *_r) in enumerate(moments)}
+    segments = pv.forward([(beats[b] - lead, show) for b, lead, show, _c, _p in moments])
+    assert pv.shown_until(beats, moments) == segments[-1][0] + segments[-1][1] * 1000
+    assert pv.shown_until({}, moments) == 0.0
+    # the made-up take pressed it so: its Save shown from its lead, not from where the page's moment ends
+    clips = pv.sample_compare_source()
+    try:
+        noted = clips.beats[pv.COMPARE_SCENE]
+        k = [b for b, *_r in pv.COMPARE_SHOW].index("save")
+        assert noted["save"] - pv.COMPARE_SHOW[k][1] >= pv.shown_until(noted, pv.COMPARE_SHOW[:k]) - 1e-6
+    finally:
+        clips.close()
+
+
+def test_a_compare_take_without_a_moment_makes_no_beat_and_a_slow_one_the_same_beat(compare_run, monkeypatch):
+    clips = pv.sample_compare_source()
+    meta, images = dict(clips.src.meta), clips.src.images
+    clips.close()
+    beats = {pv.COMPARE_SCENE: {k: v for k, v in meta["beats"][pv.COMPARE_SCENE].items() if k != "compared"}}
+    lacking = pv.WindowClips(pv.intro_tool().MemorySource({**meta, "beats": beats}, images))
+    try:
+        with pytest.raises(SystemExit, match="record it again"):
+            pv.compare_plan(lacking, pv.COMPARE_S)
+    finally:
+        lacking.close()
+    # the take on a slow computer: the rows, the page following the row and the page saved 40 s later each
+    slow, extra = dict(pv.SAMPLE_COMPARE), 40_000.0
+    waits = ("compared", "followed", "saved")
+    for name in pv.SAMPLE_COMPARE:
+        slow[name] += extra * sum(1 for w in waits if pv.SAMPLE_COMPARE[name] >= pv.SAMPLE_COMPARE[w])
+    monkeypatch.setattr(pv, "SAMPLE_COMPARE", slow)
+    monkeypatch.setattr(pv, "SAMPLE_COMPARE_END", pv.SAMPLE_COMPARE_END + extra * len(waits))
+    clips = pv.sample_compare_source()
+    try:
+        run = pv.FeatureRun(pv.features_of(["compare"], only=True), None, extra={"compare": clips})
+        assert len(run) == len(compare_run) and run.features[0].seconds == compare_run.features[0].seconds
+        cut, fast = run.compare["compare"].page, compare_run.compare["compare"].page
+        noted = cut.clip.beats[pv.COMPARE_SCENE]
+        assert sum(d for _s, d in cut.segments) == pytest.approx(pv.drawn_timeline(pv.COMPARE_SHOW)[1])
+        for (beat, lead, seconds, _c, _p), (s, d), (fs, fd) in zip(pv.COMPARE_SHOW, cut.segments, fast.segments):
+            assert d == fd == seconds and s >= noted[beat] - lead - 1e-6, beat
+        for w in ("compared", "followed"):  # (from just before the wait's end; the 40 s before it never shown)
+            k = [b for b, *_r in pv.COMPARE_SHOW].index(w)
+            before_end = cut.segments[k - 1][0] + cut.segments[k - 1][1] * 1000
+            assert cut.segments[k][0] - before_end > extra * 0.9, w
+        assert run.compare["compare"].facts["line_changed"] > 1
+    finally:
+        clips.close()
+
+
+def test_no_wait_of_the_compare_take_ends_on_a_fixed_time_a_slow_computer_would_overrun():
+    import inspect
+
+    for function in (pv.act_compare, pv.compare_program):
+        source = inspect.getsource(function)
+        assert "PAGE_S" not in source and "FIRST_PAGE_S" not in source, function.__name__
+        assert not re.search(r"stage\.wait\([^)]*,\s*\d+(\.\d+)?\s*,", source.replace("\n", " ")), function.__name__
+    assert "DRAWN_WORK_S" in inspect.getsource(pv.act_compare)  # (the model asked seven times on the processor)
+
+
+def test_the_page_followed_and_the_editor_over_the_cut_are_noted_for_the_beat_that_asked():
+    stage = SlowEditor()
+    stage.page = 6
+    stage.preview.shown = stage.preview.serial = 1
+    assert list(pv.page_follows(stage, 5, "pick", "followed", scene=pv.COMPARE_SCENE)) == [0.5]
+    assert "followed" in stage.notes.beats[pv.COMPARE_SCENE] and pv.DRAWN_SCENE not in stage.notes.beats
+
+
+def test_the_compare_beat_is_rendered_alone_with_its_headline_and_the_end_card(tmp_path, monkeypatch):
+    args = pv.parse(["features", "--sample", "--only", "--with", "compare", "--out", str(tmp_path / "v.mp4"),
+                     "--stills", str(tmp_path / "s"), "--stills-only"])
+    report = pv.features_command(args)
+    names = [Path(p).name for p in report["stills"]]
+    assert names == [f"beat_1_compare_{p}.png" for p in pv.COMPARE_PARTS] + ["beat_1_compare.png", "end_card.png"]
+    assert all(Image.open(p).size == pv.OPENING_SIZE for p in report["stills"])
+    assert report["compare_take"]["line_changed"] > 1 and report["tiles_left_out"] == []
+    made = []
+
+    def written(video, out, bitrate=pv.FEATURES_BITRATE, profile="baseline"):
+        made.append(video)
+        return {"result": {"path": str(out)}}
+
+    monkeypatch.setattr(pv, "write_features", written)
+    pv.features_command(pv.parse(["features", "--sample", "--only", "--with", "drawn", "--with", "compare", "--out",
+                                  str(tmp_path / "v.mp4")]))
+    (video,) = made
+    assert video.opening is None and [f.id for f in video.run.features] == ["drawn", "compare"]
+    assert video.seconds == pytest.approx(pv.DRAWN_S + pv.COMPARE_S + pv.FEATURES_END_S)
+    with pytest.raises(SystemExit, match="RECORDING"):  # (the beat's own recording, named)
+        pv.features_command(pv.parse(["features", "--only", "--with", "compare", "--out", str(tmp_path / "v.mp4")]))
+
+
+def test_the_compare_recorder_on_the_command_line(tmp_path, capsys):
+    iv = pv.intro_tool()
+    args = pv.parse(["features-record", "--out", str(tmp_path / "c.zip"), "--beat", "compare"])
+    assert pv.recorder_page(args) == (pv.COMPARE_SERIES, pv.COMPARE_FIRST) == (5, 43)
+    intro = pv.record_args(tmp_path / "c.zip", args)
+    assert (intro.series, intro.first) == (5, 43)
+    args = pv.parse(["features-record", "--out", str(tmp_path / "c.zip"), "--beat", "compare", "--first", "9"])
+    assert pv.recorder_page(args) == (5, 9)
+    # --dry: what the take would do and the video's moments, printed; no window, no recording
+    assert pv.main(["features-record", "--out", str(tmp_path / "c.zip"), "--beat", "compare", "--dry"]) == 0
+    dry = json.loads(capsys.readouterr().out)
+    assert (dry["beat"], dry["series"], dry["first"], dry["side"], dry["box"], dry["subject"]) == (
+        "compare", 5, 43, "right", list(pv.COMPARE_BOX), "i")
+    assert dry["settings"] == ["art_erase=lama"]
+    assert [s["step"] for s in dry["steps"]] == [s for s, _does in pv.COMPARE_STEPS]
+    assert [v["moment"] for v in dry["video"][:-1]] == [b for b, *_r in pv.COMPARE_SHOW]
+    assert dry["video"][-1]["from_s"] + dry["video"][-1]["seconds"] == pytest.approx(pv.COMPARE_S)
+    assert dry["beat_s"] == pv.COMPARE_S and dry["end_card_s"] == pv.FEATURES_END_S
+    assert not (tmp_path / "c.zip").exists()
+    with pytest.raises(SystemExit, match="background, drawn, compare"):  # (refused before any window)
+        pv.features_record(pv.parse(["features-record", "--out", str(tmp_path / "b.zip"), "--beat", "nothing"]))
+    # the take's notes are numbers, keys and short ASCII answers only, as every recorder's
+    notes = pv.Notes()
+    notes.extra["compare"] = {
+        "index": 2, "answer_before": pv.answer_of("You made it."), "subject_before": "", "rows": 6,
+        "row_subjects": [["i"], ["we"], ["you-familiar", "you"], ["he"], ["she"], ["they"]], "wanted": "i",
+        "answer_wanted": pv.answer_of("I made it."), "compare_s": 3.6, "row_taken": 0,
+        "answer_taken": pv.answer_of("I made it."), "box_changed": 1, "subject_after": "i", "subject_changed": 1,
+        "page_followed": 1, "not_followed": [], "saved_new_set": 1, "answer_after": pv.answer_of("I made it."),
+        "subject_saved": "i", "reader_mode": 1, "editor_over_cut": 0, "model_error": 0}
+    iv.check_no_text(notes.meta())
+    # the stand-in run the recorder starts: the session's settings passed on (--set)
+    intro = pv.record_args(tmp_path / "c.zip", pv.parse(["features-record", "--out", str(tmp_path / "c.zip"),
+                                                         "--beat", "compare"]))
+    plan = iv.RecordPlan(lambda director, run: iter(()), (pv.COMPARE_SCENE,), settings=pv.COMPARE_SETTINGS)
+    assert standin_e2e.parse(iv.e2e_argv(intro, tmp_path / "work", plan)).set == ["art_erase=lama"]
+    assert (standin_e2e.parse(iv.e2e_argv(intro, tmp_path / "work", plan)).series,
+            standin_e2e.parse(iv.e2e_argv(intro, tmp_path / "work", plan)).first) == (5, 43)
+    # every moment the take notes is a name the notes may hold (a moment named for text would refuse the recording)
+    import inspect
+
+    noted = set(re.findall(r'notes\.beat\(scene, "(\w+)"\)', inspect.getsource(pv.act_compare)))
+    noted |= {"double", "save", "saved", "done", "after", "followed"}  # (noted by the helpers it calls)
+    assert {b for b, *_r in pv.COMPARE_SHOW} | {"before", "after"} <= noted
+    iv.check_no_text({"beats": {pv.COMPARE_SCENE: {name: 1.0 for name in noted}},
+                      "cuts": [{"what": w} for w in ("editor", "subject", "rows", "pick_rows", "text", "save")]})
 
 
 # ---------------------------------------------------------------------------------------------------- the erase beat
