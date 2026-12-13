@@ -12,8 +12,6 @@ TASlation (Tool Assisting Self-translation of manga), görüntüleyicinizin gös
 * **Hiçbir şey bilgisayarınızdan çıkmaz**: Ne sayfalar ne replikler ne de neyi okuduğunuz bu bilgisayarın dışına çıkar.
 * **Her zamanki gibi okuyun**: Her zamanki görüntüleyicinizde, sayfaları her zamanki tuşlarla çevirerek.
 
-Japonya'da telif hakkı yasası, özel kullanım için çoğaltmaya (madde 30) ve bu amaçla çeviriye (madde 47-6) izin verir. Diğer ülkeler için [docs/LEGAL.md](../LEGAL.md), 30 ülkedeki durumu özetler.
-
 https://github.com/user-attachments/assets/5c046a79-19c0-4df8-aae2-bd92cf994990
 
 Yukarıdaki videoda görünen sayfalar, [OpenMantra veri kümesinde](https://github.com/mantra-inc/open-mantra-dataset) (Mantra Inc. tarafından yayımlanmıştır; Hinami, Ishiwatari, Yasuda, Matsui, "Towards Fully Automated Manga Translation", AAAI 2021) yer alan, Mitsuki Kuchitaka'nın (朽鷹みつき) バルーンドリーム adlı eserinden alınmıştır. Veri kümesi [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) (atıf, ticari olmayan) lisansıyla sunulmaktadır; videodaki sayfalar değiştirilmiştir.
@@ -28,18 +26,17 @@ Yukarıdaki videoda görünen sayfalar, [OpenMantra veri kümesinde](https://git
 * **Her görüntüleyici**: Görüntüleyicinin penceresi ekran görüntüsü alınarak okunur. Ekran görüntüsü alınabilen her görüntüleyiciyle çalışır. TASlation görüntüleyiciye tuş veya tıklama göndermez, penceresini de taşımaz.
 * **Birçok dil**: 20 dile çeviri (İngilizce, İspanyolca, Portekizce (Brezilya), Fransızca, Almanca, İtalyanca, Rusça, Polonyaca, Felemenkçe, Türkçe, Endonezce, Vietnamca, Tayca, Çince (Basitleştirilmiş), Çince (Geleneksel), Korece, Arapça, İbranice, Hintçe, Bengalce). Bölmeler ve iletişim kutuları 17 dilde.
 * **Doğru çeviri**: Metin 3 OCR modeliyle okunur; okumalar birbirini tutmadığında diğer ikisine en yakın olan okuma alınır. Yazılar iki yolla silinir (beyaz bir balon kâğıdının rengiyle doldurulur; çizimin üzerindeki yazının altında, görüntü tamamlama modeli LaMa çizimi tamamlar). Çeviriyi, yalnızca çeviri için yapılmış bir model olan PLaMo 3 Translate 2B yapar; modele önceki sayfaların bağlamı ve ad ve terim sözlüğü verilir. Bir çeviri uzun ve dar bir balona yatay sığmadığında satırları 90 derece döndürülür ve balon boyunca yerleştirilir. Çeviri sığsın diye asla kısaltılmaz. Tanınan elle çizilmiş ses efektleri, ses efekti olarak dizilir.
-* **Çeviriyi düzenleme araçları**: TASlation düzenleme durumunda başlar ve düzeltmeleri doğrudan görüntüleyicinin üzerinde yaparsınız (yalnızca okurken "Okuyucu modu"na geçin). Tıklama bir bölgeyi seçer, sürükleme onu taşır veya boyutunu değiştirir, çift tıklama düzenleyicisini açar, Delete onu kaldırır, işaretçiyi üzerinde tutmak da aslını gösterir. Bölge ekleyebilir, okuma sırasını değiştirebilir, çeviriyi yeniden yazabilir, yazı tipini, kalın ve italik yazıyı seçebilir, bir ad ve terim sözlüğü (seri sözlüğü) tutabilir, bulup değiştirebilirsiniz. Düzen → "Geri al" (Ctrl+Z) bir değişikliği geri alır.
+* **Çeviriyi düzenleme araçları**: TASlation düzenleme durumunda başlar ve düzeltmeleri doğrudan görüntüleyicinin üzerinde yaparsınız (yalnızca okurken "Okuyucu modu"na geçin). Tıklama bir bölgeyi seçer, sürükleme onu taşır veya boyutunu değiştirir, çift tıklama düzenleyicisini açar, Delete onu kaldırır, işaretçiyi üzerinde tutmak da aslını gösterir. Bölge ekleyebilir, okuma sırasını değiştirebilir, çeviriyi yeniden yazabilir, yazı tipini, kalın ve italik yazıyı seçebilir, resmin üzerine çizilmiş yazının nasıl silineceğini ve yeni yazının efektlerini seçebilir, bir ad ve terim sözlüğü (seri sözlüğü) tutabilir, bulup değiştirebilirsiniz. Çeviriler ve seri sözlüğü `.mangamod` dosyalarına dışa aktarılabilir ve bu dosyalardan içe aktarılabilir. Düzen → "Geri al" (Ctrl+Z) bir değişikliği geri alır.
 * **Ücretsiz**: Yazar bu programdan hiçbir kazanç elde etmez. Ücretsizdir; reklam, bağış kabulü ve ücretli sürüm yoktur.
 * **Mütevazı bir bilgisayarda çalışır**: 6 GB belleğe sahip bir NVIDIA GPU yeterlidir. 4 GB'lık bir GPU'da üçüncü OCR modeli dışında her şey GPU'da çalışır (4 GB'lık bir GPU'da denenmedi). GPU olmadan da çalışır, ancak iki sayfalık bir ekran o zaman yaklaşık 3,5 kat uzun sürer.
 
 ## Yapmadıkları
 
-TASlation yasaya ve hak sahiplerine saygı gösterilerek geliştirilir. Bu yüzden şu işlevler yoktur:
+TASlation'da şu işlevler yoktur:
 
 * sayfa görüntülerini kaydetme
 * görüntüleyiciyi otomatik olarak kullanma
 * ekran yakalama korumasını aşma
-* ağ üzerinden paylaşma
 
 ## Kurulum
 
@@ -100,7 +97,7 @@ Intel Core i7-9700F, 48 GB RAM ve GeForce GTX 1660 Ti (6 GB) ile ölçülmüşt�
 
 * [Kılavuz](../MANUAL.md): kullanım, ayarlar, sınırlamalar
 * [Kurulum ve sistem gereksinimleri ayrıntılı olarak](../INSTALL.md)
-* [Hukuki durum](../LEGAL.md): hukuken ne yaptığı, ülke ülke özet, bilerek dahil edilmeyen işlevler
+* [Hukuki durum](../LEGAL.md): ülke ülke özet
 * [Değişiklik geçmişi](../../CHANGELOG.md)
 
 ## Lisans

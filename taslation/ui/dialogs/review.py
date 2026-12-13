@@ -8,6 +8,7 @@ goes to the region before or after it in reading order, and asks before it drops
 
 from __future__ import annotations
 
+import re
 import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import colorchooser, ttk
@@ -25,17 +26,22 @@ from ...speakers import choices as speaker_choices
 from ...speakers import shown as shown_speaker
 from ...speakers import stored as stored_speaker
 from ...subjects import choices as subject_choices
+from ...subjects import grouped as subject_rows
+from ...subjects import joined as joined_subjects
+from ...subjects import row_subject
 from ...subjects import shown as shown_subject
 from ...subjects import stored as stored_subject
 from ...systemtexts import for_system
 from ...textclean import clean_reading
 from ...translate.base import accepts
 from .. import shortcuts, theme
-from ..layout import FlowBar, fit_combobox, place_window, wrap_label
+from ..layout import FlowBar, dialog_area, fit_combobox, frame_extents, frame_rect, place_window, work_area, wrap_label
 from ..font_memory import StarButton, font_choices
 from ..progress import status_word
 from ..tooltip import tip
 from . import caches
+from .drawn import DrawnLettering
+from .fitting import FittedBar, ScrolledPage, wheel_scrolls
 from .help import explain_button
 
 # The kinds of text a region holds, as the editor's Kind list names them (the annotations keep the codes).
@@ -48,11 +54,20 @@ ERASE_ONLY_TIP = ("Erase only: the lettering is erased and nothing is set in its
 SFX_TIP = ("Sound effect: lettered at the slant the drawing gives it, as large as it fits, in the series sheet's "
            "lettering for sound effects. The program finds the sound words lettered on the drawing itself: (not set) "
            "keeps what it found, and another kind turns it off.")
-ASKING = {"again": "Asking the model for a new translation..."}
+ASKING = {"again": "Asking the model for a new translation...", "compare": "Asking the model with each subject..."}
 # the subject the line leaves out (`taslation.subjects`; `locales.features.subjects`): its field and the field's tip
 SUBJECT_LABEL = "Subject:"
 SUBJECT_TIP = ("Who does what the line says, where the Japanese leaves it out and the translation gets the person "
                "wrong. Ask again then translates the line with it.")
+# ... and Compare beside it: the line asked with every subject, the answers listed under the Subject row, one per
+# distinct translation (`subjects.grouped`; `locales.features.subject_compare`), what the line says once they are
+# there, and how wide the row's subjects and its translation wrap (in widths of a digit of the window's font)
+COMPARE_WORD = "Compare"
+COMPARE_TIP = ("Ask the model for this line with each subject and show the translations side by side. Pick the one "
+               "that fits the picture.")
+COMPARED = "The translations with each subject are under the Subject list: click the one that fits the picture."
+COMPARE_WHO_CHARS, COMPARE_TEXT_CHARS = 18, 40
+NO_ROW = "none"  # the rows' mark on none of them (no subject chosen, or none of theirs)
 # under the hint for the model, when the translation model in use follows a hint only now and then
 # (`translate.base.hint_support` "sometimes": PLaMo, followed in about half of the answers of a test)
 HINT_SOMETIMES = ("This model follows a hint only sometimes (about half the time in a test), best for how a name or "
@@ -106,6 +121,11 @@ FIT_REASONS = {"no-fit": "text does not fit", "font-missing": "font not installe
 FIT_COLOUR = theme.LIGHT["warning"]  # what the lettering could not do as formatted (light: `theme.colour("warning")`)
 # the region as the page has it, at the top of the editor: at most this many pixels across and down, enlarged at most so
 CROP_ROOM, CROP_ENLARGE = (460, 200), 2.0
+# ... and to the left of it the region as TASlation draws it (erased and lettered: `EditBubbleDialog.show_lettered`), at
+# the same size, both within the width the rest of the editor takes: this far apart, each in a frame this much wider
+# than its picture (px); one above the other for a region so wide that they show larger so (`picture_room`)
+PICTURE_GAP, PICTURE_FRAME = 8, 4
+LETTERED_TIP = "The region as TASlation draws it."
 READING = "Reading the Japanese..."
 # the tip of "Read as:", the reading a person may correct (`ReadingField`; `locales.features.corrections`)
 READING_TIP = ("What was read here. Correct it where it was misread: Ask again then translates your reading, and so "
@@ -129,6 +149,25 @@ LARGER_TIPS = {"set": "Letter the words selected in the translation larger than 
 LARGER_SELECT = "Select the words to set larger in the translation first (not all of it)."
 LARGER_RATIO = 1.5  # how many times larger a part the person sets is, where the original's lettering gives no ratio
 LARGER_SHOWN = 1.4  # how many times larger the box shows it
+# the editor on the screen: the room round its content (px), what is kept free of the work area's height besides its
+# title bar and border (px), and how tall its middle part, which scrolls on a low screen, is at least (`body_room`)
+EDITOR_PAD = 10
+EDITOR_MARGIN = 24
+BODY_LEAST = 160
+
+
+def body_room(screen_height: int, others: int, frame: int, margin: int = EDITOR_MARGIN, least: int = BODY_LEAST) -> int:
+    """How tall the region editor's middle part (from the region's picture to the translation's box and the
+    formatting bar) may be: the height of the screen's work area (*screen_height*) less the window's frame (*frame*:
+    its title bar and border), *margin*, and the rest of the editor (*others*: the header, the buttons under the
+    middle part and the room round them); *least* at least, however low the screen. What is taller scrolls."""
+    return max(int(least), int(screen_height) - int(frame) - int(margin) - int(others))
+
+
+def top_within(top: int, height: int, area_top: int, area_bottom: int) -> int:
+    """Where a window *height* tall whose frame's top is at *top* goes so that its bottom stays on the work area from
+    *area_top* to *area_bottom*: moved up as far as needed, never above *area_top*."""
+    return max(int(area_top), min(int(top), int(area_bottom) - int(height)))
 
 
 def kind_words() -> list[str]:
@@ -172,6 +211,24 @@ def fitted_crop(crop: Image.Image, room: tuple[int, int] = CROP_ROOM, enlarge: f
     scale = min(room[0] / w, room[1] / h, enlarge)
     size = (max(1, round(w * scale)), max(1, round(h * scale)))
     return crop if size == crop.size else crop.resize(size, Image.LANCZOS)
+
+
+def picture_room(size: tuple[int, int], across: int, room: tuple[int, int] = CROP_ROOM, gap: int = PICTURE_GAP,
+                 frame: int = PICTURE_FRAME, enlarge: float = CROP_ENLARGE) -> tuple[bool, tuple[int, int]]:
+    """How the region editor's two pictures of a region (its crop *size*: width, height) go in *across* pixels, the
+    width the rest of the editor takes: (one above the other, the room each is fitted in: `fitted_crop`). Side by side
+    each has half of it less the gap and its frame, and *room*'s height; one above the other each has the whole of it
+    less its frame and half of *room*'s height less the gap, so that both take no more height than the page's picture
+    alone did; neither is given more than *room*'s width. One above the other where they show larger so (a wide
+    region)."""
+    w, h = max(1, int(size[0])), max(1, int(size[1]))
+    side = (max(1, min(room[0], (int(across) - gap) // 2 - frame)), room[1])
+    above = (max(1, min(room[0], int(across) - frame)), max(1, (room[1] - gap) // 2))
+
+    def scale(r: tuple[int, int]) -> float:
+        return min(r[0] / w, r[1] / h, enlarge)
+
+    return (True, above) if scale(above) > scale(side) else (False, side)
 
 
 class SelectableLine(tk.Text):
@@ -340,7 +397,8 @@ class InkChoice:
         fit_combobox(self.box, words, min_chars=6)
         self.box.pack(side="left")
         self.box.bind("<<ComboboxSelected>>", lambda _e: self._picked())
-        self.swatch = tk.Label(self.frame, width=8, relief="solid", borderwidth=1, cursor="hand2")
+        # (named `theme.SWATCH`: it shows the colour chosen in every theme)
+        self.swatch = tk.Label(self.frame, name=theme.SWATCH, width=8, relief="solid", borderwidth=1, cursor="hand2")
         self.swatch.bind("<Button-1>", lambda _e: self.choose())
         self._show()
 
@@ -461,11 +519,25 @@ class EditBubbleDialog(tk.Toplevel):
     typed, or picked from the series sheet's names (*speakers*) and then a woman, a man, a genderless being - someone the
     line does not name -, which the region keeps as fixed keys and the field shows in the window's language
     (`taslation.speakers`: `choices`, `shown`, `stored`). The subject the line leaves out is picked from a list
-    ((not set), I, we, you, he, she, they: `taslation.subjects`), kept as a fixed key too; Ask again asks with the one
-    the list shows (in *on_ask*'s answer as "subject"), and the translator writes it into the line it is sent. The
-    header names the bubble by its place on the page (*place*: its number and how many there are) and its state.
-    While the model is asked, a line says so and the buttons wait (Cancel closes all the same); the line says when
-    the answer came.
+    ((not set), I, we, you familiar or polite, he, she, they: `taslation.subjects`), kept as a fixed key too; Ask again
+    asks with the one the list shows (in *on_ask*'s answer as "subject"), and the translator writes it into the line
+    it is sent. Compare beside the list asks the model for the line once with each subject (*on_ask*'s mode
+    "compare"; the window hands the answers back with the subjects that gave them, `show_answers`' *subjects*) and
+    lists the answers under the Subject row, one row per distinct translation labelled with the window's words of its
+    subjects (`subjects.grouped`, `subjects.joined`), the row of the subject chosen marked; a click on a row puts its
+    translation in the box as Ask again's answer is put there and sets the list to its subject (`subjects.row_subject`),
+    nothing saved; the rows go when the reading in "Read as:" changes, and Compare pressed again asks again. The
+    header names the bubble by its place on the page (*place*: its number and how many there are)
+    and its state. While the model is asked, a line says so and the buttons wait (Cancel closes all the same); the
+    line says when the answer came.
+
+    On the screen it stays whole: the header's lines and the buttons under the middle part (`foot`: the line of the
+    model, Drop, Ask again, Save, Cancel, Previous and Next, the report) always show, and the middle part (`body`: the
+    region's picture, the fields, the translation and the formatting bar) scrolls - the mouse wheel over the editor,
+    and a field the keyboard goes to scrolled into sight - where the whole editor would be taller than the work area of
+    its monitor (`fit_height`, `body_room`); grown at the screen's bottom (Formatting or Adjust... opened), it moves
+    up (`_keep_on_screen`). The formatting bar is never narrower than its widest group (`fitting.FittedBar`): its
+    groups flow into rows within the editor's width, and one wider than that widens the editor.
 
     The formatting bar above the translation (`style`, `set_style`), folded away behind one button unless the region
     has a formatting of its own: bold and italic, each forced on or off or as the
@@ -479,7 +551,11 @@ class EditBubbleDialog(tk.Toplevel):
     measured on the original lettering), the text direction (Auto: across, or turned in a tall, narrow bubble as
     ``fit_tries`` says, `render.typeset.fitted_frame`; `DIRECTION_WORDS`), the text colour, the
     outline and its colour (`InkChoice`, the system's colour chooser for a colour of the reader's; Auto: as the series
-    sheet says for the region's kind, else the automatic ink), Reset formatting, and Copy format and Paste format
+    sheet says for the region's kind, else the automatic ink), for drawn lettering re-lettered how its original is
+    erased and the lettering effects (`drawn.DrawnLettering`: Erase, Wider, Narrower, Erase again; Effects, Adjust...
+    with one letter of the line moved, turned or sized alone - the letters as the translation's box and the text
+    direction have them, counted in capitals with *uppercase*, the setting -, Another variation), Reset formatting,
+    and Copy format and Paste format
     (Ctrl+Shift+C, Ctrl+Shift+V; *clip*: what the window copied, `formats.FormatClip`). Enter in the translation
     starts a new line, which the lettering keeps; Ctrl+Enter saves. A moment (`PREVIEW_MS`) after the last change of
     the text or of the formatting, *on_preview*(text, style) is called: the window letters the region again on the
@@ -487,9 +563,13 @@ class EditBubbleDialog(tk.Toplevel):
     way than Save (Cancel, Esc, the window's close button, Drop) calls *on_cancel*: the page as it was; Esc and the
     close button ask first when something was changed (`changed`, `close_asked`).
 
-    At the top, *crop* (the region as the page has it, a picture in memory) and the Japanese read there ("Read as:",
-    a field the person may correct a misreading in: `ReadingField`; Ask again hands the model the reading as it stands
-    there, in *on_ask*'s answer as "source", and Save hands it on as the data's "source": memory only, never stored);
+    At the top, *crop* (the region as the page has it, a picture in memory) - with *lettered* to the left of it (the
+    region as TASlation draws it: the page's lettering there, cut out the same way, a picture in memory; one above the
+    other for a wide region, `picture_room`), which the window replaces with the region as each preview draws it
+    (`show_lettered`); without *lettered* the page's picture alone, as large as before - and the Japanese read there
+    ("Read as:", a field the person may correct a misreading in: `ReadingField`; Ask again hands the model the reading
+    as it stands there, in *on_ask*'s answer as "source", and Save hands it on as the data's "source": memory only,
+    never stored);
     where there is none (a page shown from the cache, which keeps no Japanese), "Read the Japanese" asks *on_read*
     (called with `show_reading`, which it calls once the reading is done; False: it cannot read now) and Ask again reads
     it first; once a reading came to nothing, the field is there to type it in. Previous and Next (Alt+Up, Alt+Down, or the keys the reader gave `shortcuts`' editor_previous and
@@ -502,9 +582,10 @@ class EditBubbleDialog(tk.Toplevel):
     window shows the original under the region) and let go with False. *on_report*: Copy a report of this region,
     with the box With this region's text (unchecked when the editor opens) beside it, calls it with whether that box
     is checked (the window puts the report on the clipboard: `ui.report`), and the button says Copied. *note*: a line the
-    window has to say once (the spellcheck that cannot run), under the header. *hint_support*: how far the translation
-    model in use follows the hint for the model (`translate.base.hint_support`); when only sometimes, a line under the
-    hint says so (`HINT_SOMETIMES`); for a model that follows it, nothing is said.
+    window has to say once (the spellcheck that cannot run), under the header. *came_from*: a quiet line under it on
+    where the line came from (`pack_dialogs.origin_line`: a line of an imported file; "" none). *hint_support*: how
+    far the translation model in use follows the hint for the model (`translate.base.hint_support`); when only
+    sometimes, a line under the hint says so (`HINT_SOMETIMES`); for a model that follows it, nothing is said.
 
     The part of the translation set larger (`TextRegion.large`: where the original lettering set a part of the
     bubble larger, found in the translation, or set here) shows larger in the translation's box and follows the
@@ -526,10 +607,12 @@ class EditBubbleDialog(tk.Toplevel):
                  at: Any = None, note: str = "", clip: Any = None, font_memory: Any = None,
                  hint_support: str = "follows", sizes: bool = True,
                  on_original: Callable[[bool], None] | None = None,
-                 on_report: Callable[[bool], Any] | None = None):
+                 on_report: Callable[[bool], Any] | None = None, came_from: str = "", uppercase: bool = False,
+                 lettered: Image.Image | None = None):
         super().__init__(master)
         self.on_original = on_original
         self.on_report = on_report
+        self._uppercase = bool(uppercase)  # the setting that letters Latin, Greek and Cyrillic in capitals
         self.title(_("Edit region"))
         self.transient(master)
         self.region = region
@@ -555,13 +638,25 @@ class EditBubbleDialog(tk.Toplevel):
         self._handed = False  # gone to the region before or after it: the window ends the preview
         self._ready = False  # the controls are set: their changes are the reader's
         self._reading = False  # the Japanese is being read
+        self._drawing = False  # the running bar is the region's drawing's (`show_drawing`)
         self._ask_after: str | None = None  # Ask again pressed with no Japanese yet: asked once it is read
+        self._asking: str | None = None  # the question the model is asked now ("again", "compare"; `set_asking`)
+        # Compare's rows: (their subjects' keys, the translation, its part to set larger or None), the reading they
+        # were asked for, and each row's button (`_show_compared`)
+        self._compared: list[tuple[tuple[str, ...], str, Any]] = []
+        self._compared_source = ""
+        self._compare_radios: list[ttk.Radiobutton] = []
         self._auto_size = int(getattr(region, "font_size", 0) or 0)  # the size the automatic lettering has now
         self._auto_slant = float(getattr(region, "angle", 0.0) or 0.0)  # the slant measured on its lettering
         number, total = place if place is not None else (region.order + 1, region.order + 1)
         self._place = (number, total)
-        frm = ttk.Frame(self, padding=10)
+        self._screen: tuple[int, int] | None = None  # the work area's height and the window frame's (`fit_height`)
+        self._keep_job: str | None = None
+        self._height = 0  # the editor's height when last laid out (`_grown`)
+        frm = self._outer = ttk.Frame(self, padding=EDITOR_PAD)
         frm.pack(fill="both", expand=True)
+        # the header's lines; under them the part that scrolls on a low screen (`body`, `fit_height`); the buttons
+        # below it, always shown (`foot`)
         ttk.Label(frm, text=_("Bubble {n} of {total} · {state}").format(
             n=number, total=total, state=status_word(region.status))).pack(anchor="w")
         self.note_label: ttk.Label | None = None
@@ -569,7 +664,15 @@ class EditBubbleDialog(tk.Toplevel):
             self.note_label = ttk.Label(frm, text=note, foreground=theme.colour("hint"), justify="left", wraplength=480)
             self.note_label.pack(anchor="w", fill="x", pady=(2, 0))
             self.note_label.bind("<Configure>", lambda e: wrap_label(self.note_label, e.width))
-        self._build_original(frm, crop)
+        self.origin_label: ttk.Label | None = None  # where the line came from (`pack_dialogs.origin_line`)
+        if came_from:
+            self.origin_label = ttk.Label(frm, text=came_from, foreground=theme.colour("hint"), justify="left",
+                                          wraplength=480)
+            self.origin_label.pack(anchor="w", fill="x", pady=(2, 0))
+            self.origin_label.bind("<Configure>", lambda e: wrap_label(self.origin_label, e.width))
+        self.body = ScrolledPage(frm, stretch=True)  # (made larger by hand: the translation's box takes the room)
+        frm = self.content = ttk.Frame(self.body.canvas)
+        self._build_original(frm, crop, lettered)
         grid = ttk.Frame(frm)
         grid.pack(fill="x", pady=(8, 0))
         label = ttk.Label(grid, text=_("Speaker:"))
@@ -594,8 +697,9 @@ class EditBubbleDialog(tk.Toplevel):
         tip(_("What sort of text this is; the lettering follows it.") + " " + _(SFX_TIP) + " " + _(ERASE_ONLY_TIP),
             label, self.kind_box)
         self.kind_box.bind("<<ComboboxSelected>>", lambda _e: self._changed())  # (erase only: the page shows it)
-        # the subject the line leaves out (`taslation.subjects`): none, I, we, you, he, she, they in the window's words,
-        # the region keeping a fixed key (`_data`); Ask again asks with the one it shows, Save stores it
+        # the subject the line leaves out (`taslation.subjects`): none, I, we, you (familiar), you (polite), he, she,
+        # they in the window's words, the region keeping a fixed key (`_data`); Ask again asks with the one it shows,
+        # Save stores it
         label = ttk.Label(grid, text=_(SUBJECT_LABEL))
         label.grid(row=1, column=0, sticky="w", pady=(6, 0))
         words = subject_choices()
@@ -604,24 +708,41 @@ class EditBubbleDialog(tk.Toplevel):
         fit_combobox(self.subject_box, words, min_chars=8)
         self.subject_box.grid(row=1, column=1, sticky="w", padx=(4, 12), pady=(6, 0))
         tip(_(SUBJECT_TIP), label, self.subject_box)
+        self.subject_box.bind("<<ComboboxSelected>>", lambda _e: self._mark_compared(), add="+")
+        # Compare beside it, where Ask again is (a region with no Japanese yet has it read first), and its rows under
+        # the Subject row while there are some (`_show_compared`)
+        self.compare_btn: ttk.Button | None = None
+        if on_ask is not None and (region.source_text or on_read is not None):
+            self.compare_btn = ttk.Button(grid, text=_(COMPARE_WORD), command=lambda: self._ask("compare"))
+            self.compare_btn.grid(row=1, column=2, columnspan=2, sticky="w", pady=(6, 0))
+            tip(_(COMPARE_TIP), self.compare_btn)
+        self.compare_var = tk.StringVar(self, value=NO_ROW)  # the row marked: the subject chosen's
+        self.compare_frame = ttk.Frame(grid)
+        self.compare_frame.columnconfigure(2, weight=1)
         self.cont_var = tk.BooleanVar(value=bool(region.continues))
         ttk.Checkbutton(grid, text=_("Sentence continues in the next bubble"), variable=self.cont_var).grid(
-            row=2, column=0, columnspan=4, sticky="w", pady=(6, 0))
-        ttk.Label(grid, text=_("Hint for the model (a pun, who is addressed):")).grid(row=3, column=0, columnspan=4, sticky="w", pady=(6, 0))
+            row=3, column=0, columnspan=4, sticky="w", pady=(6, 0))
+        ttk.Label(grid, text=_("Hint for the model (a pun, who is addressed):")).grid(row=4, column=0, columnspan=4, sticky="w", pady=(6, 0))
         self.note_var = tk.StringVar(value=region.remark)
-        ttk.Entry(grid, textvariable=self.note_var, width=64).grid(row=4, column=0, columnspan=4, sticky="we")
+        ttk.Entry(grid, textvariable=self.note_var, width=64).grid(row=5, column=0, columnspan=4, sticky="we")
         self.hint_line: ttk.Label | None = None  # said when the translation model in use follows a hint sometimes
         if hint_support == "sometimes":
             self.hint_line = ttk.Label(grid, text=_(HINT_SOMETIMES), foreground=theme.colour("hint"), justify="left",
                                        wraplength=480)
-            self.hint_line.grid(row=5, column=0, columnspan=4, sticky="we")
+            self.hint_line.grid(row=6, column=0, columnspan=4, sticky="we")
             self.hint_line.bind("<Configure>", lambda e: wrap_label(self.hint_line, e.width))
         ttk.Label(grid, text=_("Note to the reader (a pun, a reference the translation cannot carry):")).grid(
-            row=6, column=0, columnspan=4, sticky="w", pady=(6, 0))
+            row=7, column=0, columnspan=4, sticky="w", pady=(6, 0))
         self.reader_var = tk.StringVar(value=getattr(region, "reader_note", ""))
-        ttk.Entry(grid, textvariable=self.reader_var, width=64).grid(row=7, column=0, columnspan=4, sticky="we")
+        ttk.Entry(grid, textvariable=self.reader_var, width=64).grid(row=8, column=0, columnspan=4, sticky="we")
+        # (a reading changed in "Read as:" is not the one Compare's rows answer: they go, `_reading_changed`)
+        self.source_field.bind("<<Modified>>", lambda _e: self._reading_changed(), add="+")
         ttk.Label(frm, text=_("Translation (what is drawn in the region):")).pack(anchor="w", pady=(8, 0))
         style = getattr(region, "style", None) or RegionStyle()
+        # the reader's pixel sizes as this page shows them (`RegionStyle.at_height`: set on a page of another height,
+        # brought to this one's, `TextRegion.page_height`), and what the bar keeps with them (`style`)
+        self._page_height = int(getattr(region, "page_height", 0) or 0) or style.page_height
+        style = style.at_height(self._page_height)
         self._build_bar(frm, style, faces)
         self.fit_var = tk.StringVar(value="")  # what the lettering could not do as formatted
         self.fit_label = ttk.Label(frm, textvariable=self.fit_var, foreground=theme.colour("warning"), justify="left", wraplength=480)
@@ -641,6 +762,10 @@ class EditBubbleDialog(tk.Toplevel):
         self.text.bind("<<Modified>>", self._text_changed)
         self.text.bind("<Control-Return>", lambda _e: (self._save(), "break")[1])
         ttk.Label(frm, text=_("Enter starts a new line; Ctrl+Enter saves."), foreground=theme.colour("hint")).pack(anchor="w")
+        self.body.hold(frm)
+        frm = self.foot = ttk.Frame(self._outer)
+        self.foot.pack(side="bottom", fill="x")  # (packed before the middle: a window made lower keeps the buttons)
+        self.body.pack(fill="both", expand=True)
         line = ttk.Frame(frm)  # while the model is asked: a running bar and a line; then what came
         line.pack(fill="x", pady=(6, 0))
         self.busy_bar = ttk.Progressbar(line, mode="indeterminate", length=80)
@@ -691,6 +816,14 @@ class EditBubbleDialog(tk.Toplevel):
         self.bind("<Escape>", lambda _e: self.close_asked())
         self.protocol("WM_DELETE_WINDOW", self.close_asked)
         self.bind("<Control-Return>", lambda _e: self._save())
+        # the middle part on a low screen: the wheel scrolls it, a field the keyboard goes to is scrolled into sight,
+        # and the editor grown at the screen's bottom moves up (`fit_height`, `_keep_on_screen`)
+        self.bind("<MouseWheel>", lambda e: wheel_scrolls(self.body, e), add="+")
+        self.bind("<FocusIn>", self._focus_shown, add="+")
+        self.bind("<Configure>", self._grown, add="+")
+        for part in (self.note_label, self.origin_label, self.foot):  # (the lines that wrap, the buttons' rows)
+            if part is not None:
+                part.bind("<Configure>", lambda _e: self._fit_body(), add="+")
         # Previous and Next, and Copy format and Paste format on their keys, as the keymap has them (`shortcuts`; the
         # steps on the translation's box too, ahead of its own arrow keys; the formats' anywhere but where a box edits
         # with the key)
@@ -702,8 +835,9 @@ class EditBubbleDialog(tk.Toplevel):
         self._ready = True
         self._initial = self._data()  # what `changed` compares with
         self.text.focus_set()
-        self.update_idletasks()
-        self.bar.relayout(max(self.bar.winfo_width(), frm.winfo_reqwidth() - 20))
+        self._lay_bar()
+        self._lay_pictures()  # (in the width the rest takes, the bar laid out)
+        self.fit_height()
         if callable(at):  # (its place from its size: beside a region over the viewer, see-through mode)
             self.update_idletasks()
             at = at(self.winfo_reqwidth(), self.winfo_reqheight())
@@ -712,6 +846,96 @@ class EditBubbleDialog(tk.Toplevel):
         else:
             place_window(self, master)
         self.grab_set()
+
+    # ------------------------------------------------------------------ the editor on the screen
+    def _lay_bar(self) -> None:
+        """The formatting bar's groups laid out for the width the editor has (its content's, before it is on the
+        screen); twice, as the bar asks for its widest group and the content may widen with it (`FittedBar`)."""
+        for _round in range(2):
+            try:
+                self.update_idletasks()
+                self.bar.relayout(max(self.bar.winfo_width(), self.content.winfo_reqwidth()))
+            except tk.TclError:
+                return
+
+    def fit_height(self, height: int | None = None) -> int:
+        """The editor kept within the screen's height: its middle part (`body`, from the region's picture to the
+        formatting bar) as tall as `body_room` leaves for it on the work area of the monitor it goes on - or on a
+        screen *height* tall, as a test tells it -, the rest scrolled (`ScrolledPage`), so that the header and the
+        buttons under it, Save and Cancel, always show. Kept for every later change of its content. The middle part's
+        greatest height."""
+        try:
+            centre = None
+            if height is None:  # (the monitor `place_window` puts it on: under the window, or where it says)
+                master = self.master
+                says = master is not None and callable(getattr(master.winfo_toplevel(), "dialog_centre", None))
+                parent = master if master is not None and (master.winfo_viewable() or says) else None
+                (_left, top, _right, bottom), centre = dialog_area(self, parent)
+                height = bottom - top
+            border, caption = frame_extents(centre)
+        except (tk.TclError, TypeError, ValueError):
+            return 0
+        self._screen = (int(height), int(caption) + int(border))
+        try:
+            self.update_idletasks()
+        except tk.TclError:
+            return 0
+        return self._fit_body()
+
+    def _fit_body(self) -> int:
+        """The middle part's limit for the screen `fit_height` was given, from the height of the rest of the editor
+        (the header's lines, the buttons' rows, the room round them) as it is now."""
+        if self._screen is None:
+            return 0
+        try:
+            others = self._outer.winfo_reqheight() - self.body.winfo_reqheight()
+        except tk.TclError:
+            return 0
+        limit = body_room(self._screen[0], others, self._screen[1])
+        if limit != self.body.limit:
+            self.body.limit = limit
+            self.body.fit()
+        return limit
+
+    def _focus_shown(self, event: tk.Event) -> None:
+        """A field of the middle part the keyboard goes to is scrolled into sight."""
+        if self.body.holds(event.widget):
+            self.body.show(event.widget)
+
+    def _grown(self, event: tk.Event) -> None:
+        """The editor laid out again: grown taller (Formatting or Adjust... opened, the reading shown; first on the
+        screen), it is kept on the screen; moved by the person, or made lower, it is left where it is put."""
+        if event.widget is not self:
+            return
+        grown = int(event.height) > self._height
+        self._height = int(event.height)
+        if grown:
+            self._keep_later()
+
+    def _keep_later(self) -> None:
+        if self._keep_job is None and not self._closed:
+            try:
+                self._keep_job = self.after_idle(self._keep_on_screen)
+            except tk.TclError:
+                pass
+
+    def _keep_on_screen(self) -> None:
+        """The editor grown at the bottom of the screen (Formatting or Adjust... opened, the reading shown, or opened
+        where an editor of another size was) moved up so that the whole of it, Save and Cancel too, stays on the work
+        area there (`top_within`); left where it is otherwise, and while it is not on the screen."""
+        self._keep_job = None
+        try:
+            if self._closed or self.state() != "normal":
+                return
+            rect = frame_rect(self)
+            if rect is None:
+                return
+            area = work_area(self, (rect[0] + rect[2]) // 2, (rect[1] + rect[3]) // 2)
+            top = top_within(rect[1], rect[3] - rect[1], area[1], area[3])
+            if top != rect[1]:
+                self.geometry(f"+{rect[0]}+{top}")
+        except tk.TclError:
+            pass
 
     def _report(self) -> None:
         """Copy a report of this region: *on_report* (with the region's text only while With this region's text is
@@ -726,19 +950,32 @@ class EditBubbleDialog(tk.Toplevel):
             pass
 
     # ------------------------------------------------------------------ the region as the page has it
-    def _build_original(self, parent: tk.Misc, crop: Image.Image | None) -> None:
-        """The region's picture (*crop*, fitted: `fitted_crop`), the Japanese read there ("Read as:") and, while there
-        is none and it can be read, "Read the Japanese"."""
+    def _build_original(self, parent: tk.Misc, crop: Image.Image | None, lettered: Image.Image | None = None) -> None:
+        """The region's pictures - as TASlation draws it (*lettered*) to the left of the page's (*crop*), laid out once
+        the rest of the editor is (`_lay_pictures`); the page's alone at once, fitted as it always was
+        (`fitted_crop`) -, the Japanese read there ("Read as:") and, while there is none and it can be read, "Read the
+        Japanese"."""
         box = ttk.Frame(parent)
         box.pack(anchor="w", fill="x", pady=(4, 0))
         self._crop_photo: ImageTk.PhotoImage | None = None
+        self._lettered_photo: ImageTk.PhotoImage | None = None
         self.crop_label: ttk.Label | None = None
-        if crop is not None and crop.width > 1 and crop.height > 1:
-            shown = fitted_crop(crop.convert("RGB"))
-            self._crop_photo = ImageTk.PhotoImage(shown, master=self)
-            self.crop_label = ttk.Label(box, image=self._crop_photo, relief="solid", borderwidth=1)
-            self.crop_label.pack(anchor="w")
+        self.lettered_label: ttk.Label | None = None
+        self.pictures = ttk.Frame(box)  # (the two side by side, or one above the other)
+        self.pictures.pack(anchor="w")
+        whole = lambda p: p is not None and p.width > 1 and p.height > 1  # noqa: E731
+        self._crop = crop.convert("RGB") if whole(crop) else None
+        self._lettered = lettered.convert("RGB") if whole(lettered) and self._crop is not None else None
+        self._across: int | None = None  # the width the rest of the editor takes (`_lay_pictures`)
+        self._picture_size: tuple[int, int] | None = None  # the size both are shown at, once both are laid out
+        self.stacked = False  # one above the other
+        if self._crop is not None:
+            self.crop_label = ttk.Label(self.pictures, relief="solid", borderwidth=1)
             tip(_("The region as it is on the page."), self.crop_label)
+            if self._lettered is None:  # (alone: as large as it always was)
+                self._crop_photo = ImageTk.PhotoImage(fitted_crop(self._crop), master=self)
+                self.crop_label.configure(image=self._crop_photo)
+                self.crop_label.grid(row=0, column=0, sticky="nw")
         self.original_btn: ttk.Button | None = None
         if self.on_original is not None:  # held, the page shows the original under the region (see-through mode)
             self.original_btn = ttk.Button(box, text=_("Show original"))
@@ -760,6 +997,86 @@ class EditBubbleDialog(tk.Toplevel):
         tip(_("Read the Japanese of this region from the page again, to see it here and to ask the model again. Nothing of it is kept."),
             self.read_btn)
         self._show_source()
+
+    def show_drawing(self, on: bool) -> None:
+        """The region as TASlation draws it is still being made, a while after the change (*on*; an erase made at the
+        page's own resolution on the processor takes seconds: `artwork.asked_in_editor`): the running bar the reading
+        and the model's question run, alone, no words; off once it is there. Nothing while the reading or the question
+        has the bar (theirs to stop), nor in an editor closed."""
+        if self._closed:
+            return
+        try:
+            if self._reading or str(self.save_btn["state"]) == "disabled":
+                return
+            if on:
+                if not self.busy_bar.winfo_manager():
+                    self.busy_bar.pack(side="left", padx=(0, 8), before=self.busy_label)
+                    self.busy_bar.start(15)
+                self._drawing = True
+            elif self._drawing:
+                self._drawing = False
+                self.busy_bar.stop()
+                self.busy_bar.pack_forget()
+        except tk.TclError:  # (closed meanwhile)
+            pass
+
+    def show_lettered(self, picture: Image.Image | None) -> None:
+        """The region as TASlation draws it now (the window's cut of the page's preview: `translator.editor_crop`),
+        shown to the left of the page's picture - above it for a wide region - at the same size (`_lay_pictures`).
+        Nothing changes for None or a picture of nothing, nor in an editor closed or without the page's picture."""
+        if self._closed or self._crop is None or picture is None or picture.width < 2 or picture.height < 2:
+            return
+        self._lettered = picture.convert("RGB")
+        try:
+            self._lay_pictures()
+        except tk.TclError:  # (closed meanwhile)
+            pass
+
+    def _lay_pictures(self) -> None:
+        """Both pictures at the top, fitted alike in the room `picture_room` gives them in the width the rest of the
+        editor takes (measured once, with neither shown: the editor never grows wider for them), side by side - as
+        TASlation draws the region on the left - or one above the other, that one on top; the page's alone when there
+        is nothing drawn to show (as `_build_original` laid it out)."""
+        crop, lettered, label = self._crop, self._lettered, self.crop_label
+        if crop is None or lettered is None or label is None:
+            return
+        if self._picture_size is None:  # (first: the room, the layout and the page's picture at its size)
+            probe = ImageTk.PhotoImage(Image.new("RGB", (1, 1)), master=self)
+            label.configure(image=probe)  # (what the label's frame takes round a picture, as the theme draws it)
+            self.update_idletasks()
+            if self._across is None:
+                self._across = self._width_besides_pictures()
+            frame = max(PICTURE_FRAME, int(label.winfo_reqwidth()) - 1)
+            self.stacked, room = picture_room(crop.size, self._across, frame=frame)
+            shown = fitted_crop(crop, room)
+            self._picture_size = shown.size
+            self._crop_photo = ImageTk.PhotoImage(shown, master=self)
+            label.configure(image=self._crop_photo)
+            self.lettered_label = ttk.Label(self.pictures, relief="solid", borderwidth=1)
+            tip(_(LETTERED_TIP), self.lettered_label)
+            if self.stacked:  # (the region as drawn on top)
+                self.lettered_label.grid(row=0, column=0, sticky="nw", pady=(0, PICTURE_GAP))
+                label.grid(row=1, column=0, sticky="nw")
+            else:  # (the region as drawn on the left)
+                self.lettered_label.grid(row=0, column=0, sticky="nw", padx=(0, PICTURE_GAP))
+                label.grid(row=0, column=1, sticky="nw")
+        size = self._picture_size
+        shown = lettered if lettered.size == size else lettered.resize(size, Image.LANCZOS)
+        self._lettered_photo = ImageTk.PhotoImage(shown, master=self)
+        if self.lettered_label is not None:
+            self.lettered_label.configure(image=self._lettered_photo)
+
+    def _width_besides_pictures(self) -> int:
+        """The width the editor's content asks for but for the pictures: its widest row, and the widest of the rows
+        that share the pictures' part (the reading, Show original), with what they are packed apart by."""
+        box = self.pictures.master
+        rows = [w for w in self.content.pack_slaves() if w is not box]
+        rows += [w for w in box.pack_slaves() if w is not self.pictures]
+        widths = [0]
+        for w in rows:
+            pads = [int(float(p)) for p in re.findall(r"\d+(?:\.\d+)?", str(w.pack_info().get("padx", 0)))]
+            widths.append(int(w.winfo_reqwidth()) + (pads[0] + pads[-1] if pads else 0))  # (one: both sides)
+        return max(widths)
 
     def _show_original(self, shown: bool) -> None:
         """Show original held (*shown*) or let go: the window shows the original under the region, or its lettering
@@ -912,7 +1229,7 @@ class EditBubbleDialog(tk.Toplevel):
         theme.style(self, "FormatItalic.TCheckbutton", font=self._italic_font)
         self.format_btn = ttk.Button(parent, style="Toolbutton", command=self._toggle_bar)
         self.format_btn.pack(anchor="w")
-        self.bar = bar = FlowBar(parent, padding=(0, 4), gap=(12, 4))
+        self.bar = bar = FittedBar(parent, padding=(0, 4), gap=(12, 4))
         self._show_bar(style != RegionStyle())
         g = bar.group()
         self.face_vars: dict[str, tk.BooleanVar] = {}
@@ -1019,21 +1336,28 @@ class EditBubbleDialog(tk.Toplevel):
         self.direction_box.pack(side="left", padx=(4, 0))
         tip(_(DIRECTION_TIP), label, self.direction_box)
         self._build_ink(bar, style)
+        # drawn lettering re-lettered: how its original is erased, and the lettering effects (`drawn.DrawnLettering`),
+        # one letter of the line moved alone among them (the letters as the box's text has them: `_follow_text`)
+        self.drawn = DrawnLettering(bar, style, InkChoice, self._changed, self._erase_again, text=self._raw,
+                                    uppercase=self._uppercase)
         g = bar.group()
         self.reset_btn = ttk.Button(g, text=_("Reset formatting"), command=lambda: self.set_style(RegionStyle()))
         self.reset_btn.pack(side="left")
-        if self.clip is not None:
+        if self.clip is not None:  # (a group of their own: the bar may put them on the next row)
+            g = bar.group()
             self.copy_btn = ttk.Button(g, text=_("Copy format"), command=self.copy_format)
             self.paste_btn = ttk.Button(g, text=_("Paste format"), command=self.paste_format)
-            for button, which in ((self.copy_btn, "copy"), (self.paste_btn, "paste")):
-                button.pack(side="left", padx=(6, 0))
+            for i, (button, which) in enumerate(((self.copy_btn, "copy"), (self.paste_btn, "paste"))):
+                button.pack(side="left", padx=(6 if i else 0, 0))
                 tip(_(FORMAT_TIPS[which]), button)
             self._sync_paste()
+        self.drawn.put_last()  # (Adjust... opens under these: Reset formatting stays beside Another variation)
         self._size_mode(quiet=True)
         self._slant_mode(quiet=True)
         for var in (self.font_var, self.size_var, self.align_var, self.valign_var, self.line_var, self.letter_var,
                     self.slant_var, self.direction_var, self.outline_var):
             var.trace_add("write", lambda *_a: self._changed())
+        self.direction_var.trace_add("write", lambda *_a: self._direction_changed())
 
     def _build_ink(self, bar: FlowBar, style: RegionStyle) -> None:
         """The bar's ink: the text colour, the outline (Auto, On, Off) and the outline's colour (`InkChoice`); Auto
@@ -1090,8 +1414,7 @@ class EditBubbleDialog(tk.Toplevel):
 
     def _toggle_bar(self) -> None:
         self._show_bar(not self.bar.winfo_manager())
-        self.update_idletasks()
-        self.bar.relayout(max(self.bar.winfo_width(), self.format_btn.master.winfo_width() - 20))
+        self._lay_bar()
 
     @staticmethod
     def _spacing_word(value: float) -> str:
@@ -1190,12 +1513,16 @@ class EditBubbleDialog(tk.Toplevel):
                                 letter_spacing=letter or 0, condense=self._condense,
                                 slant=0.0 if slant is None and not self.slant_auto.get() else slant,
                                 direction=self._direction(), colour=self.colour_choice.get(),
-                                outline=outline_of(self.outline_var.get()), outline_colour=self.outline_choice.get())
+                                outline=outline_of(self.outline_var.get()), outline_colour=self.outline_choice.get(),
+                                page_height=self._page_height, **self.drawn.get())
 
     def set_style(self, style: RegionStyle) -> None:
-        """Show *style* on the bar (Reset formatting: the automatic one); the page follows a moment later."""
+        """Show *style* on the bar (Reset formatting: the automatic one; a style copied from a region of a page of
+        another height, its pixel sizes brought to this one's); the page follows a moment later."""
+        style = style.at_height(self._page_height)
         self._ready = False
         try:
+            self.drawn.set(style)
             self._faces = {"bold": style.bold, "italic": style.italic}
             for name in ("bold", "italic"):
                 forced = self._faces[name]
@@ -1245,12 +1572,25 @@ class EditBubbleDialog(tk.Toplevel):
     # ------------------------------------------------------------------ the part set larger
     def _follow_text(self) -> None:
         """The part set larger after a change of the text in the box: moved with it, or gone where the change touched
-        it (`locate_large.follow`)."""
+        it (`locate_large.follow`); and the letters moved alone with it (`_follow_letters`)."""
         now = self.text.get("1.0", "end-1c")
         if now != self._raw:
             self._large = follow(self._raw, now, self._large)
             self._raw = now
             self._show_large()
+            self._follow_letters()
+
+    def _follow_letters(self) -> None:
+        """The letters moved alone (`drawn.DrawnLettering.set_line`) after a change of the text or of its direction:
+        counted again on the box's text as it is (stacked: a cell per character), an adjustment of a letter no longer
+        there dropped."""
+        if hasattr(self, "drawn"):
+            self.drawn.set_line(self._raw, self._direction() == "stacked")
+
+    def _direction_changed(self) -> None:
+        if hasattr(self, "text"):  # (the box's text as it is now, then the letters in the new direction)
+            self._follow_text()
+            self._follow_letters()
 
     def _show_large(self) -> None:
         """The part set larger shown larger in the box (with *sizes*)."""
@@ -1308,6 +1648,13 @@ class EditBubbleDialog(tk.Toplevel):
             self.after_cancel(self._preview_job)
         self._preview_job = self.after(PREVIEW_MS, self._preview)
 
+    def _erase_again(self) -> None:
+        """Erase again: what was kept of the region's erase is forgotten (`TextRegion.inpainted`, the inpainting's
+        fill), and the page shows the region erased afresh from the page as it is now."""
+        if hasattr(self.region, "inpainted"):
+            self.region.inpainted = None
+        self._preview()
+
     def _preview(self) -> None:
         if self._preview_job is not None:  # called before its time: the waiting one goes
             try:
@@ -1349,7 +1696,8 @@ class EditBubbleDialog(tk.Toplevel):
 
     # ------------------------------------------------------------------ the model asked
     def _ask(self, mode: str) -> None:
-        """Ask again: the model asked for the line; a region with no Japanese yet has it read first (`read`)."""
+        """Ask again ("again") and Compare ("compare"): the model asked for the line; a region with no Japanese yet
+        has it read first (`read`). Compare's rows of before go (pressed again, it asks again)."""
         if self.on_ask is None or self._closed:
             return
         if not self._source():
@@ -1358,26 +1706,34 @@ class EditBubbleDialog(tk.Toplevel):
                 self.read()
             return
         # the reading to translate, as the person may have corrected it, and the subject as the field shows it (asked
-        # with it before Save stores it, as the reading is)
+        # with it before Save stores it, as the reading is; Compare asks with every subject)
         self.answer = {"source": self._source(), "subject": self._subject()}
+        if mode == "compare":
+            self._compared_source = self.answer["source"]
+            self._show_compared([])
         self.set_asking(mode)
         if self.on_ask(mode, self.answer) is False:  # the model cannot be asked now
             self.show_answers(mode, [])
 
     def set_asking(self, mode: str) -> None:
         """The model is asked: a running bar and a line say so, and the buttons wait (Cancel still closes)."""
+        self._asking = mode
         self.busy_var.set(_(ASKING.get(mode, ASKING["again"])))
         if not self.busy_bar.winfo_manager():
             self.busy_bar.pack(side="left", padx=(0, 8), before=self.busy_label)
         self.busy_bar.start(15)
         self._set_buttons("disabled")
 
-    def show_answers(self, mode: str, texts: list[str], larges: list[Any] | None = None) -> None:
+    def show_answers(self, mode: str, texts: list[str], larges: list[Any] | None = None,
+                     subjects: list[str] | None = None) -> None:
         """What the model gave: one more translation replaces the text (the box lights up for a moment), with the
         part of it to set larger the window found (*larges*, one per text: a range of it and a ratio, or None); the
-        line says so, or that nothing came, and why."""
-        if self._closed:
+        line says so, or that nothing came, and why. Compare's answers (*mode* "compare", *subjects* the key each
+        text was asked with) are listed under the Subject row instead (`_show_compared`), nothing put in the box; they
+        are taken only by an editor that asked for them (one opened meanwhile on another region takes none)."""
+        if self._closed or (mode == "compare" and self._asking != "compare"):
             return
+        self._asking = None
         self.busy_bar.stop()
         self.busy_bar.pack_forget()
         self._set_buttons("normal")
@@ -1387,13 +1743,91 @@ class EditBubbleDialog(tk.Toplevel):
             self.busy_var.set(_("No answer from the model: {error}").format(error=error) if error
                               else _("The model gave no other translation."))
             return
-        self._use(texts[0], larges[0] if larges else None)
+        if mode == "compare":
+            self._show_compared(texts, larges, subjects)
+            self.busy_var.set(_(COMPARED) if self._compared else _("The model gave no other translation."))
+            return
+        self._put_answer(texts[0], larges[0] if larges else None)
+
+    def _put_answer(self, text: str, large: Any = None) -> None:
+        """A translation of the model's in the box (Ask again's answer, a row of Compare's), *large* its part set
+        larger: the box lights up for a moment, Save keeps it as the model's line as it came (`_answer_text`), and the
+        line says so."""
+        self._use(text, large)
         self._answer_text = self.text.get("1.0", "end").strip()
         self._flash()
         self.busy_var.set(_("The model's new translation is in the box: Save keeps it, Cancel keeps the old one."))
 
+    # ------------------------------------------------------------------ Compare's rows
+    def _show_compared(self, texts: list[str], larges: list[Any] | None = None,
+                       subjects: list[str] | None = None) -> None:
+        """Compare's answers under the Subject row (*texts*, the key of the subject each was asked with in *subjects*,
+        the part of each to set larger in *larges*): one row per distinct translation (`subjects.grouped`) - a button
+        that marks the row of the subject chosen (`_mark_compared`), the window's words of the row's subjects
+        (`subjects.joined`) and the translation, wrapped in the editor's width; a click on any of them takes the row
+        (`_take_compared`). None (no texts): the rows go, and the part of the editor they took with them."""
+        found: dict[str, Any] = {}
+        for i, text in enumerate(texts):
+            found.setdefault(str(text).strip(), larges[i] if larges and i < len(larges) else None)
+        self._compared = [(keys, text, found.get(text)) for keys, text in subject_rows(zip(subjects or (), texts))]
+        for child in self.compare_frame.winfo_children():
+            child.destroy()
+        self._compare_radios = []
+        self.compare_var.set(NO_ROW)
+        if not self._compared:
+            self.compare_frame.grid_remove()
+            return
+        digit = max(1, tkfont.nametofont("TkDefaultFont").measure("0"))
+        for i, (keys, text, _large) in enumerate(self._compared):
+            radio = ttk.Radiobutton(self.compare_frame, variable=self.compare_var, value=str(i),
+                                    command=lambda i=i: self._take_compared(i))
+            radio.grid(row=i, column=0, sticky="nw", pady=(2, 0))
+            who = ttk.Label(self.compare_frame, text=joined_subjects(keys), justify="left", cursor="hand2",
+                            wraplength=digit * COMPARE_WHO_CHARS)
+            who.grid(row=i, column=1, sticky="nw", padx=(0, 8), pady=(2, 0))
+            said = ttk.Label(self.compare_frame, text=text, justify="left", cursor="hand2",
+                             wraplength=digit * COMPARE_TEXT_CHARS)
+            said.grid(row=i, column=2, sticky="nwe", pady=(2, 0))
+            said.bind("<Configure>", lambda e, w=said: wrap_label(w, e.width))
+            for part in (who, said):
+                part.bind("<Button-1>", lambda _e, r=radio: r.invoke())
+            self._compare_radios.append(radio)
+        self.compare_frame.grid(row=2, column=0, columnspan=4, sticky="we", pady=(6, 0))
+        self._mark_compared()
+
+    def _mark_compared(self) -> None:
+        """The row of the subject the list shows marked, or none (no subject chosen, or one of no row's)."""
+        current = self._subject()
+        row = next((i for i, (keys, _text, _large) in enumerate(self._compared) if current in keys), None)
+        self.compare_var.set(NO_ROW if row is None else str(row))
+
+    def _take_compared(self, index: int) -> None:
+        """A row of Compare's clicked: its translation in the box as Ask again's answer is put there (`_put_answer`,
+        with its part to set larger), and the Subject list set to the row's subject - the one chosen where it is the
+        row's, else the row's first (`subjects.row_subject`). The page behind shows it a moment later; nothing is
+        saved."""
+        if self._closed or not 0 <= index < len(self._compared):
+            return
+        keys, text, large = self._compared[index]
+        self.subject_var.set(shown_subject(row_subject(keys, self._subject())))
+        self._put_answer(text, large)
+        self._mark_compared()
+
+    def _reading_changed(self) -> None:
+        """The reading in "Read as:" changed: Compare's rows, the answers to another reading, go."""
+        try:
+            if self._compared and self._source() != self._compared_source:
+                if self.busy_var.get() == _(COMPARED):
+                    self.busy_var.set("")
+                self._show_compared([])
+        except tk.TclError:  # (closed meanwhile)
+            pass
+
     def _set_buttons(self, state: str) -> None:
-        for button in (self.drop_btn, self.save_btn, *self.ask_btns, self.read_btn):
+        for button in (self.drop_btn, self.save_btn, *self.ask_btns, self.compare_btn, *self._compare_radios,
+                       self.read_btn):
+            if button is None:
+                continue
             try:
                 button["state"] = state
             except tk.TclError:
@@ -1422,8 +1856,10 @@ class EditBubbleDialog(tk.Toplevel):
         (`_hand_back`)."""
         if not getattr(self, "_closed", True):
             self._hand_back()
+        if isinstance(getattr(self, "answer", None), dict):  # (Compare still asking stops: `_ask_model`'s *stop*)
+            self.answer["closed"] = "yes"
         self._show_original(False)
-        for job in ("_flash_job", "_preview_job"):
+        for job in ("_flash_job", "_preview_job", "_keep_job"):
             if getattr(self, job, None) is not None:
                 try:
                     self.after_cancel(getattr(self, job))
@@ -1447,6 +1883,7 @@ class EditBubbleDialog(tk.Toplevel):
         if self._large is not None:
             self._ratio = self._large[2]
         self._show_large()
+        self._follow_letters()  # (the letters moved alone: those found in the new text keep their own)
 
     def _subject(self) -> str:
         """The subject the field shows, as the region keeps it: a key of `subjects.KEYS`, "" for none."""

@@ -27,6 +27,7 @@ from taslation.ui.dialogs import corrections as corrections_mod
 from taslation.ui.dialogs.corrections import CorrectionsDialog
 from taslation.ui.replace import Query
 from taslation.ui.sheet_changes import rename_edits
+import old_export  # (the earlier encrypted export's writer, for the tests alone)
 
 TYPED = "Typed by the person."
 ANSWER = "The model's other try."
@@ -91,9 +92,9 @@ def test_the_mark_survives_a_merging_save_a_refresh_and_a_backup(settings, tmp_p
     from taslation import backup
 
     out = tmp_path / "merge.tascache"
-    backup.export_cache(store, "Merge", out, "correct horse battery staple")
+    old_export.export_cache(store, "Merge", out, "correct horse battery staple")
     store.delete("Merge")
-    assert backup.import_cache(store, out, "correct horse battery staple") == ("Merge", 2)
+    assert old_export.import_cache(store, out, "correct horse battery staple") == ("Merge", 2)
     assert [r.text for r in store.open("Merge", "m").corrections()] == [TYPED]
 
 

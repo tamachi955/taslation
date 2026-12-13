@@ -1,8 +1,9 @@
 """The window's words for the subject a line leaves out, as the region editor offers it (`taslation.subjects`): its
-label, its tip and the persons of its list (none is the Kind list's "(not set)"). A region keeps a fixed key for each
+label, its tip and the persons of its list (none is the Kind list's "(not set)"), "you" in its two forms, familiar
+and polite (the language's own familiar and polite word where it has them). A region keeps a fixed key for each
 person, never these words; they are shown in the editor's list and in a box's label in translator mode. Where the
 window's language has one word for two persons (she and they in German and Dutch, he and she in Turkish, Indonesian
-and Thai), the word says which.
+and Thai, the polite you and she in German and Italian), the word says which.
 
 Machine-translated; no native review."""
 
@@ -94,23 +95,41 @@ TEXTS: dict[str, dict[str, str]] = {
         "ko": "우리",
         "th": "พวกเรา",
     },
-    "You": {
-        "ja": "あなた",
-        "es": "Tú / ustedes",
-        "pt": "Você / vocês",
-        "fr": "Tu / vous",
-        "de": "Du / ihr",
-        "it": "Tu / voi",
-        "nl": "Jij / jullie",
-        "pl": "Ty / wy",
-        "ru": "Ты / вы",
-        "tr": "Sen / siz",
-        "id": "Kamu / kalian",
-        "vi": "Bạn",
-        "zh": "你 / 你们",
-        "zh-tw": "你 / 你們",
-        "ko": "너 / 너희",
-        "th": "คุณ",
+    "You (familiar)": {
+        "ja": "あなた（親しい）",
+        "es": "Tú (familiar)",
+        "pt": "Você (informal)",
+        "fr": "Tu (familier)",
+        "de": "Du (vertraut)",
+        "it": "Tu (informale)",
+        "nl": "Jij (vertrouwd)",
+        "pl": "Ty (poufale)",
+        "ru": "Ты (по-дружески)",
+        "tr": "Sen (samimi)",
+        "id": "Kamu (akrab)",
+        "vi": "Bạn (thân mật)",
+        "zh": "你（亲近）",
+        "zh-tw": "你（親近）",
+        "ko": "너 (친근)",
+        "th": "เธอ (กันเอง)",
+    },
+    "You (polite)": {
+        "ja": "あなた（丁寧）",
+        "es": "Usted (cortés)",
+        "pt": "Senhor(a) (formal)",
+        "fr": "Vous (poli)",
+        "de": "Sie (höflich)",
+        "it": "Lei (formale)",
+        "nl": "U (beleefd)",
+        "pl": "Pan / pani (grzecznie)",
+        "ru": "Вы (вежливо)",
+        "tr": "Siz (kibar)",
+        "id": "Anda (sopan)",
+        "vi": "Bạn (lịch sự)",
+        "zh": "您（礼貌）",
+        "zh-tw": "您（禮貌）",
+        "ko": "당신 (정중)",
+        "th": "คุณ (สุภาพ)",
     },
     "He": {
         "ja": "彼",

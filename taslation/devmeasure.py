@@ -56,8 +56,9 @@ left out) are read as ever and never written (`ReadOnly`): a change made to them
 ends.
 
 Nothing of the folder is read by the program afterwards, nothing of it is sent anywhere (the offline guard holds as
-ever), and an export of the books never includes it (`backup.NEVER_EXPORTED`). The tools never open the kept pictures or
-texts of the owner's sessions: `tools/analysis_summary.py` reads the numbers (``analysis.jsonl``, ``input.jsonl``)."""
+ever), and an export never includes it (an export holds only what the stores give of a book or a series: `packs.py`;
+tests/test_analysis_log.py). The tools never open the kept pictures or texts of the owner's sessions:
+`tools/analysis_summary.py` reads the numbers (``analysis.jsonl``, ``input.jsonl``)."""
 
 from __future__ import annotations
 

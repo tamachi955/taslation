@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "taslation"
-version = "2.6.0"
+version = "2.7.0"
 description = "Self-contained, offline manga translation for books you own."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -57,6 +57,8 @@ taslation = "taslation.cli:main"
 include = ["taslation*"]
 
 [tool.setuptools.package-data]
+# the sound-word tables, one a target language (taslation/soundwords.py)
+"taslation" = ["soundword_tables/*.txt"]
 # the application icon (made by tools/make_icon.py); the locales are Python modules and ship as packages
 "taslation.ui" = ["assets/*.ico", "assets/*.png"]
 # hyphenation patterns, permissive licences only (docs/THIRD_PARTY.md)

@@ -1,6 +1,7 @@
 """The sound words (`taslation.soundwords`): the list's forms through the normaliser, the readings that are candidates,
 a sound word found among the readers' readings - what they read alike, else one of theirs or one with a kana they mix
-up changed -; and the pipeline's part (`Pipeline._sound_word`): lettering on the page whose short kana reading is one
+up changed -, a reading's English rendering (the tables themselves: tests/test_soundword_tables.py); and the pipeline's
+part (`Pipeline._sound_word`): lettering on the page whose short kana reading is one
 takes it and the kind "sfx", one each reader read otherwise and none matches is left as drawn, a bubble's lettering
 and a reading the gate dropped are as read; and the audit's counts. Fake readers stand in
 (tests/test_judge_at_read.py's way); the measurement on the sample set is in docs/DEVELOPMENT.md ("Sound words")."""
@@ -77,13 +78,11 @@ def test_a_sound_word_s_rendering_is_its_long_form_s_and_another_sound_has_none(
     assert english and meaning
     assert sw.rendering("お前は誰だ") is None and sw.rendering("") is None
     assert sw.rendering("ドカーン") is None  # (one the model renders itself)
-    # every entry: a base form of the list, one line each, its rendering and its meaning
-    lines = sw.RENDERINGS_TEXT.strip().splitlines()
-    assert len(lines) == len(sw.RENDERINGS) and len(lines) >= 300
+    # every entry of the English table: a base form of the list, one line each, its rendering and its meaning
+    lines, problems = sw.read_table("English")
+    assert not problems and len(lines) == len(sw.table("English")) and len(lines) >= 300
     for line in lines:
-        base, rest = line.split(" ", 1)
-        english, meaning = (part.strip() for part in rest.split("|", 1))
-        assert sw.known(base) and english and meaning, line
+        assert sw.known(line.base) and line.rendering and line.meaning, line
     assert "ギリ" in sw.BASES.split() and "ギシ" in sw.BASES.split()
 
 
@@ -165,6 +164,69 @@ def test_without_translate_sfx_a_sound_word_found_is_left_as_drawn():
     s.translate_sfx = False
     (a,) = run([("どきっ", 0.95, ("どきっ",))], settings=s)  # (hiragana: not the short katakana `_judge` leaves)
     assert (a.status, a.tag, a.sound) == ("sfx", "sfx", "read")
+
+
+def test_a_rectangle_the_reader_drew_round_a_sound_word_is_a_sound_effect_and_keeps_its_status():
+    kind = "manual"
+    frog, kero, misread = run([("ゲコゲコゲコ", 0.95, ("ゲコゲコゲコ",)), ("ケロケロ", 0.95, ("ケロケロ", "ケロケロ")),
+                               ("ゲユゲコ", 0.95, ("ゲコゲコ", "ゲユゲユ"))], kind=kind)
+    assert (frog.status, frog.tag, frog.sound, frog.source_text) == ("untranslated", "sfx", "read", "ゲコゲコゲコ")
+    assert (kero.status, kero.tag, kero.sound, kero.source_text) == ("untranslated", "sfx", "read", "ケロケロ")
+    assert (misread.status, misread.tag, misread.sound) == ("untranslated", "sfx", "corrected")
+    # never left as drawn: neither where each reader read another thing and none is a sound word ...
+    split, alike = run([("ヤメロ", 0.95, ("ヤメテ", "ヤメル")), ("ヤメロ", 0.95, ("ヤメロ",))], kind=kind)
+    assert [(r.status, r.tag, r.sound) for r in (split, alike)] == [("untranslated", "", "")] * 2
+    # ... nor where sound effects are left as drawn
+    s = Settings()
+    s.translate_sfx = False
+    (kept,) = run([("ゲコゲコゲコ", 0.95, ("ゲコゲコゲコ",))], kind=kind, settings=s)
+    assert (kept.status, kept.tag) == ("untranslated", "sfx")
+
+
+def test_a_dark_rectangle_too():
+    p = Pipeline(Settings(), ocr=None, translator=None)
+    r = TextRegion(0, 0, 100, 100, np.full((100, 100), 255, np.uint8), (0, 0, 100, 100), kind="manual-dark")
+    reading = CharspotReading("ゲコゲコ", (), 0.95, readings=("ゲコゲコ", "ゲコゲコ"))
+    assert p._sound_word(r, reading, "untranslated") == (reading, "untranslated") and (r.tag, r.sound) == ("sfx", "read")
+
+
+@pytest.mark.parametrize("tag", ["speech", "narration", "shout", "sfx"])
+def test_a_rectangle_the_reader_gave_a_kind_is_as_read(tag):
+    (told,) = run([("ゲユゲコ", 0.95, ("ゲコゲコ", "ゲユゲユ"))], kind="manual", tag=tag)
+    assert (told.status, told.tag, told.sound, told.source_text) == ("untranslated", tag, "", "ゲユゲユ")
+
+
+def _english_request(regions):
+    """The English requests PLaMo is sent for *regions* (a stand-in model: no server), in reading order."""
+    from taslation.translate.plamo import PlamoTranslator
+
+    tr = PlamoTranslator("http://127.0.0.1:9", seed=1)
+    prompts: list[str] = []
+
+    def generate(prompt, *_a, **_k):
+        prompts.append(prompt)
+        return "Ribbit"
+
+    tr._generate = generate
+    s = Settings()
+    s.reuse_lines = False
+    Pipeline(s, ocr=None, translator=tr)._translate_regions(regions, lambda _m: None)
+    return prompts
+
+
+def test_a_rectangle_round_a_frogs_call_is_asked_with_the_sound_words_rendering_and_others_as_before():
+    from taslation.translate.plamo import pfml_prompt
+
+    frog, kero, other = run([("ゲコゲコゲコ", 0.95, ("ゲコゲコゲコ",)), ("ケロケロ", 0.95, ("ケロケロ",)),
+                             ("おい待て", 0.95, ("おい待て", "おい待て"))], kind="manual")
+    asked = _english_request([frog])
+    assert asked == [pfml_prompt("ゲコゲコゲコ", "en", "", [], [("ゲコゲコゲコ", "Ribbit")])]
+    assert (frog.status, frog.tag) == ("translated", "sfx")
+    assert _english_request([kero]) == [pfml_prompt("ケロケロ", "en", "", [], [("ケロケロ", "Ribbit")])]
+    (plain,) = _english_request([other])  # (no sound word in it: the request made before)
+    assert (other.tag, other.sound) == ("", "") and plain == pfml_prompt("おい待て", "en", "", [], [])
+    (told,) = run([("ゲコゲコゲコ", 0.95, ("ゲコゲコゲコ",))], kind="manual", tag="speech")
+    assert _english_request([told]) == [pfml_prompt("ゲコゲコゲコ", "en", "", [], [])]  # (the reader's kind wins)
 
 
 def test_a_sound_effect_s_kind_is_kept_with_the_page_and_given_back_with_its_translation(settings):

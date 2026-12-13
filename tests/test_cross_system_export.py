@@ -1,4 +1,5 @@
-"""A reader's translations carried from one system to another by the encrypted export (`taslation.backup`): the saved
+"""A reader's translations carried from one system to another by the earlier encrypted export, which TASlation no
+longer writes but still imports (`taslation.backup`; its writer is the tests' own, `tests/old_export.py`): the saved
 files themselves do not move - Windows seals them with DPAPI for one Windows user on one computer, Linux and macOS
 with a key the user's secret store keeps (`taslation.protect`) -, so the export is what does, and this is shown with
 real files made on each system by its own code: tests/fixtures/export-from-windows.taslation-cache, made on Windows,
@@ -6,7 +7,7 @@ export-from-linux.taslation-cache, made on Linux, and export-from-macos.taslatio
 every system (its own too; a file not committed yet skips, saying so). The book in them is invented and drawn the same
 way everywhere (tests/cross_system_export.py, which made them).
 
-For each file: its format is the one this version writes and reads (the first line, the header's fields, scrypt's
+For each file: its format is the one the earlier version wrote and this one reads (the first line, the header's fields, scrypt's
 parameters, the salt's and the nonce's lengths, the payload's version and parts), so that a silent change of the
 format fails here; its pages drawn here are the maker's very pixels, and the fingerprints computed of them here are
 bit for bit the ones the maker's system computed (the cache finds a page by them: a difference is a finding, and its
@@ -39,6 +40,7 @@ import pytest
 pytest.importorskip("cryptography")
 
 import cross_system_export as made  # noqa: E402
+import old_export  # noqa: E402
 from conftest import needs_x  # noqa: E402
 from helpers import EN_TEXTS, FakeOcr, store_json  # noqa: E402
 from standins import _line, start_child  # noqa: E402
@@ -80,7 +82,7 @@ def _systems(path: Path) -> str:
 
 
 # ------------------------------------------------------------------ the file
-def test_the_file_is_in_the_format_this_version_writes_and_reads(export_file):
+def test_the_file_is_in_the_format_the_earlier_version_wrote_and_this_one_reads(export_file):
     blob = export_file.read_bytes()
     first, _, rest = blob.partition(b"\n")
     assert first == backup.MAGIC == b"TASLATION-CACHE-1"
@@ -91,8 +93,8 @@ def test_the_file_is_in_the_format_this_version_writes_and_reads(export_file):
     salt, nonce, sealed = (base64.b64decode(header[k], validate=True) for k in ("salt", "nonce", "data"))
     assert (len(salt), len(nonce)) == (16, 12) == (backup.SALT_BYTES, backup.NONCE_BYTES)
     assert len(sealed) > backup.TAG_BYTES
-    # what this version writes now has that very form (a key's cost: the real parameters)
-    fresh_first, _, fresh_rest = backup.encrypt(b"{}", made.TEST_PASSPHRASE).partition(b"\n")
+    # what the earlier version's writer makes has that very form (a key's cost: the real parameters)
+    fresh_first, _, fresh_rest = old_export.encrypt(b"{}", made.TEST_PASSPHRASE).partition(b"\n")
     fresh = json.loads(fresh_rest)
     assert fresh_first == first and list(fresh) == list(header) and fresh["kdf"] == header["kdf"]
     assert {k: len(base64.b64decode(fresh[k])) for k in ("salt", "nonce")} == {"salt": 16, "nonce": 12}
@@ -183,7 +185,12 @@ def test_imported_here_it_is_sealed_this_system_s_way_and_holds_what_the_book_ma
 
     here = made.stores_in(tmp_path / "made-here")
     made.build(here)  # the same book, made by this system's code from the same inputs
-    assert made.facts(stores) == made.facts(here), _systems(export_file)
+    imported = made.facts(stores)
+    # each imported line says it came from an earlier version's export (`CachedBubble.origin`), the lines made here
+    # say nothing; apart from that the two books hold the same
+    bubbles = [b for page in imported["cache"]["pages"] for b in page["bubbles"]]
+    assert {b.pop("origin", None) for b in bubbles} == {"backup"}, _systems(export_file)
+    assert imported == made.facts(here), _systems(export_file)
 
 
 def test_the_imported_cache_gives_the_invented_lines_of_the_page_drawn_here(export_file, settings):

@@ -140,8 +140,7 @@ def test_the_terms_are_the_revised_licence_s_with_its_articles():
                   "the rights to what you put into it and to what comes out of it",
                   "no rights to other people's works (article 9)", "without a note that it is PLaMo's output",
                   "a book or another long publication must say that PLaMo was used",
-                  "models trained on it fall under this licence (article 5)", "not to publish translations at all",
-                  "your responsibility (article 7)"):
+                  "models trained on it fall under this licence (article 5)", "your responsibility (article 7)"):
         assert words in terms, words
     assert "only with a clear note" not in terms  # (the text before the revision)
 

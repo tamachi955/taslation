@@ -61,6 +61,10 @@ class TextRegion:
     # the scale of the page it lies on, which the erase's measures in pixels are taken at (`render.pagescale`: its
     # page unit's height against the sample set's, at most 1; 0 = not placed on a unit, taken as 1)
     scale: float = 0.0
+    # the height of the page unit it lies on (px, where the pipeline places it: `pipeline._place`), to which the
+    # reader's pixel sizes are scaled from the height they were set at (`annotations.RegionStyle.at_height`): a page
+    # shown larger letters it at its size in proportion; 0 = not placed on a unit (its pixel sizes as they are)
+    page_height: int = 0
     beyond_box: Box | None = None  # a column taken in past the interior (dark bubbles): kept only if the OCR reads it
     before_beyond: Any = None  # (bbox, text box, mask, pieces taken) as the region was before that column
     room: int = 0  # characters of translation the region has room for at the size of its lettering (0 = plenty)
@@ -143,6 +147,12 @@ class TextRegion:
     # that changed its outcome and, with developer measuring on, what each reader read. None while the log is off.
     # Memory only; shared by the copies a change keeps (`ui.history.snapshot`)
     trace: Any = None
+    # a line that came with layers from a translation file (`render.layerdraw.Placed`: its mask placed on this page,
+    # the hole the reader erases, its layers and whether the line is still as the file had it), else None; and the
+    # layers this region's render made for a translation file to hold (`Pipeline._keep_layers`: its tile and its
+    # lettering as outlines, kept with its cached line). Memory only
+    layers: Any = None
+    made_layers: Any = None
 
     @property
     def reused(self) -> bool:

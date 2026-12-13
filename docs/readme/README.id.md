@@ -12,8 +12,6 @@ TASlation (Tool Assisting Self-translation of manga) membaca halaman manga yang 
 * **Tidak ada yang keluar dari komputer**: halaman, dialog, dan apa yang Anda baca tidak keluar dari komputer ini.
 * **Baca seperti biasa**: di penampil yang biasa Anda pakai, membalik halaman dengan tombol yang biasa.
 
-Di Jepang, Undang-Undang Hak Cipta mengizinkan penggandaan untuk penggunaan pribadi (Pasal 30) dan penerjemahan untuk tujuan itu (Pasal 47-6). Untuk negara lain, [docs/LEGAL.md](../LEGAL.md) merangkum ketentuan di 30 negara.
-
 https://github.com/user-attachments/assets/5c046a79-19c0-4df8-aae2-bd92cf994990
 
 Halaman-halaman dalam video di atas berasal dari バルーンドリーム karya Mitsuki Kuchitaka (朽鷹みつき), yang termuat dalam [dataset OpenMantra](https://github.com/mantra-inc/open-mantra-dataset) (diterbitkan oleh Mantra Inc.; Hinami, Ishiwatari, Yasuda, Matsui, "Towards Fully Automated Manga Translation", AAAI 2021). Dataset ini disediakan dengan lisensi [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) (atribusi, nonkomersial); halaman dalam video telah diubah.
@@ -28,18 +26,17 @@ Halaman-halaman dalam video di atas berasal dari バルーンドリーム karya 
 * **Penampil apa saja**: jendela penampil dibaca melalui tangkapan layar. Bekerja dengan semua penampil yang bisa diambil tangkapan layarnya. TASlation tidak mengirim tombol atau klik ke penampil dan tidak memindahkan jendelanya.
 * **Banyak bahasa**: menerjemahkan ke 20 bahasa (Inggris, Spanyol, Portugis (Brasil), Prancis, Jerman, Italia, Rusia, Polandia, Belanda, Turki, Indonesia, Vietnam, Thai, Tionghoa (Sederhana), Tionghoa (Tradisional), Korea, Arab, Ibrani, Hindi, Bengali). Panel dan dialog tersedia dalam 17 bahasa.
 * **Terjemahan akurat**: teks dibaca oleh 3 model OCR, dan bila hasil bacaannya berbeda, dipilih bacaan yang paling dekat dengan dua lainnya. Tulisan dihapus dengan dua cara (balon putih diisi dengan warna kertasnya; di bawah tulisan pada gambar, model pelengkap gambar LaMa melengkapi gambarnya). Terjemahan dibuat oleh PLaMo 3 Translate 2B, model khusus terjemahan, yang diberi konteks halaman sebelumnya dan kamus nama serta istilah. Bila terjemahan tidak muat mendatar di balon yang tinggi dan sempit, barisnya diputar 90 derajat dan diletakkan mengikuti balon. Terjemahan tidak pernah dipendekkan agar muat. Efek suara tulisan tangan yang dikenali ditata sebagai efek suara.
-* **Alat untuk menyunting terjemahan**: TASlation dimulai dalam keadaan menyunting, dan Anda memperbaikinya langsung di atas penampil (bila hanya membaca, gunakan "Mode pembaca"). Klik memilih wilayah, seret memindahkannya atau mengubah ukurannya, klik dua kali membuka penyuntingnya, Delete membuangnya, dan penunjuk yang diam di atasnya menampilkan teks asli. Anda bisa menambah wilayah, mengubah urutan baca, menulis ulang terjemahan, memilih fon, tebal, dan miring, menyimpan kamus nama dan istilah (kamus seri), serta mencari dan mengganti. Edit → "Batalkan" (Ctrl+Z) membatalkan perubahan.
+* **Alat untuk menyunting terjemahan**: TASlation dimulai dalam keadaan menyunting, dan Anda memperbaikinya langsung di atas penampil (bila hanya membaca, gunakan "Mode pembaca"). Klik memilih wilayah, seret memindahkannya atau mengubah ukurannya, klik dua kali membuka penyuntingnya, Delete membuangnya, dan penunjuk yang diam di atasnya menampilkan teks asli. Anda bisa menambah wilayah, mengubah urutan baca, menulis ulang terjemahan, memilih fon, tebal, dan miring, memilih cara tulisan yang digambar pada gambar dihapus dan efek tulisan barunya, menyimpan kamus nama dan istilah (kamus seri), serta mencari dan mengganti. Terjemahan dan kamus seri dapat diekspor ke berkas `.mangamod` dan diimpor dari berkas itu. Edit → "Batalkan" (Ctrl+Z) membatalkan perubahan.
 * **Gratis**: pembuatnya tidak memperoleh keuntungan dari program ini. Gratis, tanpa iklan, tanpa menerima donasi, dan tanpa versi berbayar.
 * **Berjalan di komputer sederhana**: GPU NVIDIA dengan memori 6 GB sudah cukup. Dengan GPU 4 GB, semuanya kecuali model OCR ketiga berjalan di GPU (belum dicoba di GPU 4 GB). Tanpa GPU pun bisa berjalan, tetapi layar dua halaman memerlukan waktu sekitar 3,5 kali lebih lama.
 
 ## Yang tidak dilakukan
 
-TASlation dikembangkan dengan menghormati hukum dan pemegang hak. Karena itu, fitur-fitur berikut tidak ada:
+Fitur-fitur berikut tidak ada di TASlation:
 
 * menyimpan gambar halaman
 * mengoperasikan penampil secara otomatis
 * melewati perlindungan terhadap tangkapan layar
-* berbagi melalui jaringan
 
 ## Instalasi
 
@@ -100,7 +97,7 @@ Diukur pada Intel Core i7-9700F dengan RAM 48 GB dan GeForce GTX 1660 Ti (6 GB).
 
 * [Panduan](../MANUAL.md): cara pemakaian, pengaturan, batasan
 * [Instalasi dan persyaratan sistem secara rinci](../INSTALL.md)
-* [Kedudukan hukum](../LEGAL.md): apa yang dilakukannya dari sisi hukum, ringkasan per negara, fitur yang sengaja tidak dimasukkan
+* [Kedudukan hukum](../LEGAL.md): ringkasan per negara
 * [Riwayat perubahan](../../CHANGELOG.md)
 
 ## Lisensi

@@ -12,8 +12,6 @@ TASlation (Tool Assisting Self-translation of manga) liest die Mangaseite, die I
 * **Nichts verlässt den Computer**: Weder die Seiten noch die Dialoge noch das, was Sie gelesen haben, verlassen diesen Computer.
 * **Lesen wie gewohnt**: Im gewohnten Viewer, mit seinen gewohnten Tasten zum Blättern.
 
-In Japan erlaubt das Urheberrechtsgesetz die Vervielfältigung zum privaten Gebrauch (Artikel 30) und die Übersetzung zu diesem Zweck (Artikel 47-6). Für andere Länder fasst [docs/LEGAL.md](../LEGAL.md) zusammen, wie 30 Länder damit umgehen.
-
 https://github.com/user-attachments/assets/5c046a79-19c0-4df8-aae2-bd92cf994990
 
 Die Seiten im Video oben stammen aus バルーンドリーム von Mitsuki Kuchitaka (朽鷹みつき), enthalten im [OpenMantra-Datensatz](https://github.com/mantra-inc/open-mantra-dataset) (veröffentlicht von Mantra Inc.; Hinami, Ishiwatari, Yasuda, Matsui, „Towards Fully Automated Manga Translation“, AAAI 2021). Der Datensatz steht unter [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) (Namensnennung, nicht kommerziell); die Seiten im Video sind verändert.
@@ -28,18 +26,17 @@ Die Seiten im Video oben stammen aus バルーンドリーム von Mitsuki Kuchit
 * **Jeder Viewer**: Das Fenster des Viewers wird per Bildschirmaufnahme gelesen. Es funktioniert mit jedem Viewer, von dem sich ein Screenshot machen lässt. TASlation sendet dem Viewer keine Tasten und keine Klicks und verschiebt sein Fenster nicht.
 * **Viele Sprachen**: Übersetzung in 20 Sprachen (Englisch, Spanisch, Portugiesisch (Brasilien), Französisch, Deutsch, Italienisch, Russisch, Polnisch, Niederländisch, Türkisch, Indonesisch, Vietnamesisch, Thailändisch, Chinesisch (vereinfacht), Chinesisch (traditionell), Koreanisch, Arabisch, Hebräisch, Hindi, Bengalisch). Die Bereiche und Dialoge gibt es in 17 Sprachen.
 * **Genaue Übersetzung**: Der Text wird von 3 OCR-Modellen gelesen, und wo ihre Lesungen voneinander abweichen, wird die genommen, die den beiden anderen am nächsten ist. Die Schrift wird auf zwei Arten entfernt (eine weiße Sprechblase wird mit der Farbe ihres Papiers gefüllt; unter Schrift auf der Zeichnung ergänzt das Bildergänzungsmodell LaMa die Zeichnung). Übersetzt wird mit PLaMo 3 Translate 2B, einem Modell nur für Übersetzung, das den Kontext der vorigen Seiten und das Wörterbuch der Namen und Begriffe erhält. Passt eine Übersetzung in einer hohen, schmalen Sprechblase nicht waagerecht hinein, werden ihre Zeilen um 90 Grad gedreht und entlang der Sprechblase gesetzt. Die Übersetzung wird nie gekürzt, damit sie passt. Erkannte handgezeichnete Soundwörter werden als Soundwörter gesetzt.
-* **Werkzeuge zum Bearbeiten der Übersetzung**: TASlation startet beim Bearbeiten, und Sie korrigieren direkt über dem Viewer (wenn Sie nur lesen, schalten Sie den „Lesermodus“ ein). Ein Klick wählt einen Textbereich aus, Ziehen verschiebt ihn oder ändert seine Größe, ein Doppelklick öffnet seinen Editor, Entf verwirft ihn, und der darauf ruhende Zeiger zeigt das Original. Sie können Textbereiche hinzufügen, die Lesereihenfolge ändern, eine Übersetzung umschreiben, Schrift, Fett und Kursiv wählen, ein Wörterbuch der Namen und Begriffe führen (das Serienwörterbuch) sowie suchen und ersetzen. Bearbeiten → „Rückgängig“ (Strg+Z) nimmt eine Änderung zurück.
+* **Werkzeuge zum Bearbeiten der Übersetzung**: TASlation startet beim Bearbeiten, und Sie korrigieren direkt über dem Viewer (wenn Sie nur lesen, schalten Sie den „Lesermodus“ ein). Ein Klick wählt einen Textbereich aus, Ziehen verschiebt ihn oder ändert seine Größe, ein Doppelklick öffnet seinen Editor, Entf verwirft ihn, und der darauf ruhende Zeiger zeigt das Original. Sie können Textbereiche hinzufügen, die Lesereihenfolge ändern, eine Übersetzung umschreiben, Schrift, Fett und Kursiv wählen, festlegen, wie ins Bild gezeichnete Schrift entfernt wird und welche Effekte die neue Beschriftung hat, ein Wörterbuch der Namen und Begriffe führen (das Serienwörterbuch) sowie suchen und ersetzen. Übersetzungen und das Serienwörterbuch lassen sich in `.mangamod`-Dateien exportieren und aus ihnen importieren. Bearbeiten → „Rückgängig“ (Strg+Z) nimmt eine Änderung zurück.
 * **Kostenlos**: Der Autor erzielt mit diesem Programm keinen Gewinn. Es ist kostenlos, ohne Werbung, ohne Annahme von Spenden und ohne kostenpflichtige Version.
 * **Läuft auf einem bescheidenen Computer**: Eine NVIDIA-GPU mit 6 GB Speicher genügt. Mit einer GPU mit 4 GB läuft alles außer dem dritten OCR-Modell auf der GPU (mit einer 4-GB-GPU nicht ausprobiert). Es läuft auch ohne GPU; ein Bildschirm mit zwei Seiten braucht dann etwa 3,5-mal so lange.
 
 ## Was es nicht tut
 
-TASlation wird mit Respekt vor dem Gesetz und vor den Rechteinhabern entwickelt. Deshalb hat es keine dieser Funktionen:
+TASlation hat keine dieser Funktionen:
 
 * Speichern von Seitenbildern
 * automatisches Bedienen des Viewers
 * Umgehen eines Aufnahmeschutzes
-* Teilen über ein Netzwerk
 
 ## Installation
 
@@ -100,7 +97,7 @@ Gemessen auf einem Intel Core i7-9700F mit 48 GB RAM und einer GeForce GTX 1660 
 
 * [Handbuch](../MANUAL.md): Bedienung, Einstellungen, Einschränkungen
 * [Installation und Systemanforderungen im Detail](../INSTALL.md)
-* [Rechtliche Einordnung](../LEGAL.md): was es rechtlich gesehen tut, Land für Land, was absichtlich weggelassen ist
+* [Rechtliche Einordnung](../LEGAL.md): Land für Land
 * [Änderungsprotokoll](../../CHANGELOG.md)
 
 ## Lizenz

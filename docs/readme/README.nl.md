@@ -12,8 +12,6 @@ TASlation (Tool Assisting Self-translation of manga) leest de mangapagina die uw
 * **Niets verlaat de computer**: de pagina's, de tekst en wat u gelezen hebt, verlaten deze computer niet.
 * **Lezen zoals altijd**: in uw gewone viewer, terwijl u de pagina's omslaat met de gewone toetsen.
 
-In Japan staat de auteurswet kopiëren voor eigen gebruik toe (artikel 30), en vertalen voor dat doel (artikel 47-6). Voor andere landen vat [docs/LEGAL.md](../LEGAL.md) samen hoe 30 landen ermee omgaan.
-
 https://github.com/user-attachments/assets/5c046a79-19c0-4df8-aae2-bd92cf994990
 
 De pagina's in de video hierboven komen uit バルーンドリーム van Mitsuki Kuchitaka (朽鷹みつき), opgenomen in de [OpenMantra-dataset](https://github.com/mantra-inc/open-mantra-dataset) (gepubliceerd door Mantra Inc.; Hinami, Ishiwatari, Yasuda, Matsui, "Towards Fully Automated Manga Translation", AAAI 2021). De dataset wordt aangeboden onder [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) (naamsvermelding, niet-commercieel); de pagina's in de video zijn bewerkt.
@@ -28,18 +26,17 @@ De pagina's in de video hierboven komen uit バルーンドリーム van Mitsuki
 * **Elke viewer**: het venster van de viewer wordt gelezen via een schermopname. Het werkt met elke viewer waarvan een schermafbeelding kan worden gemaakt. TASlation stuurt de viewer geen toetsen en geen klikken, en verplaatst zijn venster niet.
 * **Veel talen**: vertaalt naar 20 talen (Engels, Spaans, Portugees (Brazilië), Frans, Duits, Italiaans, Russisch, Pools, Nederlands, Turks, Indonesisch, Vietnamees, Thai, Chinees (vereenvoudigd), Chinees (traditioneel), Koreaans, Arabisch, Hebreeuws, Hindi, Bengaals). De panelen en dialoogvensters zijn er in 17 talen.
 * **Nauwkeurige vertaling**: de tekst wordt gelezen door 3 OCR-modellen, en waar hun lezingen verschillen, wordt de lezing gekozen die het dichtst bij de andere twee ligt. Tekst wordt op twee manieren gewist (een witte ballon wordt gevuld met de kleur van het papier; onder tekst op de tekening vult het beeldaanvullingsmodel LaMa de tekening aan). De vertaling wordt gemaakt door PLaMo 3 Translate 2B, een model dat alleen voor vertalen is gemaakt en dat de context van de vorige pagina's en het woordenboek van namen en termen meekrijgt. Past een vertaling niet horizontaal in een hoge, smalle ballon, dan worden de regels 90 graden gedraaid en langs de ballon gezet. De vertaling wordt nooit ingekort om te passen. Herkende, met de hand getekende geluidseffecten worden als geluidseffecten geletterd.
-* **Hulpmiddelen om de vertaling te bewerken**: TASlation start in het bewerken, en u corrigeert direct boven de viewer (zet de "Lezersmodus" aan als u alleen leest). Een klik selecteert een gebied, slepen verplaatst het of wijzigt de grootte, een dubbelklik opent de editor ervan, Delete verwijdert het, en de aanwijzer erop laat het origineel zien. U kunt gebieden toevoegen, de leesvolgorde wijzigen, een vertaling herschrijven, het lettertype, vet en cursief kiezen, een woordenboek van namen en termen bijhouden (het woordenboek van de serie) en zoeken en vervangen. Bewerken → "Ongedaan maken" (Ctrl+Z) draait een wijziging terug.
+* **Hulpmiddelen om de vertaling te bewerken**: TASlation start in het bewerken, en u corrigeert direct boven de viewer (zet de "Lezersmodus" aan als u alleen leest). Een klik selecteert een gebied, slepen verplaatst het of wijzigt de grootte, een dubbelklik opent de editor ervan, Delete verwijdert het, en de aanwijzer erop laat het origineel zien. U kunt gebieden toevoegen, de leesvolgorde wijzigen, een vertaling herschrijven, het lettertype, vet en cursief kiezen, kiezen hoe in de tekening getekende belettering wordt gewist en welke effecten de nieuwe belettering krijgt, een woordenboek van namen en termen bijhouden (het woordenboek van de serie) en zoeken en vervangen. Vertalingen en het woordenboek van de serie kunnen naar `.mangamod`-bestanden worden geëxporteerd en daaruit worden geïmporteerd. Bewerken → "Ongedaan maken" (Ctrl+Z) draait een wijziging terug.
 * **Gratis**: de maker verdient niets aan dit programma. Het is gratis, zonder reclame, zonder het aannemen van donaties en zonder betaalde versie.
 * **Draait op een bescheiden computer**: een NVIDIA-GPU met 6 GB geheugen is genoeg. Met een GPU van 4 GB draait alles behalve het derde OCR-model op de GPU (niet geprobeerd op een GPU van 4 GB). Het werkt ook zonder GPU; een scherm met twee pagina's duurt dan ongeveer 3,5 keer zo lang.
 
 ## Wat het niet doet
 
-TASlation wordt ontwikkeld met respect voor de wet en voor de rechthebbenden. Daarom heeft het geen van deze functies:
+TASlation heeft geen van deze functies:
 
 * pagina-afbeeldingen opslaan
 * de viewer zelf bedienen
 * opnamebeveiliging omzeilen
-* delen via een netwerk
 
 ## Installatie
 
@@ -100,7 +97,7 @@ Gemeten op een Intel Core i7-9700F met 48 GB RAM en een GeForce GTX 1660 Ti (6 G
 
 * [Handleiding](../MANUAL.md): gebruik, instellingen, beperkingen
 * [Installatie en systeemvereisten in detail](../INSTALL.md)
-* [Juridische positie](../LEGAL.md): wat het juridisch doet, per land, wat bewust is weggelaten
+* [Juridische positie](../LEGAL.md): per land
 * [Wijzigingslogboek](../../CHANGELOG.md)
 
 ## Licentie

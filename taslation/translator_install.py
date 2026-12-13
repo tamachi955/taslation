@@ -64,7 +64,7 @@ language but Portuguese (Brazil) and Turkish. Its licence is the PLaMo Community
   * a translation made with it may be published without a note that it is PLaMo's output, but one
     published as all or a large part of a book or another long publication must say that PLaMo was
     used; when you give a translation to someone or make it public, you must tell them that models
-    trained on it fall under this licence (article 5); TASlation asks you not to publish translations at all;
+    trained on it fall under this licence (article 5);
   * the model comes as is, without any warranty; how you use it is your responsibility (article 7).
 The full licence, in English and in Japanese:
   {PLAMO_LICENCE_URLS[0]}

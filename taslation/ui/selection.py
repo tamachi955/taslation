@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import logging
 import tkinter as tk
-from dataclasses import replace
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
@@ -295,14 +294,17 @@ class SelectionMixin:
 
     def set_size_of_selection(self) -> None:
         """Format > Set text size...: a fixed text size for the selected regions, one or several, or Auto (the largest
-        that fits), asked for (`SizeDialog`) and stored as the editor's Size stores it (`_restyle_regions`)."""
+        that fits), asked for (`SizeDialog`, the first one's size as its page shows it now) and stored as the editor's
+        Size stores it (`_restyle_regions`), with the height of the page it was set on (`RegionStyle.set_at`)."""
         group = self._acting_on()
         if not group:
             return
-        size = ask_dialog(lambda: asks.SizeDialog(self, len(group), (group[0].style or RegionStyle()).size))
+        first = (group[0].style or RegionStyle()).at_height(getattr(group[0], "page_height", 0))
+        size = ask_dialog(lambda: asks.SizeDialog(self, len(group), first.size))
         if size is not None and not self.busy and all(holds(self.last_result, r) for r in group):
-            self._restyle_regions([(r, replace(r.style or RegionStyle(), size=int(size))) for r in group], "size",
-                                  SIZE_SET)
+            self._restyle_regions([(r, (r.style or RegionStyle()).set_at(getattr(r, "page_height", 0),
+                                                                          size=int(size))) for r in group],
+                                  "size", SIZE_SET)
 
     def place_in_order(self) -> None:
         """Edit > Place in reading order...: the selected regions put at one place of the page's reading order, each
