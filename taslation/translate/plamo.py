@@ -19,7 +19,8 @@ What the pipeline hands a translator maps to it like this:
 * the premises (the reader's series sheet as text: `Pipeline.premises`) -> ``context``, the same for every line of a
   request, so that the server reuses the cached beginning of the prompt; a speaker the reader gave a line is added to it
   for that line (a name as the reader gave it; the region editor's speakers for someone the line does not name as
-  "a woman" or "a man", and a genderless being not at all: `speakers.for_model`);
+  "a woman" or "a man", and a genderless being not at all: `speakers.for_model`) - but into a language of
+  `SPEAKER_LINE_TARGETS` a named speaker goes into the line instead (below);
 * the earlier bubbles (the ``context`` pairs, the book's own lines before these) and the lines of this request done so
   far -> the earlier pairs, the oldest left out first when the prompt would not fit (`PROMPT_SHARE`). The pipeline and
   the backlog give it pairs that only grow, cut back rarely (``grows_context``, `base.GrowingContext`, cut
@@ -66,6 +67,24 @@ What the pipeline hands a translator maps to it like this:
   subject a line leaves out"): who speaks to whom in ``context``, in English or in Japanese, changed none of the lines
   whose person the model got wrong; the subject written into the line mended 5 of 5. A line without one goes as
   before, byte for byte;
+* the speaker of a line, into French or Russian (`SPEAKER_LINE_TARGETS`), when the reader gave a name (not a woman, a
+  man or a genderless being of the region editor) and the line is no sound effect -> the name before the line as a
+  script writes it, the series sheet's spelling of the character and a full-width colon (``名前：…``; with a subject
+  ``名前：君は…``; a joined run of one speaker: once, before its first line; `speaker_line`), in place of the speaker's
+  line in ``context``; the glossary still looked up in the line as read (the name goes into it only where the line
+  names it: put there for the label, it doubled the time per line, as it sits between the earlier pairs and the line);
+  the answer's label and the one pair of quotation marks round it taken off (`speaker_line.stripped`), and the pair
+  it leaves for the lines after it holds the line as read and that answer. Measured on 2026-12-12 on the sample set
+  (docs/OFFLINE_VERIFICATION.md, "The speaker's name in the line"): the speaker's own gender went wrong in 5 to 8 of
+  50 Russian lines instead of 17 and in 2 to 4 of 19 French ones instead of 6, from the name in the line asked, not
+  from the earlier pairs; the meaning and the person addressed within the noise, English none the better; the
+  speaker's line in ``context`` mends nothing there and costs about 1.5 s a line (the prompt computed anew from it);
+* the region editor's Ask again -> the line asked alone after the earlier pairs the reading asked it after
+  (`read_after`, `translate_again`: kept by `PageSession` for each line of a reading's request; the newest of a line
+  on several pages, told apart by the line before it), so that the prompt is the reading's own prompt of the line,
+  whose beginning the server holds; nothing of it is kept for the next request. Asked with only the page's earlier
+  lines (what the pipeline gives where nothing is kept: `Pipeline.ask_again`), the measurement of 2026-12-12 had its
+  meaning or person wrong more often than the reading's (French 17 of 76 against 14, English 14 against 9);
 * a region's kind and its room -> nothing, but for a sound effect (the kind "sfx": `PROMPT_KINDS`) into a language of
   `SOUND_TARGETS` (English alone so far) whose word the model gets wrong: its rendering in that language's table
   (`soundwords.rendering`, ``taslation/soundword_tables``) -> that line's ``glossary``, after the sheet's (`_sound`; the
@@ -102,7 +121,7 @@ import contextlib
 import random
 import re
 import threading
-from collections import deque
+from collections import OrderedDict, deque
 from typing import Any, Callable, Iterator, Sequence
 
 from .. import analysis
@@ -111,6 +130,7 @@ from ..ocr import place as ocr_place
 from ..speakers import for_model
 from ..subjects import of as subject_of
 from ..subjects import written
+from . import speaker_line
 from .base import CONTEXT_GROWS_TO, HINT_SOMETIMES, SentPair, TranslationError
 from .chat import KEEP_ALIVE, ChatTranslator, unloads_at_once
 from .continuation import MAX_JOINED, joined, runs, split_back
@@ -175,6 +195,16 @@ PROMPT_KINDS = frozenset({"sfx"})
 # its ``glossary`` entry, by PLaMo's code: English, measured; every other language has its table, and joins here only
 # once the rendering as glossary is measured into it (tools/sfx_eval.py renderings --conditions none,table)
 SOUND_TARGETS: tuple[str, ...] = ("en",)
+# the target languages, by PLaMo's code, a line whose region has a speaker the reader named goes into with that name
+# before it (`speaker_line`: ``名前：…``, the answer's label taken off again), in place of the speaker's line in its
+# ``context``: French and Russian, whose words follow the speaker's sex and where the name mended it (measured
+# 2026-12-12, docs/OFFLINE_VERIFICATION.md, "The speaker's name in the line"); into English it mended nothing. A sound
+# effect (`PROMPT_KINDS`) and a speaker without a name (a woman, a man, a genderless being) go as before
+SPEAKER_LINE_TARGETS: tuple[str, ...] = ("fr", "ru")
+# the lines whose earlier pairs a reading's requests keep (`PlamoTranslator.read_after`: what the region editor's Ask
+# again asks a line after), at most, and the times one line is kept (the same line on several pages: the newest)
+READ_KEPT = 4096
+READ_SAME = 4
 _RESERVED = re.compile(r"<\|plamo:[a-z_]+\|>")
 _NOTE_LINE = re.compile(r"^- (.+?) = (.+?)(?: \(.*\))?$")
 
@@ -223,11 +253,17 @@ class PageSession:
     never been asked. One thread runs it at a time."""
 
     def __init__(self, translator: "PlamoTranslator", context: Sequence[tuple[str, str]] = (), notes: str = "",
-                 computed: list[tuple[str, str]] | None = None):
+                 computed: list[tuple[str, str]] | None = None, whole: bool = False):
         self.translator = translator
         self.notes = notes
-        self.history = earlier_pairs(list(context)[-translator.history_pairs:])
+        # (*whole*: the pairs as given, not cut to ``history_pairs`` - the pairs a line was asked after, which grow past
+        # it within a page: `PlamoTranslator.translate_again`)
+        self.history = earlier_pairs(list(context) if whole else list(context)[-translator.history_pairs:])
         self.computed = computed
+        # a reading's request - its pairs go on to the next request: *computed* given - keeps the earlier pairs each of
+        # its lines was asked after (`PlamoTranslator.read_after`, the region editor's Ask again); a line asked again,
+        # beside the page or from the editor, keeps nothing
+        self.heard = computed is not None
         self.requests = 0  # (requests made so far: the tools' count)
 
     def run(self, lines: Sequence[str], facts: Sequence[dict[str, Any]], follow: Sequence[str],
@@ -236,9 +272,10 @@ class PageSession:
         """One run of a page's lines (*lines*, `request_lines`' with their *facts*; one line, or the lines whose
         sentence goes on in the next bubble): asked joined when they share their speaker and no line but the first has
         a subject the reader chose (`subjects.of`), and each by itself when that answer does not split back onto them
-        or they do not; a line's subject is written into what is sent for it (`_line`), never into the pairs it leaves
-        for the lines after it. *follow*: the Japanese after the run's last line as `PlamoTranslator._following` gives
-        it on the page; the others' is the run's next line. *took*(index in the
+        or they do not; a line's subject and its speaker's name are written into what is sent for it (`_line`), never
+        into the pairs it leaves for the lines after it. A reading's request keeps the pairs each line was asked after
+        (`heard`, `PlamoTranslator._heard`). *follow*: the Japanese after the run's last line as
+        `PlamoTranslator._following` gives it on the page; the others' is the run's next line. *took*(index in the
         run, translation) for each line, "" for none, after the names it shows were learnt. `Cancelled` once *cancel*
         is set, before a request or during one."""
         t = self.translator
@@ -257,12 +294,19 @@ class PageSession:
                 and not any(subject_of(f) for f in facts[1:])):
             # (no hint: one bubble's hint would be the reference of the run's other bubbles too; the first bubble's
             # subject written before the run, as before its line alone; a later bubble's parts the run, as a speaker
-            # does: its subject would stand in the middle of the sentence)
+            # does: its subject would stand in the middle of the sentence; the speaker's name, where it is written,
+            # once before the run's first line)
             source = joined(lines)
             self.requests += 1
+            before = tuple(self.history)
+            kind = next((str(f.get("kind")) for f in facts if f.get("kind") in PROMPT_KINDS),
+                        str(facts[0].get("kind", "") or ""))
             parts = split_back(t._line(source, self.notes, self.history, speaker, cancel, on_slow, list(follow),
-                                       subject=subject_of(facts[0])), len(lines))
+                                       subject=subject_of(facts[0]), kind=kind), len(lines))
             if parts is not None:
+                if self.heard:  # (a later bubble: after the run's lines before it as one pair, as it was asked)
+                    for i in range(len(lines)):
+                        t._heard(lines[i], before, SentPair(joined(lines[:i]), "\n".join(parts[:i])) if i else None)
                 t._computed(self.history, source, self.computed)
                 for i, part in enumerate(parts):
                     took_one(i, part)
@@ -272,8 +316,11 @@ class PageSession:
                 raise Cancelled()
             following = list(follow) if i == last else t._following(lines, facts, lines, i)
             self.requests += 1
+            if self.heard:
+                t._heard(lines[i], tuple(self.history))
             got = t._line(lines[i], self.notes, self.history, str(facts[i].get("speaker", "") or ""), cancel, on_slow,
-                          following, t._hint(facts[i]), t._sound(facts[i], lines[i]), subject=subject_of(facts[i]))
+                          following, t._hint(facts[i]), t._sound(facts[i], lines[i]), subject=subject_of(facts[i]),
+                          kind=str(facts[i].get("kind", "") or ""))
             if got:
                 t._computed(self.history, lines[i], self.computed)
             took_one(i, got)
@@ -446,6 +493,11 @@ class PlamoTranslator(ChatTranslator):
         self.warm_log: list[dict[str, Any]] | None = None  # (the tools' record of each warming step, as `stats_log`)
         self._stepping = threading.local()  # (``on``: this thread's requests are stepped first, `stepped`)
         self._rates: deque[float] = deque(maxlen=RATES_KEPT)  # seconds a prompt token took (`_expected_s`)
+        # the earlier pairs each line a reading's request asked was asked after (`_heard`, `read_after`), by the line as
+        # read, the newest `READ_SAME` of each, `READ_KEPT` lines at most: memory only, never written; what the region
+        # editor's Ask again asks a line after. The pairs are the ones the requests hold anyway (shared, not copied)
+        self._read: OrderedDict[str, list[tuple[tuple[str, str], ...]]] = OrderedDict()
+        self._read_lock = threading.Lock()
 
     # --- the language ------------------------------------------------------------------------------------------
     @property
@@ -574,8 +626,17 @@ class PlamoTranslator(ChatTranslator):
 
     def _written(self) -> str:
         """The answer of this thread's last request as the model wrote it (reserved tokens out, trimmed): what the
-        server holds after the prompt, so what an earlier pair of the next prompt holds for that line."""
+        server holds after the prompt, so what an earlier pair of the next prompt holds for that line - but for a line
+        sent with its speaker's name (`_kept`)."""
         return str(getattr(self._wrote, "text", "") or "")
+
+    def _kept(self) -> str:
+        """The answer of this thread's last request as the earlier pair it leaves holds it (`_computed`): as the model
+        wrote it (`_written`), but for a line sent with its speaker's name (`SPEAKER_LINE_TARGETS`) without the label
+        and the quotation marks round it (`speaker_line.stripped`), so that the pairs the lines after it get are what
+        they would be without the name; the next prompt then parts from what the server holds at that pair."""
+        kept = getattr(self._wrote, "kept", None)
+        return kept if isinstance(kept, str) else self._written()
 
     @staticmethod
     def _hint(facts: dict[str, Any]) -> str:
@@ -597,9 +658,12 @@ class PlamoTranslator(ChatTranslator):
     def _context(self, notes: str, speaker: str = "", following: Sequence[str] = (), hint: str = "") -> str:
         """The reference text of a line: the premises; for a line the reader gave a speaker, who says it (a name as
         the reader gave it, byte for byte as ever; "a woman" or "a man" for the region editor's keys, and no line for
-        a genderless being: `speakers.for_model`); the reader's hint for the model on the line (*hint*: `_hint`, for the
-        request of that line alone); and the Japanese that follows it (*following*), as the surrounding text the
-        format's ``context`` is for."""
+        a genderless being: `speakers.for_model`) - not for a line sent with its speaker's name in it (`_line`,
+        `SPEAKER_LINE_TARGETS`), whose *speaker* the caller leaves out; the reader's hint for the model on the line
+        (*hint*: `_hint`, for the request of that line alone); and the Japanese that follows it (*following*), as the
+        surrounding text the format's ``context`` is for. The speaker's line stands before the earlier pairs, so that a
+        line with one has its whole prompt computed anew (about 1.5 s; measured to mend nothing in French, Spanish,
+        Russian and German)."""
         parts = [str(notes or "").strip()]
         said = for_model(speaker) if speaker else ""
         if said:
@@ -637,10 +701,25 @@ class PlamoTranslator(ChatTranslator):
             prompt = pfml_prompt(source, target, context[:keep], pairs, glossary)
         return prompt
 
+    def _speaker_name(self, notes: Any, speaker: str, kind: str = "") -> str:
+        """The name a line of *speaker* is sent with before it (`speaker_line.label`: the series sheet's own spelling of
+        a character it knows, else the speaker as given), into a language of `SPEAKER_LINE_TARGETS`; "" for any other
+        language, no speaker, a speaker without a name (a woman, a man, a genderless being) and a sound effect (the kind
+        of `PROMPT_KINDS`), which go as before."""
+        if not speaker or kind in PROMPT_KINDS or self.target_code not in SPEAKER_LINE_TARGETS:
+            return ""
+        return clean(speaker_line.label(speaker, getattr(notes, "sheet", None)))
+
+    def _spellings(self, notes: Any, speaker: str, name: str) -> list[str]:
+        """What the label of an answer to a line sent with *name* may spell (`speaker_line.names`): the name, the
+        *speaker* as given, the sheet's character and the renderings the line's glossary would give the name."""
+        found = [dst for _src, dst in glossary_for(notes, name, speaker)]
+        return speaker_line.names(name, speaker, getattr(notes, "sheet", None), found)
+
     def _line(self, source: str, notes: str, history: Sequence[tuple[str, str]], speaker: str = "",
               cancel: threading.Event | None = None,
               on_slow: Callable[[float], None] | None = None, following: Sequence[str] = (), hint: str = "",
-              sound: Sequence[tuple[str, str]] = (), subject: str = "") -> str:
+              sound: Sequence[tuple[str, str]] = (), subject: str = "", kind: str = "") -> str:
         """One line translated (or a joined run of them, a line break between bubbles), after the earlier pairs
         *history*, with the premises *notes*, the reader's *hint* for this line and the Japanese *following* it as
         reference and the sheet's renderings it names as glossary, then a sound effect's rendering (*sound*:
@@ -649,22 +728,37 @@ class PlamoTranslator(ChatTranslator):
         `subjects.KEYS`), its Japanese written before the line in the prompt alone (`subjects.written`: before a joined
         run's first line); the glossary is looked up in *source* as read, and the caller keeps *source* as read for the
         pair it leaves (`_computed`), so that no other line's prompt holds the line rewritten. Without one the prompt
-        is what it ever was, byte for byte."""
+        is what it ever was, byte for byte.
+
+        Into a language of `SPEAKER_LINE_TARGETS`, a line whose *speaker* has a name (`_speaker_name`; not a sound
+        effect, the facts' *kind*) is sent with the name before it, after the subject's place (``名前：君は…``,
+        `speaker_line.labelled`; a joined run: once, before its first line), without the speaker's line in its
+        ``context``; the glossary is still looked up in *source* as read, so that the name goes into it only where the
+        line itself names it, as ever; and the answer comes back without its label (`speaker_line.stripped`), which
+        the pair it leaves holds too (`_kept`). Every other request is what it was, byte for byte."""
         target = self.target_code
+        name = self._speaker_name(notes, speaker, kind)
         sent = written(source, subject) if subject else source  # (what the model is asked to translate)
+        if name:
+            sent = speaker_line.labelled(sent, name)
         max_tokens = max(128, 4 * len(sent) + 64)
         glossary = glossary_for(notes, source, speaker)
         glossary += [pair for pair in sound if all(pair[0] != ja for ja, _r in glossary)]
-        context = self._context(notes, speaker, following, hint)
+        context = self._context(notes, "" if name else speaker, following, hint)
         prompt = self._fit(sent, target, context, list(history), glossary, max_tokens)
         stepped: dict[str, Any] = {}  # (`stepped`: its beginning as the prompt has it, `_fit` and all; else nothing,
         # so that a tool's or a test's `_generate` of its own, without *beginning*, serves as ever)
         if getattr(self._stepping, "on", False):
             stepped["beginning"] = [end for end in pfml_ends(target, context, history) if prompt.startswith(end)]
         self._wrote.text = None
+        self._wrote.kept = None
         got = self._generate(prompt, max_tokens, self._draw(sent), cancel, on_slow, **stepped)
         wrote = getattr(self._wrote, "text", None)
         self._wrote.text = wrote if isinstance(wrote, str) else got  # (a stand-in for the model keeps none: its answer)
+        if name:  # (the label and the quotation marks round the answer taken off: the line's and its pair's)
+            spellings = self._spellings(notes, speaker, name)
+            got = speaker_line.stripped(got, spellings)
+            self._wrote.kept = speaker_line.stripped(self._wrote.text, spellings)
         analysis.request(lambda: {"translator": "plamo", "source": sent, "target": target, "speaker": speaker,
                                   "hint": hint, "following": list(following), "notes": notes,
                                   "history": [list(pair) for pair in history], "glossary": [list(g) for g in glossary],
@@ -675,10 +769,11 @@ class PlamoTranslator(ChatTranslator):
     def _computed(self, history: list[tuple[str, str]], source: str, computed: list[tuple[str, str]] | None) -> None:
         """The request this thread just made for *source* as an earlier pair of the next one, added to *history* (and
         to *computed*, a list when given): the Japanese as it was sent (a joined run as one pair, a line per bubble;
-        a line the reader gave a subject as read, without it: `_line`, the next prompt then sharing the server's
-        computation up to that line only) and the answer as the model wrote it (`_written`), so that the next prompt
-        holds what the server computed and extends this one. None for an answer with nothing in it."""
-        answer = self._written()
+        a line the reader gave a subject or sent with its speaker's name as read, without them: `_line`, the next
+        prompt then sharing the server's computation up to that line only) and the answer as the model wrote it
+        (`_kept`: without the label of a line sent with its speaker's name), so that the next prompt holds what the
+        server computed and extends this one. None for an answer with nothing in it."""
+        answer = self._kept()
         if not answer:
             return
         pair = SentPair(source, answer)
@@ -901,6 +996,69 @@ class PlamoTranslator(ChatTranslator):
         max_tokens = max(128, 4 * len(source) + 64)
         prompt = self._fit(source, target, self._context(notes), history, glossary_for(notes, source), max_tokens)
         return " ".join(self._generate(prompt, max_tokens, 0, cancel, on_slow).split())
+
+    # --- a line asked again in the region editor ---------------------------------------------------------------
+    def _heard(self, line: str, pairs: Sequence[tuple[str, str]], within: tuple[str, str] | None = None) -> None:
+        """(a reading's request, `PageSession.run`) *line* (as read) is asked after the earlier *pairs* (the request's
+        history as it stands: the pairs that only grow as the page's request was given them, then the page's lines
+        before it as their requests computed them), and, for a later bubble of a joined run, the run's bubbles before
+        it as one pair (*within*): kept for `read_after`, the newest `READ_SAME` times of the line, `READ_KEPT` lines
+        at most (the line asked longest ago goes first)."""
+        key = " ".join(str(line).split())
+        held = tuple(pairs) + ((within,) if within is not None else ())
+        with self._read_lock:
+            times = self._read.setdefault(key, [])
+            times.append(held)
+            del times[:-READ_SAME]
+            self._read.move_to_end(key)
+            while len(self._read) > READ_KEPT:
+                self._read.popitem(last=False)
+
+    def read_after(self, line: str, before: str = "") -> list[tuple[str, str]] | None:
+        """The earlier pairs the reading asked *line* (its Japanese as read) after, as its request had them (`_heard`):
+        what the region editor's Ask again asks it after (`translate_again`), so that the line is asked as the reading
+        asked it and the server takes the beginning of the prompt from what it holds of the reading. Of a line asked on
+        several pages, the newest whose last pair ends with *before* (the Japanese of the line before it on its page,
+        when known), else the newest. None for a line no reading of this translator asked (a line read in another
+        session or by another translator, one the line memo answered, a line asked only beside a page)."""
+        key = " ".join(str(line or "").split())
+        with self._read_lock:
+            times = list(self._read.get(key, ()))
+        if not times:
+            return None
+        last = " ".join(str(before or "").split())
+        if last:
+            for pairs in reversed(times):
+                if pairs and " ".join(str(pairs[-1][0]).split("\n")[-1].split()) == last:
+                    return list(pairs)
+        return list(times[-1])
+
+    def forget_read(self) -> None:
+        """What `read_after` keeps goes (another book, or its translations forgotten: `Pipeline.reset_context`)."""
+        with self._read_lock:
+            self._read.clear()
+
+    def translate_again(self, text: str, context: Sequence[tuple[str, str]], notes: str = "",
+                        meta: dict[str, Any] | None = None, cancel: threading.Event | None = None,
+                        on_slow: Callable[[float], None] | None = None) -> str:
+        """The region editor's Ask again of one line: *text* asked alone, as a page's line asked alone is (its facts
+        *meta*: the speaker, the subject, the hint, the kind; nothing after it), after the earlier pairs *context*
+        taken whole - the pairs the reading asked the line after (`read_after`), which pass ``history_pairs`` within a
+        page; `_fit` still leaves the oldest out where the prompt would not fit -, with another seed where the line was
+        asked before (`_draw`). Nothing of it is kept for the next request: no pair, no line for `read_after`; the
+        book's names it shows are learnt, as a page's line's are. ``ollama.bad_answer`` without an answer."""
+        self.target_code  # noqa: B018 - a language PLaMo cannot write fails before any request
+        session = PageSession(self, context, notes, None, whole=True)
+        lines, facts = request_lines([text], [meta] if meta else None)
+        out = [""]
+
+        def took(_i: int, got: str) -> None:
+            out[0] = got
+
+        session.run(lines, facts, self._following(lines, facts, lines, 0), took, cancel, on_slow)
+        if not out[0]:
+            raise TranslationError(Message("ollama.bad_answer", chars=0))
+        return out[0]
 
     @staticmethod
     def _following(lines: Sequence[str], facts: Sequence[dict[str, Any]], after: Sequence[str], k: int) -> list[str]:

@@ -1290,7 +1290,13 @@ rows' languages.
   in the state folder, so give `TASLATION_STATE_DIR` a scratch one), and adds the server's own counters per reason -
   the prompt's tokens it computed and those it held, its prompt and answer times. `--warm` does after every page
   what the window does while the reader reads (`Pipeline.warm_soon`) and says whether the page requests' prompts
-  are the very same with it and without it (their number and a digest of them in their order).
+  are the very same with it and without it (their number and a digest of them in their order). `--ask-again K` asks
+  the K-th line of every page again after it, as the region editor's Ask again does (`Pipeline.ask_again`: after the
+  pairs the reading asked that line after, `PlamoTranslator.read_after` / `translate_again`), its requests counted as
+  ``ask-again`` and the next page's first one as ``after ask-again`` where it would have extended the page's last one;
+  with `--answers live` the server's ``computed_n`` of the two says what Ask again costs and what it costs the
+  reading's next request (`python tools/prompt_replay.py --answers live --pages 8 --seed 1 --ask-again 1 --out
+  FILE`, against the same run without `--ask-again`; the page requests' prompts stay the very same).
 * `tools/make_icon.py` draws the window's icon with Pillow alone.
 * `tools/demo_video.py` made a recording of a whole-book run (`docs/media/whole-book-demo.gif` by default; the README's
   recording until November 15, 2026): the real window, the real OCR and the real translator over OpenMantra pages in a

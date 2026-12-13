@@ -20,6 +20,14 @@ What changed for someone who uses TASlation, newest first. The version is under 
   file's lettering until it is edited. The lettering's outlines are those TASlation last drew on the page: the
   export says how many lines formatted as drawn went without them (their pages not shown since the formatting or the
   translation changed), and showing those pages once puts them in.
+- Into French and Russian, a line whose region has a speaker with a name goes to the model as a script writes it,
+  the name as the series dictionary spells it, a colon, then the line, and the name is taken off the answer again.
+  In a measurement on sample pages the speaker's own gender came out wrong less often: in 5 to 8 of 50 Russian lines
+  instead of 17, in 2 to 4 of 19 French lines instead of 6. "A woman", "A man", "Genderless", sound effects and every
+  other language are asked as before.
+- The region editor's "Ask again" asks a line read in this session with the same earlier lines, of the earlier pages
+  and of its page, as the reading did; before, it had the page's earlier lines alone, and its answers were wrong
+  more often than the reading's. On a page shown from the cache of another session it asks as before.
 - A paragraph TASlation put together from several pieces, and an imported line shown where its outlines lie, keep
   the formatting, kind and speaker you gave them when the page is shown again (they were lettered as if unformatted).
 - Files of the earlier encrypted export still import, with the passphrase they were made with. They are no longer
