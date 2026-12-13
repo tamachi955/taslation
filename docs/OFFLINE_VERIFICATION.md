@@ -5564,9 +5564,29 @@ the first line as read, without あなたは, as its earlier pair, and the pairs
 lines as read. The chat translator was not asked with a real model; its request is held to the rewritten "ja" by
 `tests/test_subjects.py`.
 
+**Asked with each subject, side by side (2026-12-13, version 2.6.0).** Measured at development time into English,
+PLaMo 3 Translate 2B with the app's prompt on the GPU; the labels, the prompts and the answers were scratch files and
+are not in the repository (the sample set's licence). 260 lines of the public sample set whose unsaid person is sure
+(63 more, inside runs of bubbles joined into one sentence, were not asked), each asked three times, with 私は, 君は and
+彼は written before it, after the reading's own earlier pairs, as Ask again asks it (`Pipeline.ask_again`); a request
+took 0.13 s (median).
+
+* **The reading's answers.** 17 lines had the wrong person: 22 by the rule that labelled the lines, 5 of them the
+  rule's own errors, read by hand.
+* **Among the three.** For 14 of the 17 an answer with the right person and a sound meaning was there; for the other
+  3 the person was right, but the line still flawed.
+* **The written person.** It was not taken in 7 of 260 answers.
+* One judge, who saw which subject each answer was asked with.
+
+**Decision: Compare** (`Pipeline.ask_subjects`, the region editor's Compare beside its Subject list). The line is
+asked once with every subject of the list, each as Ask again asks it with that subject, and the distinct answers are
+listed with the subjects that gave them (`subjects.grouped`); the reader picks the one that fits the picture, which
+puts it in the box and sets the Subject list, and Save keeps them. Nothing is chosen automatically, and nothing of the
+answers is kept for the reading's later requests (`tests/test_subject_compare.py`).
+
 **Not shown here.** Lines of real books; target languages other than English; whether a reader finds the lines worth
 a choice; a subject the line has already in another form (僕は, お前は, a name): the reader chose it, so it is written,
-and only exactly the same word is never written twice.
+and only exactly the same word is never written twice; all seven subjects asked a line (the measurement asked three).
 
 ## You, familiar or polite (2026-12-12)
 

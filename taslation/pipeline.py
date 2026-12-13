@@ -140,6 +140,7 @@ from .render.typeset import (FIT_KINDS, OVERRUN_PX, QUARTER_TURNS, TURN_TALL, UN
                               tried)
 from .render import plate as plates
 from .render.vertical import layout_stacked, stacked_room
+from .subjects import KEYS as SUBJECT_KEYS
 from .subjects import known as known_subject
 from .translate import TranslationError, Translator
 from .translate import base as _base
@@ -4664,6 +4665,29 @@ class Pipeline:
         text = spelt_right(self.check_sheet(), source, ((outs[0] if outs else "") or "").strip(), region.speaker)
         text = balance_marks(text)
         return text if text and self.real_translation(source, text) else ""
+
+    def ask_subjects(self, result: PageResult, region: TextRegion, source: str | None = None,
+                     stop: Callable[[], bool] | None = None) -> list[tuple[str, str]]:
+        """The region editor's Compare: *region*'s line asked of the model once for each subject of `subjects.KEYS`
+        (I, we, you familiar and polite, he, she, they, in that order), each exactly as `ask_again` asks it with that
+        subject - the reading *source* (the editor's "Read as:"; the region's own when None or empty), after the same
+        earlier pairs, spelt as the series sheet spells and its marks balanced -, as (key, answer), "" where none came:
+        a region whose kind is erase only, no translator or no Japanese have "" for every key, as `ask_again` gives
+        them. Nothing of it is kept: not for the reading's next requests, and not for the region, whose own subject
+        stays (Save stores the one the person picks). *stop*: looked at before each request (in the worker); once
+        True, the subjects not asked yet answer "" (the editor closed meanwhile, on a computer where a request takes
+        seconds). A request that fails raises as `ask_again`'s does, and nothing comes of the others.
+
+        In the measurement of 2026-12-13 (docs/OFFLINE_VERIFICATION.md, "The subject a line leaves out": three
+        subjects asked a line, 私は, 君は and 彼は) a request took 0.13 s on the GPU, and an answer with the right person
+        and a sound meaning was among a line's for 14 of the 17 lines whose person the reading got wrong."""
+        answers: list[tuple[str, str]] = []
+        for key in SUBJECT_KEYS:
+            if stop is not None and stop():
+                answers.append((key, ""))
+                continue
+            answers.append((key, self.ask_again(result, region, source, subject=key)))
+        return answers
 
     def large_of(self, result: PageResult, region: TextRegion, text: str, source: str | None = None
                  ) -> tuple[int, int, float] | None:

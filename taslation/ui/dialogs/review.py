@@ -26,6 +26,9 @@ from ...speakers import choices as speaker_choices
 from ...speakers import shown as shown_speaker
 from ...speakers import stored as stored_speaker
 from ...subjects import choices as subject_choices
+from ...subjects import grouped as subject_rows
+from ...subjects import joined as joined_subjects
+from ...subjects import row_subject
 from ...subjects import shown as shown_subject
 from ...subjects import stored as stored_subject
 from ...textclean import clean_reading
@@ -50,11 +53,20 @@ ERASE_ONLY_TIP = ("Erase only: the lettering is erased and nothing is set in its
 SFX_TIP = ("Sound effect: lettered at the slant the drawing gives it, as large as it fits, in the series sheet's "
            "lettering for sound effects. The program finds the sound words lettered on the drawing itself: (not set) "
            "keeps what it found, and another kind turns it off.")
-ASKING = {"again": "Asking the model for a new translation..."}
+ASKING = {"again": "Asking the model for a new translation...", "compare": "Asking the model with each subject..."}
 # the subject the line leaves out (`taslation.subjects`; `locales.features.subjects`): its field and the field's tip
 SUBJECT_LABEL = "Subject:"
 SUBJECT_TIP = ("Who does what the line says, where the Japanese leaves it out and the translation gets the person "
                "wrong. Ask again then translates the line with it.")
+# ... and Compare beside it: the line asked with every subject, the answers listed under the Subject row, one per
+# distinct translation (`subjects.grouped`; `locales.features.subject_compare`), what the line says once they are
+# there, and how wide the row's subjects and its translation wrap (in widths of a digit of the window's font)
+COMPARE_WORD = "Compare"
+COMPARE_TIP = ("Ask the model for this line with each subject and show the translations side by side. Pick the one "
+               "that fits the picture.")
+COMPARED = "The translations with each subject are under the Subject list: click the one that fits the picture."
+COMPARE_WHO_CHARS, COMPARE_TEXT_CHARS = 18, 40
+NO_ROW = "none"  # the rows' mark on none of them (no subject chosen, or none of theirs)
 # under the hint for the model, when the translation model in use follows a hint only now and then
 # (`translate.base.hint_support` "sometimes": PLaMo, followed in about half of the answers of a test)
 HINT_SOMETIMES = ("This model follows a hint only sometimes (about half the time in a test), best for how a name or "
@@ -506,7 +518,13 @@ class EditBubbleDialog(tk.Toplevel):
     (`taslation.speakers`: `choices`, `shown`, `stored`). The subject the line leaves out is picked from a list
     ((not set), I, we, you familiar or polite, he, she, they: `taslation.subjects`), kept as a fixed key too; Ask again
     asks with the one the list shows (in *on_ask*'s answer as "subject"), and the translator writes it into the line
-    it is sent. The header names the bubble by its place on the page (*place*: its number and how many there are)
+    it is sent. Compare beside the list asks the model for the line once with each subject (*on_ask*'s mode
+    "compare"; the window hands the answers back with the subjects that gave them, `show_answers`' *subjects*) and
+    lists the answers under the Subject row, one row per distinct translation labelled with the window's words of its
+    subjects (`subjects.grouped`, `subjects.joined`), the row of the subject chosen marked; a click on a row puts its
+    translation in the box as Ask again's answer is put there and sets the list to its subject (`subjects.row_subject`),
+    nothing saved; the rows go when the reading in "Read as:" changes, and Compare pressed again asks again. The
+    header names the bubble by its place on the page (*place*: its number and how many there are)
     and its state. While the model is asked, a line says so and the buttons wait (Cancel closes all the same); the
     line says when the answer came.
 
@@ -619,6 +637,12 @@ class EditBubbleDialog(tk.Toplevel):
         self._reading = False  # the Japanese is being read
         self._drawing = False  # the running bar is the region's drawing's (`show_drawing`)
         self._ask_after: str | None = None  # Ask again pressed with no Japanese yet: asked once it is read
+        self._asking: str | None = None  # the question the model is asked now ("again", "compare"; `set_asking`)
+        # Compare's rows: (their subjects' keys, the translation, its part to set larger or None), the reading they
+        # were asked for, and each row's button (`_show_compared`)
+        self._compared: list[tuple[tuple[str, ...], str, Any]] = []
+        self._compared_source = ""
+        self._compare_radios: list[ttk.Radiobutton] = []
         self._auto_size = int(getattr(region, "font_size", 0) or 0)  # the size the automatic lettering has now
         self._auto_slant = float(getattr(region, "angle", 0.0) or 0.0)  # the slant measured on its lettering
         number, total = place if place is not None else (region.order + 1, region.order + 1)
@@ -681,22 +705,35 @@ class EditBubbleDialog(tk.Toplevel):
         fit_combobox(self.subject_box, words, min_chars=8)
         self.subject_box.grid(row=1, column=1, sticky="w", padx=(4, 12), pady=(6, 0))
         tip(_(SUBJECT_TIP), label, self.subject_box)
+        self.subject_box.bind("<<ComboboxSelected>>", lambda _e: self._mark_compared(), add="+")
+        # Compare beside it, where Ask again is (a region with no Japanese yet has it read first), and its rows under
+        # the Subject row while there are some (`_show_compared`)
+        self.compare_btn: ttk.Button | None = None
+        if on_ask is not None and (region.source_text or on_read is not None):
+            self.compare_btn = ttk.Button(grid, text=_(COMPARE_WORD), command=lambda: self._ask("compare"))
+            self.compare_btn.grid(row=1, column=2, columnspan=2, sticky="w", pady=(6, 0))
+            tip(_(COMPARE_TIP), self.compare_btn)
+        self.compare_var = tk.StringVar(self, value=NO_ROW)  # the row marked: the subject chosen's
+        self.compare_frame = ttk.Frame(grid)
+        self.compare_frame.columnconfigure(2, weight=1)
         self.cont_var = tk.BooleanVar(value=bool(region.continues))
         ttk.Checkbutton(grid, text=_("Sentence continues in the next bubble"), variable=self.cont_var).grid(
-            row=2, column=0, columnspan=4, sticky="w", pady=(6, 0))
-        ttk.Label(grid, text=_("Hint for the model (a pun, who is addressed):")).grid(row=3, column=0, columnspan=4, sticky="w", pady=(6, 0))
+            row=3, column=0, columnspan=4, sticky="w", pady=(6, 0))
+        ttk.Label(grid, text=_("Hint for the model (a pun, who is addressed):")).grid(row=4, column=0, columnspan=4, sticky="w", pady=(6, 0))
         self.note_var = tk.StringVar(value=region.remark)
-        ttk.Entry(grid, textvariable=self.note_var, width=64).grid(row=4, column=0, columnspan=4, sticky="we")
+        ttk.Entry(grid, textvariable=self.note_var, width=64).grid(row=5, column=0, columnspan=4, sticky="we")
         self.hint_line: ttk.Label | None = None  # said when the translation model in use follows a hint sometimes
         if hint_support == "sometimes":
             self.hint_line = ttk.Label(grid, text=_(HINT_SOMETIMES), foreground=theme.colour("hint"), justify="left",
                                        wraplength=480)
-            self.hint_line.grid(row=5, column=0, columnspan=4, sticky="we")
+            self.hint_line.grid(row=6, column=0, columnspan=4, sticky="we")
             self.hint_line.bind("<Configure>", lambda e: wrap_label(self.hint_line, e.width))
         ttk.Label(grid, text=_("Note to the reader (a pun, a reference the translation cannot carry):")).grid(
-            row=6, column=0, columnspan=4, sticky="w", pady=(6, 0))
+            row=7, column=0, columnspan=4, sticky="w", pady=(6, 0))
         self.reader_var = tk.StringVar(value=getattr(region, "reader_note", ""))
-        ttk.Entry(grid, textvariable=self.reader_var, width=64).grid(row=7, column=0, columnspan=4, sticky="we")
+        ttk.Entry(grid, textvariable=self.reader_var, width=64).grid(row=8, column=0, columnspan=4, sticky="we")
+        # (a reading changed in "Read as:" is not the one Compare's rows answer: they go, `_reading_changed`)
+        self.source_field.bind("<<Modified>>", lambda _e: self._reading_changed(), add="+")
         ttk.Label(frm, text=_("Translation (what is drawn in the region):")).pack(anchor="w", pady=(8, 0))
         style = getattr(region, "style", None) or RegionStyle()
         # the reader's pixel sizes as this page shows them (`RegionStyle.at_height`: set on a page of another height,
@@ -1656,7 +1693,8 @@ class EditBubbleDialog(tk.Toplevel):
 
     # ------------------------------------------------------------------ the model asked
     def _ask(self, mode: str) -> None:
-        """Ask again: the model asked for the line; a region with no Japanese yet has it read first (`read`)."""
+        """Ask again ("again") and Compare ("compare"): the model asked for the line; a region with no Japanese yet
+        has it read first (`read`). Compare's rows of before go (pressed again, it asks again)."""
         if self.on_ask is None or self._closed:
             return
         if not self._source():
@@ -1665,26 +1703,34 @@ class EditBubbleDialog(tk.Toplevel):
                 self.read()
             return
         # the reading to translate, as the person may have corrected it, and the subject as the field shows it (asked
-        # with it before Save stores it, as the reading is)
+        # with it before Save stores it, as the reading is; Compare asks with every subject)
         self.answer = {"source": self._source(), "subject": self._subject()}
+        if mode == "compare":
+            self._compared_source = self.answer["source"]
+            self._show_compared([])
         self.set_asking(mode)
         if self.on_ask(mode, self.answer) is False:  # the model cannot be asked now
             self.show_answers(mode, [])
 
     def set_asking(self, mode: str) -> None:
         """The model is asked: a running bar and a line say so, and the buttons wait (Cancel still closes)."""
+        self._asking = mode
         self.busy_var.set(_(ASKING.get(mode, ASKING["again"])))
         if not self.busy_bar.winfo_manager():
             self.busy_bar.pack(side="left", padx=(0, 8), before=self.busy_label)
         self.busy_bar.start(15)
         self._set_buttons("disabled")
 
-    def show_answers(self, mode: str, texts: list[str], larges: list[Any] | None = None) -> None:
+    def show_answers(self, mode: str, texts: list[str], larges: list[Any] | None = None,
+                     subjects: list[str] | None = None) -> None:
         """What the model gave: one more translation replaces the text (the box lights up for a moment), with the
         part of it to set larger the window found (*larges*, one per text: a range of it and a ratio, or None); the
-        line says so, or that nothing came, and why."""
-        if self._closed:
+        line says so, or that nothing came, and why. Compare's answers (*mode* "compare", *subjects* the key each
+        text was asked with) are listed under the Subject row instead (`_show_compared`), nothing put in the box; they
+        are taken only by an editor that asked for them (one opened meanwhile on another region takes none)."""
+        if self._closed or (mode == "compare" and self._asking != "compare"):
             return
+        self._asking = None
         self.busy_bar.stop()
         self.busy_bar.pack_forget()
         self._set_buttons("normal")
@@ -1694,13 +1740,91 @@ class EditBubbleDialog(tk.Toplevel):
             self.busy_var.set(_("No answer from the model: {error}").format(error=error) if error
                               else _("The model gave no other translation."))
             return
-        self._use(texts[0], larges[0] if larges else None)
+        if mode == "compare":
+            self._show_compared(texts, larges, subjects)
+            self.busy_var.set(_(COMPARED) if self._compared else _("The model gave no other translation."))
+            return
+        self._put_answer(texts[0], larges[0] if larges else None)
+
+    def _put_answer(self, text: str, large: Any = None) -> None:
+        """A translation of the model's in the box (Ask again's answer, a row of Compare's), *large* its part set
+        larger: the box lights up for a moment, Save keeps it as the model's line as it came (`_answer_text`), and the
+        line says so."""
+        self._use(text, large)
         self._answer_text = self.text.get("1.0", "end").strip()
         self._flash()
         self.busy_var.set(_("The model's new translation is in the box: Save keeps it, Cancel keeps the old one."))
 
+    # ------------------------------------------------------------------ Compare's rows
+    def _show_compared(self, texts: list[str], larges: list[Any] | None = None,
+                       subjects: list[str] | None = None) -> None:
+        """Compare's answers under the Subject row (*texts*, the key of the subject each was asked with in *subjects*,
+        the part of each to set larger in *larges*): one row per distinct translation (`subjects.grouped`) - a button
+        that marks the row of the subject chosen (`_mark_compared`), the window's words of the row's subjects
+        (`subjects.joined`) and the translation, wrapped in the editor's width; a click on any of them takes the row
+        (`_take_compared`). None (no texts): the rows go, and the part of the editor they took with them."""
+        found: dict[str, Any] = {}
+        for i, text in enumerate(texts):
+            found.setdefault(str(text).strip(), larges[i] if larges and i < len(larges) else None)
+        self._compared = [(keys, text, found.get(text)) for keys, text in subject_rows(zip(subjects or (), texts))]
+        for child in self.compare_frame.winfo_children():
+            child.destroy()
+        self._compare_radios = []
+        self.compare_var.set(NO_ROW)
+        if not self._compared:
+            self.compare_frame.grid_remove()
+            return
+        digit = max(1, tkfont.nametofont("TkDefaultFont").measure("0"))
+        for i, (keys, text, _large) in enumerate(self._compared):
+            radio = ttk.Radiobutton(self.compare_frame, variable=self.compare_var, value=str(i),
+                                    command=lambda i=i: self._take_compared(i))
+            radio.grid(row=i, column=0, sticky="nw", pady=(2, 0))
+            who = ttk.Label(self.compare_frame, text=joined_subjects(keys), justify="left", cursor="hand2",
+                            wraplength=digit * COMPARE_WHO_CHARS)
+            who.grid(row=i, column=1, sticky="nw", padx=(0, 8), pady=(2, 0))
+            said = ttk.Label(self.compare_frame, text=text, justify="left", cursor="hand2",
+                             wraplength=digit * COMPARE_TEXT_CHARS)
+            said.grid(row=i, column=2, sticky="nwe", pady=(2, 0))
+            said.bind("<Configure>", lambda e, w=said: wrap_label(w, e.width))
+            for part in (who, said):
+                part.bind("<Button-1>", lambda _e, r=radio: r.invoke())
+            self._compare_radios.append(radio)
+        self.compare_frame.grid(row=2, column=0, columnspan=4, sticky="we", pady=(6, 0))
+        self._mark_compared()
+
+    def _mark_compared(self) -> None:
+        """The row of the subject the list shows marked, or none (no subject chosen, or one of no row's)."""
+        current = self._subject()
+        row = next((i for i, (keys, _text, _large) in enumerate(self._compared) if current in keys), None)
+        self.compare_var.set(NO_ROW if row is None else str(row))
+
+    def _take_compared(self, index: int) -> None:
+        """A row of Compare's clicked: its translation in the box as Ask again's answer is put there (`_put_answer`,
+        with its part to set larger), and the Subject list set to the row's subject - the one chosen where it is the
+        row's, else the row's first (`subjects.row_subject`). The page behind shows it a moment later; nothing is
+        saved."""
+        if self._closed or not 0 <= index < len(self._compared):
+            return
+        keys, text, large = self._compared[index]
+        self.subject_var.set(shown_subject(row_subject(keys, self._subject())))
+        self._put_answer(text, large)
+        self._mark_compared()
+
+    def _reading_changed(self) -> None:
+        """The reading in "Read as:" changed: Compare's rows, the answers to another reading, go."""
+        try:
+            if self._compared and self._source() != self._compared_source:
+                if self.busy_var.get() == _(COMPARED):
+                    self.busy_var.set("")
+                self._show_compared([])
+        except tk.TclError:  # (closed meanwhile)
+            pass
+
     def _set_buttons(self, state: str) -> None:
-        for button in (self.drop_btn, self.save_btn, *self.ask_btns, self.read_btn):
+        for button in (self.drop_btn, self.save_btn, *self.ask_btns, self.compare_btn, *self._compare_radios,
+                       self.read_btn):
+            if button is None:
+                continue
             try:
                 button["state"] = state
             except tk.TclError:
@@ -1729,6 +1853,8 @@ class EditBubbleDialog(tk.Toplevel):
         (`_hand_back`)."""
         if not getattr(self, "_closed", True):
             self._hand_back()
+        if isinstance(getattr(self, "answer", None), dict):  # (Compare still asking stops: `_ask_model`'s *stop*)
+            self.answer["closed"] = "yes"
         self._show_original(False)
         for job in ("_flash_job", "_preview_job", "_keep_job"):
             if getattr(self, job, None) is not None:

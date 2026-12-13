@@ -1518,7 +1518,11 @@ class TranslatorMixin:
         own). The answers go to the open editor
         (`EditBubbleDialog.show_answers`), whatever happens, with the model's error in *answer* when there was one,
         and where the region's Japanese lettering set a part larger, the part of each answer to set larger
-        (`Pipeline.large_of`: "larges", given only when one was found). False when the model cannot be asked."""
+        (`Pipeline.large_of`: "larges", given only when one was found; looked for once for answers that are alike).
+        Compare ("compare") asks the line once with every subject instead (`Pipeline.ask_subjects`, each as Ask again
+        with that subject; the editor's own subject plays no part), and the answers go with the subjects that gave
+        them ("subjects", one key per text); it stops asking once the editor has closed (*answer*'s "closed", set by
+        the editor). False when the model cannot be asked."""
         result, pipeline = result if result is not None else self.last_result, self.pipeline
         if pipeline is None or result is None:
             return False
@@ -1528,24 +1532,36 @@ class TranslatorMixin:
         def job() -> None:
             texts: list[str] = []
             larges: list[Any] = []
+            keys: list[str] = []
             try:
                 source = str(answer.get("source") or "")
-                # (the editor's subject, where the pipeline takes one: a stand-in's of before asks as it did)
-                chosen = ({"subject": str(answer["subject"] or "")}
-                          if "subject" in answer and accepts(pipeline.ask_again, "subject") else {})
-                texts = [pipeline.ask_again(result, region, source, **chosen) if source
-                         else pipeline.ask_again(result, region, **chosen)]
-                texts = [t for t in texts if t]
+                if mode == "compare":  # (every subject, the answers side by side in the editor)
+                    pairs = pipeline.ask_subjects(result, region, source or None,
+                                                  stop=lambda: bool(answer.get("closed")))
+                    keys, texts = [k for k, t in pairs if t], [t for _k, t in pairs if t]
+                else:
+                    # (the editor's subject, where the pipeline takes one: a stand-in's of before asks as it did)
+                    chosen = ({"subject": str(answer["subject"] or "")}
+                              if "subject" in answer and accepts(pipeline.ask_again, "subject") else {})
+                    texts = [pipeline.ask_again(result, region, source, **chosen) if source
+                             else pipeline.ask_again(result, region, **chosen)]
+                    texts = [t for t in texts if t]
                 find = getattr(pipeline, "large_of", None)
                 if find is not None and getattr(region, "size_mix", None) is not None:
                     try:
-                        larges = [find(result, region, t, source or None) for t in texts]
+                        made: dict[str, Any] = {}
+                        for t in texts:
+                            if t not in made:
+                                made[t] = find(result, region, t, source or None)
+                        larges = [made[t] for t in texts]
                     except Exception:  # noqa: BLE001 - the answer comes all the same, at one size
                         larges = []
             except TranslationError as e:
                 answer["error"] = rendered(message_of(e))
             finally:  # the editor waits for the answers: they come in any case
                 found = {"larges": larges} if any(large is not None for large in larges) else {}
+                if mode == "compare":
+                    found["subjects"] = keys
                 self._post("asked", mode=mode, texts=[t for t in texts if t], **found)
                 if answer.get("error"):
                     self._post("status", text=answer["error"])

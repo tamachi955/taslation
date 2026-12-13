@@ -411,6 +411,11 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
   For a line said to the person spoken to, choose "You (familiar)" when the speaker is close to them (a friend, family, a child) and "You (polite)" otherwise:
   into a language with a familiar and a polite "you" (French tu and vous, Russian ты and вы), the translation then takes that one more often (docs/OFFLINE_VERIFICATION.md).
   A region given "You" before this version keeps it as "You (polite)", asked as before.
+  **Compare**, beside the subject's list, has the model translate the line once with each subject (all seven) and lists the translations under it, the subjects that gave the same translation on one row
+  (into English, "You (familiar)" and "You (polite)" mostly give the same one). Click the row that fits the picture: its translation goes into the box as an answer to "Ask again" does,
+  and the subject becomes the row's. Nothing is kept until "Save". Changing "Read as:" takes the rows away, and pressing "Compare" again asks again.
+  Measured on the sample pages, for 14 of 17 lines whose person came out wrong, a translation with the right person and a sound meaning was among the answers
+  asked with three subjects (私は, 君は, 彼は) (docs/OFFLINE_VERIFICATION.md).
   A **sound effect** is lettered at the slant the drawing gives it, as large as it fits, in the series sheet's lettering for sound effects.
   Where its erase left most of its strokes, and on a page in colour wherever it is drawn on the picture, the original is kept and the translation goes on a backing beside it ("Regions" above).
   TASlation finds the sound words lettered on the drawing itself (from its own list of Japanese sound words): "(not set)" keeps what it found, and another kind turns it off.
@@ -496,7 +501,7 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
   It also lists the regions whose automatic lettering could not be set well: letters touching the bubble's edge, the text
   off the bubble's centre (as when one translation for two joined bubbles is set in one of them), a word split with a
   hyphen, a short word alone on a line, a line much narrower than those round it, or letters hard to see on their ground.
-  "Ask again" in the editor has the model translate that bubble again, with the lines before it as context (there is no feature that lists alternatives).
+  "Ask again" in the editor has the model translate that bubble again, with the lines before it as context (alternatives are listed only by subject, with "Compare").
   For a line read in this session it is asked with the same lines of the earlier pages and of its page as when it was read; on a page shown from the cache of another session and the like, with its page's earlier lines alone;
   in its answer too, names and terms spelled differently from the series sheet are made consistent mechanically.
   A translation reused from an earlier identical line says so in the editor ("Reusing short lines"); "Ask again" gives a fresh one.

@@ -3,6 +3,16 @@
 What changed for someone who uses TASlation, newest first. The version is under Help → "About TASlation", and
 `update.cmd` shows it before it updates.
 
+## 2.7.0 - 2026-12-13
+
+- The region editor has **Compare** beside its Subject list: it asks the model for the line once with each subject
+  (I, We, You (familiar), You (polite), He, She, They), each as "Ask again" asks it with that subject, and lists the
+  translations under the Subject row, one row for each different translation with the subjects that gave it. A click
+  on a row puts its translation in the box, as an answer to "Ask again" is put there, and sets the Subject list to
+  that row's subject; "Save" keeps both, and nothing is kept before. Changing "Read as:" takes the rows away. In a
+  measurement on sample pages, for 14 of 17 lines whose person came out wrong, a translation with the right person
+  and a sound meaning was among the answers asked with three of the subjects.
+
 ## 2.6.0 - 2026-12-13
 
 - Translations and the series dictionary can be exported to `.mangamod` files and imported from them, without a
