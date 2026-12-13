@@ -267,6 +267,36 @@ def test_the_tap_swallows_a_key_held_and_gives_every_other_event_on(monkeypatch)
     assert hooks._on_event(None, keys.KEY_DOWN, t_down, None) is None and taker2.presses() == [9]
 
 
+def test_the_tap_gives_the_keys_it_does_not_take_on_as_they_came_writing_nothing_to_them(monkeypatch):
+    """The keys' own tap (no following of the turns, as in the runner's test of tests/test_macos_keys.py) given ⌃⌥T held,
+    then ⌃T and the right arrow as macOS hands them to it: ⌃⌥T swallowed, the others given on as the very events, none
+    of their flags, type or fields written - a modifier they carry is the one they came with and none is added or
+    left on, the right arrow's numeric pad and function bits kept. (The right arrow posted after ⌃T that never reached
+    the runner's stand-in, ci/linux-55 and 58, was not changed on the tap's way.)"""
+    arrow_bits = 0x800000 | 0x200000  # (kCGEventFlagMaskSecondaryFn, ...NumericPad: an arrow key's)
+    combo_down, combo_up, ctrl_down, ctrl_up, right_down, right_up = 1, 2, 3, 4, 5, 6
+    events = {combo_down: {keys.KEYCODE: 0x11, keys.TARGET_PID: PID, "flags": CONTROL | OPTION, "chars": "\x14"},
+              combo_up: {keys.KEYCODE: 0x11, keys.TARGET_PID: PID, "flags": CONTROL | OPTION, "chars": "\x14"},
+              ctrl_down: {keys.KEYCODE: 0x11, keys.TARGET_PID: PID, "flags": CONTROL, "chars": "\x14"},
+              ctrl_up: {keys.KEYCODE: 0x11, keys.TARGET_PID: PID, "flags": CONTROL, "chars": "\x14"},
+              right_down: {keys.KEYCODE: 0x7C, keys.TARGET_PID: PID, "flags": arrow_bits},
+              right_up: {keys.KEYCODE: 0x7C, keys.TARGET_PID: PID, "flags": arrow_bits}}
+    flags_before = {event: dict(fields) for event, fields in events.items()}
+    hooks, _turns, _held = _hooks(events)
+    hooks.turns = None  # (the keys' own tap)
+    taker = _taker()
+    monkeypatch.setattr(keys, "_TAKERS", [taker])
+    taker.take(7, "t", CONTROL | OPTION)
+    assert hooks._on_event(None, keys.KEY_DOWN, combo_down, None) is None  # (swallowed)
+    assert hooks._on_event(None, keys.KEY_UP, combo_up, None) is None
+    for event, kind in ((ctrl_down, keys.KEY_DOWN), (ctrl_up, keys.KEY_UP), (right_down, keys.KEY_DOWN),
+                        (right_up, keys.KEY_UP)):
+        assert hooks._on_event(None, kind, event, None) == event  # (the very event given on)
+    assert hooks._cg.written == [] and events == flags_before  # (nothing written to any event: read alone)
+    assert hooks.taken == 2 and taker.presses() == [7]
+    taker.close()
+
+
 # ------------------------------------------------------------------ the layer: Windows' hot keys on the tap
 def test_the_layer_holds_the_keys_while_the_viewer_is_in_front_and_does_their_presses(monkeypatch, a_mac):
     monkeypatch.setattr(mac_layer, "viewer_in_front", lambda viewer: viewer == VIEWER)
