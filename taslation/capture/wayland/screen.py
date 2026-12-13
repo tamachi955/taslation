@@ -16,8 +16,12 @@ read while it fills the screen).
   its own (TRIES times, RETRY_S apart); a match due with no frame to make it with RENEW_S long has the pipeline made
   anew (a compositor sends a new consumer a frame at once, measured on the runner; RENEW_EVERY_S apart at
   most).
-* While the screen's stream has sent no frame yet the place is not looked for (`tracker` None): stage 1's rule holds,
-  and where a compositor sends no frame of the screen at all (one of the runner's legs) it keeps holding.
+* While the screen's stream has sent no frame yet the place is not looked for (`tracker` None): stage 1's rule holds.
+  Where it has sent none SILENT_S after it began (a compositor that sends no frame of the screen at all: one of the
+  runner's legs, both of its pipelines made anew in 12 s without one), the screen is given up for this share: its
+  reading ends, a session of its own is closed (`silent`; the person's act asks for one again, `ask`), and the line
+  for a viewer not placed says that the screen's picture does not come and that a viewer filling the screen is read
+  (`desktop.unplaced_message`) - no endless looking.
 * The share's end: the window's share ending ends the screen's with it (`end`, from `stream`); the screen's own
   session ending (the person stopped it in the desktop's way) leaves the window's share as stage 1 has it (STOPPED
   here, `state`).
@@ -42,6 +46,14 @@ CLOSED_EVERY_S = 0.5  # the screen's own session's end looked at this often
 RENEW_S, RENEW_EVERY_S = 1.5, 5.0  # (see the module)
 RETRY_S, TRIES = 1.0, 3  # (see the module)
 JOIN_S = 2.0  # how long `end` waits for the reading thread
+# a screen's stream without a frame SILENT_S after its reading began is given up (see the module). Measured on the
+# runners: where the compositor sends the screen's frames, the window's place was found 0.14 s after the screen's
+# reading began, its match taking 0.10 s of it (ci/linux-56, one of the runner's compositors); where it sends none,
+# none came within 12 s and two pipelines made anew (ci/linux-56, another compositor's two legs), as the Wayland
+# probe saw before on the output's stream. Ten seconds is some three hundred times the first frame's wait, and leaves
+# the line clear by 12 s
+SILENT_S = 10.0
+NO_FRAMES = "no frame of the screen"  # (`_Watch.error` of a screen given up so)
 # the screen's own session's states (`state`): none, its dialog up, shared, declined, not possible here, stopped
 IDLE, ASKING, SHARING, DECLINED, REFUSED, STOPPED = "", "asking", "sharing", "declined", "refused", "stopped"
 
@@ -98,10 +110,17 @@ def tracker() -> place.Tracker | None:
 
 
 def coming() -> bool:
-    """Whether a screen is shared whose first frame has not come yet."""
+    """Whether a screen is shared whose first frame has not come yet (and is still waited for: SILENT_S)."""
     with _lock:
         watch = _watch
     return watch is not None and watch.live and watch.frames == 0
+
+
+def silent() -> bool:
+    """Whether the screen shared with this share was given up for sending no frame (see the module)."""
+    with _lock:
+        watch = _watch
+    return watch is not None and watch.silent
 
 
 def wait_active(timeout: float) -> place.Tracker | None:
@@ -120,7 +139,8 @@ def facts() -> dict[str, Any]:
         watch, now = _watch, (_state, _why)
     out: dict[str, Any] = {"state": now[0], "why": now[1], "offered": offered(), "reading": watch is not None}
     if watch is not None:
-        out.update(frames=watch.frames, renewals=watch.renewals, error=watch.error, live=watch.live)
+        out.update(frames=watch.frames, renewals=watch.renewals, error=watch.error, live=watch.live,
+                   silent=watch.silent)
         out["tracker"] = watch.tracker.facts()
     return out
 
@@ -177,6 +197,8 @@ class _Watch:
         self.frames = 0
         self.renewals = 0
         self.error = ""
+        self.silent = False  # (given up: no frame SILENT_S after the reading began)
+        self.began = 0.0  # (the reading's start, monotonic)
         self._stop = threading.Event()
         self.ended = False
         self.thread = threading.Thread(target=self._run, name="wayland-screen", daemon=True)
@@ -197,6 +219,7 @@ class _Watch:
     def _run(self) -> None:
         fd, own = self.fd, self.own
         tries = 0
+        self.began = time.monotonic()
         try:
             while not self._stop.is_set():
                 try:
@@ -216,6 +239,13 @@ class _Watch:
                     if why == "closed":
                         self.error = "the screen is no longer shared"
                         _set_state(STOPPED)
+                    return
+                if why == "silent":
+                    self.error, self.silent = NO_FRAMES, True
+                    LOG.info("the screen's stream sent no frame in %g s (%d pipelines made anew): the window's place "
+                             "is not looked for; the viewer is read while it fills the screen", SILENT_S,
+                             self.renewals)
+                    _let_go_of_own_session(self)
                     return
                 if why == "ended":
                     tries += 1
@@ -238,7 +268,8 @@ class _Watch:
 
     def _follow(self, pipeline: Any) -> str:
         """The screen's frames handed to the tracker until stopped (""), the share ends ("closed"), the pipeline ends
-        ("ended") or is to be made anew ("renew": a match due with no frame)."""
+        ("ended"), is to be made anew ("renew": a match due with no frame) or no frame has come SILENT_S after the
+        reading began ("silent")."""
         made = time.monotonic()
         last = made
         looked = made
@@ -247,6 +278,8 @@ class _Watch:
                 last = time.monotonic()
             self.tracker.step()
             now = time.monotonic()
+            if self.frames == 0 and now - self.began >= SILENT_S:
+                return "silent"
             if self.closed is not None and now - looked >= CLOSED_EVERY_S:
                 looked = now
                 if self.closed():
@@ -279,6 +312,20 @@ def _close(fd: int) -> None:
         os.close(fd)
     except OSError:
         pass
+
+
+def _let_go_of_own_session(watch: _Watch) -> None:
+    """(the reading's thread, its screen given up for sending no frame) The screen's own session closed where *watch*
+    reads one - nothing stays shared that is not read; the screen that came with the window's share goes on as part
+    of that share."""
+    global _source
+    with _lock:
+        source = _source if _watch is watch else None
+        if source is not None:
+            _source = None
+    if source is not None:
+        source.close()
+        _set_state(IDLE)
 
 
 def _start_watch(node: int, fd: int, own: bool, remote: Callable[[], int] | None, closed: Callable[[], bool] | None,

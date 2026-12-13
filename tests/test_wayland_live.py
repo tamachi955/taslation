@@ -627,10 +627,25 @@ KWIN_MOVE_JS = """(function () {
   }
 })();
 """
+GNOME_PLACE_JS = """(function (title, x, y, w, h) {
+const m = global.get_window_actors().map(a => a.meta_window).find(m => (m.get_title() || '').indexOf(title) >= 0);
+if (!m) return null;
+m.move_resize_frame(true, x, y, w, h);
+const r = m.get_frame_rect();
+return {x: r.x, y: r.y, w: r.width, h: r.height};
+})(%s, %d, %d, %d, %d)"""
 FOUND_WAIT_S = 12.0  # (a place found, lost or found again: waited for this long at most)
+MOVED_WAIT_S = 3.0  # (a move asked of the compositor seen in its own word: waited for this long at most)
 PATCH = (200, 160, 120, 80)  # (x, y, width, height) of a lettered patch in the page's own pixels
 XNATIVE_TITLE = "WaylandProbe XNative"  # (the same GTK window as an X11 client under XWayland)
 COVER_TITLE = "WaylandProbe Cover"
+TWIN_TITLE = "WaylandProbe Twin"  # (a second window showing the viewer's very picture)
+# the one-strike-out leg's places on the runner's 1280 x 1024 output (frame rects: x, y, width, height): the viewer and
+# its twin side by side, each wholly on the screen; the viewer's places after its moves (the second half over the
+# first, where its lettering was)
+SIDE_SIZE = (600, 450)
+VIEWER_AT, TWIN_AT, VIEWER_BELOW, VIEWER_OVER = (20, 60), (660, 60), (20, 540), (320, 400)
+HEAVY = (0.08, 0.08, 0.92, 0.92)  # the lettering's patch over the page: shares of its width and height (71 % of it)
 
 
 def until(predicate: Any, timeout: float, every: float = 0.05) -> Any:
@@ -682,13 +697,47 @@ def kwin_script(probe: Any, code: str) -> None:
             pass
 
 
-def move_window(probe: Any, title: str, x: int, y: int) -> None:
+def move_window(probe: Any, title: str, x: int, y: int) -> Any:
+    """The window of *title* moved by the compositor's own interface; GNOME's answer (its frame rect right after)."""
     import json
 
     if COMPOSITOR == "kwin":
         kwin_script(probe, KWIN_MOVE_JS % (json.dumps(title), x, y))
-    else:
-        probe.shell_eval(GNOME_MOVE_JS % (json.dumps(title), x, y))
+        return None
+    return probe.shell_eval(GNOME_MOVE_JS % (json.dumps(title), x, y))
+
+
+def place_window(probe: Any, title: str, x: int, y: int, width: int, height: int) -> Any:
+    """(GNOME) The window of *title* given its frame rect by the compositor; its answer (the frame rect right after)."""
+    import json
+
+    return probe.shell_eval(GNOME_PLACE_JS % (json.dumps(title), x, y, width, height))
+
+
+def moved_from(probe: Any, title: str, where: tuple[int, int], timeout: float = MOVED_WAIT_S) -> Any:
+    """The compositor's word on the window of *title* once its frame's corner is no longer at *where* (None: not
+    moved within *timeout*)."""
+    def moved() -> Any:
+        win = window_of(probe, title)
+        return win if win is not None and (int(win["x"]), int(win["y"])) != tuple(where) else None
+    return until(moved, timeout, every=0.1)
+
+
+def silent_screen(window: int) -> dict[str, Any]:
+    """(a compositor whose screen's stream has sent no frame) The screen given up (`screen.silent`, waited for up to
+    the rest of SILENT_S and a second) and what the person is told then: the line for the viewer not placed, and what
+    a capture of the shared window says."""
+    from taslation.capture.windowinfo import CaptureError
+    from taslation.capture.wayland import desktop, screen
+
+    silent = until(screen.silent, screen.SILENT_S + 1.0)
+    try:
+        desktop.capture_window(window)
+        read = "a page read"
+    except CaptureError as e:
+        read = e.message.code
+    return {"silent": bool(silent), "line": desktop.unplaced_message().code, "capture": read,
+            "viewer state": desktop.viewer_state(window), "facts": screen.facts()}
 
 
 def monitor_of(probe: Any) -> tuple[str, Any]:
@@ -843,10 +892,18 @@ def test_stage_2_a_window_not_filling_the_screen_found_on_it_lettered_there_and_
         assert first is not None, f"no frame ({stream.sharing()}, {getattr(stream._session, 'error', '')})"
         fact("stage 2 the streams", f"{[{k: s.get(k) for k in ('kind', 'node')} for s in source.streams]}; the "
                                     f"window's frames {stream.source_format()} {first.size}")
+        began = time.monotonic()
         tracker = until(screen.tracker, FOUND_WAIT_S)
         if tracker is None:
             facts = screen.facts()
-            if COMPOSITOR == "kwin":
+            if COMPOSITOR == "kwin":  # (what the person sees there: the screen given up, the line that says so)
+                unseen = silent_screen(window)
+                fact("stage 2 a screen whose stream sends no frame, after "
+                     f"{time.monotonic() - began:.1f} s: given up / the line / a capture says / the window's state",
+                     f"{unseen['silent']} / {unseen['line']} / {unseen['capture']} / {unseen['viewer state']!r}; "
+                     f"{unseen['facts']}")
+                assert unseen["silent"] and unseen["capture"] == "viewer.wayland_screen_unseen" and \
+                    unseen["viewer state"] == "minimised", unseen
                 pytest.skip(f"the screen's stream sent no frame within {FOUND_WAIT_S:g} s ({facts}): KWin's headless "
                             "output on the runner sends its output's stream none (the Wayland probe)")
             assert tracker is not None, f"the screen's stream sent no frame: {facts}"
@@ -1012,6 +1069,10 @@ def test_stage_2_a_viewer_under_xwayland_in_a_wayland_session(session, no_pixels
         assert first is not None, f"no frame ({stream.sharing()}, {getattr(stream._session, 'error', '')})"
         tracker = until(screen.tracker, FOUND_WAIT_S)
         if tracker is None:
+            unseen = silent_screen(window)
+            fact("XWayland viewer: a screen whose stream sends no frame: given up / the line / a capture says",
+                 f"{unseen['silent']} / {unseen['line']} / {unseen['capture']}")
+            assert unseen["silent"] and unseen["capture"] == "viewer.wayland_screen_unseen", unseen
             pytest.skip(f"the screen's stream sent no frame within {FOUND_WAIT_S:g} s ({screen.facts()})")
         found = until(tracker.place, FOUND_WAIT_S)
         fact("XWayland viewer: the frames / the compositor's frame rect, buffer rect / the place found / the match",
@@ -1024,14 +1085,32 @@ def test_stage_2_a_viewer_under_xwayland_in_a_wayland_session(session, no_pixels
         lettered = lettered_where(session, overlay, "stage2-xwayland-lettered")
         fact("XWayland viewer: the lettered patch where the layer puts it", lettered)
         checks["lettered"] = (lettered.get("magenta inside"), lettered.get("page outside"))
-        move_window(session, XNATIVE_TITLE, int(win["x"]) + 120, int(win["y"]) + 50)
-        old = found.rect
-        moved = until(lambda: (lambda p: p if p is not None and p.rect != old else None)(tracker.place()), FOUND_WAIT_S)
-        win_moved = window_of(session, XNATIVE_TITLE)
-        shift = (int(win_moved["x"]) - int(win["x"]), int(win_moved["y"]) - int(win["y"]))
-        got = (moved.rect[0] - old[0], moved.rect[1] - old[1]) if moved else None
-        fact("XWayland viewer moved: the compositor's shift / the place's", f"{shift} / {got}")
-        checks["moved"] = got is not None and near_rect(got, shift, 1)
+        # moved: by the compositor's interface, else by the X11 client's own request (ci/linux-56: GNOME's move_frame
+        # left the X11 window where it was - the compositor's shift (0, 0) -, and the place seen "moved" was of
+        # another size at the same corner); found again where the compositor's word has it
+        old, corner = found.rect, (int(win["x"]), int(win["y"]))
+        target = (corner[0] + 120, corner[1] + 50)
+        marks = len(tracker.transitions)
+        moved_at = time.monotonic()
+        answer = move_window(session, XNATIVE_TITLE, *target)
+        win_moved, way = moved_from(session, XNATIVE_TITLE, corner), "the compositor's interface"
+        if win_moved is None:
+            viewer.ask(f"move {target[0]} {target[1]}", "did move", 5)
+            win_moved, way = moved_from(session, XNATIVE_TITLE, corner), "the X11 client's own request"
+        after = win_moved or window_of(session, XNATIVE_TITLE) or {}
+        fact("XWayland viewer move: the compositor's answer / moved by / the compositor's word after",
+             f"{answer} / {way if win_moved else 'neither'} / {after}")
+        assert win_moved is not None, f"the X11 window was not moved: {after}"
+        shift = (int(win_moved["x"]) - corner[0], int(win_moved["y"]) - corner[1])
+        expected = (old[0] + shift[0], old[1] + shift[1], old[2] + shift[0], old[3] + shift[1])
+        moved = until(lambda: (lambda p: p if p is not None and near_rect(p.rect, expected, 1) else None)(
+            tracker.place()), FOUND_WAIT_S)
+        fact("XWayland viewer moved: the compositor's shift / frame rect after / the place before / the place found "
+             "after / after / the states",
+             f"{shift} / {frame_rect(win_moved)} / {old} / {moved.rect if moved else tracker.facts()} / "
+             f"{time.monotonic() - moved_at:.2f} s / "
+             f"{[(round(t - moved_at, 3), s) for t, s in list(tracker.transitions)[marks:]]}")
+        checks["moved"] = moved is not None and shift != (0, 0)
         assert checks["listed"][1] is False, "the X11 viewer is listed by itself in a Wayland session"
         assert checks["found"], "the X11 viewer's place is not inside its frame rect"
         assert checks["lettered"] == (3, 4), lettered
@@ -1044,3 +1123,204 @@ def test_stage_2_a_viewer_under_xwayland_in_a_wayland_session(session, no_pixels
         stream._set_state(stream.IDLE)
         viewer.stop()
         session.children.pop("xnative", None)
+
+
+@live
+@pytest.mark.skipif(COMPOSITOR != "gnome", reason="windows placed side by side by the compositor's own interface and a "
+                                                  "screen's stream that sends frames: GNOME's (KWin's output on the "
+                                                  "runner sends its screen's stream none)")
+def test_stage_2_one_strike_out_on_the_compositor_a_twin_beside_the_viewer_and_lettering_while_it_moves(
+        session, no_pixels, monkeypatch):
+    """The two cases that decide stage 2's one-strike-out rule (docs/DEVELOPMENT.md, "Other operating systems", item
+    6) on a real compositor, the native window and its screen shared together (`CompositorWindowAndScreen`):
+
+    * (a) a second window showing the viewer's very picture beside it (TWIN_TITLE, the same GTK window and pattern at
+      the same size, only its title other): the viewer's place looked for again - the viewer moved - is "not alone",
+      never found at the twin, no capture, the lettering hidden; the twin gone, found where the viewer is;
+    * (b) the viewer with lettering over most of its page (HEAVY), put and told to the covers as the layer does at
+      each look (`look`: shown at the place's origin where the viewer is placed, hidden where it is not), while it is
+      moved half over its last place: kept while still under it with no failed check, lost when moved, found at its new
+      place within FOUND_WAIT_S with the lettering on it again and kept there, never found anywhere else.
+
+    Facts first (the states told, the matches, the checks' counts), the checks at the end."""
+    import numpy as np
+
+    from taslation.capture import wgc
+    from taslation.capture.windowinfo import CaptureError
+    from taslation.capture.wayland import desktop, layer, place, screen, shell, stream, wire
+
+    if no_pixels:
+        pytest.skip(f"no pixels of the compositor's: {no_pixels}")
+    import wayland_probe as wp
+
+    native = session.native
+    window = stream.SHARED_WINDOW
+    checks: dict[str, Any] = {}
+    seen: list[tuple[float, str, str, Any]] = []  # (moment, state, why, the place's rect) at each change told
+
+    def told() -> None:
+        tracker = screen.tracker()
+        got = tracker.place() if tracker is not None else None
+        seen.append((time.monotonic(), tracker.state() if tracker is not None else "none",
+                     tracker.why() if tracker is not None else "", got.rect if got is not None else None))
+
+    def found_near(rect: Any, also: Any = None) -> Any:
+        """The place once found at *rect* within 2 px (and *also* true), FOUND_WAIT_S at most; `look` meanwhile."""
+        def ready() -> Any:
+            look()
+            tracker = screen.tracker()
+            got = tracker.place() if tracker is not None else None
+            return got if got is not None and near_rect(got.rect, rect) and (also is None or also()) else None
+        return until(ready, FOUND_WAIT_S)
+
+    def hold(seconds: float) -> None:
+        until(lambda: look() or False, seconds)
+
+    for command in ("unfullscreen", "unmaximize"):
+        native.ask(command, f"did {command}", 5)
+    native.ask("pattern", "did pattern", 5)
+    place_window(session, wp.NATIVE_TITLE, *VIEWER_AT, *SIDE_SIZE)
+    time.sleep(1.0)
+    source = CompositorWindowAndScreen(session, wp.NATIVE_TITLE)
+    monkeypatch.setattr(stream, "SOURCE", lambda: source)
+    overlay = shell.overlay_class(shell.overlay_kind())("TASlation see-through")
+    overlay.place(wire.outputs()[0])
+    see = layer.SeeThrough()
+    shown: dict[str, Any] = {"at": None, "shows": 0, "hides": 0, "on": False}
+
+    def look() -> None:
+        """The layer's look as `SeeThrough` makes it, while the lettering is on (`shown["on"]`): over the page where
+        the viewer is placed, hidden where it is not; its picture told to the covers as it is shown, moved, hidden."""
+        try:
+            boxes = see._viewer_boxes(window) if shown["on"] and desktop.viewer_state(window) == "" else None
+        except CaptureError:  # (no place: as the layer, nothing on show)
+            boxes = None
+        frame = see._peek(window) if boxes is not None else None
+        box = wgc.crop_box(frame.size, boxes[1], boxes[0]) if frame is not None else None
+        if box is None:
+            if shown["at"] is not None:
+                overlay.hide()
+                place.COVERS.drop("lettering")
+                shown["at"], shown["hides"] = None, shown["hides"] + 1
+            return
+        origin = (boxes[1][0] + box[0], boxes[1][1] + box[1])
+        if origin != shown["at"]:
+            width, height = box[2] - box[0], box[3] - box[1]
+            picture = np.zeros((height, width, 4), np.uint8)
+            picture[int(HEAVY[1] * height):int(HEAVY[3] * height),
+                    int(HEAVY[0] * width):int(HEAVY[2] * width)] = MAGENTA_BGRA
+            place.COVERS.put("lettering", origin, picture[:, :, 3])
+            overlay.show(picture, origin)
+            shown["at"], shown["shows"], shown["size"] = origin, shown["shows"] + 1, (width, height)
+
+    twin = None
+    screen.add_listener(told)
+    try:
+        first = stream.latest(window, timeout=20.0)
+        assert first is not None, f"no frame ({stream.sharing()}, {getattr(stream._session, 'error', '')})"
+        tracker = until(screen.tracker, FOUND_WAIT_S)
+        assert tracker is not None, f"the screen's stream sent no frame: {screen.facts()}"
+        win = window_of(session, wp.NATIVE_TITLE)
+        alone = found_near(frame_rect(win))
+        fact("one strike: the viewer alone, the compositor's frame rect / the place found / the match",
+             f"{frame_rect(win)} / {alone.rect if alone else None} / {tracker.last.facts() if tracker.last else None}")
+        assert alone is not None, f"the viewer alone not found: {tracker.facts()}; {tracker.matches}"
+
+        # (a) the twin beside it; the viewer moved: looked for again with its very picture twice on the screen
+        twin = session.child("twin", "child-native", dict(session.wayland_env(), WAYLANDPROBE_TITLE=TWIN_TITLE))
+        assert twin.wait_line("ready", 30), f"no twin window: {twin.tail()}"
+        twin.ask("unmaximize", "did unmaximize", 5)
+        twin.ask("pattern", "did pattern", 5)
+        place_window(session, TWIN_TITLE, *TWIN_AT, *SIDE_SIZE)
+        time.sleep(1.5)
+        twin_rect = frame_rect(window_of(session, TWIN_TITLE) or {"x": 0, "y": 0, "w": 0, "h": 0})
+        seen.clear()
+        twin_at = time.monotonic()
+        corner = (int(win["x"]), int(win["y"]))
+        move_window(session, wp.NATIVE_TITLE, *VIEWER_BELOW)
+        below = moved_from(session, wp.NATIVE_TITLE, corner)
+        assert below is not None, f"the viewer was not moved: {window_of(session, wp.NATIVE_TITLE)}"
+        time.sleep(4.0)  # (the place looked for again, its misses tried again with a growing gap)
+        twice = (tracker.state(), tracker.why(), desktop.viewer_state(window))
+        try:
+            desktop.capture_window(window)
+            twice_read = "a page read"
+        except CaptureError as e:
+            twice_read = e.message.code
+        strikes = [r for _t, s, _w, r in seen if s == place.FOUND and r is not None and near_rect(r, twin_rect, 8)]
+        found_while = [r for _t, s, _w, r in seen if s == place.FOUND]
+        fact("one strike (a) the twin beside the viewer: the twin's frame rect / the viewer's after its move / the "
+             "state, why, the window's state / a capture says / found at the twin / found at all",
+             f"{twin_rect} / {frame_rect(below)} / {twice} / {twice_read} / {strikes} / {found_while}")
+        fact("one strike (a) the matches with the twin there",
+             [{k: m.get(k) for k in ("found", "why", "share", "edge_share", "second", "lead", "ms")}
+              for m in list(tracker.matches)[-6:]])
+        fact("one strike (a) the states told", [(round(t - twin_at, 2), s, w) for t, s, w, _r in seen])
+        checks["twin"] = (twice[0] != place.FOUND, twice[1], twice[2], twice_read, strikes, found_while)
+        twin.stop()
+        session.children.pop("twin", None)
+        twin = None
+        gone_at = time.monotonic()
+        back = found_near(frame_rect(below))
+        fact("one strike (a) the twin gone: the place found / after", f"{back.rect if back else None} / "
+                                                                       f"{time.monotonic() - gone_at:.2f} s")
+        checks["twin gone"] = back is not None
+
+        # (b) the lettering over most of the page, kept while still; moved half over its last place
+        shown["on"] = True
+        failed, counted = tracker.checks["failed"], tracker.checks["count"]
+        hold(2.0)
+        still = (tracker.state(), tracker.checks["failed"] - failed, tracker.checks["count"] - counted, shown["at"],
+                 shown.get("size"))
+        fact("one strike (b) the lettering over the page (shares of it), the viewer still: the state / failed checks "
+             "/ checks / the lettering's origin, size", f"{HEAVY}: {still}")
+        checks["heavy still"] = still[:2]
+        old_rect, corner = frame_rect(below), (int(below["x"]), int(below["y"]))
+        seen.clear()
+        marks, shows = len(tracker.transitions), shown["shows"]
+        moved_at = time.monotonic()
+        move_window(session, wp.NATIVE_TITLE, *VIEWER_OVER)
+        over = moved_from(session, wp.NATIVE_TITLE, corner)
+        assert over is not None, f"the viewer was not moved: {window_of(session, wp.NATIVE_TITLE)}"
+        new_rect = frame_rect(over)
+        again = found_near(new_rect, also=lambda: shown["at"] is not None and shown["shows"] > shows)
+        came = time.monotonic() - moved_at
+        failed, counted = tracker.checks["failed"], tracker.checks["count"]
+        hold(2.0)
+        kept = (tracker.state(), tracker.checks["failed"] - failed, tracker.checks["count"] - counted)
+        shot = session.screenshot("stage2-heavy-moved")
+        magenta = None
+        if shot is not None and shown["at"] is not None and shown.get("size"):
+            (ox, oy), (pw, ph) = shown["at"], shown["size"]
+            middle = shot[oy + ph // 2, ox + pw // 2][:3]
+            magenta = bool(middle[0] > 200 and middle[1] < 60 and middle[2] > 200)
+        wrong = [r for _t, s, _w, r in seen if s == place.FOUND and r is not None
+                 and not (near_rect(r, old_rect) or near_rect(r, new_rect))]
+        fact("one strike (b) moved with the lettering on: from / to the compositor's frame rect / the place found / "
+             "after / then: the state, failed checks, checks / the lettering's origin, shown, hidden / magenta in "
+             "its middle on the screen / found elsewhere",
+             f"{old_rect} / {new_rect} / {again.rect if again else None} / {came:.2f} s / {kept} / {shown['at']}, "
+             f"{shown['shows']}, {shown['hides']} / {magenta} / {wrong}")
+        fact("one strike (b) the states told", [(round(t - moved_at, 3), s, w) for t, s, w, _r in seen])
+        fact("one strike (b) the place's states", [(round(t - moved_at, 3), s)
+                                                   for t, s in list(tracker.transitions)[marks:]])
+        fact("one strike the checks of the screen's frames", tracker.facts()["checks"])
+        checks["heavy moved"] = (again is not None, kept[:2], magenta, wrong)
+
+        assert checks["twin"][:4] == (True, "not alone", "minimised", "viewer.wayland_not_found"), checks["twin"]
+        assert checks["twin"][4] == [] and checks["twin"][5] == [], "found with the viewer's picture twice on screen"
+        assert checks["twin gone"]
+        assert checks["heavy still"] == (place.FOUND, 0), still
+        assert checks["heavy moved"] == (True, (place.FOUND, 0), True, []), checks["heavy moved"]
+    finally:
+        screen.remove_listener(told)
+        if twin is not None:
+            twin.stop()
+            session.children.pop("twin", None)
+        overlay.close()
+        place.COVERS.drop("lettering")
+        screen.end()
+        stream.close(wait=True)
+        stream.close_share()
+        stream._set_state(stream.IDLE)
+        native.ask("plain", "did plain", 5)

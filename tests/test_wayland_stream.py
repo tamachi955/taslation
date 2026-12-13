@@ -283,6 +283,32 @@ def test_a_pipeline_without_a_first_frame_is_made_anew_and_one_with_frames_never
     assert len(FakeSource.made) == 1 and FakeSource.made[0].starts == 1 and stream.sharing()[0] == stream.SHARING
 
 
+def test_a_pipeline_asked_for_without_a_first_frame_is_made_anew_once_more_within_the_capture_s_wait(share,
+                                                                                                      monkeypatch):
+    """A pipeline made anew when asked (Translate) that takes no first frame - its source took a buffer without memory
+    (ci/linux-56) - is made anew once more ASKED_FIRST_FRAME_S after it was made, counted as one without a first
+    frame; the one after it waits FIRST_FRAME_S again, and its first frame is the one `latest` waited for."""
+    monkeypatch.setattr(stream, "ASKED_FIRST_FRAME_S", 0.3)
+    monkeypatch.setattr(stream, "FIRST_FRAME_S", 30.0)
+    FakePipeline.frames = [picture(10)]
+    assert stream.latest(WINDOW, timeout=2.0) is not None
+    without = stream.renewals(stream.NO_FIRST_FRAME, had_frames=False)
+    asked = stream.renewals(stream.ASKED, had_frames=True)
+    assert stream.renew(WINDOW)
+    assert wait(lambda: len(FakePipeline.made) == 2)
+    threading.Event().wait(0.1)
+    assert len(FakePipeline.made) == 2  # (not before ASKED_FIRST_FRAME_S)
+    assert wait(lambda: len(FakePipeline.made) == 3)  # (none ASKED_FIRST_FRAME_S after: made anew once more)
+    assert wait(lambda: stream.renewals(stream.NO_FIRST_FRAME, had_frames=False) == without + 1)
+    assert stream.renewals(stream.ASKED, had_frames=True) == asked + 1 and FakePipeline.made[1].closed
+    threading.Event().wait(0.8)  # (the third waits FIRST_FRAME_S: kept)
+    assert len(FakePipeline.made) == 3 and not FakePipeline.made[2].closed
+    threading.Timer(0.1, lambda: FakePipeline.frames.append(picture(20))).start()
+    newest = stream.latest(WINDOW, timeout=2.0)  # (`renew`'s ask, waited for from then on: within SHARE_WAIT_S)
+    assert newest is not None and newest.seq == 2 and int(newest.bgra[0, 0, 0]) == 20
+    assert len(FakeSource.made) == 1 and FakeSource.made[0].starts == 1
+
+
 def test_a_pipeline_is_made_anew_when_asked_the_session_and_its_newest_frame_going_on(share):
     """`renew` (the person's Translate, `capture.frames_anew`; the tests where a compositor sends a running stream no
     frame): the running session's pipeline made anew on the same share, counted as asked, with frames, its count going

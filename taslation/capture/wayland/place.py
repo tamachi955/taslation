@@ -42,9 +42,19 @@ found compares equal at 1.0 of its pixels and edges, the best other place at 0.0
 pixels and 39,364 edges compared, in 130 ms on the development computer's processor (1920 x 1080: 230 ms; 3840 x 2160:
 0.7 s, once for each move); the same window shown twice has a lead of 0 (not alone), another picture there 0.02
 equal, the window with another over 38 % of it 0.62 (unlike); a check 0.3 ms (0.5 at most). So another window over
-less than 1 - SHARE_MIN of the viewer is not seen (a known limit). The Wayland core workflow's legs print each
-match's and check's numbers on a real compositor ("wayland-core: <compositor> stage 2 ..."); SHARE_MIN and LEAD_MIN
-leave room on both sides of those. A screen at another scale than the window's stream (`ratio` other than 1) is
+less than 1 - SHARE_MIN of the viewer is not seen (a known limit). On a real compositor (ci/linux-56: one of the
+runner's compositors in its headless session, 1280 x 1024 at the scale 1; the Wayland core workflow's legs print each
+match's and check's numbers, "wayland-core: <compositor> stage 2 ..."): a native window normal, moved, maximised,
+uncovered and full screen, and an X11 client's window under XWayland, were found at the compositor's frame rect with
+a share of 0.993 to 1.0, an edge share of 0.991 to 1.0 and a lead of 0.962 to 1.0, 650,000 to 1,311,000 pixels and
+39,000 to 81,000 edges compared, in 98 to 112 ms; the window covered in part by another was not found ("unlike") in
+four matches, its best place's share 0.027 to 0.49, edge share 0.017 to 0.49 and lead 0.005 to 0.47 (117 ms at most);
+a check of a screen's frame took 0.61 ms on average and 0.82 ms at most. The thresholds stay as they are: SHARE_MIN
+(0.95) is 0.043 below the least share found and 0.46 above the most not found, EDGE_SHARE_MIN (0.85) 0.14 below the
+least edge share found and 0.36 above the most not found, LEAD_MIN (0.35) 0.61 below the least lead found. What a
+lead decides - the window's very picture twice on the screen, a lead near 0 in made-up frames - is measured on the
+compositor by the stage 2 legs' one-strike-out test (a twin of the viewer beside it). A screen at another scale than
+the window's stream (`ratio` other than 1) is
 compared resampled: its tolerance is SCALED_TOLERANCE, and its thresholds are of made-up frames alone, not measured on
 a real desktop (docs/DEVELOPMENT.md, the known limits). NumPy and Pillow only: the match runs on the runner's system
 Python too, which has no OpenCV."""

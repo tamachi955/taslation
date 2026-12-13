@@ -33,6 +33,7 @@ TEMPLATES: dict[str, str] = {
     "viewer.wayland_fill_or_share": "ビューアを画面全体に表示するか、TASlation でビューアをもう一度選んで、ビューアのある画面も共有してください。TASlation がその画面でウィンドウを見つけます。",
     "viewer.wayland_not_found": "TASlation は共有された画面でビューアのウィンドウを見つけられません。ウィンドウがその画面にあり、何にも覆われていないか確認してください。",
     "viewer.wayland_screen_only": "画面だけが共有され、ビューアのウィンドウは共有されませんでした。TASlation でビューアをもう一度選び、ダイアログでそのウィンドウを選んでください。",
+    "viewer.wayland_screen_unseen": "共有された画面の映像が TASlation に届かないため、その画面でビューアのウィンドウを見つけられません。ビューアを画面全体に表示してください。TASlation は画面の映像なしでビューアを読み取ります。",
     "pipeline.stage_finding": "吹き出しを検出中...",
     "pipeline.stage_reading": "文字を読み取り中 {done}/{total}...",
     "pipeline.stage_translating": "{translator} で吹き出し {bubbles} 個を翻訳中...",

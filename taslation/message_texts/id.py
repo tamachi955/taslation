@@ -33,6 +33,7 @@ TEMPLATES: dict[str, str] = {
     "viewer.wayland_fill_or_share": "Buat penampil memenuhi seluruh layar, atau pilih penampil lagi di TASlation untuk membagikan juga layar tempatnya berada: TASlation lalu menemukan jendelanya di sana.",
     "viewer.wayland_not_found": "TASlation tidak dapat menemukan jendela penampil di layar yang dibagikan. Pastikan jendela itu ada di layar tersebut dan tidak tertutup apa pun.",
     "viewer.wayland_screen_only": "Hanya sebuah layar yang dibagikan, bukan jendela penampil. Pilih penampil lagi di TASlation dan pilih jendelanya di dialog.",
+    "viewer.wayland_screen_unseen": "TASlation tidak menerima gambar dari layar yang dibagikan, sehingga tidak dapat menemukan jendela penampil di sana. Buat penampil memenuhi seluruh layar: TASlation lalu membacanya tanpa layar itu.",
     "pipeline.stage_finding": "Mencari balon...",
     "pipeline.stage_reading": "Membaca teks {done}/{total}...",
     "pipeline.stage_translating": "Menerjemahkan {bubbles} balon dengan {translator}...",

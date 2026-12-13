@@ -32,6 +32,7 @@ TEMPLATES: dict[str, str] = {
     "viewer.wayland_fill_or_share": "Laat de viewer het hele scherm vullen, of kies de viewer opnieuw in TASlation om ook het scherm te delen waarop hij staat: TASlation vindt zijn venster dan daar.",
     "viewer.wayland_not_found": "TASlation vindt het venster van de viewer niet op het gedeelde scherm. Controleer of het op dat scherm staat en of niets het bedekt.",
     "viewer.wayland_screen_only": "Er is alleen een scherm gedeeld, niet het venster van de viewer. Kies de viewer opnieuw in TASlation en kies zijn venster in het deelvenster.",
+    "viewer.wayland_screen_unseen": "TASlation ontvangt geen beeld van het gedeelde scherm en vindt het venster van de viewer daar dus niet. Laat de viewer het hele scherm vullen: TASlation leest hem dan zonder het scherm.",
     "pipeline.stage_finding": "Tekstballonnen zoeken...",
     "pipeline.stage_reading": "Tekst lezen {done}/{total}...",
     "pipeline.stage_translating": "{bubbles:tekstballon|tekstballonnen} vertalen met {translator}...",

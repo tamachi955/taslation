@@ -31,6 +31,7 @@ TEMPLATES: dict[str, str] = {
     "viewer.wayland_fill_or_share": "請讓檢視器佔滿整個螢幕，或在 TASlation 中重新選擇檢視器，以一併分享它所在的螢幕：TASlation 隨後會在那裡找到它的視窗。",
     "viewer.wayland_not_found": "TASlation 在分享的螢幕上找不到檢視器視窗。請檢查它是否在該螢幕上，且沒有被任何東西遮住。",
     "viewer.wayland_screen_only": "只分享了螢幕，沒有分享檢視器視窗。請在 TASlation 中重新選擇檢視器，並在對話框中選擇它的視窗。",
+    "viewer.wayland_screen_unseen": "TASlation 收不到分享螢幕的畫面，因此無法在該螢幕上找到檢視器視窗。請讓檢視器佔滿整個螢幕：TASlation 隨後會在沒有螢幕畫面的情況下讀取它。",
     "pipeline.stage_finding": "正在尋找氣泡...",
     "pipeline.stage_reading": "正在讀取文字 {done}/{total}...",
     "pipeline.stage_translating": "正在用 {translator} 翻譯 {bubbles} 個氣泡...",

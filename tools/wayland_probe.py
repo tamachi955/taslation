@@ -2079,7 +2079,8 @@ def say(text: str) -> None:
 def child_native(_args: argparse.Namespace) -> int:
     """A native Wayland window (GTK 3, GDK_BACKEND=wayland) filled with GREEN, maximised; on stdin "fullscreen",
     "fullscreen-on N" (full screen on GDK's monitor N: xdg_toplevel.set_fullscreen with its output), "unfullscreen",
-    "maximize", "unmaximize", "plain" (GREEN), "pattern" (`pattern_colours`' blocks, from the window's top-left
+    "maximize", "unmaximize", "move X Y" (the window's own request, as an X11 client makes it - a Wayland client cannot
+    place itself), "plain" (GREEN), "pattern" (`pattern_colours`' blocks, from the window's top-left
     corner), "animate SECONDS FPS" (the "count" picture, its count one higher FPS times a second for SECONDS, then
     still - each count said with the moment it was drawn: "drew N T") and "quit"; each press said ("press native"),
     each key pressed ("key native CODE NAME STATE": evdev's code, the key's name, the modifiers' state)."""
@@ -2175,6 +2176,8 @@ def child_native(_args: argparse.Namespace) -> int:
             win.maximize()
         elif command == "unmaximize":
             win.unmaximize()
+        elif command == "move":  # (the window's own request to be moved: honoured under X11, ignored under Wayland)
+            win.move(int(rest[0]), int(rest[1]))
         elif command in ("plain", "pattern"):
             look["mode"] = command
             area.queue_draw()

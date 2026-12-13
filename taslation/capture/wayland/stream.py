@@ -22,8 +22,10 @@ the very bytes of the one before is `Frame.same`, the counts, the arrivals, the 
   window that changes size has its next frames on the running pipeline (measured, docs/DEVELOPMENT.md). `renew`
   makes one anew when asked: the person's Translate asks for it (`capture.frames_anew`) - the way out where a
   compositor sends a running stream no frame of a turned page, as a headless output on a test runner does -, and the
-  tests do. Each pipeline after the share's first is given a PipeWire connection of its own where the source makes
-  one (`portal.ScreenCast.remote`); `renewals` counts them by why.
+  tests do; one made so that has taken no frame ASKED_FIRST_FRAME_S after it was made is made anew once more at once,
+  within the wait of Translate's capture (a pipeline's source may take a first buffer without memory and no frame
+  after it: measured). Each pipeline after the share's first is given a PipeWire connection of its own where the
+  source makes one (`portal.ScreenCast.remote`); `renewals` counts them by why.
 * What ends sharing - the person stopping it in the desktop's own way, the window gone (the portal's Session.Closed) -
   ends the session and leaves the state STOPPED; the person declining the dialog leaves DECLINED; a portal without a
   window source, or none, REFUSED (`sharing`). In those states no session is started and no dialog shown again until
@@ -91,6 +93,15 @@ CLOSED_WAIT_S = 0.5
 # pipeline asking for an alpha that has negotiated no format NEGOTIATE_S after it was made gives way to one that takes
 # what the compositor sends
 FIRST_FRAME_S, NEGOTIATE_S = 10.0, 3.0
+# a pipeline made anew because it was asked (`renew`: the person's Translate) that has taken no frame
+# ASKED_FIRST_FRAME_S after it was made is made anew once more, at once - the one after it waits FIRST_FRAME_S again.
+# Measured on the runners: a pipeline made anew on a running share takes its first frame 0.1 to 0.3 s after it is made
+# (ci/linux-56, one compositor's leg: a frame 4.1 to 4.3 s after the start, the pipeline made anew at 4.0 s, four
+# times); on ci/linux-56's app leg a pipeline made anew for Translate took a buffer without memory from its source (the
+# plugin's own "gst_buffer_peek_memory" assertion) and no frame for FIRST_FRAME_S, so that Translate read the frame
+# before it - which is what a compositor that sent no frame of a turned page has on show. Translate's capture waits
+# SHARE_WAIT_S (2 s, `desktop`) after it asked: the second pipeline's first frame comes within it
+ASKED_FIRST_FRAME_S = 1.0
 FORMAT_FILE = "wayland-frames.txt"  # the format of the last share's frames, its name alone (`kept_format`)
 RENEW = "renew"  # (`_Session._follow`: the pipeline is to be made anew)
 # why a pipeline was made anew (`renewals`): no first frame FIRST_FRAME_S after it was made, the alpha it asked for not
@@ -407,7 +418,8 @@ class _Session(onesession.Session):
                 return RENEW
             if why:
                 return why
-            if last_at is None and now - made_at >= FIRST_FRAME_S:
+            first_s = ASKED_FIRST_FRAME_S if self._renewed[0] == ASKED else FIRST_FRAME_S  # (why this one was made)
+            if last_at is None and now - made_at >= first_s:
                 self._renewed = (NO_FIRST_FRAME, False)
                 return RENEW
         return ""

@@ -78,6 +78,7 @@ PARAMS: dict[str, tuple[str, ...]] = {
     "viewer.wayland_fill_or_share": (),
     "viewer.wayland_not_found": (),
     "viewer.wayland_screen_only": (),
+    "viewer.wayland_screen_unseen": (),
     # pipeline: the stages of a page (the progress callback)
     "pipeline.stage_finding": (),
     "pipeline.stage_reading": ("done", "total"),
@@ -177,6 +178,9 @@ TEMPLATES: dict[str, str] = {
                                 "that screen and that nothing covers it."),
     "viewer.wayland_screen_only": ("Only a screen was shared, not the viewer's window. Choose the viewer again in "
                                   "TASlation and choose its window in the dialog."),
+    "viewer.wayland_screen_unseen": ("TASlation receives no picture of the shared screen, so it cannot find the "
+                                    "viewer's window on it. Let the viewer fill the whole screen: TASlation then "
+                                    "reads it without the screen."),
     "pipeline.stage_finding": "Finding bubbles...",
     "pipeline.stage_reading": "Reading text {done}/{total}...",
     "pipeline.stage_translating": "Translating {bubbles} bubble(s) with {translator}...",

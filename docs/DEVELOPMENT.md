@@ -2874,8 +2874,14 @@ third under way:
      lettered; and the KWin leg asks for it where its output sends none. `stream.renewals` counts them by why (no first
      frame, no alpha, asked) and by whether the pipeline had taken a frame: the stream makes none with frames anew by
      itself (the KWin leg checks it; ci/linux-53 had counted there the pipeline the test made anew, which took no frame
-     for 10 s and was made anew by the rule). Every pipeline after the share's first gets a PipeWire connection of its
-     own (`portal.ScreenCast.remote`: OpenPipeWireRemote asked again on the same session).
+     for 10 s and was made anew by the rule). A pipeline made anew when asked that has taken no frame
+     `stream.ASKED_FIRST_FRAME_S` (1 s) after it was made is made anew once more at once, the one after it given
+     `FIRST_FRAME_S` again: on ci/linux-56 GNOME's app leg had the pipeline Translate asked for take a buffer without
+     memory from its source (the plugin's own "GStreamer-CRITICAL ... gst_buffer_peek_memory" assertion, also on
+     ci/linux-55's KWin leg) and no frame for 10 s, so that Translate read the frame before it, while a pipeline made
+     anew takes its first frame 0.1 to 0.3 s after it is made (the KWin leg the same round, four times): the second
+     pipeline's first frame comes within the 2 s Translate's capture waits. Every pipeline after the share's first gets
+     a PipeWire connection of its own (`portal.ScreenCast.remote`: OpenPipeWireRemote asked again on the same session).
    * **Scaled outputs**: a frame of an output at a scale other than 1 is read at the logical size (`desktop.logical`,
      once per frame), the size TASlation's windows have under XWayland; the surfaces are placed at the factor 1.
    * **The sharing's states** each give one line (`desktop.state_message`: asking in the dialog, stopped, not shared,
@@ -2985,8 +2991,11 @@ third under way:
      on the shared screen. Check that it is on that screen and that nothing covers it."); with no screen shared and the
      window not full screen `viewer.wayland_fill_or_share` where the portal can share one ("Let the viewer fill the
      whole screen, or choose the viewer again in TASlation to share the screen it is on as well: TASlation then finds
-     its window there."), else stage 1's line. The five new lines are in every window language (machine-made, not
-     reviewed).
+     its window there."); with a screen shared whose stream sends no picture - none yet within the capture's wait, or
+     none `screen.SILENT_S` (10 s) after its reading began - `viewer.wayland_screen_unseen` ("TASlation receives no
+     picture of the shared screen, so it cannot find the viewer's window on it. Let the viewer fill the whole screen:
+     TASlation then reads it without the screen."); else stage 1's line. The six new lines are in every window
+     language (machine-made, not reviewed).
    * **Keeping it right** (`place.Tracker`: searching, found, lost, not found): each frame of the screen is checked at a
      sample of the window's points (at most 400 edges and 200 others of 4,000 drawn once for the place, taken among
      those TASlation's own pictures leave free: lettering over 90 % of the window still leaves it its points) against
@@ -3001,7 +3010,11 @@ third under way:
    * **Everything else sees an ordinary window rectangle** (`desktop.placement`, `desktop.view`): the window's rect, its
      client rect, the viewer's boxes, the frame's drawn part at its place's logical size; the layer is placed by it and
      woken by each change of the place (`screen.add_listener`). While the screen's stream has sent no frame, stage 1's
-     rule holds.
+     rule holds; where it has sent none `screen.SILENT_S` (10 s) after its reading began, the screen is given up for
+     the share (`screen.silent`): its reading ends, a session of its own is closed, the capture waits for it no more,
+     and the line above says so - no endless looking. The person's act (choosing the viewer again) asks for the screen
+     again. What the person sees there after 12 s: a viewer filling the screen read and lettered as stage 1 has it;
+     one that does not, no lettering over it and the line `viewer.wayland_screen_unseen` where TASlation reads.
    * **What the thresholds stand on**: the Wayland probe (GNOME on the runner, Mutter's own streams of a native window
      and of its monitor): the drawn part found in the monitor's frame at Mutter's buffer origin exactly, 79 % of the
      pixels equal with the see-through layer over a part of it and not left out (hence the covers: the layer is in a
@@ -3011,16 +3024,57 @@ third under way:
      in 130 ms on the development computer's processor (1920 x 1080: 230 ms, 3840 x 2160: 0.7 s, once for each move);
      shown twice a lead of 0 (not alone); another picture there 0.02 equal, another window over 38 % of it 0.62
      (unlike); a check 0.3 ms, 0.5 at most. Wayland core's legs print every match's and check's numbers on a real
-     compositor (`wayland-core: <compositor> stage 2 ...`).
+     compositor (`wayland-core: <compositor> stage 2 ...`). On ci/linux-56 (GNOME Shell's headless session on the
+     runner, 1280 x 1024 at the scale 1): the native window normal, moved, maximised, uncovered and full screen, and
+     the X11 client's window under XWayland, found at the compositor's frame rect with a share of 0.993 to 1.0, an edge
+     share of 0.991 to 1.0 and a lead of 0.962 to 1.0, 650,000 to 1,311,000 pixels and 39,000 to 81,000 edges
+     compared, in 98 to 112 ms; covered in part by a second window, not found ("unlike") in four matches, the best
+     place's share 0.027 to 0.49, edge share 0.017 to 0.49, lead 0.005 to 0.47 (117 ms at most); six checks of the
+     screen's frames, two failed (the move and the cover), 0.61 ms on average and 0.82 ms at most. The thresholds stay:
+     95 % is 0.043 below the least share found and 0.46 above the most not found, 85 % of the edges 0.14 below the
+     least found and 0.36 above the most not found, the lead of 0.35 0.61 below the least found; what the lead decides
+     (the viewer's very picture twice on the screen) is the one-strike-out leg's case (a) below.
    * **Known limits**: a window over less than 5 % of the viewer is not seen (the lettering stays); a window partly off
      its screen is not found; the first window and the first screen of a share are used; at another scale than the
      window stream's the thresholds are of made-up frames alone; the screen's stream on KDE Plasma is not seen working
-     (the runner's KWin sends its output's stream no frame at all: the leg skips there, saying so) - unverified on a
-     real KDE Plasma, which may well differ; sway's portal shares no window (stage 1's refusal).
+     (the runner's KWin sends its output's stream no frame at all - none within 12 s and two pipelines made anew on
+     ci/linux-56: the legs check there what the person is told, the screen given up and its line, and skip the rest) -
+     unverified on a real KDE Plasma, which may well differ; sway's portal shares no window (stage 1's refusal).
    * **A viewer under XWayland in a Wayland session** is not listed, captured or lettered by the X11 path in any state:
      in a Wayland session the seam's services are Wayland's, whose window list holds the shared window alone
      (TASlation's own X windows beside it); an X11 viewer is read only by sharing it through the portal as a window -
      full screen as stage 1 has it, as a normal window with its screen as stage 2 has it.
+   * **The sentences prepared for the public docs** (parked here: docs/INSTALL.md, docs/MANUAL.md and their Japanese
+     masters on this branch have no Wayland section - their Linux sections still say that the window needs an X11
+     session and does not start under Wayland). When the window under Wayland is released, the first pair replaces
+     the X11 bullet of "What TASlation needs on Linux" / 「Linux で要るもの」, and the second is a bullet of its own in
+     "On Linux and macOS (experimental)" / 「Linux と macOS（試験的）」, after "Starting and quitting" / 「起動と終了」.
+     * docs/INSTALL.md: "An X11 (Xorg) or a Wayland desktop session for the window. Under Wayland TASlation reads the
+       viewer through the desktop's screen-sharing dialog, and needs XWayland and GStreamer's PipeWire plugin
+       (`pipewiresrc`); `taslation doctor` says what is missing."
+     * docs/INSTALL.ja.md: 「ウィンドウには X11（Xorg）か Wayland のデスクトップセッション。
+       Wayland では、デスクトップの画面共有のダイアログを通してビューアを読み取ります。
+       XWayland と、GStreamer の PipeWire プラグイン（`pipewiresrc`）が要ります。
+       足りないものは `taslation doctor` が表示します。」
+     * docs/MANUAL.md: "**Under Wayland.** When you choose the viewer, the desktop asks in its own sharing dialog what
+       to share: choose the viewer's window, and, where the dialog offers screens too, the screen the viewer is on
+       unless the viewer is to fill the whole screen. TASlation reads the page from the shared window only. The shared
+       screen's picture is used only to find where the viewer's window is on the screen, so that the translation is
+       shown over it: it is compared in memory and dropped, never read for its text, kept or written anywhere. Without a
+       shared screen, TASlation reads the viewer while it fills the whole screen. While the viewer's window is not
+       found on the shared screen (moved, covered, on another screen), the translation is hidden and the window says
+       why. The desktop may keep your choice so that the dialog does not come again; `taslation windows
+       --forget-share` forgets it."
+     * docs/MANUAL.ja.md: 「**Wayland では。** ビューアを選ぶと、デスクトップの共有ダイアログで、何を共有するかを聞かれます。
+       ビューアのウィンドウを選んでください。
+       ダイアログで画面も選べるときは、ビューアを画面全体に表示しない限り、ビューアのある画面も選んでください。
+       TASlation がページを読み取るのは、共有されたウィンドウからだけです。
+       共有された画面の映像は、画面上のどこにビューアのウィンドウがあるかを見つけて、その上に翻訳を表示するためだけに使います。
+       その映像はメモリーの中で比べて捨てるだけで、文字を読み取ることも、保存することも、どこかに書き出すこともありません。
+       画面を共有しないときは、ビューアが画面全体に表示されている間だけ読み取ります。
+       共有された画面でビューアのウィンドウが見つからない間（動かした、覆われた、別の画面にある）は、翻訳を隠し、ウィンドウにその理由を表示します。
+       デスクトップが選択を覚えて、次からはダイアログが出ないことがあります。
+       `taslation windows --forget-share` で忘れさせられます。」
 
    Wayland core's stage 2 legs (tests/test_wayland_live.py; GNOME must pass, KWin as far as its streams allow, sway
    skipped: its portal shares no window): the native window a normal one, its stream and its output's started together
@@ -3029,9 +3083,20 @@ third under way:
    read on the compositor's screenshot (magenta inside, the page's own pixels just outside) and the place kept under
    it; moved by the compositor's test-only interface (hidden, then found at the compositor's new frame rect),
    maximised, covered in part by a second GTK window (hidden, the capture's line `viewer.wayland_not_found`),
-   uncovered (back), full screen (found as the whole output; with the screen's stream ended, stage 1's rule); and the
+   uncovered (back), full screen (found as the whole output; with the screen's stream ended, stage 1's rule); the
    same GTK window as an X11 client under XWayland (GDK_BACKEND=x11): not in the program's window list by itself,
-   shared as a window with its screen, found, lettered there, moved once and found again by the compositor's shift.
+   shared as a window with its screen, found, lettered there, moved once - by the compositor's interface, else by the
+   X11 client's own request - and found again by the compositor's shift; and the one-strike-out leg (GNOME): (a) a
+   second window showing the viewer's very picture beside it, both wholly on the screen, the viewer moved - "not
+   alone", never found at the twin, no capture, the lettering hidden; the twin gone, found -, (b) the viewer with
+   lettering over 71 % of its page, put and told to the covers as the layer does at each look, moved half over its
+   last place - kept under it with no failed check while still, lost, found at its new place with the lettering on it
+   again and kept there, never found anywhere else. Where the screen's stream sends no frame (KWin's legs) they check
+   that it is given up and what a capture says. On ci/linux-56: a normal window found 0.14 s after the screen's
+   reading began; moved by (150, 60), lost 0.024 s after the move and found at the new frame rect 0.14 s after it;
+   maximised found again; covered not found; uncovered found 0.17 s after; the XWayland viewer found (share 1.0, lead
+   0.969, 98 ms) and lettered there, but GNOME's `move_frame` left the X11 window where it was (the compositor's
+   shift (0, 0)), which the client's own request now stands in for; KWin's two stage 2 legs skipped (no screen frame).
 
 What the probe on GitHub's runners found (`tools/port_probe.py` on the branch `port-probe`, not merged): on Linux
 with X11 (an Xvfb of the job's own) another process's window is found and captured, a borderless always-on-top

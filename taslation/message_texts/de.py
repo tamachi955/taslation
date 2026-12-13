@@ -32,6 +32,7 @@ TEMPLATES: dict[str, str] = {
     "viewer.wayland_fill_or_share": "Lassen Sie den Viewer den ganzen Bildschirm füllen, oder wählen Sie den Viewer in TASlation erneut, um auch den Bildschirm freizugeben, auf dem er liegt: TASlation findet sein Fenster dann dort.",
     "viewer.wayland_not_found": "TASlation findet das Viewer-Fenster auf dem freigegebenen Bildschirm nicht. Prüfen Sie, ob es auf diesem Bildschirm liegt und nichts es verdeckt.",
     "viewer.wayland_screen_only": "Es wurde nur ein Bildschirm freigegeben, nicht das Viewer-Fenster. Wählen Sie den Viewer in TASlation erneut und im Dialog sein Fenster.",
+    "viewer.wayland_screen_unseen": "TASlation erhält kein Bild des freigegebenen Bildschirms und findet das Viewer-Fenster darauf daher nicht. Lassen Sie den Viewer den ganzen Bildschirm füllen: TASlation liest ihn dann ohne den Bildschirm.",
     "pipeline.stage_finding": "Sprechblasen werden gesucht...",
     "pipeline.stage_reading": "Text wird gelesen {done}/{total}...",
     "pipeline.stage_translating": "{bubbles:Sprechblase wird|Sprechblasen werden} mit {translator} übersetzt...",

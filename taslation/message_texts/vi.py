@@ -31,6 +31,7 @@ TEMPLATES: dict[str, str] = {
     "viewer.wayland_fill_or_share": "Hãy để trình xem chiếm toàn bộ màn hình, hoặc chọn lại trình xem trong TASlation để chia sẻ cả màn hình chứa nó: khi đó TASlation sẽ tìm thấy cửa sổ của nó ở đó.",
     "viewer.wayland_not_found": "TASlation không tìm thấy cửa sổ trình xem trên màn hình được chia sẻ. Hãy kiểm tra xem nó có ở trên màn hình đó và không bị thứ gì che không.",
     "viewer.wayland_screen_only": "Chỉ một màn hình được chia sẻ, không phải cửa sổ trình xem. Hãy chọn lại trình xem trong TASlation và chọn cửa sổ của nó trong hộp thoại.",
+    "viewer.wayland_screen_unseen": "TASlation không nhận được hình ảnh nào của màn hình được chia sẻ nên không tìm thấy cửa sổ trình xem trên đó. Hãy để trình xem chiếm toàn bộ màn hình: khi đó TASlation sẽ đọc nó mà không cần màn hình.",
     "pipeline.stage_finding": "Đang tìm bong bóng...",
     "pipeline.stage_reading": "Đang đọc chữ {done}/{total}...",
     "pipeline.stage_translating": "Đang dịch {bubbles} bong bóng bằng {translator}...",

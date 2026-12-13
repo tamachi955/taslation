@@ -35,6 +35,7 @@ TEMPLATES: dict[str, str] = {
     "viewer.wayland_fill_or_share": "Niech czytnik wypełni cały ekran albo wybierz ponownie czytnik w TASlation, aby udostępnić także ekran, na którym się znajduje: TASlation znajdzie tam jego okno.",
     "viewer.wayland_not_found": "TASlation nie może znaleźć okna czytnika na udostępnionym ekranie. Sprawdź, czy jest na tym ekranie i czy nic go nie zasłania.",
     "viewer.wayland_screen_only": "Udostępniono tylko ekran, a nie okno czytnika. Wybierz ponownie czytnik w TASlation i wybierz jego okno w oknie udostępniania.",
+    "viewer.wayland_screen_unseen": "TASlation nie otrzymuje obrazu udostępnionego ekranu, więc nie znajduje na nim okna czytnika. Niech czytnik wypełni cały ekran: TASlation odczyta go wtedy bez ekranu.",
     "pipeline.stage_finding": "Szukanie dymków...",
     "pipeline.stage_reading": "Odczytywanie tekstu {done}/{total}...",
     "pipeline.stage_translating": "Tłumaczenie przez {translator} (dymków: {bubbles})...",

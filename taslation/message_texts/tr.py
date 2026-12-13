@@ -34,6 +34,7 @@ TEMPLATES: dict[str, str] = {
     "viewer.wayland_fill_or_share": "Görüntüleyicinin tüm ekranı kaplamasını sağlayın ya da bulunduğu ekranı da paylaşmak için TASlation'da görüntüleyiciyi yeniden seçin: TASlation penceresini o zaman orada bulur.",
     "viewer.wayland_not_found": "TASlation görüntüleyicinin penceresini paylaşılan ekranda bulamıyor. Pencerenin o ekranda olduğunu ve hiçbir şeyin onu örtmediğini denetleyin.",
     "viewer.wayland_screen_only": "Görüntüleyicinin penceresi değil, yalnızca bir ekran paylaşıldı. TASlation'da görüntüleyiciyi yeniden seçin ve iletişim kutusunda penceresini seçin.",
+    "viewer.wayland_screen_unseen": "TASlation paylaşılan ekranın görüntüsünü almıyor, bu yüzden görüntüleyici penceresini o ekranda bulamıyor. Görüntüleyicinin tüm ekranı kaplamasını sağlayın: TASlation onu o zaman ekran olmadan okur.",
     "pipeline.stage_finding": "Balonlar aranıyor...",
     "pipeline.stage_reading": "Metin okunuyor {done}/{total}...",
     "pipeline.stage_translating": "{bubbles} balon {translator} ile çevriliyor...",

@@ -64,6 +64,15 @@ START_S = 60.0  # the window made and the shared window chosen
 READ_S = 240.0  # the models loaded on the processor, the page read and translated
 SHOW_S = 60.0  # the lettering on show once the page is translated
 WHOLE_S = READ_S + 2 * SHOW_S  # (every wait for the window ends this long after its start)
+FROM_CACHE = "shown from earlier translations"  # (`pipeline.from_cache`'s English line: the window is in English)
+BOX_SLACK = 2  # px: a region's box from the cache is the page unit's share of it, set on the page again
+
+
+def same_boxes(after: Any, before: Any) -> bool:
+    """Whether the lettering's boxes on the screen (`facts`' "boxes") are the same, each within BOX_SLACK."""
+    return bool(before) and len(after or ()) == len(before) and all(
+        len(a) == len(b) == 4 and all(abs(int(p) - int(q)) <= BOX_SLACK for p, q in zip(a, b))
+        for a, b in zip(after, before))
 
 app_job = pytest.mark.skipif(not APP_PYTHON, reason="the window from end to end runs in the Wayland core workflow's "
                              "app job alone, with the program's packages (TASLATION_TEST_APP_PYTHON)")
@@ -323,19 +332,35 @@ def test_the_side_panes_stand_beside_the_page(run):
 def test_translate_asks_the_shared_window_s_frames_anew_and_the_page_stays_lettered(run):
     """The person's Translate (the runner's "translate": `translate_now`, as the left pane's row runs it) makes the
     stream's pipeline anew (`capture.frames_anew` - the way out where a compositor sends a running stream no frame of a
-    turned page): its first frame comes, the same page is read from it (from the cache) and lettered again."""
+    turned page): its first frame comes, the same page is read from it (from the cache) and lettered again.
+
+    The same page is the same regions in the same places with the same translations, the page's line saying they came
+    from the cache (`pipeline.from_cache`). Not the page's mark (`x11_app_run.page_mark`, of the regions' read text):
+    the cache never keeps the original's text (taslation/cache.py), so a page shown from it has none, and its mark is
+    that of six empty lines (ci/linux-56: 31789ace8fdb against the first reading's 3d250cc36601; the same two marks
+    in a window-free run of the pipeline over the same picture twice, on 2026-12-14). Until ci/linux-55 this test
+    looked as soon as the new pipeline's first frame had come, before the page was read again ("Looking at the
+    page..."), and found the first reading's mark still there; on ci/linux-56 that first frame did not come (the
+    pipeline's source took a buffer without memory - "GStreamer-CRITICAL ... gst_buffer_peek_memory", the plugin's
+    own line, also on ci/linux-55's kwin leg without stage 2 - and the pipeline was made anew once more after its
+    FIRST_FRAME_S), and the page read again from the frame there was had come first."""
     assert run.app.wait(lambda f: f.get("shown") or f.get("stage") == "failed", WHOLE_S), run.app.told()
     before = run.app.latest
     run.app.send("translate")
     assert run.app.wait(lambda f: (f.get("share") or {}).get("asked", 0) >= 1 and f.get("shown")
                         and (f.get("share") or {}).get("count", 0) > before["share"]["count"]
+                        and FROM_CACHE in str(f.get("status")) and not f.get("busy")
                         or f.get("stage") == "failed", SHOW_S), run.app.told()
     f = run.app.latest
     fact("Translate pressed", f"the share {f['share']}; the page {f.get('page')} (before {before.get('page')}), "
-                              f"status {f.get('status')!r}; the layer's looks that ended with a fault "
-                              f"{f.get('look_errors')}")
+                              f"{f.get('regions')} regions (before {before.get('regions')}), the boxes the same: "
+                              f"{same_boxes(f.get('boxes'), before.get('boxes'))}, the translations the same: "
+                              f"{f.get('translated') == before.get('translated')}; status {f.get('status')!r}; the "
+                              f"layer's looks that ended with a fault {f.get('look_errors')}")
     assert f["share"]["state"] == "sharing" and f["share"]["full_screen"], run.app.told()
-    assert f.get("page") == before.get("page") and f["shown"][2:] == [[0, 0], list(OUTPUT)], run.app.told()
+    assert f.get("regions") == before.get("regions") and f.get("translated") == before.get("translated"), run.app.told()
+    assert same_boxes(f.get("boxes"), before.get("boxes")), (before.get("boxes"), run.app.told())
+    assert f["shown"][2:] == [[0, 0], list(OUTPUT)], run.app.told()
 
 
 @live
@@ -385,3 +410,15 @@ def test_the_runner_takes_a_stream_s_node_for_the_share_and_says_what_it_has_of_
                                     "full_screen": True, "count": 5, "renewals": 3, "asked": 1}
     monkeypatch.setattr(stream, "peek", lambda hwnd: None)
     assert runner.share_facts()["frame"] is None and runner.share_facts()["full_screen"] is False
+
+
+def test_a_page_read_again_from_the_cache_is_known_by_its_line_and_its_boxes():
+    """What the Translate test takes for the same page read again (its docstring): the page's line from the cache in
+    the window's English, and the lettering's boxes, each within BOX_SLACK."""
+    from taslation.messages import TEMPLATES
+
+    assert FROM_CACHE in TEMPLATES["pipeline.from_cache"]
+    assert same_boxes([[10, 20, 30, 40], [1, 2, 3, 4]], [[12, 18, 30, 41], [1, 2, 3, 4]])
+    assert not same_boxes([[10, 20, 30, 40]], [[13, 20, 30, 40]])
+    assert not same_boxes([[10, 20, 30, 40]], [[10, 20, 30, 40], [1, 2, 3, 4]])
+    assert not same_boxes([], []) and not same_boxes(None, None)

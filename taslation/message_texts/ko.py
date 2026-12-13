@@ -31,6 +31,7 @@ TEMPLATES: dict[str, str] = {
     "viewer.wayland_fill_or_share": "뷰어가 화면 전체를 채우게 하거나, TASlation에서 뷰어를 다시 선택해 뷰어가 있는 화면도 공유하세요. 그러면 TASlation이 그 화면에서 창을 찾습니다.",
     "viewer.wayland_not_found": "TASlation이 공유된 화면에서 뷰어 창을 찾을 수 없습니다. 창이 그 화면에 있고 아무것도 가리고 있지 않은지 확인하세요.",
     "viewer.wayland_screen_only": "뷰어 창이 아니라 화면만 공유되었습니다. TASlation에서 뷰어를 다시 선택하고 대화 상자에서 그 창을 선택하세요.",
+    "viewer.wayland_screen_unseen": "TASlation이 공유된 화면의 영상을 받지 못해 그 화면에서 뷰어 창을 찾을 수 없습니다. 뷰어가 화면 전체를 채우게 하세요. 그러면 TASlation이 화면 영상 없이 뷰어를 읽습니다.",
     "pipeline.stage_finding": "말풍선 찾는 중...",
     "pipeline.stage_reading": "글자 읽는 중 {done}/{total}...",
     "pipeline.stage_translating": "말풍선 {bubbles}개 번역 중 ({translator})...",

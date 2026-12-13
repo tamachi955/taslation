@@ -539,6 +539,7 @@ def screens(monkeypatch, tmp_path):
     monkeypatch.setattr(screen, "SOURCE", ScreenSource)
     monkeypatch.setattr(screen, "_state_dir", lambda: tmp_path)
     monkeypatch.setattr(desktop, "outputs", lambda: [ONE])
+    monkeypatch.setattr(screen, "_offered", False)  # (put back after the test: `begin` sets it, `end` leaves it)
     Pipeline.frames, Pipeline.made, ScreenSource.made, ScreenSource.refuse = {}, [], [], ""
     yield tmp_path
     screen.end()
@@ -598,6 +599,51 @@ def test_the_screen_is_asked_apart_only_by_the_person_and_restored_with_its_own_
     assert not screen.ask() and len(ScreenSource.made) == made + 1
 
 
+def test_a_screen_whose_stream_sends_no_frame_is_given_up_and_the_line_says_so(screens, monkeypatch):
+    """A compositor that sends the screen's stream no frame (ci/linux-56's KWin legs: none within 12 s, two pipelines
+    made anew): SILENT_S after its reading began the screen is given up - its reading ended, its pipelines closed, a
+    session of its own closed -, the capture waits for it no more, and the line for a viewer not filling the screen
+    says that the screen's picture does not come and that a viewer filling it is read: stage 1's rule, which held
+    all along. The person's act asks for the screen again."""
+    monkeypatch.setattr(screen, "SILENT_S", 0.5)
+    monkeypatch.setattr(screen, "RENEW_S", 0.05)
+    monkeypatch.setattr(screen, "RENEW_EVERY_S", 0.15)
+    held = {"frame": frame_of(output_sized(pattern(*WIN, seed=3)))}
+    monkeypatch.setattr(stream, "peek", lambda hwnd: held["frame"])
+    monkeypatch.setattr(stream, "latest", lambda hwnd, timeout=0.0: held["frame"])
+    monkeypatch.setattr(stream, "source_format", lambda: "BGRA")
+    monkeypatch.setattr(stream, "sharing", lambda: (stream.SHARING, ""))
+    monkeypatch.setattr(stream, "shared", lambda: portal.Shared(42))
+    monkeypatch.setattr(desktop, "_logical", None)
+    monkeypatch.setattr(desktop, "_view", None)
+    monkeypatch.setattr(desktop, "SHARE_WAIT_S", 0.05)
+    screen.begin(portal.Shared(42, -1, screens=True), object())
+    assert screen.ask() and wait(lambda: screen.state()[0] == screen.SHARING)
+    assert screen.coming() and not screen.silent() and screen.tracker() is None
+    assert _why() == "viewer.wayland_screen_unseen"  # (none yet within the capture's wait)
+    assert desktop.viewer_state(desktop.SHARED_WINDOW) == "minimised"  # (the lettering hidden meanwhile)
+    assert wait(screen.silent, 3.0)
+    facts = screen.facts()
+    assert facts["error"] == screen.NO_FRAMES and facts["frames"] == 0 and not facts["live"] and facts["silent"]
+    assert facts["renewals"] >= 1 and all(p.closed for p in Pipeline.made) and len(Pipeline.made) >= 2
+    assert not screen.coming() and screen.tracker() is None
+    assert ScreenSource.made[-1].ended and screen.state()[0] == screen.IDLE  # (nothing shared that is not read)
+    monkeypatch.setattr(desktop, "SHARE_WAIT_S", 2.0)
+    started = time.monotonic()
+    assert _why() == "viewer.wayland_screen_unseen" and time.monotonic() - started < 0.5  # (no wait any more)
+    made = len(Pipeline.made)
+    time.sleep(0.3)
+    assert len(Pipeline.made) == made  # (no endless looking)
+    # a viewer filling the screen: read as stage 1 reads it
+    held["frame"] = frame_of(pattern(W, H, seed=4), 2)
+    assert desktop.placement(held["frame"]) == desktop.Placement(ONE.box, ONE, None, False)
+    assert desktop.capture_window(desktop.SHARED_WINDOW).size == (W, H)
+    # the person's act (the viewer chosen again) asks for the screen again
+    asked = len(ScreenSource.made)
+    assert screen.ask() and wait(lambda: len(ScreenSource.made) == asked + 1)
+    assert wait(lambda: screen.state()[0] == screen.SHARING) and not screen.silent()
+
+
 def test_stream_asks_for_the_screen_only_while_a_window_is_shared(monkeypatch):
     asked = []
     monkeypatch.setattr(screen, "ask", lambda: asked.append(True) or True)
@@ -633,6 +679,7 @@ class Share:
         self.state, self.frame, self.fmt, self.outputs = stream.SHARING, frame, fmt, list(outputs)
         self.tracker = None
         self.offered, self.screen_state = False, (screen.IDLE, "")
+        self.coming = self.silent = False
         monkeypatch.setattr(stream, "sharing", lambda: (self.state, ""))
         monkeypatch.setattr(stream, "peek", lambda hwnd: self.frame if hwnd == desktop.SHARED_WINDOW else None)
         monkeypatch.setattr(stream, "latest", lambda hwnd, timeout=0.0: self.frame)
@@ -643,7 +690,8 @@ class Share:
         monkeypatch.setattr(desktop, "_view", None)
         monkeypatch.setattr(desktop, "SHARE_WAIT_S", 0.05)
         monkeypatch.setattr(screen, "tracker", lambda: self.tracker)
-        monkeypatch.setattr(screen, "coming", lambda: False)
+        monkeypatch.setattr(screen, "coming", lambda: self.coming)
+        monkeypatch.setattr(screen, "silent", lambda: self.silent)
         monkeypatch.setattr(screen, "offered", lambda: self.offered)
         monkeypatch.setattr(screen, "state", lambda: self.screen_state)
         monkeypatch.setattr(screen, "position", lambda: (0, 0))
@@ -718,6 +766,10 @@ def test_the_lines_for_a_window_not_placed_say_what_to_do(monkeypatch):
     assert _why() == "viewer.wayland_full_screen"  # (stage 1: no screen can be shared)
     share.offered = True
     assert _why() == "viewer.wayland_fill_or_share"
+    share.coming = True  # (a screen shared, its first frame not come within the capture's wait)
+    assert _why() == "viewer.wayland_screen_unseen"
+    share.coming, share.silent = False, True  # (given up: no frame SILENT_S after its reading began)
+    assert _why() == "viewer.wayland_screen_unseen"
     share.screen_state = (screen.ASKING, "")
     assert _why() == "viewer.wayland_asking_screen"
     share.tracker = tracker_of({"window": share.frame})
@@ -779,7 +831,7 @@ def test_stage_2_s_lines_are_in_every_language():
     from taslation.message_texts import LANGUAGES, catalog
 
     codes = ("viewer.wayland_asking_both", "viewer.wayland_asking_screen", "viewer.wayland_fill_or_share",
-             "viewer.wayland_not_found", "viewer.wayland_screen_only")
+             "viewer.wayland_not_found", "viewer.wayland_screen_only", "viewer.wayland_screen_unseen")
     for code in codes:
         assert code in messages.TEMPLATES and messages.PARAMS[code] == ()
         assert "full screen" not in messages.TEMPLATES[code]

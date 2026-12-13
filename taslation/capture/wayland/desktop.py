@@ -173,11 +173,15 @@ def state_message() -> Message | None:
 
 def unplaced_message() -> Message:
     """The line for a shared window whose place is not known (`placement` None): not found on the screen shared,
-    the screen's dialog up, the screen to share as well where the portal can, else stage 1's - fill the screen."""
+    the screen's dialog up, no picture of the screen shared (none yet after the capture's wait, or given up:
+    `screen.silent`) - fill the screen -, the screen to share as well where the portal can, else stage 1's - fill the
+    screen."""
     if screen.tracker() is not None:
         return Message("viewer.wayland_not_found")
     if screen.state()[0] == screen.ASKING:
         return Message("viewer.wayland_asking_screen")
+    if screen.coming() or screen.silent():
+        return Message("viewer.wayland_screen_unseen")
     if screen.offered():
         return Message("viewer.wayland_fill_or_share")
     return Message("viewer.wayland_full_screen")

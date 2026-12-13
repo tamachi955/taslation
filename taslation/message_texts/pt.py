@@ -31,6 +31,7 @@ TEMPLATES: dict[str, str] = {
     "viewer.wayland_fill_or_share": "Faça o visualizador ocupar a tela inteira, ou escolha o visualizador de novo no TASlation para compartilhar também a tela em que ele está: o TASlation então encontra a janela dele ali.",
     "viewer.wayland_not_found": "O TASlation não encontra a janela do visualizador na tela compartilhada. Verifique se ela está nessa tela e se nada a cobre.",
     "viewer.wayland_screen_only": "Só uma tela foi compartilhada, não a janela do visualizador. Escolha o visualizador de novo no TASlation e escolha a janela dele na caixa de diálogo.",
+    "viewer.wayland_screen_unseen": "O TASlation não recebe nenhuma imagem da tela compartilhada, por isso não encontra nela a janela do visualizador. Faça o visualizador ocupar a tela inteira: o TASlation então o lê sem a tela.",
     "pipeline.stage_finding": "Procurando balões...",
     "pipeline.stage_reading": "Lendo o texto {done}/{total}...",
     "pipeline.stage_translating": "Traduzindo {bubbles:balão|balões} com {translator}...",
