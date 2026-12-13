@@ -66,6 +66,7 @@ class FakeCG:
         self.refuse = refuse
         self.made: list[tuple] = []
         self.enabled: list[tuple] = []
+        self.written: list[tuple] = []  # (anything written to an event: what, the event, the value)
 
     def CGEventGetIntegerValueField(self, event, field):  # noqa: N802
         return self.events[event].get(field, 0)
@@ -82,6 +83,15 @@ class FakeCG:
         data = self.events[event].get("chars", "").encode("utf-16-le")[: 2 * int(most)]
         ctypes.memmove(units, data, len(data))
         count._obj.value = len(data) // 2
+
+    def CGEventSetFlags(self, event, flags):  # noqa: N802
+        self.written.append(("flags", event, flags))
+
+    def CGEventSetType(self, event, kind):  # noqa: N802
+        self.written.append(("type", event, kind))
+
+    def CGEventSetIntegerValueField(self, event, field, value):  # noqa: N802
+        self.written.append((field, event, value))
 
     def CGEventTapCreate(self, *args):  # noqa: N802
         self.made.append(args)
@@ -388,23 +398,71 @@ def test_the_accessibility_permission_as_this_runner_has_it(mac_desktop, capsys)
               f"{quartz.accessibility_allowed()} (missing: {keys.missing_permission() or 'none'})", flush=True)
 
 
-def _post_key(code: int, flags: int = 0) -> None:
-    """The key *code* pressed and let go, as a keyboard's (CGEventPost at the HID level: through the session's taps,
-    to the program in front), with the modifiers *flags* held (CGEventSetFlags: macOS's, `keys.CONTROL`, ...) - on the
-    runner's own stand-in alone (`MAC_KEYS`)."""
+FLAGS_CHANGED = 12  # kCGEventFlagsChanged: a modifier key pressed or let go of
+KVK_CONTROL = 0x3B
+COMBINED, HID_SYSTEM = 0, 1  # kCGEventSourceStateCombinedSessionState, ...HIDSystemState
+# what Tk names the modifier keys themselves (a flags-changed event may be one to it): not a key typed
+MODIFIER_KEYSYMS = {"Control_L", "Control_R", "Alt_L", "Alt_R", "Option_L", "Option_R", "Shift_L", "Shift_R",
+                    "Meta_L", "Meta_R", "Super_L", "Super_R", "Command_L", "Command_R"}
+
+
+def _poster() -> ctypes.CDLL:
     lib = ctypes.CDLL(quartz.CORE_GRAPHICS)
     lib.CGEventCreateKeyboardEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint16, ctypes.c_bool]
     lib.CGEventCreateKeyboardEvent.restype = ctypes.c_void_p
+    lib.CGEventGetFlags.argtypes = [ctypes.c_void_p]
+    lib.CGEventGetFlags.restype = ctypes.c_uint64
     lib.CGEventSetFlags.argtypes = [ctypes.c_void_p, ctypes.c_uint64]
+    lib.CGEventSetType.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+    lib.CGEventSourceFlagsState.argtypes = [ctypes.c_int32]
+    lib.CGEventSourceFlagsState.restype = ctypes.c_uint64
     lib.CGEventPost.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
+    return lib
+
+
+def _held_now() -> tuple[int, int]:
+    """The modifiers the session takes as held now: its combined state's and the HID system's
+    (CGEventSourceFlagsState)."""
+    lib = _poster()
+    return (int(lib.CGEventSourceFlagsState(COMBINED)) & keys.MODIFIERS,
+            int(lib.CGEventSourceFlagsState(HID_SYSTEM)) & keys.MODIFIERS)
+
+
+def _mods(flags: int) -> str:
+    """Modifier flags in a Mac's symbols ("none" for none)."""
+    names = ((keys.CONTROL, "⌃"), (keys.OPTION, "⌥"), (keys.SHIFT, "⇧"), (keys.COMMAND, "⌘"))
+    return "".join(symbol for bit, symbol in names if flags & bit) or "none"
+
+
+def _post_key(code: int, flags: int = 0) -> int:
+    """The key *code* pressed and let go, as a keyboard's (CGEventPost at the HID level: through the session's taps,
+    to the program in front), with exactly the modifiers *flags* held (macOS's, `keys.CONTROL`, ...) - on the runner's
+    own stand-in alone (`MAC_KEYS`). Its events are made without a source, which may give them modifiers the session
+    takes as held: each one's modifiers are set to *flags*, its other bits (the arrows' numeric pad and function bits)
+    kept. After a key posted with modifiers they are let go of, as a keyboard lets go of its modifier keys - one
+    flags-changed event, none held -, so that none is left held for the next key. Returns the modifiers the key's down
+    was made with, before they were set (what the session held for it)."""
+    lib = _poster()
+    made = 0
     for down in (True, False):
         event = lib.CGEventCreateKeyboardEvent(None, code, down)
         try:
-            if flags:
-                lib.CGEventSetFlags(event, flags)
+            got = int(lib.CGEventGetFlags(event))
+            if down:
+                made = got & keys.MODIFIERS
+            lib.CGEventSetFlags(event, (got & ~keys.MODIFIERS) | (flags & keys.MODIFIERS))
             lib.CGEventPost(0, event)  # (kCGHIDEventTap)
         finally:
             mac.release(event)
+    if flags & keys.MODIFIERS:
+        event = lib.CGEventCreateKeyboardEvent(None, KVK_CONTROL, False)
+        try:
+            lib.CGEventSetType(event, FLAGS_CHANGED)
+            lib.CGEventSetFlags(event, int(lib.CGEventGetFlags(event)) & ~keys.MODIFIERS)
+            lib.CGEventPost(0, event)
+        finally:
+            mac.release(event)
+    return made
 
 
 def _post_wheel(lines: int) -> None:
@@ -498,7 +556,12 @@ def test_a_key_of_an_action_posted_to_the_stand_in_is_swallowed_and_its_press_ha
     """The keys of the actions on the page (`keys.ActionKeys`, the macOS layer's: Windows' hot keys): ⌃⌥T posted to the
     stand-in in front, its key held by an `ActionKeys` with a tap of its own (no following of the turns runs here),
     never reaches the stand-in - neither its key down nor its key up - and its press is handed on once; a key with other
-    modifiers (⌃T) and a turn key after it go on to the stand-in as they came (tests/test_mac_keys.py has the rest)."""
+    modifiers (⌃T) and a turn key after it go on to the stand-in as they came (tests/test_mac_keys.py has the rest,
+    the tap writing nothing to the events it gives on among it). The right arrow, posted with no modifier set, never
+    reached the stand-in on macOS 26.7.3 (ci/linux-55 and 58; it did on 26.7.2, ci/linux-54, the code on its way the
+    same); a Control the session still took as held would have made it Control-Right, macOS's own key (Mission
+    Control's "Move right a space"): each key is now posted with exactly its modifiers, let go of after it (`_post_key`),
+    and the notice says what the session held at each post."""
     hwnd = mac_standin.hwnd
     missing = keys.missing_permission()
     if missing:
@@ -523,31 +586,40 @@ def test_a_key_of_an_action_posted_to_the_stand_in_is_swallowed_and_its_press_ha
         tap = taker._tap
         assert tap is not None and _until(lambda: tap.hooked, 5.0), (tap and (tap.refused, tap.notices))
         before = list(mac_standin.send("facts")["typed"])
+        session: list[str] = []  # (for each key posted: the modifiers the session held, and its down was made with)
 
-        def since() -> list[str]:
-            return list(mac_standin.send("facts")["typed"])[len(before):]
+        def since() -> list[str]:  # (the keys typed since, the modifier keys themselves aside)
+            return [k for k in mac_standin.send("facts")["typed"][len(before):] if k not in MODIFIER_KEYSYMS]
 
-        def where() -> str:  # (what a failure says: who has the front, what the tap counted)
+        def post(name: str, code: int, flags: int = 0) -> None:
+            combined, hid = _held_now()
+            made = _post_key(code, flags)
+            session.append(f"{name}: held {_mods(combined)} (HID {_mods(hid)}), made with {_mods(made)}")
+
+        def where() -> str:  # (what a failure says: who has the front, what the tap counted, what was held)
+            combined, hid = _held_now()
             return (f"typed {since()}; in front {desktop.foreground_window()} (the stand-in {hwnd}), process "
                     f"{quartz.front_pid()}; counts {taker.counts}, the tap swallowed {tap.taken}, disabled by macOS "
-                    f"{tap.disabled}")
+                    f"{tap.disabled}; the session at each post: {session}; held now {_mods(combined)} (HID "
+                    f"{_mods(hid)})")
 
         posted = time.perf_counter()
-        _post_key(0x11, keys.CONTROL | keys.OPTION)  # (kVK_ANSI_T with ⌃⌥)
+        post("⌃⌥T", 0x11, keys.CONTROL | keys.OPTION)  # (kVK_ANSI_T with ⌃⌥)
         assert _until(lambda: bool(pressed), 5.0), taker.counts
         # ⌃T next (not a key held, the stand-in's): keys reach the stand-in in the order they were posted, so anything
         # of ⌃⌥T that got through would be typed before ⌃T's "t" - waited for, no time allowed on the clock
-        _post_key(0x11, keys.CONTROL)
+        post("⌃T", 0x11, keys.CONTROL)
         assert _until(lambda: "t" in since(), 5.0), where()
         after_t = since()
-        _post_key(0x7C)  # (the right arrow, posted once "t" has come: the stand-in's, as ever)
+        post("Right", 0x7C)  # (the right arrow, posted once "t" has come: the stand-in's, as ever)
         given = _until(lambda: "Right" in since(), 5.0)
         typed = since()
         with capsys.disabled():
             print(f"\n::notice title=The keys of the actions::⌃⌥T posted to the stand-in: its press handed on "
                   f"{round(1000.0 * (pressed[0] - posted), 1)} ms after it was posted, the stand-in typed "
                   f"{after_t[:-1]} of it before ⌃T's t (nothing: swallowed); then Right typed {typed[len(after_t):]}; "
-                  f"counts {taker.counts}, the tap swallowed {tap.taken}, disabled by macOS {tap.disabled}", flush=True)
+                  f"counts {taker.counts}, the tap swallowed {tap.taken}, disabled by macOS {tap.disabled}; the "
+                  f"session at each post: {session}", flush=True)
         assert after_t == ["t"], where()  # (neither ⌃⌥T's key down nor its key up reached the stand-in)
         assert taker.presses() == [0x0A13] and taker.counts == {"pressed": 1, "repeats": 0, "released": 1}
         assert given and typed[-1] == "Right" and tap.taken == 2, where()  # (⌃T and Right: given on, not taken)
