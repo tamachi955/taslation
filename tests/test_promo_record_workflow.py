@@ -1,5 +1,5 @@
-""".github/workflows/promo-record.yml, the promotional video's drawn beat recorded on one of GitHub's runners: that it
-runs for a push to ci/promo-... alone and tests.yml and gpu-checks.yml for every other ci/ branch as before, that it
+""".github/workflows/promo-record.yml, the promotional video's drawn and compare beats recorded on GitHub's runners (a
+job for each beat): that it runs for a push to ci/promo-... alone and tests.yml and gpu-checks.yml for every other ci/ branch as before, that it
 prepares as gpu-checks.yml's stand-in jobs do (main's caches, read only, under the same keys; the dataset from its
 publisher), that the recorder's command line is one the tool takes (the runner's one monitor, the first rest's
 timeout, the runner image's windows tidied, evidence kept), and that the pictures it keeps - the recording, the
@@ -36,10 +36,10 @@ def _on(wf: dict) -> dict:
 
 
 def _steps(wf: dict | None = None) -> list[dict]:
-    return (wf or _load(WORKFLOW))["jobs"]["drawn"]["steps"]
+    return (wf or _load(WORKFLOW))["jobs"]["beat"]["steps"]
 
 
-def _step(name_part: str, wf: dict | None = None, job: str = "drawn") -> dict:
+def _step(name_part: str, wf: dict | None = None, job: str = "beat") -> dict:
     found = [s for s in (wf or _load(WORKFLOW))["jobs"][job]["steps"] if name_part in s.get("name", "")]
     assert len(found) == 1, name_part
     return found[0]
@@ -94,9 +94,14 @@ def test_it_has_read_only_rights_one_bounded_job_and_githubs_own_actions():
     assert all(b < 128 for b in WORKFLOW.read_bytes())
     assert wf["permissions"] == {"contents": "read"} and wf["concurrency"]["cancel-in-progress"] is True
     assert "secrets." not in text and "pull_request" not in text and "schedule" not in text
-    assert list(wf["jobs"]) == ["drawn"]
-    job = wf["jobs"]["drawn"]
+    assert list(wf["jobs"]) == ["beat"]
+    job = wf["jobs"]["beat"]
     assert job["runs-on"] == "windows-2025" and 1 <= job["timeout-minutes"] <= 60
+    # once for each beat with a recording of its own, each on a runner of its own; one failing leaves the other going
+    assert job["strategy"] == {"fail-fast": False, "matrix": {"include": [
+        {"beat": "drawn", "recording": "DRAWN.zip"}, {"beat": "compare", "recording": "COMPARE.zip"}]}}
+    assert job["name"] == "Record the ${{ matrix.beat }} beat"
+    assert job["env"]["BEAT"] == "${{ matrix.beat }}" and job["env"]["RECORDING"] == "${{ matrix.recording }}"
     assert job["defaults"]["run"]["shell"] == "pwsh"
     for step in job["steps"]:
         assert step.get("timeout-minutes", 0) < job["timeout-minutes"], step.get("name")
@@ -135,7 +140,8 @@ def test_it_prepares_as_the_stand_in_jobs_do_reading_mains_caches_only():
         assert {k: v for k, v in mine.items() if k != "name"} == {k: v for k, v in theirs.items() if k != "name"}
     assert "Set-Screen $env:DISPLAY_SIZE" in _step("Set up: the screen", wf)["run"]
     assert wf["env"]["DISPLAY_SIZE"] == "1920x1080" == gpu["env"]["DISPLAY_SIZE"].split("'")[-2]
-    assert wf["jobs"]["drawn"]["env"] == gpu["jobs"]["standin"]["env"]
+    own = {k: v for k, v in wf["jobs"]["beat"]["env"].items() if k not in ("BEAT", "RECORDING")}
+    assert own == gpu["jobs"]["standin"]["env"]
     assert sum("tools/fetch_openmantra.py" in s.get("run", "") for s in steps) == 1
 
 
@@ -144,7 +150,7 @@ def test_the_recorders_command_lines_are_ones_the_tool_takes():
     import standin_e2e as e2e
 
     wf = _load(WORKFLOW)
-    run = _step("Run: the drawn beat recorded", wf)["run"]
+    run = _step("Run: the beat recorded", wf)["run"]
     assert wf["env"]["STANDIN_MONITOR"] == "1"  # (the runner's one monitor: a developer's computer has it on 2)
     gpu = _load(WORKFLOWS / "gpu-checks.yml")  # (the first rest: as long as a stand-in job's scenario may wait)
     assert wf["env"]["FIRST_REST_S"] == _on(gpu)["workflow_dispatch"]["inputs"]["scenario_timeout"]["default"]
@@ -152,35 +158,46 @@ def test_the_recorders_command_lines_are_ones_the_tool_takes():
     options = re.findall(r"'(--[\w-]+)'", block)
     assert options == ["--out", "--beat", "--models", "--standin-monitor", "--timeout", "--tidy-runner-desktop",
                        "--evidence-dir"]
-    assert "'features-record'" in block and "'drawn'" in block and "--dry" in run.split("$arguments")[0]
-    args = pv.parse(["features-record", "--out", "D:/a/_temp/promo/DRAWN.zip", "--beat", "drawn", "--models", "models",
-                     "--standin-monitor", "1", "--timeout", "600", "--tidy-runner-desktop", "--evidence-dir",
-                     "D:/a/_temp/promo/evidence"])
-    intro = pv.record_args(Path("D:/a/_temp/promo/DRAWN.zip"), args)
-    parsed = e2e.parse(pv.intro_tool().e2e_argv(intro, Path("D:/a/_temp/promo/DRAWN-run")))
-    assert (parsed.standin_monitor, parsed.timeout, parsed.tidy_runner_desktop) == (1, 600.0, True)
-    assert parsed.evidence_dir == Path("D:/a/_temp/promo/evidence") and parsed.standin_size == "1500x900"
+    assert "'features-record'" in block and "'--beat', $env:BEAT" in block and "--dry" in run.split("$arguments")[0]
+    assert "--beat $env:BEAT --dry" in run and "(Join-Path $promo $env:RECORDING)" in block
+    assert "'^(drawn|compare)$'" in run.split("$arguments")[0]  # (a beat the tool records, checked before anything)
+    for beat, (series, first) in (("drawn", (pv.DRAWN_SERIES, pv.DRAWN_FIRST)),
+                                  ("compare", (pv.COMPARE_SERIES, pv.COMPARE_FIRST))):
+        out = f"D:/a/_temp/promo/{beat.upper()}.zip"
+        args = pv.parse(["features-record", "--out", out, "--beat", beat, "--models", "models", "--standin-monitor",
+                         "1", "--timeout", "600", "--tidy-runner-desktop", "--evidence-dir", "D:/a/_temp/promo/evidence"])
+        intro = pv.record_args(Path(out), args)
+        parsed = e2e.parse(pv.intro_tool().e2e_argv(intro, Path(f"D:/a/_temp/promo/{beat.upper()}-run")))
+        assert (parsed.standin_monitor, parsed.timeout, parsed.tidy_runner_desktop) == (1, 600.0, True), beat
+        assert parsed.evidence_dir == Path("D:/a/_temp/promo/evidence") and parsed.standin_size == "1500x900", beat
+        assert (parsed.series, parsed.first) == (series, first), beat
     # the stills, then the MP4 (Media Foundation's: its step may fail, the job does not), the recording kept
     stills, mp4 = _step("Make: the stills", wf), _step("Make: the MP4", wf)
     assert "--stills-only" in stills["run"] and "--only --with" in stills["run"]
     assert mp4.get("continue-on-error") is True and "--keep-recording" in mp4["run"] and mp4["id"] == "mp4"
-    assert "continue-on-error" not in stills and "continue-on-error" not in _step("Run: the drawn", wf)
-    for argv in (["features", "--only", "--with", "drawn=x.zip", "--out", "x.mp4", "--stills", "s", "--stills-only"],
-                 ["features", "--only", "--with", "drawn=x.zip", "--out", "x.mp4", "--keep-recording"]):
-        assert pv.parse(argv).only
+    assert "continue-on-error" not in stills and "continue-on-error" not in _step("Run: the beat", wf)
+    for step in (stills, mp4):
+        assert '--with "$($env:BEAT)=$(Join-Path $promo $env:RECORDING)"' in step["run"]
+        assert '--out (Join-Path $promo "$($env:BEAT).mp4")' in step["run"]
+    for beat in ("drawn", "compare"):
+        for argv in (["features", "--only", "--with", f"{beat}=x.zip", "--out", "x.mp4", "--stills", "s",
+                      "--stills-only"],
+                     ["features", "--only", "--with", f"{beat}=x.zip", "--out", "x.mp4", "--keep-recording"]):
+            assert pv.parse(argv).only
     names = [s.get("name") for s in _steps(wf)]
-    assert names.index("Run: the drawn beat recorded") < names.index("Make: the stills") < names.index("Make: the MP4")
+    assert names.index("Run: the beat recorded") < names.index("Make: the stills") < names.index("Make: the MP4")
 
 
 def test_its_pictures_are_kept_one_day_and_nothing_else_is_kept():
     wf = _load(WORKFLOW)
     text = WORKFLOW.read_text("utf-8")
     uploads = [s for s in _steps(wf) if s.get("uses", "").startswith("actions/upload-artifact@")]
-    assert [s["with"]["name"] for s in uploads] == ["promo-drawn", "promo-drawn-failed"]
+    assert [s["with"]["name"] for s in uploads] == ["promo-${{ matrix.beat }}", "promo-${{ matrix.beat }}-failed"]
     beat, failed = uploads
     assert beat["if"] == "always()" and failed["if"] == "failure()"
     assert [p.strip() for p in beat["with"]["path"].splitlines() if p.strip()] == [
-        "${{ runner.temp }}/promo/DRAWN.zip", "${{ runner.temp }}/promo/stills/", "${{ runner.temp }}/promo/drawn.mp4"]
+        "${{ runner.temp }}/promo/${{ matrix.recording }}", "${{ runner.temp }}/promo/stills/",
+        "${{ runner.temp }}/promo/${{ matrix.beat }}.mp4"]
     assert [p.strip() for p in failed["with"]["path"].splitlines() if p.strip()] == [
         "${{ runner.temp }}/promo/console.txt", "${{ runner.temp }}/promo/evidence/"]
     for step in uploads:
@@ -189,7 +206,8 @@ def test_its_pictures_are_kept_one_day_and_nothing_else_is_kept():
     # the header says what the pictures show and for how long they are kept
     header = text.split("\nname:")[0]
     for words in ("public sample pages", "CC BY-NC 4.0", "ONE DAY", "gh run download RUN-ID -n promo-drawn",
-                  "never in a cache", "tools/runner_evidence.py"):
+                  "-n promo-compare", "promo-compare-failed", "--beat compare", "never in a cache",
+                  "tools/runner_evidence.py"):
         assert words in " ".join(header.replace("#", " ").split()), words
 
 

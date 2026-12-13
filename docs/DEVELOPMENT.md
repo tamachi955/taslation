@@ -2257,24 +2257,28 @@ still minimised is "tidied" to the keys' look (listed with its moment, not a fau
 process's window, one of those shown again included, is "other" as before.
 `tests/test_gpu_checks_workflow.py` checks the workflow without running it.
 
-The promotional video's drawn beat can be recorded on a runner when the developer's computer cannot give a recording
-its screen: a push to a branch named `ci/promo-...` starts `.github/workflows/promo-record.yml` alone (`tests.yml`
-and `gpu-checks.yml` leave those branches out; a workflow not on `main` cannot be started by hand). Its one job
-prepares as the stand-in jobs do (main's caches read, nothing saved; the sample pages from their publisher; the
-screen at 1920x1080), prints `--dry`'s plan and runs `promo_video.py features-record --beat drawn` with
+The promotional video's drawn and compare beats can be recorded on runners when the developer's computer cannot give
+a recording its screen: a push to a branch named `ci/promo-...` starts `.github/workflows/promo-record.yml` alone
+(`tests.yml` and `gpu-checks.yml` leave those branches out; a workflow not on `main` cannot be started by hand). Its
+job runs once for each beat, each on a runner of its own (a matrix of `drawn` and `compare`, with `fail-fast` off: one
+that fails leaves the other going). It prepares as the stand-in jobs do (main's caches read, nothing saved; the
+sample pages from their publisher; the screen at 1920x1080), prints `--dry`'s plan and runs `promo_video.py
+features-record --beat drawn` (or `--beat compare`) with
 `--standin-monitor 1` (the runner's one monitor; the tool's default stays 2), `--timeout 600` for the window's first
 rest, `--tidy-runner-desktop` (the image's terminal, console and dialog do not count against the stand-in's clean
 1500x900 place, as the run minimises them before its checks begin; any other window there still refuses it) and
-`--evidence-dir` (a picture of the desktop when the place is not clean); then `features --only --with drawn=...
---stills ... --stills-only` and the MP4. Every wait of the take ends on its state, at the most a slow computer's
-(`DRAWN_WORK_S`, `DRAWN_FOLLOW_S`: the page waited for until it shows the editor's newest change), and the beat shows
-each moment from just before it, so the waits are never on the screen. The MP4 is Media Foundation's, which a
+`--evidence-dir` (a picture of the desktop when the place is not clean); then `features --only --with drawn=...`
+(or `compare=...`) `--stills ... --stills-only` and the MP4. Every wait of either take ends on its state, at the most
+a slow computer's (`DRAWN_WORK_S`, `DRAWN_FOLLOW_S`: the page waited for until it shows the editor's newest change;
+Compare's rows waited for until the model has answered, the model asked seven times on the processor), and each beat
+shows each moment from just before it, so the waits are never on the screen. The MP4 is Media Foundation's, which a
 Windows Server may lack: that step may fail without failing the job, and the MP4 is then made from the recording on
-a developer's computer (the render opens no window). The artifact `promo-drawn` (DRAWN.zip, the stills, the MP4:
-pictures of the public sample pages) is kept for one day: `gh run list --branch ci/promo-1` for the run's id, then
-`gh run download RUN-ID -n promo-drawn -D FOLDER` (a scratch folder); a failed run keeps `promo-drawn-failed` (the
-console output and the evidence), one day too. `tests/test_promo_record_workflow.py` checks the workflow and the
-branches each workflow runs for.
+a developer's computer (the render opens no window). The artifacts `promo-drawn` (DRAWN.zip, the stills, the MP4)
+and `promo-compare` (COMPARE.zip, the stills, the MP4) - pictures of the public sample pages - are kept for one day:
+`gh run list --branch ci/promo-1` for the run's id, then `gh run download RUN-ID -n promo-drawn -D FOLDER` (or `-n
+promo-compare`; a scratch folder); a failed take keeps `promo-drawn-failed` or `promo-compare-failed` (the console
+output and the evidence), one day too. `tests/test_promo_record_workflow.py` checks the workflow and the branches
+each workflow runs for.
 
 ## Releases
 
