@@ -246,13 +246,21 @@ judgement took some 25-30 ms (100 ms at the most) on a 1900 x 915 frame.
 
 ## Sound words
 
-`taslation/soundwords.py` is the program's own list of Japanese sound words (some 680 base forms in katakana, written
+`taslation/soundwords.py` is the program's own list of Japanese sound words (677 base forms in katakana, written
 from general knowledge of the language, no dictionary or site copied; their lengthened, repeated, small-tsu, hiragana
 and voiced forms come by rule, `skeleton` and `KNOWN`). `Pipeline._sound_word` uses it on lettering set on the page
 whose reading to translate is short kana: what the readers read alike stands (a sound word of the list makes the
 region's kind "sfx"; one that is none is no reading to set right), and only where each reader read another thing is
 one of theirs taken, or one with a kana they mix up changed (`CONFUSABLE`); where then none is a sound word the region
-is left as drawn (the interim rule: neither erased nor lettered).
+is left as drawn (the interim rule: neither erased nor lettered). A rectangle the reader drew and gave no kind
+("(not set)", `MANUAL_KINDS`) takes the kind "sfx" in the same way where a sound word of the list is found in it, so
+that it is asked as a sound effect (its rendering as the line's glossary); it is never left as drawn - the reader asked
+for it to be lettered -, neither where none is found nor without `Settings.translate_sfx`, and one they gave a kind
+(Speech, Narration, ...) is as read. The kind "sfx" also lifts the size cap that a rectangle, whose original
+lettering is not measured, otherwise takes from the book's usual character size (`typeset.UNCAPPED_KINDS`), keeps a
+slant the measure doubts (`_doubtful_slant`), sets the series sheet's sound-effect lettering where the sheet styles
+one, keeps the line out of a run of joined bubbles (`continuation`), and goes with the line into the cache, the line
+memo's key and a translation file's kind; the erase of a rectangle is the same either way.
 
 It was measured on OpenMantra's 214 pages at full size and 1000 px high, through the whole pipeline with no
 translation, each region `_sound_word` saw noted in memory (numbers only; the readings and the gold lines never
@@ -311,14 +319,16 @@ sound words and meanings, and to no copy of the English word but the ones it lis
 text through the project's issue tracker - the line as it is and as it should be -: change the line, run that test,
 and end the line with " | checked" when a reader of the language sent it.
 
-`en.txt` holds an English rendering and a short meaning for the 395 base forms PLaMo 3 Translate gets wrong as a sound
-effect into English, written for the program like the list (no dictionary or site copied); `tools/sfx_eval.py words`
+`en.txt` holds an English rendering and a short meaning for the 396 base forms PLaMo 3 Translate gets wrong as a sound
+effect into English (ゲコ, a frog's call, added on 2026-12-13 with the rendering of ケロ, "Ribbit": a reader's rectangle
+round ゲコゲコゲコ came out romanised; the other tables with a line for ケロ took ゲコ with that line's rendering), written for the program like the list (no dictionary or site copied); `tools/sfx_eval.py words`
 and `renderings` (after earlier pairs, as the app asks) are how they were found, and docs/OFFLINE_VERIFICATION.md,
 "Sound effects, the kind of a line and PLaMo", has the numbers. A base form gets an entry only where the model's own
 answer is wrong: run `words` and `renderings` again for a model or a list that changes, judge the answers by eye, and
 add or drop entries; `rendering` looks a reading up by its `long_form` (the lengthening kept: ガン is a clang, ガーン a
 shock), so two entries must not share one. Until 2.6.0 they were `soundwords.RENDERINGS_TEXT`; the test holds the
-English table to what that gave, reading by reading (tests/fixtures/soundword_renderings_en_before.txt).
+English table to what that gave, reading by reading (tests/fixtures/soundword_renderings_en_before.txt), but for
+the entries added since (the test's `ADDED_EN`: ゲコ).
 
 The other 19 tables were made for the program on 2026-12-12 from general knowledge of the languages (no dictionary,
 site or book copied), each headed "Machine-made; no native review.": for each word of the English table, the word a
@@ -327,11 +337,11 @@ or a feel in the Romance languages, most of all in Arabic and Hebrew), so that t
 
 | Table | Entries | Table | Entries | Table | Entries | Table | Entries |
 |---|---|---|---|---|---|---|---|
-| es | 174 | it | 168 | tr | 172 | zh-hans | 351 |
-| pt-br | 160 | ru | 233 | id | 140 | zh-hant | 351 |
-| fr | 192 | pl | 218 | vi | 258 | ko | 379 |
-| de | 334 | nl | 289 | th | 254 | ar | 46 |
-| he | 54 | hi | 102 | bn | 119 | | |
+| es | 175 | it | 169 | tr | 173 | zh-hans | 352 |
+| pt-br | 161 | ru | 234 | id | 140 | zh-hant | 352 |
+| fr | 193 | pl | 219 | vi | 259 | ko | 380 |
+| de | 335 | nl | 290 | th | 255 | ar | 47 |
+| he | 54 | hi | 103 | bn | 120 | | |
 
 Their renderings go to the model only into the languages of `plamo.SOUND_TARGETS` (English alone so far). A language
 joins it once the rendering as glossary is measured into it, on the GPU:

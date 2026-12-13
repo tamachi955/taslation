@@ -228,6 +228,7 @@
 ホー	Huhu | an owl, or a sigh of wonder
 ケロ	Quak | a frog, or acting unbothered
 ゲロ	Quaak | a frog
+ゲコ	Quak | a frog's croak
 ワン	Wuff | a dog
 モー	Muh | a cow
 メー	Mäh | a goat or a sheep

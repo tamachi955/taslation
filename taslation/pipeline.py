@@ -6063,16 +6063,32 @@ class Pipeline:
         found: where two readers read alike the reading stands; where each read another thing the region is left as
         drawn (status "sfx": neither erased nor lettered), for a wrong reading of hand lettering, erased and lettered as
         dialogue, spoilt the drawing. A region in a bubble (a model's bubble with no outline found too: there a short
-        cry is dialogue), one the reader marked (``manual``) or gave another kind, and a reading the gate dropped are
-        as they were read: asked of the other readers, 66 of the 82 short kana two of them read alike where the gate had
-        dropped the reading on the sample set's pages were hair, hatching, speed lines and faces, 14 sound words.
+        cry is dialogue), one the reader gave another kind, and a reading the gate dropped are as they were read:
+        asked of the other readers, 66 of the 82 short kana two of them read alike where the gate had dropped the
+        reading on the sample set's pages were hair, hatching, speed lines and faces, 14 sound words.
+
+        A rectangle the reader drew (`MANUAL_KINDS`) to which they gave no kind takes the kind "sfx" where a sound word
+        of the list is found in it as on the art (its reading as found), so that it is asked as a sound effect (its
+        rendering as the line's glossary: `PlamoTranslator._sound`); its status stays as it is - the reader asked for
+        it to be lettered: never left as drawn, neither where none is found nor where `Settings.translate_sfx` is off.
+        One they gave a kind, and one in which none is found, are as they were read.
         ``sound`` says what was found (`TextRegion.sound`)."""
         r.sound = ""
-        if (r.kind not in LOOSE_KINDS or r.tag not in ("", "sfx") or status != "untranslated"
-                or not soundwords.candidate(reading.text)):
+        manual = r.kind in MANUAL_KINDS
+        if ((r.kind not in LOOSE_KINDS and not (manual and not r.tag)) or r.tag not in ("", "sfx")
+                or status != "untranslated" or not soundwords.candidate(reading.text)):
             return reading, status
         readings = reading.readings or (reading.text,)
         found = soundwords.find(readings)
+        if manual:
+            if found is None:
+                return reading, status
+            r.tag = "sfx"
+            if soundwords.skeleton(found.text) == soundwords.skeleton(reading.text):
+                r.sound = "read"
+                return reading, status
+            r.sound = "corrected"
+            return replace(reading, text=found.text), status
         if found is None:
             if r.tag == "sfx" or soundwords.agree(readings):
                 r.sound = "none"

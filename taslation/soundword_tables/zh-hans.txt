@@ -238,6 +238,7 @@
 ピヨ	叽叽 | a chick
 ケロ	呱 | a frog, or acting unbothered
 ゲロ	呱呱 | a frog
+ゲコ	呱 | a frog's croak
 ワン	汪 | a dog
 モー	哞 | a cow
 メー	咩 | a goat or a sheep

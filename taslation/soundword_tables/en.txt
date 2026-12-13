@@ -252,6 +252,7 @@
 ホー	Hoo | an owl, or a sigh of wonder
 ケロ	Ribbit | a frog, or acting unbothered
 ゲロ	Croak | a frog
+ゲコ	Ribbit | a frog's croak
 ワン	Woof | a dog
 モー	Moo | a cow
 メー	Baa | a goat or a sheep

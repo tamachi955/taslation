@@ -20,6 +20,12 @@ What changed for someone who uses TASlation, newest first. The version is under 
   file's lettering until it is edited. The lettering's outlines are those TASlation last drew on the page: the
   export says how many lines formatted as drawn went without them (their pages not shown since the formatting or the
   translation changed), and showing those pages once puts them in.
+- A rectangle you drew round a sound effect, and gave no kind, is now translated as a sound effect when its reading is
+  a sound word TASlation knows: before, it was asked as a line of dialogue, and a frog's call (ゲコゲコゲコ) came out
+  romanised. Its lettering is then sized as a sound effect's (no longer held to the book's usual dialogue size). It is
+  always lettered, as before. A kind you choose in the region editor still decides.
+- ゲコ (a frog's call) is a sound word now, rendered as ケロ is in each sound-word table that has ケロ ("Ribbit" in
+  English).
 - Into French and Russian, a line whose region has a speaker with a name goes to the model as a script writes it,
   the name as the series dictionary spells it, a colon, then the line, and the name is taken off the answer again.
   In a measurement on sample pages the speaker's own gender came out wrong less often: in 5 to 8 of 50 Russian lines

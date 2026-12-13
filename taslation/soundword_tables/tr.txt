@@ -134,6 +134,7 @@
 ホー	Hu hu | an owl, or a sigh of wonder
 ケロ	Vırak | a frog, or acting unbothered
 ゲロ	Vırak | a frog
+ゲコ	Vırak | a frog's croak
 ワン	Hav | a dog
 モー	Möö | a cow
 メー	Mee | a goat or a sheep

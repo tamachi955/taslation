@@ -166,6 +166,69 @@ def test_without_translate_sfx_a_sound_word_found_is_left_as_drawn():
     assert (a.status, a.tag, a.sound) == ("sfx", "sfx", "read")
 
 
+def test_a_rectangle_the_reader_drew_round_a_sound_word_is_a_sound_effect_and_keeps_its_status():
+    kind = "manual"
+    frog, kero, misread = run([("ゲコゲコゲコ", 0.95, ("ゲコゲコゲコ",)), ("ケロケロ", 0.95, ("ケロケロ", "ケロケロ")),
+                               ("ゲユゲコ", 0.95, ("ゲコゲコ", "ゲユゲユ"))], kind=kind)
+    assert (frog.status, frog.tag, frog.sound, frog.source_text) == ("untranslated", "sfx", "read", "ゲコゲコゲコ")
+    assert (kero.status, kero.tag, kero.sound, kero.source_text) == ("untranslated", "sfx", "read", "ケロケロ")
+    assert (misread.status, misread.tag, misread.sound) == ("untranslated", "sfx", "corrected")
+    # never left as drawn: neither where each reader read another thing and none is a sound word ...
+    split, alike = run([("ヤメロ", 0.95, ("ヤメテ", "ヤメル")), ("ヤメロ", 0.95, ("ヤメロ",))], kind=kind)
+    assert [(r.status, r.tag, r.sound) for r in (split, alike)] == [("untranslated", "", "")] * 2
+    # ... nor where sound effects are left as drawn
+    s = Settings()
+    s.translate_sfx = False
+    (kept,) = run([("ゲコゲコゲコ", 0.95, ("ゲコゲコゲコ",))], kind=kind, settings=s)
+    assert (kept.status, kept.tag) == ("untranslated", "sfx")
+
+
+def test_a_dark_rectangle_too():
+    p = Pipeline(Settings(), ocr=None, translator=None)
+    r = TextRegion(0, 0, 100, 100, np.full((100, 100), 255, np.uint8), (0, 0, 100, 100), kind="manual-dark")
+    reading = CharspotReading("ゲコゲコ", (), 0.95, readings=("ゲコゲコ", "ゲコゲコ"))
+    assert p._sound_word(r, reading, "untranslated") == (reading, "untranslated") and (r.tag, r.sound) == ("sfx", "read")
+
+
+@pytest.mark.parametrize("tag", ["speech", "narration", "shout", "sfx"])
+def test_a_rectangle_the_reader_gave_a_kind_is_as_read(tag):
+    (told,) = run([("ゲユゲコ", 0.95, ("ゲコゲコ", "ゲユゲユ"))], kind="manual", tag=tag)
+    assert (told.status, told.tag, told.sound, told.source_text) == ("untranslated", tag, "", "ゲユゲユ")
+
+
+def _english_request(regions):
+    """The English requests PLaMo is sent for *regions* (a stand-in model: no server), in reading order."""
+    from taslation.translate.plamo import PlamoTranslator
+
+    tr = PlamoTranslator("http://127.0.0.1:9", seed=1)
+    prompts: list[str] = []
+
+    def generate(prompt, *_a, **_k):
+        prompts.append(prompt)
+        return "Ribbit"
+
+    tr._generate = generate
+    s = Settings()
+    s.reuse_lines = False
+    Pipeline(s, ocr=None, translator=tr)._translate_regions(regions, lambda _m: None)
+    return prompts
+
+
+def test_a_rectangle_round_a_frogs_call_is_asked_with_the_sound_words_rendering_and_others_as_before():
+    from taslation.translate.plamo import pfml_prompt
+
+    frog, kero, other = run([("ゲコゲコゲコ", 0.95, ("ゲコゲコゲコ",)), ("ケロケロ", 0.95, ("ケロケロ",)),
+                             ("おい待て", 0.95, ("おい待て", "おい待て"))], kind="manual")
+    asked = _english_request([frog])
+    assert asked == [pfml_prompt("ゲコゲコゲコ", "en", "", [], [("ゲコゲコゲコ", "Ribbit")])]
+    assert (frog.status, frog.tag) == ("translated", "sfx")
+    assert _english_request([kero]) == [pfml_prompt("ケロケロ", "en", "", [], [("ケロケロ", "Ribbit")])]
+    (plain,) = _english_request([other])  # (no sound word in it: the request made before)
+    assert (other.tag, other.sound) == ("", "") and plain == pfml_prompt("おい待て", "en", "", [], [])
+    (told,) = run([("ゲコゲコゲコ", 0.95, ("ゲコゲコゲコ",))], kind="manual", tag="speech")
+    assert _english_request([told]) == [pfml_prompt("ゲコゲコゲコ", "en", "", [], [])]  # (the reader's kind wins)
+
+
 def test_a_sound_effect_s_kind_is_kept_with_the_page_and_given_back_with_its_translation(settings):
     from taslation import fingerprint as fp
     from taslation.cache import CacheStore

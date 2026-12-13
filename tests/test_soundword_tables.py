@@ -17,6 +17,9 @@ from taslation.translate.models import plamo_code
 from taslation.ui.constants import LANGUAGES
 
 BEFORE = Path(__file__).parent / "fixtures" / "soundword_renderings_en_before.txt"
+# the entries the English table has beyond the fixture, added since: the one exception to "as before" (the fixture
+# stays as it was; ゲコ, a frog's call, was read as no sound word and its line romanised, 2026-12-13)
+ADDED_EN = {"ゲコ": ("Ribbit", "a frog's croak")}
 NOT_REVIEWED = "Machine-made; no native review."
 LATIN = ("en", "es", "pt-br", "fr", "de", "it", "pl", "nl", "tr", "id", "vi")
 SCRIPTS = {"ru": ((0x0400, 0x04FF),), "zh-hans": ((0x3400, 0x4DBF), (0x4E00, 0x9FFF)),
@@ -68,7 +71,7 @@ def test_a_line_is_the_sound_word_its_rendering_its_meaning_and_whether_it_was_c
 def test_a_wrong_line_is_left_out_and_said_with_its_number():
     text = "\n".join([
         "ドゴン\tBoom | a heavy blow",
-        "ゲコゲコ\tCroak | a frog",  # no base form of the list
+        "ゲコゲコ\tCroak | a frog",  # (a repeated form of the list's ゲコ is no base form as written)
         "ドガン\t | an explosion",  # no rendering
         "ガン\tClang",  # no meaning
         "カン\tClang | a knock | maybe",  # a third part that is not "checked"
@@ -87,7 +90,7 @@ def test_a_wrong_line_is_left_out_and_said_with_its_number():
 
 
 def test_at_run_time_a_wrong_line_is_skipped_and_logged_and_an_unreadable_table_is_none(tmp_path, monkeypatch, caplog):
-    (tmp_path / "fr.txt").write_text("﻿# notes\nズガン\tVlan | a heavy shot\nゲコ\tCoâ | a frog\n", "utf-8")
+    (tmp_path / "fr.txt").write_text("﻿# notes\nズガン\tVlan | a heavy shot\nホゲ\tCoâ | no sound of the list\n", "utf-8")
     (tmp_path / "de.txt").write_bytes(b"\xff\xfe\x00broken")
     monkeypatch.setattr(sw, "TABLES_DIR", tmp_path)
     with caplog.at_level(logging.WARNING, logger="taslation.soundwords"):
@@ -124,14 +127,19 @@ def test_english_gives_every_reading_what_it_gave_before_the_tables():
         form = sw.long_form(text)
         return before.get(form) or before.get("".join(sw._once(sw._morae(form))))
 
-    assert len(before) == 395 and dict(sw.table("en")) == before
+    assert len(before) == 395 and dict(sw.table("en")) == {**before, **ADDED_EN}
     bases = sw.BASES.split() + [line.split(" ", 1)[0] for line in BEFORE.read_text("utf-8").strip().splitlines()]
     for base in bases:
         hira = "".join(chr(ord(c) - 0x60) if "ァ" <= c <= "ヶ" else c for c in base)
         for text in (base, base + "ッ", base + base, base + "ー！", base + base + "ッ", hira, "ド" + base):
-            assert sw.rendering(text) == then(text) == sw.rendering(text, "English") == sw.rendering(text, "en"), text
-    assert [l.base for l in entries("en")] == [line.split(" ", 1)[0] for line in
-                                               BEFORE.read_text("utf-8").strip().splitlines()]
+            now = sw.rendering(text)
+            assert now == sw.rendering(text, "English") == sw.rendering(text, "en"), text
+            if now != then(text):  # (only a reading of the entry added since: ゲコゲコ, ゲコッ, げこ, ...)
+                assert base in ADDED_EN and then(text) is None and now == ADDED_EN[base], text
+    fixture = [line.split(" ", 1)[0] for line in BEFORE.read_text("utf-8").strip().splitlines()]
+    at = fixture.index("ゲロ") + 1
+    assert [l.base for l in entries("en")] == fixture[:at] + list(ADDED_EN) + fixture[at:]
+    assert sw.rendering("ゲコゲコゲコ") == sw.rendering("げこげこ") == ("Ribbit", "a frog's croak")
 
 
 # ------------------------------------------------------------------ the tables
