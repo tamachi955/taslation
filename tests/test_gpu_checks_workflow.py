@@ -82,7 +82,7 @@ def test_it_runs_for_a_ci_branch_main_or_by_hand_with_read_only_rights_and_bound
     wf = _workflow()
     on = _on(wf)
     assert sorted(on) == ["push", "workflow_dispatch"]
-    assert on["push"] == {"branches": ["ci/**", "main"]}
+    assert on["push"] == {"branches": ["ci/**", "!ci/promo-**", "main"]}  # (ci/promo-...: promo-record.yml's)
     assert wf["permissions"] == {"contents": "read"}
     assert wf["concurrency"]["cancel-in-progress"] is True
     text = WORKFLOW.read_text("utf-8")
@@ -262,7 +262,7 @@ def test_the_caches_are_made_on_main_or_with_the_caches_marker_and_read_elsewher
 
 def test_tests_yml_runs_for_every_ci_branch_and_reads_mains_caches_only():
     tests = _load(TESTS)
-    assert _on(tests)["push"]["branches"] == ["ci/**"]
+    assert _on(tests)["push"]["branches"] == ["ci/**", "!ci/promo-**"]  # (ci/promo-...: promo-record.yml's)
     steps = tests["jobs"]["suite"]["steps"]
     uses = [s["uses"] for s in steps if "uses" in s]
     assert not any(u.startswith(("actions/cache@", "actions/cache/save")) for u in uses), uses

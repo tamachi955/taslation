@@ -9,12 +9,15 @@ never committed or shipped.
     python tools/promo_video.py opening-record --out ASSETS.zip                       (the opening's pictures)
     python tools/promo_video.py features-record --out FEATURES.zip                    (the feature run's scenes)
     python tools/promo_video.py features-record --out BACKGROUND.zip --beat background
+    python tools/promo_video.py features-record --out DRAWN.zip --beat drawn [--dry]
         every recorder also takes [--fps 12] [--standin-size 1500x900] [--standin-monitor 2] [--browser auto|chrome|
         edge] [--series 1] [--first N] [--models DIR] [--beside-a-running-one]
     python tools/promo_video.py features --out NAME.mp4 (--sample | --recording FEATURES.zip --assets ASSETS.zip
                                          --speed SPEED.zip) [--with background=BACKGROUND.zip] [--no-opening]
                                          [--stills FOLDER] [--turn-stills FOLDER] [--stills-only] [--parts a,b]
                                          [--bitrate 2.5] [--profile baseline|main|high] [--keep-recording]
+    python tools/promo_video.py features --only --with drawn=DRAWN.zip --out NAME.mp4 [--stills FOLDER]
+                                         [--stills-only] [--keep-recording]          (a beat alone, --sample too)
     python tools/promo_video.py opening --out NAME.mp4 (--sample | --assets ASSETS.zip) [--speed SPEED.zip |
                                         --no-speed] [--size 1280x720] [--fps 30] [--end-card [--news LINE]]
                                         [--stills FOLDER]
@@ -64,7 +67,25 @@ original under the pointer. A scene of `FEATURE_NEEDED` that fails ends the reco
 and its tile is left out of the video (the report says which). *--beat background* (`behind_program`, Reader mode):
 three screens turned past, each on show for 0.9 s, the page on show translated first, the pages turned past done in
 the background while the right pane counts them down, then one turned back to - there lettered (shown in real time
-from the turn to its lettering: `behind_plan`).
+from the turn to its lettering: `behind_plan`). *--beat drawn* (`drawn_program`, editing; its page by default
+DRAWN_SERIES and DRAWN_FIRST, chosen for a large word drawn into the picture outside any bubble): the regions found
+over the word dropped, the page held in Reader mode, then a rectangle dragged round the word (a region added, read,
+translated as a sound effect where its reading is a sound word of the program's list, and lettered: the take notes
+its kind, ``kind``, the program's answer, ``auto_text``, and its size, ``read_size``), its region editor opened (its
+Kind in sight): Erase set to "Redraw the picture", the translation DRAWN_WORD typed in place of the program's, the
+effects' preset DRAWN_PRESET chosen and Adjust...'s number boxes stepped (DRAWN_ADJUST), Bold pressed in the format
+bar, the size left automatic where it fills the place (``auto_size``; DRAWN_AUTO_FILLS) and typed only where it does
+not (DRAWN_SIZE_SHARE of the region's height, ``size_typed``), the page following each change, Save, then Reader mode
+checked: the finished page as a reader sees it, with no box, held. The window's session has art_erase "lama"
+(DRAWN_SETTINGS: as a computer with a GPU erases by default, the inpainting model at once for every region and the
+layout model with it, here on the processor), and the take notes what drew the word's place again (``erased_with``:
+"model", "later", "none"). Its lists are chosen with their own selection event, its buttons by their
+own actions; what the take did is printed (``drawn_take``: numbers and ids). *--dry* prints the take's steps, the
+page, the word's box, the session's settings and the video's moments, and opens nothing. Every wait of the take ends
+on its state, at the most a slow computer's (DRAWN_FIRST_S, DRAWN_WORK_S, DRAWN_FOLLOW_S: the page until it shows the
+editor's newest change, `preview_caught_up`), so that it holds on GitHub's runners, the CPU doing it all
+(.github/workflows/promo-record.yml, with *--standin-monitor 1*, *--timeout*, *--tidy-runner-desktop* and
+*--evidence-dir*, the last two refused on any other computer).
 
 **features** makes the whole video (1280x720, 30 frames a second, an MP4 at 2.5 Mbit/s through Media Foundation's
 own sink writer): the opening (*--assets*, *--speed*), the run of feature beats (`FEATURES`: data, in the order of
@@ -77,10 +98,14 @@ the page's edge) in the assets' own pictures, in three states one after
 another in one place - the page as the viewer shows it, the lettering erased with the drawing filled in by LaMa, the
 translation lettered on it - each with its step at the right (assets that hold none, or say nothing of it, leave the
 beat out, and the report says so). Each cut runs in real time; the waits between its moments are cut, never shown
-faster. *--stills* writes frames of the opening's parts, a frame of each beat at its fullest (of the erase beat, each
-state) and one of the end card, *--turn-stills* the frames where texts take their turns, *--parts* a preview of some
-parts; *--sample* draws made-up pictures (no window, no model, no manga page). The recordings are deleted once the
-video is written (*--keep-recording* keeps them).
+faster. *--only* makes the beats *--with* names alone, each with its headline, then the end card (no opening, no
+feature run, no *--recording*): the drawn beat (`drawn_plan`) shows the page close round the word at the left as each
+step is taken, the region editor's part in use at the right under the steps, then the page before and after one above
+the other; the report says what the take did and how much the word's place changed between them (``word_changed``:
+about 0 where nothing was done). *--stills* writes frames of the opening's parts, a frame of each beat at its fullest
+(of the erase beat, each state; of the drawn beat, each step's end) and one of the end card, *--turn-stills* the
+frames where texts take their turns, *--parts* a preview of some parts; *--sample* draws made-up pictures (no window,
+no model, no manga page). The recordings are deleted once the video is written (*--keep-recording* keeps them).
 
 **opening** makes the opening alone (with *--end-card*, a whole video of its own). The speed in it: TASlation's
 see-through layer over the stand-in in real time while a recording of *record*'s is turned, a clock from the turn's
@@ -119,7 +144,7 @@ from collections import OrderedDict
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Callable, Iterable, Iterator, Sequence
+from typing import Any, Callable, Container, Iterable, Iterator, Sequence
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
@@ -3966,6 +3991,7 @@ EDITING = "Tools for editing a translation"
 MOVE_RESIZE = "Like shapes in office software, a region is moved by dragging and resized with its corner handles"
 READER = ("In Reader mode, put the pointer on a translation and that bubble alone shows the original, while the pane "
           "beside the page shows the original and the translation, to copy or to ask for again.")
+ADD_REGION = "While editing, a rectangle dragged on the page's empty ground adds a text area in the same way."
 FEATURES: tuple[Feature, ...] = (
     # (the README's "What it does not do" stands under its Features list; the beat goes where "Fully local" is, the
     # first of the entries it speaks of)
@@ -3983,8 +4009,7 @@ FEATURES: tuple[Feature, ...] = (
             EDITING, "row", seconds=3.5,
             tiles=(Tile("move", Said("Move", follows=cites(MANUAL, MOVE_RESIZE))),
                    Tile("resize", Said("Resize", follows=cites(MANUAL, MOVE_RESIZE))),
-                   Tile("add", Said("Add", follows=cites(MANUAL, "While editing, a rectangle dragged on the page's "
-                                                                 "empty ground adds a text area in the same way."))))),
+                   Tile("add", Said("Add", follows=cites(MANUAL, ADD_REGION))))),
     Feature("editing", Said("Rich translation editing",
                             follows=cites(README, "rewrite a translation; choose its font, bold and italic; choose how "
                                                   "lettering drawn on the picture is erased and the effects of its new "
@@ -4008,9 +4033,24 @@ TILE_SCENES = {"move": "move", "resize": "resize", "add": "add_region", "rewrite
 # the features recording each tile is cut from
 
 # Beats whose pictures come from a recording of their own (`features-record --beat ID`), put in the run with
-# `features --with ID=RECORDING` (the run leaves them out without one) before the beat they name.
+# `features --with ID=RECORDING` (the run leaves them out without one) before the beat they name, or shown alone with
+# `features --only` (each with its headline, then the end card).
 BACKGROUND = ("**Background translation**: a page you turn past before its translation is finished goes on being read "
               "and translated in the background")
+# The drawn beat (`features-record --beat drawn`): a word drawn into the picture of a sample page, outside any bubble,
+# framed with a rectangle on the page's empty ground (a region added, which the program reads, translates as a sound
+# effect - the word is a sound word of its list - and letters itself), erased with the drawing drawn again ("Redraw
+# the picture"), its translation rewritten in the region editor and lettered with an effect chosen to look like the
+# original (a preset, then Adjust..., then Bold), saved and seen in Reader mode; then the page before and after, one
+# above the other (`drawn_plan`).
+DRAWN_S = 24.5  # the beat's seconds (`DRAWN_SHOW` and the before and after after them; `features_problems` checks)
+DRAWN_MANUAL = ("**Lettering drawn on the picture**: for lettering drawn into the art, such as a sound effect or a "
+                "sign")
+DRAWN_README = "choose how lettering drawn on the picture is erased and the effects of its new lettering"
+REDRAW = "\"Redraw the picture\" (the drawing is drawn again where the lettering was"
+SAVED = "a change shows in the lettering over the viewer a moment later; \"Save\" keeps it"
+SOUND_RECT = ("A rectangle you drew with no kind set is translated as a sound effect too when its text is a sound word "
+              "of that list")
 OPTIONAL_FEATURES: tuple[Feature, ...] = (
     Feature("background", Said("Background translation", follows=cites(README, "**Background translation**")),
             "Background translation", "background", seconds=5.5,
@@ -4027,8 +4067,20 @@ OPTIONAL_FEATURES: tuple[Feature, ...] = (
                    Tile("back", Said("Turn back: the translation is there.",
                                      follows=cites(README, "When you turn back to it, the translation is there.")))),
             before="not_done"),
+    Feature("drawn", Said("Lettering drawn on the picture", follows=cites(MANUAL, DRAWN_MANUAL)), EDITING, "drawn",
+            seconds=DRAWN_S,
+            sub=Said("Choose how it is erased and the effects of its new lettering.",
+                     follows=cites(README, DRAWN_README)),
+            tiles=(Tile("frame", Said("Frame the drawn word: translated as a sound effect",
+                                      follows=cites(MANUAL, ADD_REGION, SOUND_RECT))),
+                   Tile("erase", Said("Erase: the drawing drawn again", follows=cites(MANUAL, REDRAW))),
+                   Tile("type", Said("Rewrite the translation", follows=cites(README, "rewrite a translation"))),
+                   Tile("effects", Said("Lettered with an effect like the original", own=LABEL)),
+                   Tile("save", Said("Saved: lettered over the viewer", follows=cites(MANUAL, SAVED)))),
+            before="editing"),
 )
 BEHIND_PARTS = ("turning", "on_show", "behind", "back")  # the background beat's steps' parts, in the tiles' order
+DRAWN_PARTS = ("frame", "erase", "type", "effects", "save")  # the drawn beat's steps' parts, in the tiles' order
 
 # The erase, close: the run's first beat whenever the video has the opening's assets (`features --assets`, or
 # `--sample`) and they hold lettering on the drawing - what the opening's ERASE layer shows small, large enough to
@@ -4068,14 +4120,19 @@ PANEL_LIGHT, PANEL_GUTTER, PANEL_SOFT = 200, 0.8, 3  # ... with the gutter outsi
 ERASE_COLOURS = (O_SHOT, O_GREEN, O_KEY)  # the states' (the screenshot's way, the ERASE layer's, the LETTER layer's)
 
 
-def features_of(asked: Sequence[str] = (), left_out: Sequence[str] = (), erase: bool = False) -> list[Feature]:
+def features_of(asked: Sequence[str] = (), left_out: Sequence[str] = (), erase: bool = False,
+                only: bool = False) -> list[Feature]:
     """The run's beats: `FEATURES`, with each beat of `OPTIONAL_FEATURES` that *asked* names before the one it goes
     before (none unless asked), and without the tiles of the kinds *left_out* names; with *erase*, the erase beat
-    (`ERASE_BEAT`) first."""
+    (`ERASE_BEAT`) first. With *only*, the beats *asked* names alone (in `OPTIONAL_FEATURES`' order), nothing else."""
     optional = {f.id: f for f in OPTIONAL_FEATURES}
     unknown = [a for a in asked if a not in optional]
     if unknown:
         raise SystemExit(f"no beat {', '.join(unknown)} to add (there are: {', '.join(optional)})")
+    if only:
+        if not asked:
+            raise SystemExit("--only shows the beats --with names: name one (--with drawn=RECORDING)")
+        return [f for f in OPTIONAL_FEATURES if f.id in asked]
     out = list(FEATURES)
     for f in OPTIONAL_FEATURES:
         if f.id in asked:
@@ -4593,11 +4650,12 @@ class FeatureRun:
         self.clips = clips
         self.extra = dict(extra or {})
         plans = dict(plans or {})
-        lacking = [f.id for f in self.features if f.layout == "background" and f.id not in self.extra]
+        lacking = [f.id for f in self.features if f.layout in ("background", "drawn") and f.id not in self.extra]
         if lacking:
             raise SystemExit(f"the beat {', '.join(lacking)} needs its own recording (--with ID=RECORDING)")
         self.behind = {f.id: plans[f.id] if f.id in plans else behind_plan(self.extra[f.id], f.seconds)
                        for f in self.features if f.layout == "background"}
+        self.drawn = {f.id: drawn_plan(self.extra[f.id], f.seconds) for f in self.features if f.layout == "drawn"}
         self.size, self.fps = (int(size[0]), int(size[1])), float(fps)
         w, h = self.size
         self.s = min(w / OPENING_SIZE[0], h / OPENING_SIZE[1])
@@ -4676,6 +4734,9 @@ class FeatureRun:
             return [(tile.label.text, parts[part][0]) for tile, part in zip(f.tiles, BEHIND_PARTS)]
         if f.layout == "erase":
             return [(tile.label.text, at) for tile, at in zip(f.tiles, ERASE_AT)]
+        if f.layout == "drawn":
+            parts = self.drawn[f.id].parts
+            return [(tile.label.text, parts[part][0]) for tile, part in zip(f.tiles, DRAWN_PARTS)]
         return [(tile.label.text, tile_turn(cuts)) for tile, cuts in self.tiles[f.id]]
 
     # the drawn beats
@@ -4912,6 +4973,54 @@ class FeatureRun:
                 words = SAID["back_figure"].text.format(k=j + 1, s=f"{ms / 1000.0:.1f}")
                 c.text((x + 44, y), words, 18, colour=mix(O_INK, O_BACK, 0.45), alpha=came)
             y += 27
+
+    def draw_drawn(self, c: Canvas, f: Feature, u: float) -> None:
+        """The drawn beat (`drawn_plan`): at the left a cut of the page close round the drawn word, its moments in
+        real time (the waits between them cut), its frame in the colour of the step under way; at the right the
+        steps, each lit at its turn, and under them the part of the region editor in use (with the tool's pointer);
+        at the end the page before and after, one above the other, coming in over the cut (DRAWN_SPLIT_IN_S) and
+        still to the beat's end."""
+        plan = self.drawn[f.id]
+        split = ease(ramp(u, plan.split_at, plan.split_at + DRAWN_SPLIT_IN_S))
+        x0, y0, x1, y1 = DRAWN_PAGE_SLOT
+        turns = [plan.parts[part][0] for part in DRAWN_PARTS]
+        now = max((i for i, at in enumerate(turns) if u >= at), default=-1)
+        if split < 1.0:
+            self.draw_cut(c, plan.page, DRAWN_PAGE_SLOT, u)
+            if now >= 0:
+                at, colour = turns[now], DRAWN_COLOURS[now]
+                edge = turn_colour(colour, colour, u, at)
+                if now:  # (from the colour of the step before)
+                    edge = mix(DRAWN_COLOURS[now - 1], edge, ease(ramp(u, at, at + FLASH_S)))
+                c.round_box((x0 - 3, y0 - 3, x1 + 3, y1 + 3), 6, None, edge,
+                            lerp(2.5, 4.0, lit(u, at)) + 2.0 * pulse(u, at), 1.0 - split)
+        if split > 0.0:  # the page before and after
+            for (word, colour, t), slot in zip(((SAID["before"].text, O_SHOT, plan.before_t),
+                                                (SAID["after"].text, O_KEY, plan.after_t)), DRAWN_HALVES):
+                px = (max(1, round((slot[2] - slot[0]) * self.s)), max(1, round((slot[3] - slot[1]) * self.s)))
+                put(c, plan.page.clip.cut(t, plan.half, px), slot, split, exact=True)
+                c.round_box((slot[0] - 3, slot[1] - 3, slot[2] + 3, slot[3] + 3), 6, None, colour, 3.0, split)
+                tw = text_width(word, font(18, bold=True))
+                c.round_box((slot[0] + 10, slot[1] + 10, slot[0] + 30 + tw, slot[1] + 42), 8, (14, 16, 20),
+                            alpha=0.9 * split)
+                c.text((slot[0] + 20, slot[1] + 26), word, 18, bold=True, colour=colour, alpha=split, anchor="lm")
+        box = plan.editor_at(u)
+        if box is not None and split <= 0.0:  # the region editor's part in use
+            self.draw_cut(c, replace(plan.page, box=box, within=None, zoom=PART_ZOOM), DRAWN_EDITOR_SLOT, u)
+        # the steps: all there (dimmed) from the beat's start, each lit at its turn
+        x, y = DRAWN_STEPS_X, DRAWN_STEPS_Y
+        width = DRAWN_STEPS_W
+        face = font(21)
+        for i, (tile, colour, turn) in enumerate(zip(f.tiles, DRAWN_COLOURS, turns)):
+            lines = wrap(tile.label.text, face, width)
+            p = pulse(u, turn)
+            if p > 0:
+                c.round_box((x - 6, y - 7, x + 44 + width + 6, y + 30 * len(lines) + 1), 9, colour, alpha=0.2 * p)
+            c.badge((x + 15, y + 14), str(i + 1), turn_colour(colour, colour, u, turn), 15.0)
+            for line in lines:
+                c.text((x + 44, y), line, 21, colour=turn_colour(O_INK, colour, u, turn))
+                y += 30
+            y += DRAWN_STEPS_GAP
 
     # the beats of tiles
     def draw_row(self, c: Canvas, f: Feature, u: float) -> None:
@@ -5297,6 +5406,133 @@ def behind_plan(clips: Any, seconds: float) -> BehindPlan:
                       None if side is None else Cut(clips, side, tuple(segments), pointer=False), parts, presses)
 
 
+# The drawn beat's composition: the page's cut at the left, the steps and the region editor's part at the right, the
+# page before and after one above the other at the end.
+DRAWN_SCENE = "drawn"
+DRAWN_PAGE_SLOT = (40.0, 132.0, 780.0, 660.0)  # the cut of the page close round the drawn word fills this
+DRAWN_HALVES = ((40.0, 132.0, 780.0, 390.0), (40.0, 402.0, 780.0, 660.0))  # ... the page before and after, at the end
+DRAWN_STEPS_X, DRAWN_STEPS_Y, DRAWN_STEPS_W, DRAWN_STEPS_GAP = 812.0, 146.0, 384.0, 22.0  # the steps: where, their
+# words wrapped this wide, this far apart
+DRAWN_EDITOR_SLOT = (812.0, 486.0, 1240.0, 664.0)  # the region editor's part in use, under the steps
+DRAWN_COLOURS = (O_KEY, O_GREEN, O_SHOT, O_VIOLET, O_KEY)  # the steps' (the frame, the ERASE layer's, ...)
+DRAWN_CLOSE = (30.0, 0.12)  # the page's cut shows this many pixels and this much of the word's larger side round it
+DRAWN_HALF_PAD = (16.0, 0.05)  # ... and the pictures before and after
+DRAWN_SPLIT_IN_S = 0.5  # the page before and after come in over the cut in this long
+# Each moment of the beat, one after another, in real time (`drawn_plan`): the moment the recording noted, shown from
+# this many ms before it, for this many seconds; the region editor's part shown meanwhile (a box the recording noted,
+# or none: the editor is not open); the step whose turn it begins (or none). A change in the editor is shown as it is
+# made, then again from just before the page followed it (`page_follows`): the wait between, which the erase's model
+# takes, is left out.
+DrawnMoment = tuple[str, float, float, str | None, str | None]  # (`DRAWN_SHOW`'s rows)
+DRAWN_SHOW: tuple[DrawnMoment, ...] = (
+    ("before", -200.0, 1.3, None, None),  # the page as the viewer shows it (Reader mode, no box on it)
+    ("drawing", 250.0, 1.45, None, "frame"),  # the rectangle dragged round the word (1 s) and let go
+    ("read", 150.0, 1.3, None, None),  # the region read, translated and lettered by the program itself
+    ("opened", 150.0, 1.0, "kind", None),  # its editor open: its Kind, as the program found it
+    ("erase", 550.0, 0.8, "erase", "erase"),  # Erase: Redraw the picture chosen ...
+    ("erased", 100.0, 1.2, "erase", None),  # ... the page followed
+    ("typing", 650.0, 1.7, "text", "type"),  # the program's translation selected, the word typed in its place ...
+    ("retyped", 100.0, 1.0, "text", None),  # ... the page followed
+    ("effects", 550.0, 0.8, "effects", "effects"),  # a preset chosen ...
+    ("styled", 100.0, 1.0, "effects", None),  # ... the page followed
+    ("adjust_go", 150.0, 0.8, "adjust_btn", None),  # Adjust... pressed
+    ("width_go", 100.0, 1.9, "shape_row", None),  # the letters' width stepped, the page following each step
+    ("skew_go", 100.0, 1.2, "shape_row", None),  # ... their skew
+    ("tremble_go", 100.0, 1.9, "treatment_row", None),  # ... the tremble's strength
+    ("adjusted", 300.0, 0.5, "treatment_row", None),
+    ("format_go", 100.0, 0.9, "format", None),  # Bold pressed ...
+    ("formatted", 300.0, 0.8, "format", None),  # ... the page followed, the size automatic
+    ("size_go", 100.0, 1.1, "format", None),  # (DRAWN_OPTIONAL) the size's Auto unticked and a size typed ...
+    ("sized", 300.0, 0.7, "format", None),  # ... the page followed
+    ("save", 450.0, 0.6, "save", "save"),  # Save pressed
+    ("done", 100.0, 1.2, None, None),  # the editor closed, Reader mode: the finished page with no box on it
+)
+DRAWN_OPTIONAL = ("size_go", "sized")  # moments shown only where the take noted them: the size typed by hand, where
+# the automatic one did not fill the place (``size_typed``)
+
+
+def drawn_moments(noted: Container[str] | None = None) -> tuple[DrawnMoment, ...]:
+    """The moments of `DRAWN_SHOW` a recording that *noted* these moments shows: all but those of DRAWN_OPTIONAL it
+    did not note (None: all of them, the longest the beat can be)."""
+    return tuple(m for m in DRAWN_SHOW if noted is None or m[0] not in DRAWN_OPTIONAL or m[0] in noted)
+
+
+@dataclass
+class DrawnPlan:
+    """The drawn beat's cuts of its recording: the page close round the word (*page*: all the beat's moments, its
+    segments), the region editor's part shown (*editor*: from, to - seconds into the beat - and the box, or None), the
+    steps' parts (*parts*: from, to), where the page before and after come in (*split_at*), the moments (ms) of the
+    pictures before and after and the box they are cut to (*half*), and what the recording says of the take
+    (*facts*: numbers and ids only)."""
+
+    page: Cut
+    editor: list[tuple[float, float, tuple[float, float, float, float] | None]]
+    parts: dict[str, tuple[float, float]]
+    split_at: float
+    before_t: float
+    after_t: float
+    half: tuple[float, float, float, float]
+    facts: dict[str, Any]
+
+    def editor_at(self, u: float) -> tuple[float, float, float, float] | None:
+        """The box of the region editor's part shown *u* seconds into the beat, or None."""
+        return next((box for a, b, box in self.editor if a <= u < b), None)
+
+
+def drawn_timeline(moments: Sequence[DrawnMoment] = DRAWN_SHOW) -> tuple[list[float], float]:
+    """Where each of *moments* (`drawn_moments`; all of `DRAWN_SHOW`, the longest the beat can be) begins (seconds
+    into the beat), and where the page before and after come in (after the last)."""
+    starts, u = [], 0.0
+    for _beat, _lead, seconds, _cut, _part in moments:
+        starts.append(round(u, 6))
+        u += seconds
+    return starts, round(u, 6)
+
+
+def drawn_plan(clips: Any, seconds: float) -> DrawnPlan:
+    """The drawn beat's moments in its recording *clips* (`WindowClips`; `features-record --beat drawn`), *seconds*
+    in all: each of `DRAWN_SHOW` in real time from the moment the recording noted (where it would show again what the
+    one before showed, from where that one ends), the page close round the word the region was added on (DRAWN_CLOSE,
+    kept on the page); then the page before (Reader mode, before anything was done) and after (Reader mode, saved), cut
+    alike, one above the other, to the beat's end. A recording that noted none of a moment it needs makes no beat."""
+    scene = DRAWN_SCENE
+    beats = clips.beats.get(scene, {})
+
+    def m(name: str) -> float:
+        got = beats.get(name)
+        if got is None:
+            raise SystemExit(f"the drawn beat's recording noted no {name!r}: record it again")
+        return float(got)
+
+    word = clips.need(scene, "region")
+    page = clips.page_box_at(0.0)
+    moments = drawn_moments(beats)
+    starts, split_at = drawn_timeline(moments)
+    if split_at + DRAWN_SPLIT_IN_S + BEAT_STILL_S > seconds + 1e-9:
+        raise SystemExit(f"the drawn beat's moments take {split_at:.2f} s: no room for the page before and after in "
+                         f"{seconds:.2f} s")
+    segments, editor, parts = [], [], {}
+    for (beat, lead, show, cut, part), at in zip(moments, starts):
+        segments.append((m(beat) - lead, show))
+        editor.append((at, at + show, clips.need(scene, cut) if cut is not None else None))
+        if part is not None:
+            parts[part] = (at, at)
+    turns = [parts[p][0] for p in DRAWN_PARTS]
+    for p, end in zip(DRAWN_PARTS, [*turns[1:], split_at]):
+        parts[p] = (parts[p][0], end)
+    close = shaped(grown(word, *DRAWN_CLOSE), (DRAWN_PAGE_SLOT[2] - DRAWN_PAGE_SLOT[0],
+                                               DRAWN_PAGE_SLOT[3] - DRAWN_PAGE_SLOT[1]))
+    half_slot = DRAWN_HALVES[0]
+    half = kept_in(shaped(grown(word, *DRAWN_HALF_PAD), (half_slot[2] - half_slot[0], half_slot[3] - half_slot[1])),
+                   page)
+    before_t, after_t = m("before") + 300.0, m("after") + 300.0
+    facts = dict(clips.src.meta.get("drawn") or {})
+    a, b = small_grey(clips, before_t, word), small_grey(clips, after_t, word)
+    facts["word_changed"] = round(float(np.abs(a - b).mean()), 1)  # (0-255: nothing done, about 0)
+    return DrawnPlan(Cut(clips, close, forward(segments), within=page), editor, parts, split_at, before_t, after_t,
+                     half, facts)
+
+
 class FeaturesVideo:
     """The whole video: the opening (or none), the feature run, the end card (FEATURES_END_S, the `SAID` lines *rows*,
     with *version* in place of ``{version}``): ``len()``, `frame`, `frames`; every frame that shows a page with the
@@ -5399,6 +5635,20 @@ def features_problems() -> list[str]:
                 if len(wrap(tile.label.text, font(21), OPENING_SIZE[0] - BEHIND_SLOT[0] - 520 - BEHIND_STEPS_GAP
                             - 80)) > 3:
                     problems.append(f"{tile.label.text!r} takes more than three lines")
+        if f.layout == "drawn":
+            if [t.kind for t in f.tiles] != list(DRAWN_PARTS) or len(DRAWN_COLOURS) != len(DRAWN_PARTS):
+                problems.append(f"{f.id} has not its five steps")
+            starts, split_at = drawn_timeline()
+            shown = [part for *_rest, part in DRAWN_SHOW if part is not None]
+            if shown != list(DRAWN_PARTS):
+                problems.append(f"{f.id}'s moments do not begin its steps in their order")
+            if split_at + DRAWN_SPLIT_IN_S + BEAT_STILL_S > f.seconds + 1e-9:
+                problems.append(f"{f.id}'s moments leave the page before and after no room before its still end")
+            y = DRAWN_STEPS_Y
+            for tile in f.tiles:
+                y += 30 * len(wrap(tile.label.text, font(21), DRAWN_STEPS_W)) + DRAWN_STEPS_GAP
+            if y - DRAWN_STEPS_GAP > DRAWN_EDITOR_SLOT[1] - 12:
+                problems.append(f"{f.id}'s steps run into the region editor's part under them")
         if 56 + text_width(filled(f.headline.text), font(HEADLINE_SIZE, bold=True)) > OPENING_SIZE[0] - 40:
             problems.append(f"{f.id}'s headline is too wide")
         if f.sub is not None and 58 + text_width(f.sub.text, font(SUB_LINE_SIZE)) > OPENING_SIZE[0] - 40:
@@ -5446,10 +5696,16 @@ def features_stills(video: FeaturesVideo, folder: Path) -> list[str]:
             out.append(str(path))
     for k, f in enumerate(video.run.features):
         start = video.n_open + video.run.starts[k]
-        at = [int(round(turn * video.fps)) - 1 for turn in ERASE_AT[1:]] if f.layout == "erase" else []
+        if f.layout == "erase":  # (each state at its fullest, just before the next one comes)
+            at = [int(round(turn * video.fps)) - 1 for turn in ERASE_AT[1:]]
+            names = [f"beat_{k + 1}_{f.id}_{state}.png" for state in ERASE_STATES]
+        elif f.layout == "drawn":  # (each step at its end, just before the next one's turn; then before and after)
+            parts = video.run.drawn[f.id].parts
+            at = [int(round(parts[part][1] * video.fps)) - 1 for part in DRAWN_PARTS]
+            names = [f"beat_{k + 1}_{f.id}_{part}.png" for part in DRAWN_PARTS] + [f"beat_{k + 1}_{f.id}.png"]
+        else:
+            at, names = [], [f"beat_{k + 1}_{f.id}.png"]
         at.append(video.run.lengths[k] - int(round(0.2 * video.fps)))
-        names = [f"beat_{k + 1}_{f.id}_{state}.png" for state in ERASE_STATES] if f.layout == "erase" else [
-            f"beat_{k + 1}_{f.id}.png"]
         for name, i in zip(names, at):
             path = folder / name
             video.frame(start + i).save(path)
@@ -5523,33 +5779,36 @@ def features_command(args: argparse.Namespace) -> dict[str, Any]:
     for item in getattr(args, "with_beats", None) or []:
         beat, _eq, path = str(item).partition("=")
         asked[beat.strip()] = Path(path) if path.strip() else None
+    only = bool(getattr(args, "only", False))  # (the beats --with names alone: no opening, no feature run)
+    features_of(list(asked), only=only)  # (a beat it has not, or --only with none: said before anything is read)
     recording = None
     speed = None
     extra: dict[str, Any] = {}
     kept: list[Path] = []
+    clips: WindowClips | None = None
     if args.sample:
-        clips = sample_feature_sources()
-        assets = None if args.no_opening else sample_opening_assets()
-        extra = {beat: sample_behind_source() for beat in asked}
+        clips = None if only else sample_feature_sources()
+        assets = None if args.no_opening or only else sample_opening_assets()
+        extra = {beat: sample_beat_source(beat) for beat in asked}
     else:
-        if args.recording is None:
-            raise SystemExit("--recording (or --sample)")
+        if args.recording is None and not only:
+            raise SystemExit("--recording (or --sample, or --only with --with ID=RECORDING)")
         lacking = [beat for beat, path in asked.items() if path is None]
         if lacking:
             raise SystemExit(f"--with {lacking[0]}=RECORDING: the beat's own recording")
-        recording = check_scratch_path(args.recording)
+        recording = check_scratch_path(args.recording) if args.recording is not None and not only else None
         for beat, path in asked.items():
             kept.append(check_scratch_path(path))  # type: ignore[arg-type]
             extra[beat] = WindowClips(intro_tool().ZipSource(kept[-1]))
-        clips = WindowClips(intro_tool().ZipSource(recording))
-        assets = None if args.no_opening or args.assets is None else load_opening_assets(args.assets)
+        clips = WindowClips(intro_tool().ZipSource(recording)) if recording is not None else None
+        assets = None if args.no_opening or only or args.assets is None else load_opening_assets(args.assets)
         speed = Recording(args.speed) if args.speed is not None and assets is not None else None
     cut_from = assets  # (the erase beat: from the opening's assets, or from --erase-from's)
     if getattr(args, "erase_from", None) is not None and assets is not None:
         cut_from = load_opening_assets(check_scratch_path(args.erase_from))
-    missing = sorted({kind for kind, scene in TILE_SCENES.items() if not clips.has(scene)})
+    missing = [] if clips is None else sorted({kind for kind, scene in TILE_SCENES.items() if not clips.has(scene)})
     erase = cut_from is not None and erase_close(cut_from) is not None
-    beats = features_of(list(asked), missing, erase=erase)
+    beats = features_of(list(asked), missing, erase=erase, only=only)
     try:
         opening = Opening(assets, OPENING_SIZE, OPENING_FPS, speed) if assets is not None else None
         run = FeatureRun(beats, clips, OPENING_SIZE, OPENING_FPS, extra=extra, erase=cut_from if erase else None)
@@ -5561,6 +5820,8 @@ def features_command(args: argparse.Namespace) -> dict[str, Any]:
         elif erase:
             report["erase_cut"] = [round(v, 1) for v in run.erase.box]  # type: ignore[union-attr]
             report["erase_from"] = "opening" if cut_from is assets else "erase-from"
+        for beat, plan in run.drawn.items():  # (what the recording says of the take: `drawn_program`'s notes)
+            report[f"{beat}_take"] = plan.facts
         if stills is not None:
             report["stills"] = features_stills(video, stills)
         if turn_folder is not None:
@@ -5578,15 +5839,17 @@ def features_command(args: argparse.Namespace) -> dict[str, Any]:
         if opening is not None and opening.speed is not None:
             report["speed"] = opening.speed.facts()
     finally:
-        clips.close()
+        if clips is not None:
+            clips.close()
         for more in extra.values():
             more.close()
         if speed is not None:
             speed.close()
-    if recording is not None and not args.stills_only and not parts and not args.keep_recording:
-        for path in [recording, *kept]:
+    recordings = [p for p in [recording, *kept] if p is not None]
+    if recordings and not args.stills_only and not parts and not args.keep_recording:
+        for path in recordings:
             path.unlink(missing_ok=True)
-        report["recording_deleted"] = not any(p.exists() for p in [recording, *kept])
+        report["recording_deleted"] = not any(p.exists() for p in recordings)
     return report
 
 
@@ -5729,6 +5992,228 @@ def sample_behind_source(raw_ms: float | None = None) -> WindowClips:
     return WindowClips(iv.MemorySource(meta, images))
 
 
+SAMPLE_DRAWN = {  # the made-up drawn recording's moments (ms from its start), in the order `drawn_program` notes them
+    "before": 1000, "editing": 3000, "drawing": 4000, "drawn": 5050, "read": 6400, "double": 7300, "opened": 8300,
+    "erase_go": 9600, "erase": 10100, "erased": 11900, "selected": 12900, "typing": 13500, "typed": 14410,
+    "retyped": 15000, "effects_go": 15700, "effects": 16200, "styled": 16600, "adjust_go": 17400, "adjust": 18000,
+    "width_go": 18400, "width": 20800, "skew_go": 21000, "skew": 22200, "tremble_go": 22400, "tremble": 24800,
+    "adjusted": 25300, "format_go": 26200, "format": 26600, "formatted": 27100, "save": 28100, "saved": 28800,
+    "done": 30000, "after": 30600}
+SAMPLE_DRAWN_END = 33100.0
+SAMPLE_DRAWN_SIZE = (800, 450)
+SAMPLE_AUTO = "Ribbit"  # the made-up program's own translation of the framed word (the English sound-word table's)
+SAMPLE_DRAWN_BOXES = {  # where the made-up window has the word, the region and the region editor's parts (copy px)
+    "page": (250, 30, 550, 440), "wall": (250, 112, 550, 250), "target": (275, 140, 525, 200),
+    "added": (268, 132, 532, 208), "editor": (14, 40, 236, 430), "kind": (24, 46, 160, 64), "text": (24, 70, 226, 116),
+    "format": (24, 222, 226, 242), "bold": (24, 222, 44, 242), "size_auto": (120, 222, 170, 242),
+    "size": (176, 222, 226, 242), "erase": (24, 250, 226, 270), "effects": (24, 278, 226, 298),
+    "adjust_btn": (24, 306, 104, 324), "shape_row": (24, 332, 226, 352), "width": (120, 332, 170, 352),
+    "skew": (60, 332, 110, 352), "treatment_row": (24, 358, 226, 378), "tremble": (120, 358, 170, 378),
+    "save": (160, 400, 226, 420), "left": (14, 40, 110, 200), "right": (690, 40, 786, 160)}
+
+
+def sample_drawn_window(t: float) -> tuple[tuple[Any, ...], Callable[[], Image.Image]]:
+    """The made-up drawn recording's window *t* ms after its start: what it shows (a key: the same key, the same
+    picture) and how to draw it - a drawn page with a word drawn on a grey wall, two boxes of bubbles, the
+    rectangle dragged round the word, the region translated as a sound effect and lettered by itself, erased, typed
+    again, given an effect and adjusted, set bold, the region editor at the left while it is open, then Reader mode;
+    marked MADE-UP FRAMES (no window, no model, no manga page)."""
+    m, b = SAMPLE_DRAWN, SAMPLE_DRAWN_BOXES
+    reader = m["before"] - 200 <= t < m["editing"] - 200 or t >= m["done"] - 300
+    drag = None
+    if m["drawing"] <= t < m["drawn"]:
+        u = min(1.0, (t - m["drawing"]) / 1000.0)
+        x0, y0, x1, y1 = b["added"]
+        drag = (x0, y0, round(x0 + (x1 - x0) * u), round(y0 + (y1 - y0) * u))
+    region = t >= m["drawn"]
+    lettered = t >= m["read"] - 100
+    erased = t >= m["erased"]  # (the made-up page follows the editor as the recording noted it: a while later)
+    typed = 0 if t < m["typing"] else min(len(DRAWN_WORD), int((t - m["typing"]) // 70) + 1)
+    shown_text = DRAWN_WORD if t >= m["retyped"] else (SAMPLE_AUTO if lettered else "")
+    effect = t >= m["styled"]
+    width = 100 - 10 * sum(1 for k in range(4) if t >= m["width_go"] + 600 * k + 400)
+    skew = 4 * sum(1 for k in range(2) if t >= m["skew_go"] + 600 * k + 400)
+    tremble = 80 - 10 * sum(1 for k in range(4) if t >= m["tremble_go"] + 600 * k + 400)
+    bold = t >= m["format_go"] + 400
+    formatted = t >= m["formatted"]  # (the page followed)
+    editor = m["opened"] - 600 <= t < m["save"] + 200
+    adjust = editor and t >= m["adjust"]
+    selected = editor and m["selected"] <= t < m["typing"]  # (the program's translation selected)
+    key = (reader, drag, region, lettered, erased, typed if editor else -1, shown_text, effect, width, skew, tremble,
+           bold and editor, formatted, editor, adjust, selected)
+
+    def middle_of(box: Sequence[float]) -> tuple[float, float]:
+        return (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+
+    def draw() -> Image.Image:
+        w, h = SAMPLE_DRAWN_SIZE
+        image = Image.new("RGB", (w, h), (32, 32, 32))
+        d = ImageDraw.Draw(image)
+        d.rectangle((0, 0, w, 20), fill=(52, 54, 60))  # (the stand-in's band, cut off by the render)
+        d.rectangle(b["page"], fill=(236, 236, 236))
+        d.rectangle(b["wall"], fill=(150, 150, 154))
+        for k in range(8):  # (the drawing behind the word)
+            x = b["wall"][0] + 20 + 36 * k
+            d.line((x, b["wall"][1], x + 24, b["wall"][3]), fill=(110, 110, 116), width=2)
+        if not erased:  # the word drawn into the picture: thick strokes, a white rim
+            x0, y0, x1, y1 = b["target"]
+            for k in range(6):
+                xa = x0 + 10 + k * (x1 - x0 - 20) / 6
+                points = [(xa, y0 + 6), (xa + 26, y0 + 18), (xa + 8, y1 - 18), (xa + 30, y1 - 4)]
+                d.line(points, fill=(255, 255, 255), width=17, joint="curve")
+                d.line(points, fill=(12, 12, 12), width=9, joint="curve")
+        if lettered:  # the region lettered: by the program first (erased flat), then as the editor says
+            x0, y0, x1, y1 = b["added"]
+            if not erased:
+                d.rectangle((x0 + 4, y0 + 4, x1 - 4, y1 - 4), fill=(236, 236, 236))
+            letters = Image.new("RGBA", (x1 - x0, y1 - y0), (0, 0, 0, 0))
+            ld = ImageDraw.Draw(letters)
+            face = font(36 if shown_text == SAMPLE_AUTO else 30, bold=True)  # (the program's own: as large as it fits)
+            mid = ((x1 - x0) / 2, (y1 - y0) / 2)
+            rim = 5 if effect else 2
+            ld.text(mid, shown_text, font=face, fill=(10, 10, 10), anchor="mm", stroke_width=rim,
+                    stroke_fill=(255, 255, 255))
+            if formatted:  # (bold: the strokes heavier)
+                ld.text(mid, shown_text, font=face, fill=(10, 10, 10), anchor="mm", stroke_width=1,
+                        stroke_fill=(10, 10, 10))
+            if width != 100 or skew:
+                k = width / 100.0
+                letters = letters.transform(letters.size, Image.AFFINE,
+                                            (1 / k, math.tan(math.radians(skew)), (1 - 1 / k) * mid[0] - mid[1] *
+                                             math.tan(math.radians(skew)), 0, 1, 0), Image.BICUBIC)
+            image.paste(letters, (x0, y0), letters)
+        d.text((b["page"][0] + 12, b["page"][3] - 10), "MADE-UP FRAMES", fill=(120, 120, 126), font=font(14, bold=True),
+               anchor="ld")
+        if not reader:  # editing: the boxes of the page's regions, the one added among them (Reader mode: none)
+            boxes = [(270, 290, 340, 400), (470, 290, 540, 400)] + ([b["added"]] if region else [])
+            for k, box in enumerate(boxes):
+                d.rectangle(box, outline=O_KEY, width=2)
+                d.rectangle((box[0], box[1] - 14, box[0] + 16, box[1]), fill=O_KEY)
+                d.text((box[0] + 8, box[1] - 7), str(k + 1), fill=(0, 0, 0), font=font(11, bold=True), anchor="mm")
+        if drag is not None:
+            d.rectangle(drag, outline=(255, 255, 255), width=2)
+        for side in ("left", "right"):
+            d.rounded_rectangle(b[side], radius=8, fill=(28, 29, 33))
+        d.rectangle((24, 56, 36, 68), outline=(200, 200, 206), width=2, fill=(72, 160, 255) if reader else None)
+        d.text((42, 62), "Reader mode", fill=(200, 200, 206), font=font(12), anchor="lm")
+        if editor:  # the region editor (a made-up one)
+            d.rounded_rectangle(b["editor"], radius=6, fill=(44, 46, 52), outline=(90, 94, 104))
+            d.text((b["kind"][0] + 2, middle_of(b["kind"])[1]), "Kind:", fill=(230, 230, 236), font=font(12),
+                   anchor="lm")
+            d.rectangle((b["kind"][0] + 40, b["kind"][1], b["kind"][2], b["kind"][3]), fill=(60, 62, 70))
+            d.text((b["kind"][0] + 46, middle_of(b["kind"])[1]), "Sound effect", fill=(230, 230, 236), font=font(12),
+                   anchor="lm")
+            d.rectangle(b["text"], fill=(250, 250, 250))
+            words = DRAWN_WORD[:typed] if typed else SAMPLE_AUTO
+            if selected:
+                d.rectangle((b["text"][0] + 4, b["text"][1] + 4, b["text"][0] + 8 + text_width(words, font(15)),
+                             b["text"][1] + 24), fill=(72, 120, 200))
+            d.text((b["text"][0] + 6, b["text"][1] + 6), words, fill=(255, 255, 255) if selected else (0, 0, 0),
+                   font=font(15))
+            d.rectangle(b["format"], fill=(60, 62, 70))  # (the format bar: B, the size and its Auto)
+            d.rectangle(b["bold"], fill=(72, 160, 255) if bold else (90, 94, 104))
+            d.text(middle_of(b["bold"]), "B", fill=(255, 255, 255), font=font(12, bold=True), anchor="mm")
+            ax, ay = b["size_auto"][0] + 4, middle_of(b["size_auto"])[1]  # (Auto ticked: the size its own)
+            d.rectangle((ax, ay - 5, ax + 10, ay + 5), outline=(200, 200, 206), fill=(72, 160, 255))
+            d.text((ax + 14, ay), "Auto", fill=(230, 230, 236), font=font(12), anchor="lm")
+            d.rectangle(b["size"], fill=(250, 250, 250))
+            d.text((b["size"][0] + 6, middle_of(b["size"])[1]), "30" if t >= m["retyped"] else "36", fill=(0, 0, 0),
+                   font=font(12), anchor="lm")
+            rows = (("erase", "Erase: " + ("Redraw the picture" if t >= m["erase"] else "Automatic")),
+                    ("effects", "Effects: " + ("Custom" if t >= m["width_go"] + 400 else "Tremble" if t >= m["effects"]
+                                               else "None")))
+            for name, words in rows:
+                d.rectangle(b[name], fill=(60, 62, 70))
+                d.text((b[name][0] + 6, (b[name][1] + b[name][3]) / 2), words, fill=(230, 230, 236), font=font(12),
+                       anchor="lm")
+            d.rectangle(b["adjust_btn"], fill=(90, 94, 110) if adjust else (60, 62, 70))
+            d.text((b["adjust_btn"][0] + 6, b["adjust_btn"][1] + 9), "Adjust...", fill=(230, 230, 236),
+                   font=font(12), anchor="lm")
+            if adjust:
+                d.rectangle(b["shape_row"], fill=(60, 62, 70))
+                d.text((b["shape_row"][0] + 6, b["shape_row"][1] + 10), f"Skew: {skew}   Width: {width}",
+                       fill=(230, 230, 236), font=font(12), anchor="lm")
+                d.rectangle(b["treatment_row"], fill=(60, 62, 70))
+                d.text((b["treatment_row"][0] + 6, b["treatment_row"][1] + 10), f"Tremble: {tremble} %",
+                       fill=(230, 230, 236), font=font(12), anchor="lm")
+            d.rectangle(b["save"], fill=(72, 120, 200))
+            d.text(((b["save"][0] + b["save"][2]) / 2, b["save"][1] + 10), "Save", fill=(255, 255, 255),
+                   font=font(12, bold=True), anchor="mm")
+        return image
+
+    return key, draw
+
+
+def sample_drawn_source() -> WindowClips:
+    """A made-up recording of the drawn beat's (`sample_drawn_window`'s pictures, a picture every 100 ms, the tool's
+    pointer going where `drawn_program` takes it and pressed where it presses; no window, no model, no manga page)."""
+    iv = intro_tool()
+    m, b = SAMPLE_DRAWN, SAMPLE_DRAWN_BOXES
+    t0 = 1_700_000_000_000.0
+    images: dict[str, Image.Image] = {}
+    names: dict[tuple[Any, ...], str] = {}
+    frames = []
+    for step in range(0, int(SAMPLE_DRAWN_END), 100):
+        key, draw = sample_drawn_window(float(step))
+        if key not in names:
+            names[key] = f"frames/d{len(names)}.png"
+            images[names[key]] = draw()
+        frames.append([t0 + step, names[key]])
+
+    def middle(box: Sequence[float]) -> tuple[float, float]:
+        return (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+
+    a = b["added"]
+    ways = [(0, (60, 62), 0), (m["before"] - 300, (30, 62), 1), (m["before"] - 200, (30, 62), 0),
+            (m["before"] + 300, (60, 230), 0), (m["editing"] - 300, (30, 62), 1), (m["editing"] - 200, (30, 62), 0),
+            (m["drawing"] - 300, (a[0], a[1]), 0), (m["drawing"], (a[0], a[1]), 1), (m["drawn"] - 50, (a[2], a[3]), 1),
+            (m["drawn"], (a[2], a[3]), 0), (m["drawn"] + 400, (a[2] + 40, a[3] - 40), 0),
+            (m["double"] - 400, middle(a), 0), (m["double"], middle(a), 1), (m["double"] + 120, middle(a), 0),
+            (m["opened"], middle(b["kind"]), 0), (m["erase_go"], middle(b["kind"]), 0),
+            (m["erase"] - 100, middle(b["erase"]), 1), (m["erase"], middle(b["erase"]), 0),
+            (m["selected"], middle(b["text"]), 0), (m["effects_go"], middle(b["text"]), 0),
+            (m["effects"] - 100, middle(b["effects"]), 1), (m["effects"], middle(b["effects"]), 0),
+            (m["adjust_go"], middle(b["effects"]), 0), (m["adjust"] - 100, middle(b["adjust_btn"]), 1),
+            (m["adjust"], middle(b["adjust_btn"]), 0), (m["width_go"], middle(b["width"]), 0),
+            (m["width"], middle(b["width"]), 0), (m["skew_go"], middle(b["skew"]), 0),
+            (m["skew"], middle(b["skew"]), 0), (m["tremble_go"], middle(b["tremble"]), 0),
+            (m["tremble"], middle(b["tremble"]), 0), (m["format_go"] + 250, middle(b["bold"]), 0),
+            (m["format_go"] + 350, middle(b["bold"]), 1), (m["format_go"] + 470, middle(b["bold"]), 0),
+            (m["save"] - 600, middle(b["bold"]), 0), (m["save"] - 100, middle(b["save"]), 1),
+            (m["save"], middle(b["save"]), 0), (m["saved"] + 300, (60, 62), 0), (m["done"] - 400, (30, 62), 1),
+            (m["done"] - 300, (30, 62), 0), (m["done"] + 200, (60, 230), 0), (SAMPLE_DRAWN_END, (60, 230), 0)]
+    pointer = []
+    for (ta, pa, down), (tb, pb, _d) in zip(ways, ways[1:]):
+        for step in range(int(ta), int(tb), 50):
+            u = (step - ta) / max(1.0, tb - ta)
+            pointer.append([t0 + step, round(lerp(pa[0], pb[0], u), 1), round(lerp(pa[1], pb[1], u), 1), down])
+    beats = {name: t0 + at for name, at in m.items()}
+    meta: dict[str, Any] = {
+        "intro_format": iv.FORMAT, "made_up": True, "client": list(SAMPLE_DRAWN_SIZE), "crop_top": 20,
+        "page": list(b["page"]), "scenes": [{"id": DRAWN_SCENE, "t0": t0, "t1": t0 + SAMPLE_DRAWN_END, "failed": ""}],
+        "beats": {DRAWN_SCENE: beats}, "pointer": pointer, "frames": frames, "panes": [], "foot": [],
+        "regions": [{"t": t0 + m[when], "what": what, "box": list(b[box]), "scene": DRAWN_SCENE}
+                    for what, box, when in (("target", "target", "editing"), ("added", "added", "drawn"),
+                                            ("region", "added", "read"))],
+        "cuts": [{"t": t0 + m["opened"], "what": what, "box": list(b[what]), "scene": DRAWN_SCENE}
+                 for what in ("editor", "kind", "text", "erase", "effects", "adjust_btn", "shape_row", "width", "skew",
+                              "treatment_row", "tremble", "format", "save")],
+        "drawn": {"made_up": 1, "dropped": 0, "kind": "sfx", "sound": "read", "auto_text": SAMPLE_AUTO,
+                  "read_size": 36, "erase": "inpaint", "erased_with": "model", "art_erase": "lama",
+                  "preset": DRAWN_PRESET, "preset_taken": 1, "adjusted": [v for _k, v, _by in DRAWN_ADJUST],
+                  "bold": 1, "auto_size": 30, "size_typed": 0, "size": 30, "size_share": 0.39, "size_kept": 1,
+                  "size_fits": 1, "reader_mode": 1, "fallbacks": []}}
+    return WindowClips(iv.MemorySource(meta, images))
+
+
+def sample_beat_source(beat: str) -> WindowClips:
+    """A made-up recording of the optional beat *beat* (`features --sample --with ID`)."""
+    makers = {"background": sample_behind_source, "drawn": sample_drawn_source}
+    if beat not in makers:
+        raise SystemExit(f"no made-up recording of the beat {beat} (there are: {', '.join(makers)})")
+    return makers[beat]()
+
+
 # ---------------------------------------------------------------------------------------------------- the recorders
 # Every recording is a run of the stand-in viewer with the engine TASlation starts (`intro_video.record` with a plan
 # of this tool's, `intro_video.RecordPlan`): the stand-in's window on its monitor, its pages turned by the stand-in
@@ -5808,14 +6293,16 @@ class Stage:
                 raise self.iv.SceneFailed(f"timed out: {what}")
             yield self.iv.TICK_S
 
-    def first_page(self) -> Iterator[Any]:
+    def first_page(self, limit: float | None = None) -> Iterator[Any]:
+        """The stand-in's first screen translated and the window at rest, waited for *limit* seconds at the most
+        (the intro tool's FIRST_PAGE_S by default)."""
         iv = self.iv
 
         def ready() -> bool:
             o = self.run.watch.over() if self.run.watch is not None else None
             return o is not None and iv.held(self.director, 1) and iv.page_done(self.director, o)
 
-        yield from self.wait(ready, iv.FIRST_PAGE_S, "the first page translated")
+        yield from self.wait(ready, iv.FIRST_PAGE_S if limit is None else limit, "the first page translated")
 
     def copy_xy(self) -> tuple[int, int]:
         """Where the copy's top left is on the screen."""
@@ -6923,12 +7410,607 @@ def behind_program(notes: Notes) -> Callable[[Any, Any], Iterator[Any]]:
     return program
 
 
+# The drawn beat's take (`features-record --beat drawn`): its page, the word drawn on it and what is done to it. The
+# page is chosen among the public sample set's by looking at its pictures (the series by its place in the sorted list
+# only, as everywhere in this tool): a large word drawn in brush strokes with a white rim across a grey wall, outside
+# any bubble, over the drawing; LaMa redraws the wall and the drawing under it whole (seen offscreen on the processor).
+DRAWN_SERIES, DRAWN_FIRST = 4, 7  # --series and --first of the drawn beat when they are not given
+DRAWN_SIDE = "right"  # the page --first opens on, on a screen of two (the stand-in puts the first of a pair right)
+DRAWN_BOX = (0.355, 0.30, 0.91, 0.414)  # the word's box on that page (x0, y0, x1, y1: shares of the page's width and
+# height): the rectangle dragged round it. "Redraw the picture" gives the model the lettering found in the rectangle
+# (`own_erase.lettering_hole`: the dark strokes and their white rim, followed past its edges), not the rectangle: the
+# strokes and rims are some 60 % of this one. Its lower edge clears the figure under the word and takes the word's
+# lowest stroke whole: at 0.43 the edge crossed the figure's head, which was followed as a stroke and taken into the
+# hole (some 600 px of a page 859 px high); at 0.414 nothing of it at page heights of 760 to 1170 px, nor anything of
+# that stroke left out (at 0.41 the end of the stroke, cut off by a speed line, stayed: some 10 px; at 0.416 the head
+# went in again from 960 px on; looked at offscreen)
+DRAWN_SETTINGS = ("art_erase=lama",)  # the window's session for the take (standin_e2e --set): the program erases as
+# it does by default on a computer with a GPU ("auto" there) - the inpainting model fills every region at once, before
+# the page is shown, and the layout model, which finds more on the drawing, comes with it (`Pipeline._build_detectors`)
+# -, here on the processor. "auto" on a computer without a GPU, such as GitHub's runners, shows the page first with
+# the fill without the model and fills it after the page, in the window's pass, without the layout model; only an
+# erase the region editor asks for is made there at once as here (`artwork.editing`). The editor's erase is the same
+# either way: at the page's own resolution, by the model at once (`erased_with`)
+DRAWN_WORD = "RIBBIT RIBBIT"  # the translation typed in place of the program's (the drawn word's sound is repeated)
+DRAWN_PRESET = "tremble"  # the effects' preset chosen (`drawn_lettering.PRESET_WORDS`: "Tremble", a white rim and a
+# jagged edge, as the brush strokes and their rim are drawn) ...
+DRAWN_ADJUST = (("width", 60, 10), ("skew", 8, 4), ("tremble", 40, 10))  # ... then in Adjust...: each number box
+# stepped from where the preset has it to this value by this much: the letters narrower and leaning, as the original's
+# are, and trembling half as much - the original's strokes are solid with a rough edge, and at 80 % the narrow
+# letters' strokes came apart (an I in two)
+DRAWN_BOLD = True  # ... then in the format bar: Bold (heavy strokes, as the brush's) ...
+DRAWN_SIZE_SHARE = 0.56  # ... and, only where the automatic size does not fill the place (DRAWN_AUTO_FILLS), the
+# size's Auto unticked and this share of the region's height typed as the size (px of the page as shown): the line
+# across the box, as the word it replaces. With these effects the largest size the typesetter takes whole there is 0.59
+# to 0.60 of it at page heights of 700 to 1040 px (its fit line says nothing: `size_fits`; looked at offscreen); this
+# leaves some 3 px
+DRAWN_AUTO_FILLS = 0.85  # the automatic size is left as it is where it is at least this share of the size above: a
+# sound effect is lettered as large as it fits (`typeset.UNCAPPED_KINDS`, up to the settings' largest size), and with
+# these effects and Bold it came to 0.90 to 1.03 of the size above at page heights of 700 to 1060 px (looked at
+# offscreen); a rectangle read as another kind is held near the book's usual size (some third of the box), and there
+# the size is typed
+DRAWN_TYPE_S = 0.07  # a letter of the translation typed this often
+DRAWN_DIGIT_S = 0.12  # a digit of the size typed this often (the page follows the last: `review.PREVIEW_MS` after it)
+DRAWN_STEP_S = 0.6  # a number box stepped this often (the page follows each step: `review.PREVIEW_MS` after it)
+DRAWN_FOLLOW_S = 120.0  # the page waited for so long at the most after a change in the editor until it shows the
+# newest one (`preview_caught_up`; LaMa on the processor takes a few seconds, behind the worker's other jobs more)
+DRAWN_FIRST_S = 600.0  # the stand-in's first screen translated and the window at rest (the models loaded, on a
+# computer without a GPU some minutes: the intro tool's FIRST_PAGE_S doubled)
+DRAWN_WORK_S = 300.0  # the most the take waits for the program's own work - a page or a region read, translated,
+# erased and lettered, the window at rest -, every such wait ending as soon as the state is there: on a computer
+# without a GPU (GitHub's runners: some 20 to 30 s a page, the inpainting after the page) it all comes later
+DRAWN_DROP_SHARE = 0.3  # a region found over the word (this much of its box on the word, or its middle there) is
+# dropped before the word is framed
+DRAWN_HOLD_S = (1.6, 2.0)  # the page held before (as the viewer shows it) and after (saved)
+DRAWN_STEPS = (  # what the take does, in its order (`features-record --beat drawn --dry` lists it)
+    ("first_page", "the stand-in's first screen translated (the models loaded), editing, the page's boxes at rest"),
+    ("target", "the word's box: DRAWN_BOX on --first's page of the screen (the right one of a spread)"),
+    ("drop", "each region over the word selected and dropped (Delete's action): a region found there and lettered "
+             "would hide the word"),
+    ("before", "Reader mode checked in the left pane (no boxes): the page as the viewer shows it, held"),
+    ("editing", "Reader mode unchecked: editing again"),
+    ("frame", "a rectangle dragged round the word from a corner on the empty ground: a region added, read, translated "
+              "and lettered by the program (a sound word of its list: the kind sfx, its own answer and size; noted: "
+              "kind, auto_text, read_size)"),
+    ("open", "its region editor opened with a double click, moved over the stand-in on the side away from the word, "
+             "its Kind in sight"),
+    ("formatting", "Formatting unfolded where it is folded"),
+    ("erase", "Erase: Redraw the picture (its list's own selection); the page follows, the word's strokes drawn again "
+              "by the inpainting model (DRAWN_SETTINGS; what drew them is noted: erased_with)"),
+    ("type", "the program's translation selected and DRAWN_WORD typed in its place a letter at a time; the page "
+             "follows"),
+    ("effects", "Effects: the preset (its list's own selection); the page follows"),
+    ("adjust", "Adjust... pressed (its own action), its number boxes stepped; the page follows each step"),
+    ("format", "in the format bar Bold pressed (its own action); the page follows. The size left automatic where it "
+               "fills the place (DRAWN_AUTO_FILLS; noted: auto_size), else the size's Auto unticked and the size "
+               "typed (DRAWN_SIZE_SHARE of the region's height; noted: size_typed); the page follows"),
+    ("save", "Save (its own action): the editor closed, the page lettered"),
+    ("done", "Reader mode checked in the left pane: the finished page as a reader sees it (no box, no selection), "
+             "held: the last moment and the picture after"),
+)
+
+
+def drawn_target(page: Sequence[float] | None, shares: Sequence[float] = DRAWN_BOX, side: str = DRAWN_SIDE
+                 ) -> tuple[float, float, float, float] | None:
+    """The word's box (the copy's pixels) on the screen's page *page* (`Stage.note_page`: the pages together), from
+    its *shares* of its page - the *side* half of a screen wider than high (two pages side by side), else the whole -,
+    or None without a page."""
+    if not page:
+        return None
+    x0, y0, x1, y1 = (float(v) for v in page)
+    w, h = x1 - x0, y1 - y0
+    if w <= 0 or h <= 0:
+        return None
+    if w > h:  # (a spread: the pages side by side, each half of it)
+        w /= 2
+        if side == "right":
+            x0 += w
+    a, b, c, d = (float(v) for v in shares)
+    return (x0 + a * w, y0 + b * h, x0 + c * w, y0 + d * h)
+
+
+def over_word(box: Sequence[float], word: Sequence[float], share: float = DRAWN_DROP_SHARE) -> bool:
+    """Whether Edit's box *box* lies over the *word* (both page-area px): *share* of its area on it, or its middle."""
+    ix = max(0.0, min(box[2], word[2]) - max(box[0], word[0])) * max(0.0, min(box[3], word[3]) - max(box[1], word[1]))
+    area = max(1.0, (box[2] - box[0]) * (box[3] - box[1]))
+    cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+    return ix >= share * area or (word[0] <= cx <= word[2] and word[1] <= cy <= word[3])
+
+
+def stepped(start: int, end: int, by: int) -> list[int]:
+    """The values a number box goes through from *start* to *end*, *by* at a time (the last one *end*)."""
+    by = max(1, abs(int(by)))
+    sign = 1 if end >= start else -1
+    out = list(range(int(start) + sign * by, int(end), sign * by)) if start != end else []
+    return [v for v in out if (v - end) * sign < 0] + ([int(end)] if start != end else [])
+
+
+def drawn_dry(args: argparse.Namespace) -> dict[str, Any]:
+    """What `features-record --beat drawn` would do, without a window: the page, the word's box, what is typed and
+    chosen, the take's steps and the video's moments (`DRAWN_SHOW`: as where the size is left automatic, and those a
+    take that types it adds, DRAWN_OPTIONAL) - for a look before a recording."""
+    series, first = recorder_page(args)
+    moments = drawn_moments(())
+    starts, split_at = drawn_timeline(moments)
+    return {"beat": DRAWN_SCENE, "series": series, "first": first, "side": DRAWN_SIDE, "box": list(DRAWN_BOX),
+            "settings": list(DRAWN_SETTINGS), "typed": DRAWN_WORD, "preset": DRAWN_PRESET,
+            "adjust": [{"knob": k, "to": v, "by": by} for k, v, by in DRAWN_ADJUST],
+            "bold": DRAWN_BOLD, "size_share": DRAWN_SIZE_SHARE, "auto_fills": DRAWN_AUTO_FILLS,
+            "steps": [{"step": s, "does": what} for s, what in DRAWN_STEPS],
+            "video": [{"from_s": round(at, 2), "seconds": show, "moment": beat, "editor_part": cut, "step": part}
+                      for (beat, _lead, show, cut, part), at in zip(moments, starts)]
+                     + [{"from_s": round(split_at, 2), "seconds": round(DRAWN_S - split_at, 2),
+                         "moment": "before and after", "editor_part": None, "step": None}],
+            "where_the_size_is_typed": [{"moment": beat, "seconds": show, "editor_part": cut}
+                                        for beat, _lead, show, cut, _part in DRAWN_SHOW if beat in DRAWN_OPTIONAL],
+            "beat_s": DRAWN_S, "end_card_s": FEATURES_END_S}
+
+
+def reader_mode(stage: Stage, on: bool) -> Iterator[Any]:
+    """"Reader mode" in the left pane checked (*on*) or unchecked (a click posted to the pane, as `act_reader`), the
+    pointer then parked beside the page; waited for until the window is at rest in it (editing: the page's boxes
+    there again)."""
+    from taslation.ui import see_edit
+
+    iv, app = stage.iv, stage.app
+    if bool(see_edit.reader_mode(app)) == on:
+        return
+    at = iv.pane_point(app, stage.over(), "left", "edit")
+    if at is None:
+        raise iv.SceneFailed("no Reader mode in the left pane")
+    yield from stage.glide(at[0], 0.6)
+    yield 0.2
+    yield from iv.click_pane(stage.run, stage.over(), "left", at[1])
+    if on:
+        yield from stage.wait(lambda: not getattr(stage.over(), "_edit_takes", False) and see_edit.reader_mode(app)
+                              and stage.director.idle(), DRAWN_WORK_S, "Reader mode")
+    else:
+        yield from stage.wait(lambda: not see_edit.reader_mode(app) and iv.edit_ready(stage.director, stage.over()),
+                              DRAWN_WORK_S, "editing again")
+    yield from stage.glide(stage.park(), 0.5)
+
+
+def drawn_close(word: Sequence[float]) -> tuple[float, float, float, float]:
+    """The drawn beat's cut of the page round the region *word* (the copy's pixels; `drawn_plan`, before it is kept
+    on the page)."""
+    return shaped(grown(word, *DRAWN_CLOSE), (DRAWN_PAGE_SLOT[2] - DRAWN_PAGE_SLOT[0],
+                                              DRAWN_PAGE_SLOT[3] - DRAWN_PAGE_SLOT[1]))
+
+
+def move_window(window: Any, dx: int, dy: int) -> None:
+    """A window of TASlation's own moved by *dx*, *dy* (as its geometry has its place)."""
+    got = re.match(r"^\d+x\d+\+(-?\d+)\+(-?\d+)$", str(window.geometry()))
+    if got is not None and (dx or dy):
+        window.geometry(f"+{int(got.group(1)) + int(dx)}+{int(got.group(2)) + int(dy)}")
+        window.update_idletasks()
+
+
+def editor_in_sight(stage: Stage, editor: Any, region: Sequence[int], widget: Any) -> tuple[float, ...] | None:
+    """The region editor over the stand-in on the side of the page away from the word (`Stage.beside_page`), *widget*
+    of it scrolled into sight in its middle part (`ScrolledPage.show`, as when the keyboard goes to it), the editor
+    moved up or down where that widget would be off the copy (below the stand-in's bottom, or above its page), and
+    away from the page's cut round the word (`drawn_close`) as far as the widget stays on the copy (whether it still
+    meets the cut is noted: ``editor_over_cut``); the widget's box (the copy's pixels), or None where it is gone."""
+    iv = stage.iv
+    with contextlib.suppress(Exception):
+        editor.update_idletasks()
+        editor.body.show(widget)
+        editor.update_idletasks()
+    stage.beside_page(editor, region)
+    with contextlib.suppress(Exception):
+        editor.update_idletasks()
+        box = iv.widget_box(widget)
+        if box is not None:
+            (cx, cy), (w, h) = stage.copy_xy(), stage.copy_size()
+            low, high = cy + h - 10, cy + int(stage.run.crop_top or 0) + 10
+            move_window(editor, 0, low - box[3] if box[3] > low else high - box[1] if box[1] < high else 0)
+            close = drawn_close(stage.page_to_copy(region))
+            close = (close[0] + cx, close[1] + cy, close[2] + cx, close[3] + cy)
+            ed, box = iv.widget_box(editor), iv.widget_box(widget)
+            if ed is not None and box is not None:
+                if ed[0] + ed[2] < close[0] + close[2]:  # (the editor at the cut's left: moved left)
+                    dx = min(0, max(close[0] - 8 - ed[2], cx + 4 - box[0]))
+                else:
+                    dx = max(0, min(close[2] + 8 - ed[0], cx + w - 4 - box[2]))
+                move_window(editor, dx, 0)
+                ed = iv.widget_box(editor)
+                take = stage.notes.extra.setdefault("drawn", {})
+                over = int(ed is not None and boxes_meet(ed, close))
+                take["editor_over_cut"] = max(int(take.get("editor_over_cut", 0)), over)
+    return stage.widget_copy(widget)
+
+
+def preview_caught_up(app: Any) -> bool:
+    """Whether the region editor's newest change is on the page: none waiting for its moment
+    (`EditBubbleDialog._changed`'s job, `review.PREVIEW_MS` after the last change) and the newest preview asked for
+    shown (`LivePreview`: its number shown; none, or the editor closed, counts as shown). A preview that waited behind
+    the worker's other jobs takes what the editor shows by then, so the one shown is the newest."""
+    editor = getattr(app, "_editor", None)
+    if editor is not None and getattr(editor, "_preview_job", None) is not None:
+        return False
+    preview = getattr(getattr(app, "_editor_held", None), "preview", None)
+    return preview is None or not getattr(preview, "open", False) or int(preview.shown) >= int(preview.serial)
+
+
+def page_follows(stage: Stage, before: int | None, step: str, beat: str | None = None,
+                 pause: float = 0.5) -> Iterator[Any]:
+    """The page shown again after a change in the editor (a set of another serial than *before*, None: any) with the
+    editor's newest change on it (`preview_caught_up`: on a slow computer the first preview after a change may not
+    be the last), noted as the moment *beat*, then *pause* for the eye; where it does not come in DRAWN_FOLLOW_S the
+    take goes on and says so (``not_followed``)."""
+    try:
+        yield from stage.wait(lambda: (lambda s: s is not None and s != before)(stage.serial())
+                              and preview_caught_up(stage.app), DRAWN_FOLLOW_S, f"the page after {step}")
+    except stage.iv.SceneFailed:
+        stage.notes.extra.setdefault("drawn", {}).setdefault("not_followed", []).append(step)
+    if beat is not None:
+        stage.notes.beat(DRAWN_SCENE, beat)
+    if pause > 0:
+        yield pause
+
+
+def picked(box: Any, var: Any, word: str, took: Callable[[], bool], handler: Callable[[], Any], step: str,
+           notes: Notes) -> Callable[[], None]:
+    """A choice of a list made as the person's is: its word set and the list's own ``<<ComboboxSelected>>`` sent to
+    it; where that did not take (*took*), its handler called (noted among the take's fallbacks)."""
+
+    def choose() -> None:
+        var.set(word)
+        box.event_generate("<<ComboboxSelected>>")
+        if not took():
+            notes.extra.setdefault("drawn", {}).setdefault("fallbacks", []).append(step)
+            handler()
+
+    return choose
+
+
+def spin_of(drawn: Any, knob: str) -> Any:
+    """Adjust...'s number box of *knob* (`DrawnLettering.vars`: the box whose variable it is)."""
+    var = drawn.vars[knob]
+    return next((w for w in walk(drawn.adjust) if w.winfo_class() == "TSpinbox"
+                 and str(w.cget("textvariable")) == str(var)), None)
+
+
+def check_of(parent: Any, var: Any) -> Any:
+    """The check box under *parent* whose variable *var* is (the format bar's Auto beside the size)."""
+    return next((w for w in walk(parent) if w.winfo_class() == "TCheckbutton"
+                 and str(w.cget("variable")) == str(var)), None)
+
+
+def knob_row(knob: str) -> str:
+    """The cut of Adjust...'s row that holds *knob*'s number box: a treatment's (dry brush, tremble, cracks) or the
+    letters' shape's."""
+    from taslation import drawn_lettering as dl
+
+    return "treatment_row" if knob in dl.TREATMENT_WORDS else "shape_row"
+
+
+def drawn_size(height: float) -> int:
+    """The size typed for the region *height* px high (the page's pixels as shown): DRAWN_SIZE_SHARE of it, within
+    the size box's bounds."""
+    from taslation.annotations import STYLE_SIZES
+
+    return max(STYLE_SIZES[0], min(STYLE_SIZES[1], int(round(DRAWN_SIZE_SHARE * float(height)))))
+
+
+def erased_with(app: Any, region: Any, before: Any) -> str:
+    """What drew the picture again where the word was, as the editor's page shows it once Erase is set to "Redraw the
+    picture" (`artwork.ArtEraser.fill_hole`): "model" - the inpainting model's fill, new on the region
+    (`TextRegion.inpainted` holds its record, not *before*, what it held before: the program's own erase of the
+    rectangle; or `artwork.FILLED` where it did not hold that before: filled by the model at once for the editor in a
+    session that fills the page's regions after the page, `Pipeline._filled_now`), "later" - the model's fill owed to
+    the pass after the page (the page shows the fill without it, `own_erase.redraw`; the editor's own erase is made at
+    once since 2.6.0, so this says the erase was not asked as the editor's), "none" - no model here (none installed,
+    art_erase "off", it failed) or nothing filled."""
+    from taslation.render import artwork
+
+    now = getattr(region, "inpainted", None)
+    if isinstance(now, tuple) and now is not before:
+        return "model"
+    if isinstance(now, str) and now == artwork.FILLED and before != artwork.FILLED:
+        return "model"
+    eraser = getattr(getattr(app, "pipeline", None), "art_eraser", None)
+    return "later" if eraser is not None and getattr(eraser, "later", False) else "none"
+
+
+def answer_of(text: Any, most: int = 40) -> str:
+    """The program's own translation *text* as the take notes it (``auto_text``): on one line, its printable ASCII as
+    it is and every other character a "?" (nothing of the page's Japanese goes into the notes,
+    `intro_video.check_no_text`), *most* characters at the most."""
+    return "".join(c if " " <= c <= "~" else "?" for c in " ".join(str(text or "").split()))[:most]
+
+
+def kind_cut(stage: Stage, editor: Any) -> tuple[float, float, float, float] | None:
+    """The region editor's Kind - its label and its list (`EditBubbleDialog.kind_box`) - as a cut (the copy's
+    pixels), or None where it is gone."""
+    labels = editor.kind_box.master.grid_slaves(row=0, column=2)  # (the "Kind:" label, left of the list)
+    box = stage.widget_copy(editor.kind_box)
+    return None if box is None else union(box, *(stage.widget_copy(label) for label in labels))
+
+
+def act_drawn(stage: Stage, scene: str) -> Iterator[Any]:
+    """The drawn beat's take (`DRAWN_STEPS`)."""
+    from taslation import drawn_lettering as dl
+    from taslation.ui import see_edit
+
+    iv, notes = stage.iv, stage.notes
+    take: dict[str, Any] = notes.extra.setdefault("drawn", {})
+    target = drawn_target(notes.page)
+    if target is None:
+        raise iv.SceneFailed("no page found on the screen")
+    notes.box("regions", scene, "target", target)
+    (ox, oy), (cx, cy) = stage.origin(), stage.copy_xy()
+    word = (int(target[0] + cx - ox), int(target[1] + cy - oy), int(target[2] + cx - ox), int(target[3] + cy - oy))
+    # the regions over the word dropped
+    dropped = 0
+    for _round in range(8):
+        hit = next(((i, b) for i, b in enumerate(stage.boxes()) if over_word(b, word)), None)
+        if hit is None:
+            break
+        count = len(stage.boxes())
+        yield from stage.select(*hit)
+        stage.app._drop_chosen()
+        yield from stage.wait(lambda: len(stage.boxes()) == count - 1 and stage.settled(), DRAWN_WORK_S,
+                              "a region over the word dropped")
+        dropped += 1
+        yield 0.5
+    take["dropped"] = dropped
+    yield from stage.glide(stage.park(), 0.5)
+    # the page as the viewer shows it
+    yield from reader_mode(stage, True)
+    yield 0.6
+    notes.beat(scene, "before")
+    yield DRAWN_HOLD_S[0]
+    yield from reader_mode(stage, False)
+    notes.beat(scene, "editing")
+    yield 0.6
+    # the word framed: a region added round it, read and lettered by the program
+    corners = free_corner(stage, word, 0)
+    if corners is None:
+        raise iv.SceneFailed("no free corner to frame the word from")
+    start, end = corners
+    yield from stage.glide(stage.screen(start), 0.7)
+    yield 0.3
+    before = stage.serial()
+    count = len(stage.boxes())
+    notes.beat(scene, "drawing")
+    yield from stage.drag_point(start, (end[0] - start[0], end[1] - start[1]), 1.0)
+    notes.beat(scene, "drawn")
+    framed = (min(start[0], end[0]), min(start[1], end[1]), max(start[0], end[0]), max(start[1], end[1]))
+    notes.box("regions", scene, "added", stage.page_to_copy(framed))
+    yield from stage.glide(stage.screen(beside(stage, framed)), 0.4)  # (off the region: its lettering in sight)
+    yield from stage.wait(lambda: len(stage.boxes()) >= count + 1 and stage.lettered_after(before)(), DRAWN_WORK_S,
+                          "the framed word read and lettered")
+    stage.run.drag_box = None
+    notes.beat(scene, "read")
+    found = iv.box_near(stage.over(), framed, 8)
+    index = iv.index_near(stage.over(), framed, 8)
+    if found is None or index is None:
+        raise iv.SceneFailed("no region where the word was framed")
+    notes.box("regions", scene, "region", stage.page_to_copy(found))
+    yield 1.0
+    # its region editor
+    notes.beat(scene, "double")
+    editor = yield from open_editor(stage, index, found)
+    d = editor.drawn
+    region = editor.region  # (what the program made of the framed word: its kind, its translation, its size)
+    take["kind"] = str(getattr(region, "tag", "") or "")
+    take["sound"] = str(getattr(region, "sound", "") or "")
+    take["auto_text"] = answer_of(getattr(region, "translated_text", ""))
+    take["read_size"] = int(getattr(editor, "_auto_size", 0) or 0)
+    if not editor.bar.winfo_manager():  # (Formatting folded: unfolded)
+        yield from stage.click_widget(editor.format_btn, 0.5)
+        yield 0.8
+    editor_in_sight(stage, editor, found, editor.kind_box)
+    yield 0.4
+    notes.box("cuts", scene, "editor", stage.widget_copy(editor))
+    notes.box("cuts", scene, "kind", kind_cut(stage, editor))
+    yield from stage.glide(iv.middle(iv.widget_box(editor.kind_box) or (0, 0, 0, 0)), 0.5)
+    notes.beat(scene, "opened")
+    yield 1.0
+    # Erase: Redraw the picture
+    notes.box("cuts", scene, "erase", editor_in_sight(stage, editor, found, d.erase_box.master))
+    yield 0.3
+    notes.beat(scene, "erase_go")
+    shown = stage.serial()
+    held = getattr(editor.region, "inpainted", None)  # (the program's own erase of the rectangle, or none)
+    yield from stage.click_widget(d.erase_box, 0.5, picked(
+        d.erase_box, d.erase_var, _(dl.ERASE_WORDS["inpaint"]), lambda: d.erase == "inpaint", d._erase_picked,
+        "erase", notes))
+    notes.beat(scene, "erase")
+    yield from page_follows(stage, shown, "erase", "erased")
+    take["erased_with"] = erased_with(stage.app, editor.region, held)
+    take["art_erase"] = str(getattr(getattr(getattr(stage.app, "pipeline", None), "settings", None), "art_erase", ""))
+    # the translation typed
+    notes.box("cuts", scene, "text", editor_in_sight(stage, editor, found, editor.text))
+    yield from stage.glide(iv.middle(iv.widget_box(editor.text) or (0, 0, 0, 0)), 0.5)
+    editor.text.tag_add("sel", "1.0", "end-1c")
+    notes.beat(scene, "selected")
+    yield 0.6  # (the program's translation, selected, in sight a moment)
+    shown = stage.serial()
+    editor.text.delete("1.0", "end")
+    notes.beat(scene, "typing")
+    for letter in DRAWN_WORD:
+        editor.text.insert("end", letter)
+        yield DRAWN_TYPE_S
+    notes.beat(scene, "typed")
+    yield from page_follows(stage, shown, "type", "retyped")
+    # Effects: the preset
+    notes.box("cuts", scene, "effects", editor_in_sight(stage, editor, found, d.preset_box.master))
+    yield 0.3
+    notes.beat(scene, "effects_go")
+    shown = stage.serial()
+    yield from stage.click_widget(d.preset_box, 0.5, picked(
+        d.preset_box, d.preset_var, _(dl.PRESET_WORDS[DRAWN_PRESET]), lambda: dl.preset_of(d.effects) == DRAWN_PRESET,
+        d._preset_picked, "effects", notes))
+    notes.beat(scene, "effects")
+    take["preset"] = DRAWN_PRESET
+    take["preset_taken"] = int(dl.preset_of(d.effects) == DRAWN_PRESET)
+    yield from page_follows(stage, shown, "effects", "styled")
+    # Adjust...: its number boxes stepped
+    notes.box("cuts", scene, "adjust_btn", editor_in_sight(stage, editor, found, d.adjust_btn.master))
+    yield 0.3
+    notes.beat(scene, "adjust_go")
+    if not d.adjust_var.get():
+        yield from stage.click_widget(d.adjust_btn, 0.5)
+    yield 0.7  # (the editor grown: kept on the screen, `EditBubbleDialog._keep_on_screen`)
+    notes.beat(scene, "adjust")
+    shown = stage.serial()
+    rows_noted: set[str] = set()
+    for knob, value, by in DRAWN_ADJUST:
+        spin = spin_of(d, knob)
+        if spin is None:
+            raise iv.SceneFailed(f"no number box for {knob} in Adjust...")
+        box = editor_in_sight(stage, editor, found, spin)
+        if knob_row(knob) not in rows_noted:
+            notes.box("cuts", scene, knob_row(knob), stage.widget_copy(spin.master))
+            rows_noted.add(knob_row(knob))
+        notes.box("cuts", scene, knob, box)
+        yield from stage.glide(iv.middle(iv.widget_box(spin) or (0, 0, 0, 0)), 0.35)
+        notes.beat(scene, f"{knob}_go")
+        try:
+            start = int(float(str(d.vars[knob].get()).strip() or 0))
+        except ValueError:
+            start = 0
+        for v in stepped(start, value, by):
+            d.vars[knob].set(str(v))
+            yield DRAWN_STEP_S
+        notes.beat(scene, knob)
+        yield from page_follows(stage, None, knob, pause=0.0)  # (a slow computer: the page caught up before the next)
+    knobs = dl.knobs_of(d.effects)
+    take["adjusted"] = [int(knobs.get(knob, 0)) for knob, _v, _by in DRAWN_ADJUST]
+    yield from page_follows(stage, shown, "adjust")
+    notes.beat(scene, "adjusted")
+    yield 0.6
+    # the format bar: Bold; the size left automatic where that fills the place (a sound effect's is as large as it
+    # fits), else typed
+    auto = check_of(editor.bar, editor.size_auto)
+    if auto is None:
+        raise iv.SceneFailed("no Auto beside the size in the format bar")
+    height = int(getattr(editor.region, "y1", 0) or 0) - int(getattr(editor.region, "y0", 0) or 0)
+    if height <= 0:
+        raise iv.SceneFailed("the region has no height to size its lettering by")
+    size = drawn_size(height)
+    bold = editor.face_boxes["bold"]
+    spin = editor.size_spin
+    editor_in_sight(stage, editor, found, spin.master)
+    notes.box("cuts", scene, "format", union(stage.widget_copy(bold.master), stage.widget_copy(spin.master)))
+    yield 0.3
+    notes.beat(scene, "format_go")
+    shown = stage.serial()
+    for _press in range(2):  # (B forced on: pressed again where the first press forced it off, the sheet's being on)
+        if not DRAWN_BOLD or editor._faces.get("bold") is True:
+            break
+        yield from stage.click_widget(bold, 0.35)
+    notes.beat(scene, "format")
+    yield from page_follows(stage, shown, "format", "formatted")
+    automatic = int(editor._auto_size or 0) if editor.size_auto.get() else 0  # (the size the page's lettering took)
+    take["auto_size"] = automatic
+    typed = automatic < DRAWN_AUTO_FILLS * size
+    take["size_typed"] = int(typed)
+    if typed:  # (the automatic size short of the place: the size's Auto unticked, the size typed)
+        notes.beat(scene, "size_go")
+        shown = stage.serial()
+        if editor.size_auto.get():
+            yield from stage.click_widget(auto, 0.3)
+        spin_box = iv.widget_box(spin)
+        if spin_box is None:
+            raise iv.SceneFailed("the size's box is gone")
+        yield from stage.glide(iv.middle(spin_box), 0.25)
+        spin.selection_range(0, "end")
+        yield 0.1
+        spin.delete(0, "end")
+        for digit in str(size):
+            spin.insert("end", digit)
+            yield DRAWN_DIGIT_S
+        notes.beat(scene, "size")
+        yield from page_follows(stage, shown, "size", "sized")
+    take["bold"] = int(editor._faces.get("bold") is True)
+    take["size"] = int(editor.style().size or editor._auto_size or 0)  # (the size the lettering has: typed, or its own)
+    take["size_share"] = round(take["size"] / float(height), 2)
+    take["size_kept"] = int(not editor.size_auto.get() and editor.style().size == size) if typed else int(
+        bool(editor.size_auto.get()))
+    take["size_fits"] = int(not str(editor.fit_var.get()).strip())  # (its fit line says nothing it could not do)
+    yield 0.4
+    take["erase"] = str(d.erase or "auto")
+    take["effects_set"] = int(bool(d.effects))
+    # Save
+    notes.box("cuts", scene, "save", stage.widget_copy(editor.save_btn))
+    shown = stage.serial()
+    box = iv.widget_box(editor.save_btn)
+    if box is None:
+        raise iv.SceneFailed("the region editor's Save is gone")
+    yield from stage.glide(iv.middle(box), 0.6)
+    yield 0.1
+    stage.run.down = True
+    yield 0.12
+    notes.beat(scene, "save")
+    editor.save_btn.invoke()
+    stage.run.down = False
+    yield from stage.wait(lambda: not editor.winfo_exists() and stage.run.watch._editor_window() == 0, DRAWN_WORK_S,
+                          "the region editor closed")
+    try:
+        yield from stage.wait(stage.lettered_after(shown), DRAWN_WORK_S, "the page lettered")
+        take["saved_new_set"] = 1
+    except iv.SceneFailed:
+        take["saved_new_set"] = 0
+        yield from stage.wait(stage.settled, DRAWN_WORK_S, "the page at rest")
+    notes.beat(scene, "saved")
+    # the finished page as a reader sees it: Reader mode (no box, the region no longer selected)
+    yield from reader_mode(stage, True)
+    take["reader_mode"] = int(bool(see_edit.reader_mode(stage.app)))
+    notes.beat(scene, "done")
+    yield 0.6
+    notes.beat(scene, "after")
+    yield DRAWN_HOLD_S[1]
+
+
+def drawn_program(notes: Notes) -> Callable[[Any, Any], Iterator[Any]]:
+    """The drawn beat's recording (`act_drawn`, `DRAWN_STEPS`) on the first screen, editing; one scene, which must
+    not fail."""
+
+    def program(director: Any, run: Any) -> Iterator[Any]:
+        stage = Stage(director, run, notes)
+        iv = stage.iv
+        yield from stage.first_page(DRAWN_FIRST_S)
+        yield from stage.wait(lambda: iv.edit_ready(director, stage.over()), DRAWN_WORK_S,
+                              "editing, the page's boxes")
+        yield 1.0
+        run.crop_top = iv.crop_of(director)
+        if stage.over().pane_shown("left") is None:
+            raise iv.SceneFailed("the left pane has no room beside the page")
+        run.watch.fake_point = stage.park()
+        run.on.set()
+        yield 0.6
+        stage.note_page()
+        run.begin(DRAWN_SCENE)
+        yield from act_drawn(stage, DRAWN_SCENE)
+        run.end(DRAWN_SCENE)
+        run.on.clear()
+        run.watch.fake_point = None
+        yield 0.2
+
+    return program
+
+
+def recorder_page(args: argparse.Namespace) -> tuple[int, int]:
+    """The sample's series and first page a recorder opens: --series and --first where given, else the drawn beat's
+    own (DRAWN_SERIES, DRAWN_FIRST) for it, else series 1 from the intro tool's first page."""
+    drawn = getattr(args, "beat", "") == DRAWN_SCENE
+    series = getattr(args, "series", None)
+    first = getattr(args, "first", None)
+    return (int(series) if series is not None else DRAWN_SERIES if drawn else 1,
+            int(first) if first is not None else DRAWN_FIRST if drawn else int(intro_tool().FIRST_PAGE))
+
+
 def record_args(out: Path, args: argparse.Namespace, fps: float = RECORD_FPS) -> argparse.Namespace:
     """The intro tool's record options for *out*, from this tool's (the stand-in's size and monitor, the browser,
-    the sample's series and first page, the models)."""
+    the sample's series and first page - `recorder_page` -, the models; on one of GitHub's runners the first rest's
+    timeout, the tidy of the image's windows and the evidence's folder)."""
+    series, first = recorder_page(args)
     argv = ["record", "--out", str(out), "--fps", str(fps), "--standin-size", args.standin_size,
-            "--standin-monitor", str(args.standin_monitor), "--browser", args.browser, "--series", str(args.series),
-            "--first", str(args.first)]
+            "--standin-monitor", str(args.standin_monitor), "--browser", args.browser, "--series", str(series),
+            "--first", str(first)]
     if getattr(args, "back", False):
         argv += ["--standin-at", str(back_at(args.standin_size))]
     if getattr(args, "state_from", None):
@@ -6937,6 +8019,12 @@ def record_args(out: Path, args: argparse.Namespace, fps: float = RECORD_FPS) ->
         argv += ["--models", args.models]
     if getattr(args, "beside_a_running_one", False):
         argv.append("--beside-a-running-one")
+    if getattr(args, "timeout", None):
+        argv += ["--timeout", f"{float(args.timeout):g}"]
+    if getattr(args, "tidy_runner_desktop", False):
+        argv.append("--tidy-runner-desktop")
+    if getattr(args, "evidence_dir", None) is not None:
+        argv += ["--evidence-dir", str(args.evidence_dir)]
     return intro_tool().parse(argv)
 
 
@@ -6998,24 +8086,36 @@ def opening_record(args: argparse.Namespace) -> int:
 
 def features_record(args: argparse.Namespace) -> int:
     """`features-record`: the feature run's recording (`feature_program`, editing), or with ``--beat background`` the
-    background beat's (`behind_program`, Reader mode), into *args.out*."""
+    background beat's (`behind_program`, Reader mode), or with ``--beat drawn`` the drawn beat's (`drawn_program`,
+    editing; with ``--dry`` what it would do, printed, and no window), into *args.out*."""
     iv = intro_tool()
     if getattr(args, "back", False):
         raise SystemExit("--back is the opening's and the speed's (one turn back to --first's page)")
+    if args.beat not in ("", "background", DRAWN_SCENE):
+        raise SystemExit(f"no beat {args.beat} to record (there are: background, {DRAWN_SCENE})")
+    if getattr(args, "dry", False):
+        if args.beat != DRAWN_SCENE:
+            raise SystemExit("--dry lists the drawn beat's take (--beat drawn)")
+        print(json.dumps(drawn_dry(args), indent=1))
+        return 0
     out = check_scratch_path(args.out)
     notes = Notes()
     if args.beat == "background":
         plan = iv.RecordPlan(behind_program(notes), (BEHIND_SCENE,), script=BEHIND_SCRIPT, editing=False,
                              chooser=False, title="the promotional video's background beat (tools/promo_video.py)",
                              meta=notes.meta)
-    elif args.beat:
-        raise SystemExit(f"no beat {args.beat} to record (there is: background)")
+    elif args.beat == DRAWN_SCENE:
+        plan = iv.RecordPlan(drawn_program(notes), (DRAWN_SCENE,), script=("h1",), editing=True, chooser=False,
+                             title="the promotional video's drawn beat (tools/promo_video.py)", meta=notes.meta,
+                             settings=DRAWN_SETTINGS)
     else:
         plan = iv.RecordPlan(feature_program(notes), FEATURE_NEEDED, script=("h1",), editing=True, chooser=False,
                              title="the promotional video's features (tools/promo_video.py)", meta=notes.meta)
     code = iv.record(record_args(out, args, args.fps), plan)
     if notes.failed:
         print(json.dumps({"scenes_failed": notes.failed}, indent=1))
+    if args.beat == DRAWN_SCENE:  # (what the take did: numbers and ids)
+        print(json.dumps({"drawn_take": notes.extra.get("drawn", {})}, indent=1))
     return code
 
 
@@ -7049,8 +8149,11 @@ def recorder_options(p: argparse.ArgumentParser, fps: float = RECORD_FPS) -> Non
     p.add_argument("--standin-size", default=iv.STANDIN_SIZE, metavar="WxH")
     p.add_argument("--standin-monitor", type=int, default=iv.STANDIN_MONITOR, metavar="N")
     p.add_argument("--browser", default="auto", choices=("auto", "chrome", "edge"))
-    p.add_argument("--series", type=int, default=1, help="the sample dataset's series, by its place in the sorted list")
-    p.add_argument("--first", type=int, default=iv.FIRST_PAGE, help="its first page (from 1)")
+    p.add_argument("--series", type=int, default=None,
+                   help=f"the sample dataset's series, by its place in the sorted list (default 1; the drawn beat's "
+                        f"{DRAWN_SERIES})")
+    p.add_argument("--first", type=int, default=None,
+                   help=f"its first page, from 1 (default {iv.FIRST_PAGE}; the drawn beat's {DRAWN_FIRST})")
     p.add_argument("--models", default="", help="the models folder (default: TASLATION_MODELS_DIR)")
     p.add_argument("--back", action="store_true",
                    help="the stand-in opens on the screen after --first's (a book opened where it was left) and the "
@@ -7063,6 +8166,15 @@ def recorder_options(p: argparse.ArgumentParser, fps: float = RECORD_FPS) -> Non
     p.add_argument("--beside-a-running-one", action="store_true",
                    help="record while another TASlation runs on this computer: without it the recording does not "
                         "start then (exit code 3)")
+    # (a recording on one of GitHub's runners: .github/workflows/promo-record.yml; the intro tool's own options)
+    p.add_argument("--timeout", type=float, default=None, metavar="S",
+                   help="seconds the stand-in run waits for the window's first rest (more on a computer without a GPU)")
+    p.add_argument("--tidy-runner-desktop", action="store_true",
+                   help="ON GITHUB'S RUNNERS ONLY (refused elsewhere): the windows the runner image leaves minimised "
+                        "as the run begins, not counted against the stand-in's place")
+    p.add_argument("--evidence-dir", type=Path, default=None, metavar="DIR",
+                   help="ON GITHUB'S RUNNERS ONLY (refused elsewhere): pictures of the desktop when the place is not "
+                        "clean or another program's window came in front (at most two)")
 
 
 def back_at(size: str) -> int:
@@ -7095,9 +8207,11 @@ def parse(argv: Sequence[str] | None = None) -> argparse.Namespace:
     op_rec = sub.add_parser("opening-record", help="record the opening's pictures (the stand-in viewer, one turn)")
     op_rec.add_argument("--out", type=Path, required=True, help="the assets file (a .zip in a scratch folder)")
     recorder_options(op_rec)
-    fe_rec = sub.add_parser("features-record", help="record the feature run's scenes (or --beat background)")
+    fe_rec = sub.add_parser("features-record", help="record the feature run's scenes (or --beat background | drawn)")
     fe_rec.add_argument("--out", type=Path, required=True, help="the recording (a .zip in a scratch folder)")
-    fe_rec.add_argument("--beat", default="", help="background: the background beat's own recording")
+    fe_rec.add_argument("--beat", default="", help="background | drawn: that beat's own recording")
+    fe_rec.add_argument("--dry", action="store_true",
+                        help="with --beat drawn: its page, word, steps and the video's moments printed, no window")
     recorder_options(fe_rec)
     op = sub.add_parser("opening", help="the opening alone (a video's first part, or a whole video with --end-card)")
     op.add_argument("--out", type=Path, required=True)
@@ -7119,7 +8233,10 @@ def parse(argv: Sequence[str] | None = None) -> argparse.Namespace:
                     help="the erase beat cut from this opening-record's assets in place of the opening's (another "
                          "page, whose lettering on the drawing shows the erase; with --assets)")
     fe.add_argument("--with", dest="with_beats", action="append", default=[], metavar="ID=RECORDING",
-                    help="an optional beat with its own recording (background=REC.zip)")
+                    help="an optional beat with its own recording (background=REC.zip, drawn=REC.zip)")
+    fe.add_argument("--only", action="store_true",
+                    help="the beats --with names alone, each with its headline, then the end card (no opening, no "
+                         "feature run: no --recording)")
     fe.add_argument("--no-opening", action="store_true")
     fe.add_argument("--no-update", action="store_true", help="(the default: the run has no update tile)")
     fe.add_argument("--sample", action="store_true", help="made-up pictures (no window, no model, no page)")
@@ -7145,6 +8262,8 @@ def parse(argv: Sequence[str] | None = None) -> argparse.Namespace:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse(argv)
+    if args.command == "features-record" and args.dry:  # (no window: nothing to refuse)
+        return features_record(args)
     if args.command in ("record", "opening-record", "features-record"):
         import standin_viewer as sv
 

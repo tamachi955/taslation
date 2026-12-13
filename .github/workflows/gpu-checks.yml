@@ -18,8 +18,9 @@
 # it. A benchmark job fails when a title's F1, CER or chrF leaves its tolerance around the runners' own figures
 # (.github/gpu-checks/benchmark-expected.json). The GPU computer keeps only the timing figures.
 #
-# It runs for every push to a branch named ci/... (tests.yml too: one push starts the suite and these), for a push to
-# main (the caches alone, see below), and when started by hand, with inputs for a part of it. The translator is the one
+# It runs for every push to a branch named ci/... (tests.yml too: one push starts the suite and these) but
+# ci/promo-... (promo-record.yml's alone), for a push to main (the caches alone, see below), and when started by hand,
+# with inputs for a part of it. The translator is the one
 # TASlation starts itself (llama.cpp's server, on a free loopback port with a key of its own), installed as install.ps1
 # installs it - by setup_models.py, with the installer's own switches: the translation program from the release
 # engine-pin.json pins (--engine cpu, into engine), the translation model (--translator-for English: PLaMo 3 Translate
@@ -42,7 +43,7 @@ name: GPU checks on runners
 
 on:
   push:
-    branches: ['ci/**', main]
+    branches: ['ci/**', '!ci/promo-**', main]
   workflow_dispatch:
     inputs:
       checks:

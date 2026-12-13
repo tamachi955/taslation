@@ -1852,7 +1852,34 @@ rows' languages.
   original under the pointer) - a needed scene that fails ends it, an optional one (add, sheet, find and replace) is
   noted and its tile left out of the video -, and
   `features-record --beat background` turns three screens past and one back in Reader mode while the right pane counts
-  the pages to go. What the scenes note is moments, boxes and counts (`check_no_text`). `features --recording
+  the pages to go; `features-record --out DRAWN.zip --beat drawn` takes the drawn beat, editing, on series 4 from page
+  7 unless `--series`/`--first` say otherwise (page 7, the right one of its screen, has a large word drawn in brush
+  strokes with a white rim across a grey wall, outside any bubble; LaMa on the processor redrew the wall whole in an
+  offscreen look): the regions found over the word dropped, the page held in Reader mode, a rectangle dragged round
+  the word (its lower edge above the figure under it: "Redraw the picture" gives the model the lettering found in the
+  rectangle, followed past its edges, and a figure the edge crosses goes with it) - the program reads it, translates
+  it as a sound effect (the frog's call is a sound word of its list: "Ribbit" in the English table) and letters it as
+  large as it fits -, its region editor opened with its Kind in sight, Erase set to "Redraw the picture", the
+  program's translation selected and RIBBIT RIBBIT typed in its place, the preset Tremble chosen and Adjust...'s Letter
+  width, Skew and Tremble stepped to 60, 8 and 40, Bold pressed in the format bar, the size left automatic where it
+  fills the place (at least 0.85 of 0.56 of the region's height; it came to 0.90 to 1.03 of it offscreen) and only
+  where it does not, the size's Auto unticked and that size typed, the page following each change, Save, then Reader
+  mode checked: the finished page as a reader sees it, with no box. The window's session has art_erase "lama"
+  (standin_e2e's `--set`): the program erases as it does by default on a computer with a GPU - the model fills every
+  region before the page is shown, and the layout model comes with it -, here on the processor ("auto" without a GPU
+  shows the page first with the fill without the model and fills it after the page, without the layout model; an
+  erase the region editor asks for is made at once either way). `--dry` prints those steps, the page, the word's box
+  (shares of the page), the session's settings and the video's moments (and the two a take that types the size
+  adds), and opens nothing. `features --only --with drawn=DRAWN.zip --out promo/NAME.mp4` makes that beat alone with
+  its headline and the end card (28 s): the page close round the word as each step is taken, the region editor's part
+  in use, then the page before and after; the report's `drawn_take` says what the take did (what the program made of
+  the framed word: `kind`, "sfx" for a sound effect, its answer `auto_text`, printable ASCII only, and its size
+  `read_size`; the erase and what drew the word's place again, `erased_with`: "model", "later" or "none"; whether the
+  preset took, the numbers set, the automatic size after Bold `auto_size`, whether a size was typed `size_typed`, the
+  size the lettering has and whether it took it whole; whether Reader mode came on at the end, `reader_mode`; the
+  lists that fell back to their handlers, the changes the page did not follow) and `word_changed` how much the word's
+  place differs between the page before and after (about 0: nothing was done).
+  What the scenes note is moments, boxes and counts (`check_no_text`). `features --recording
   FEATURES.zip --assets ASSETS.zip --speed SPEED.zip --with background=BACKGROUND.zip --out promo/NAME.mp4 --stills
   FOLDER` makes the 1280x720 MP4 at 2.5 Mbit/s (Media Foundation's sink writer) and deletes the recordings
   (`--keep-recording` keeps them); `--erase-from ASSETS.zip` cuts the erase beat from another opening-record's assets
@@ -2074,7 +2101,8 @@ the program folder (as the Intel runtime does). Measure before any figure is wri
 (`windows-2025`: 4 processors, 16 GB, no GPU, so the OCR, the layout model and PLaMo run on the CPU). The GPU computer
 keeps only the timing figures (the stand-in's times from the sharp frame to the finished page, the benchmark's seconds
 per stage and tokens a second); what must hold on any computer is judged on the runners. It runs for every push to a
-branch named `ci/...` (one push starts it and `tests.yml`), for a push to `main` (the caches alone, see below), and
+branch named `ci/...` (one push starts it and `tests.yml`) but `ci/promo-...` (below), for a push to `main` (the
+caches alone, see below), and
 when started by hand (Actions > GPU checks on runners > Run workflow), with inputs: which checks (both, stand-in,
 benchmark or none), the stand-in's groups and the benchmark's titles, the benchmark's `detect_model`
 (`on`, the layout model, as a GPU computer's default has it) and pages, the stand-in's `--wait-done` cap (90 s; 0
@@ -2204,6 +2232,25 @@ is none), as TASlation gives the viewer the foreground, and records to which. On
 still minimised is "tidied" to the keys' look (listed with its moment, not a fault, no evidence taken); any other
 process's window, one of those shown again included, is "other" as before.
 `tests/test_gpu_checks_workflow.py` checks the workflow without running it.
+
+The promotional video's drawn beat can be recorded on a runner when the developer's computer cannot give a recording
+its screen: a push to a branch named `ci/promo-...` starts `.github/workflows/promo-record.yml` alone (`tests.yml`
+and `gpu-checks.yml` leave those branches out; a workflow not on `main` cannot be started by hand). Its one job
+prepares as the stand-in jobs do (main's caches read, nothing saved; the sample pages from their publisher; the
+screen at 1920x1080), prints `--dry`'s plan and runs `promo_video.py features-record --beat drawn` with
+`--standin-monitor 1` (the runner's one monitor; the tool's default stays 2), `--timeout 600` for the window's first
+rest, `--tidy-runner-desktop` (the image's terminal, console and dialog do not count against the stand-in's clean
+1500x900 place, as the run minimises them before its checks begin; any other window there still refuses it) and
+`--evidence-dir` (a picture of the desktop when the place is not clean); then `features --only --with drawn=...
+--stills ... --stills-only` and the MP4. Every wait of the take ends on its state, at the most a slow computer's
+(`DRAWN_WORK_S`, `DRAWN_FOLLOW_S`: the page waited for until it shows the editor's newest change), and the beat shows
+each moment from just before it, so the waits are never on the screen. The MP4 is Media Foundation's, which a
+Windows Server may lack: that step may fail without failing the job, and the MP4 is then made from the recording on
+a developer's computer (the render opens no window). The artifact `promo-drawn` (DRAWN.zip, the stills, the MP4:
+pictures of the public sample pages) is kept for one day: `gh run list --branch ci/promo-1` for the run's id, then
+`gh run download RUN-ID -n promo-drawn -D FOLDER` (a scratch folder); a failed run keeps `promo-drawn-failed` (the
+console output and the evidence), one day too. `tests/test_promo_record_workflow.py` checks the workflow and the
+branches each workflow runs for.
 
 ## Releases
 

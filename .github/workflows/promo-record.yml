@@ -1,0 +1,234 @@
+# The promotional video's drawn beat (tools/promo_video.py features-record --beat drawn: lettering drawn into the
+# picture framed, erased with the drawing redrawn, lettered anew) recorded on one of GitHub's own Windows runners (4
+# processors, 16 GB, no GPU: the OCR, the layout model, the inpainting and the translator run on the CPU), for when
+# the developer's computer cannot give a recording its screen and its GPU.
+#
+# It runs for a push to a branch named ci/promo-... and for nothing else (tests.yml and gpu-checks.yml leave those
+# branches alone; a workflow that is not on the default branch cannot be started by hand). Its one job prepares as
+# the stand-in jobs of gpu-checks.yml do: the caches a run of that workflow on main makes - the translation program
+# (keyed by engine-pin.json), the translation model (by its pinned SHA-256), the OCR, layout and inpainting models,
+# pip's downloads - read and never saved; the sample pages (OpenMantra, CC BY-NC 4.0) downloaded from their
+# publisher by tools/fetch_openmantra.py; the screen set to 1920 x 1080. Then the recorder runs the stand-in viewer
+# beside TASlation's real window on the runner's one monitor (--standin-monitor 1, at the top left of its work area,
+# where a developer's computer has the stand-in on its second), with what the stand-in jobs pass on GitHub's runners
+# alone: the windows the runner image leaves minimised as the run begins (--tidy-runner-desktop,
+# tools/runner_desktop.py) and at most two pictures of the desktop when another program's window is in the way
+# (--evidence-dir, tools/runner_evidence.py); and longer for the window's first rest (--timeout), as the stand-in
+# jobs give it. Every wait of the take ends on the state it waits for, never after fixed seconds, and the rendered
+# beat shows each moment from just before it, the waits between them left out, so a slow computer makes the same
+# beat. From the recording it makes the beat's stills and its MP4 (the tool's own writer, Windows' Media Foundation:
+# where the runner's Windows has none the step fails, the job does not, and the MP4 is made from the recording on
+# a developer's computer; nothing is downloaded for it).
+#
+# Its artifact promo-drawn holds pictures: the recording (DRAWN.zip: copies of the stand-in's window, which shows
+# the public sample pages with TASlation's lettering over them; its meta.json numbers and ids only), the stills cut
+# from it and the MP4. They are kept for ONE DAY, for the developer to download (gh run download RUN-ID -n
+# promo-drawn), and never in a cache. When the recording fails, promo-drawn-failed keeps the recorder's console
+# output (numbers and ids, no line of the pages) and what tools/runner_evidence.py kept - pictures of the runner's
+# desktop, which may show the stand-in with the sample pages, and listings of its windows and processes -, one day
+# too.
+name: Promotional video on a runner
+
+on:
+  push:
+    branches: ['ci/promo-**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: promo-record-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONIOENCODING: utf-8
+  PYTHONUTF8: '1'
+  PIP_DISABLE_PIP_VERSION_CHECK: '1'
+  DISPLAY_SIZE: 1920x1080
+  # the stand-in's monitor (the runner has one) and the seconds the stand-in run waits for the window's first rest
+  # (gpu-checks.yml's scenario_timeout: the models loaded and the first screen read on the CPU)
+  STANDIN_MONITOR: '1'
+  FIRST_REST_S: '600'
+
+jobs:
+  drawn:
+    name: Record the drawn beat
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      TASLATION_MODELS_DIR: ${{ github.workspace }}\models
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      # the keys gpu-checks.yml's job "prepare" keeps the caches under, worked out the same way
+      - name: The caches' keys
+        id: keys
+        env:
+          ENGINE_HASH: ${{ hashFiles('engine-pin.json') }}
+          MODELS_HASH: ${{ hashFiles('setup_models.py') }}
+          PIP_HASH: ${{ hashFiles('pyproject.toml') }}
+        run: |
+          . .github/gpu-checks/helpers.ps1
+          $tag = (Get-EnginePin).tag
+          $plamo = Get-PlamoPin
+          $keys = [ordered]@{
+              engine_key = "engine-$tag-cpu-$($env:ENGINE_HASH.Substring(0, 16))"
+              translator_key = "translator-plamo-$($plamo.Substring(0, 16))"
+              models_key = "models-$env:MODELS_HASH"
+              pip_key = "pip-Windows-py3.13-$env:PIP_HASH"
+          }
+          foreach ($key in $keys.Keys) {
+              Write-Host "$key = $($keys[$key])"
+              Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "$key=$($keys[$key])"
+          }
+
+      - name: 'Set up: Python 3.13'
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: 'Set up: pip''s downloads'
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/AppData/Local/pip/Cache
+          key: ${{ steps.keys.outputs.pip_key }}
+          restore-keys: pip-Windows-py3.13-
+
+      - name: 'Set up: the packages'
+        run: |
+          python -m venv .venv
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $py = Join-Path $PWD '.venv\Scripts\python.exe'
+          "PY=$py" >> $env:GITHUB_ENV
+          & $py -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $py -m pip install -e .
+          exit $LASTEXITCODE
+
+      - name: 'Set up: the models'
+        uses: actions/cache/restore@v5
+        with:
+          path: models
+          key: ${{ steps.keys.outputs.models_key }}
+          restore-keys: models-
+          fail-on-cache-miss: true
+
+      - name: 'Set up: the translation program'
+        uses: actions/cache/restore@v5
+        with:
+          path: engine
+          key: ${{ steps.keys.outputs.engine_key }}
+          fail-on-cache-miss: true
+
+      - name: 'Set up: the translation model'
+        uses: actions/cache/restore@v5
+        with:
+          path: models/translators
+          key: ${{ steps.keys.outputs.translator_key }}
+          fail-on-cache-miss: true
+
+      - name: 'Set up: the dataset'
+        run: |
+          # (from its publisher, into ~/.taslation/datasets/openmantra on this runner: never cached, never uploaded)
+          & $env:PY tools/fetch_openmantra.py
+          exit $LASTEXITCODE
+
+      - name: 'Set up: the screen'
+        run: |
+          . .github/gpu-checks/helpers.ps1
+          $screen = Set-Screen $env:DISPLAY_SIZE
+          Write-Host "screen: $($screen.before) -> $($screen.after) (asked $($screen.asked): $($screen.answer); offered: $($screen.offered -join ', '))"
+
+      - name: 'Run: the drawn beat recorded'
+        timeout-minutes: 45
+        run: |
+          if ($env:STANDIN_MONITOR -notmatch '^\d$') { throw "the stand-in's monitor is a number, not '$env:STANDIN_MONITOR'" }
+          if ($env:FIRST_REST_S -notmatch '^\d{2,4}$') { throw "the first rest is seconds, not '$env:FIRST_REST_S'" }
+          $env:PYTHONPATH = $env:GITHUB_WORKSPACE  # (the stand-in run checks that taslation comes from this checkout)
+          $promo = Join-Path $env:RUNNER_TEMP 'promo'
+          $null = New-Item -ItemType Directory -Force -Path $promo
+          $console = Join-Path $promo 'console.txt'
+          $ErrorActionPreference = 'Continue'  # what the tool writes to stderr is part of its output
+          # what the take will do (no window): the page, the word's box, the steps, the video's moments
+          & $env:PY -u tools/promo_video.py features-record --out (Join-Path $promo 'DRAWN.zip') --beat drawn --dry 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $console
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $arguments = @('-u', 'tools/promo_video.py', 'features-record', '--out', (Join-Path $promo 'DRAWN.zip'),
+                         '--beat', 'drawn', '--models', $env:TASLATION_MODELS_DIR,
+                         '--standin-monitor', $env:STANDIN_MONITOR, '--timeout', $env:FIRST_REST_S,
+                         '--tidy-runner-desktop', '--evidence-dir', (Join-Path $promo 'evidence'))
+          Write-Host "python $($arguments -join ' ')"
+          & $env:PY @arguments 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $console -Append
+          exit $LASTEXITCODE
+
+      - name: 'Make: the stills'
+        timeout-minutes: 10
+        run: |
+          $env:PYTHONPATH = $env:GITHUB_WORKSPACE
+          $promo = Join-Path $env:RUNNER_TEMP 'promo'
+          $ErrorActionPreference = 'Continue'
+          & $env:PY -u tools/promo_video.py features --only --with "drawn=$(Join-Path $promo 'DRAWN.zip')" --out (Join-Path $promo 'drawn.mp4') --stills (Join-Path $promo 'stills') --stills-only 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath (Join-Path $promo 'console.txt') -Append
+          exit $LASTEXITCODE
+
+      # (Media Foundation's H.264 writer, the tool's own: absent from a Windows Server without its feature, which
+      # this step does not install - the recording is kept, and the MP4 made from it elsewhere)
+      - name: 'Make: the MP4'
+        id: mp4
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          $env:PYTHONPATH = $env:GITHUB_WORKSPACE
+          $promo = Join-Path $env:RUNNER_TEMP 'promo'
+          $ErrorActionPreference = 'Continue'
+          & $env:PY -u tools/promo_video.py features --only --with "drawn=$(Join-Path $promo 'DRAWN.zip')" --out (Join-Path $promo 'drawn.mp4') --keep-recording 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath (Join-Path $promo 'console.txt') -Append
+          exit $LASTEXITCODE
+
+      - name: What was made
+        if: always()
+        env:
+          MP4: ${{ steps.mp4.outcome }}
+        run: |
+          $promo = Join-Path $env:RUNNER_TEMP 'promo'
+          $rows = @('| File | Size |', '| --- | --- |')
+          foreach ($name in 'DRAWN.zip', 'drawn.mp4') {
+              $path = Join-Path $promo $name
+              $size = $(if (Test-Path -LiteralPath $path) { '{0:N1} MB' -f ((Get-Item -LiteralPath $path).Length / 1MB) } else { 'none' })
+              $rows += "| $name | $size |"
+          }
+          $stills = @(Get-ChildItem -LiteralPath (Join-Path $promo 'stills') -File -ErrorAction SilentlyContinue)
+          $rows += "| stills | $($stills.Count) |"
+          $rows += ''
+          $rows += "The MP4's step: $env:MP4. Download: gh run download $env:GITHUB_RUN_ID -n promo-drawn (kept one day)."
+          $rows | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
+          $rows | ForEach-Object { Write-Host $_ }
+
+      # The beat's pictures (see the header): the public sample pages with TASlation's lettering. Kept for one day.
+      - name: Keep the beat
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: promo-drawn
+          path: |
+            ${{ runner.temp }}/promo/DRAWN.zip
+            ${{ runner.temp }}/promo/stills/
+            ${{ runner.temp }}/promo/drawn.mp4
+          retention-days: 1
+          if-no-files-found: ignore
+
+      # When it failed: the console output and what tools/runner_evidence.py kept (pictures of the runner's desktop,
+      # which may show the sample pages, and listings of its windows and processes). Kept for one day.
+      - name: Keep why it failed
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: promo-drawn-failed
+          path: |
+            ${{ runner.temp }}/promo/console.txt
+            ${{ runner.temp }}/promo/evidence/
+          retention-days: 1
+          if-no-files-found: ignore
