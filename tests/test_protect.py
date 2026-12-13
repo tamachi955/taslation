@@ -104,6 +104,35 @@ def test_seal_and_open_round_trip_and_the_format():
         protect.open_(payload)
 
 
+# the second line every protected file got up to TASlation 2.7.0 (2.7.1 names the window's export in its place)
+NOTE_UP_TO_2_7_0 = (b"Protected by TASlation with Windows DPAPI: only the Windows user who saved it can open it, on the "
+                    b"computer it was saved on. Not JSON; TASlation reads it. To move it to another computer, use "
+                    b"TASlation's encrypted export.\n")
+
+
+def test_a_file_with_the_old_note_and_one_with_the_new_note_both_open(tmp_path):
+    """The note line is read to its end and never compared (`protect._body`): a file saved by 2.7.0 or earlier, with
+    the note that pointed to the encrypted export, opens as one saved now, through the stores as well; and the note
+    written now names the window's export, in plain ASCII, one line well inside `MAX_LINE`."""
+    assert b"encrypted export" not in protect.NOTE and b"Export translations..." in protect.NOTE
+    assert b"Translation bookshelf..." in protect.NOTE and protect.NOTE.count(b"\n") == 1
+    assert protect.NOTE.endswith(b"\n") and all(32 <= c < 127 for c in protect.NOTE[:-1])
+    assert len(protect.NOTE) < protect.MAX_LINE and len(NOTE_UP_TO_2_7_0) < protect.MAX_LINE
+    payload = json.dumps({"schema": 1, "book": BOOK, "pages": []}, ensure_ascii=False).encode("utf-8")
+    new = protect.seal(payload)
+    assert new.startswith(protect.HEADER + protect.NOTE)
+    old = protect.HEADER + NOTE_UP_TO_2_7_0 + new[len(protect.HEADER + protect.NOTE):]  # (the same DPAPI blob)
+    for sealed in (old, new):
+        assert protect.open_(sealed) == payload == protect.readable(sealed)
+    folder = tmp_path / "cache"
+    folder.mkdir()
+    for name, sealed in (("old.json", old), ("new.json", new)):
+        (folder / name).write_bytes(sealed)
+        assert protect.read(folder / name) == payload
+    tally = protect.survey(tmp_path)
+    assert (tally.sealed, tally.opened, tally.not_here, tally.newer) == (2, 2, 0, 0)
+
+
 def test_a_changed_byte_another_key_or_a_newer_version_cannot_be_opened(monkeypatch):
     sealed = protect.seal(b'{"schema": 1}')
     middle = len(sealed) - 30

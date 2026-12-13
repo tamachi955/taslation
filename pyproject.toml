@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "taslation"
-version = "2.7.0"
+version = "2.7.1"
 description = "Self-contained, offline manga translation for books you own."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -35,7 +35,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# The encrypted export and import of the translation cache (`taslation cache export/import`, the Caches dialog).
+# The import of a file of the earlier encrypted export of the translation cache, which is no longer written
+# (`taslation cache import`, File > Translation bookshelf... > Import...).
 backup = ["cryptography>=42"]
 dev = ["pytest>=8"]
 
