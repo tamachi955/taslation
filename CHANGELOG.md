@@ -3,7 +3,7 @@
 What changed for someone who uses TASlation, newest first. The version is under Help → "About TASlation", and
 `update.cmd` shows it before it updates.
 
-## 2.6.0 - 2026-12-11
+## 2.6.0 - 2026-12-13
 
 - Translations and the series dictionary can be exported to `.mangamod` files and imported from them, without a
   passphrase (docs/MANGAMOD.md describes the format). In File → "Translation bookshelf...", "Export
