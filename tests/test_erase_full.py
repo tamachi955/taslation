@@ -568,12 +568,16 @@ def test_a_rectangle_drawn_is_waited_for_once_and_for_a_while(cached, monkeypatc
 # ------------------------------------------------------------------ with a GPU: shown first, mended after
 class CopyModel(Model):
     """The model a copy loads on the processor (`ArtEraser._load` stood in for): fills the hole with 77; *layers* of
-    *layer_s* each with the pass's pause between them (`between`), counted in *ran*; the threads' names kept."""
+    *layer_s* each with the pass's pause between them (`between`), counted in *ran*; the threads' names kept.
+    *parked* is set while the run waits between two layers for a step to want its fill again (it came to the pause
+    with no step waiting: `artwork._Forward.go` clear), so that a test knows the run paused whatever its layers take
+    on the machine."""
 
     def __init__(self, device="cpu", layers=1, layer_s=0.0, fails=None):
         super().__init__(device, fails=fails, value=77)
         self.layers, self.layer_s, self.ran = layers, layer_s, 0
         self.names: list[str] = []
+        self.parked = threading.Event()
 
     def run(self, image, mask, between=None):
         self.names.append(threading.current_thread().name)
@@ -581,7 +585,13 @@ class CopyModel(Model):
             time.sleep(self.layer_s)
             self.ran += 1
             if between is not None and i < self.layers - 1:
-                between()
+                job = getattr(between, "__self__", None)
+                if job is not None and not job.go.is_set():
+                    self.parked.set()
+                try:
+                    between()
+                finally:
+                    self.parked.clear()
         return super().run(image, mask, between)
 
 
@@ -628,14 +638,16 @@ def _pass_step(p, page, r, cancel=None, held=None):
         pl._REFINE.step = None
 
 
-def _paused(p, page, r0):
-    """A step of the pass on *page* stopped by a turn while the copy's run is at work: the run paused."""
+def _paused(p, page, r0, made):
+    """A step of the pass on *page* stopped by a turn while the copy's run (``made``'s last model) is at work: the run
+    paused - its layer at work ended and the run waiting before the next, however long a layer takes here (the pass's
+    thread is below normal priority: on a busy runner a layer of 0.02 s took more than 0.1 s, ci/linux-63's macOS)."""
     cancel = threading.Event()
     held = p._refine_budget(b"page", page.shape[0] * page.shape[1])
     threading.Timer(0.15, cancel.set).start()
     with pytest.raises(Cancelled):
         _pass_step(p, page, copy.deepcopy(r0), cancel, held)
-    time.sleep(0.1)  # (the layer at work ends)
+    assert made.models[-1].parked.wait(10)  # (the layer at work ended, the run waits)
     return held
 
 
@@ -777,7 +789,7 @@ def test_with_a_gpu_a_turn_pauses_the_pass_and_the_pages_keep_the_gpu(gpu_pipeli
     r0 = _rectangle(page)
     p._render(page.copy(), [copy.deepcopy(r0)])
     key = p.erase_key(page, r0)
-    held = _paused(p, page, r0)
+    held = _paused(p, page, r0, made)
     paused = made.models[0].ran
     time.sleep(0.3)
     assert 0 < paused < 40 and made.models[0].ran == paused  # (no layer runs while no step waits)
@@ -799,7 +811,7 @@ def test_with_a_gpu_the_editor_asking_meanwhile_has_the_fill_at_its_size_at_once
     shown = page.copy()
     p._render(shown, [copy.deepcopy(r0)])
     key = p.erase_key(page, r0)
-    _paused(p, page, r0)
+    _paused(p, page, r0, made)
     (job,) = p.art_eraser._later_jobs.values()
     made.make = lambda device: CopyModel(device)
     saved, r2 = page.copy(), copy.deepcopy(r0)

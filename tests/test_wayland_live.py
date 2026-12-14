@@ -1156,7 +1156,7 @@ def test_stage_2_a_viewer_under_xwayland_in_a_wayland_session(session, no_pixels
         win = unmax
         found = until(lambda: (lambda p: p if p is not None and near_rect(p.rect, frame_rect(unmax), 2) else None)(
             tracker.place()), FOUND_WAIT_S) or found
-        old, corner = found.rect, (int(win["x"]), int(win["y"]))
+        old, old_crop, corner = found.rect, found.crop, (int(win["x"]), int(win["y"]))
         target = (corner[0] + 120, corner[1] + 50)
         marks = len(tracker.transitions)
         moved_at = time.monotonic()
@@ -1177,11 +1177,17 @@ def test_stage_2_a_viewer_under_xwayland_in_a_wayland_session(session, no_pixels
         expected = (old[0] + shift[0], old[1] + shift[1], old[2] + shift[0], old[3] + shift[1])
         moved = until(lambda: (lambda p: p if p is not None and near_rect(p.rect, expected, 1) else None)(
             tracker.place()), FOUND_WAIT_S)
+        # (ci/linux-63: found again 0.10 s after the move, its share and lead 1.0, but at (226, 120, 1020, 819): the
+        # window frame that came just after the move had a drawn part of 794 x 699 - its top left clear -, and the
+        # still window sent no other in 12 s; ci/linux-59 and -60 had their first frame after the move 0.55 s after
+        # it, whole. The drawn part in the window frame before and after says whether the stream drew it in part)
+        now = tracker.place()
         fact("XWayland viewer moved: the compositor's shift / frame rect after / the place before / the place found "
-             "after / after / the states",
+             "after / after / the states / the drawn part in the window frame before, after (its size)",
              f"{shift} / {frame_rect(win_moved)} / {old} / {moved.rect if moved else tracker.facts()} / "
              f"{time.monotonic() - moved_at:.2f} s / "
-             f"{[(round(t - moved_at, 3), s) for t, s in list(tracker.transitions)[marks:]]}")
+             f"{[(round(t - moved_at, 3), s) for t, s in list(tracker.transitions)[marks:]]} / "
+             f"{old_crop}, {now.crop if now else None} ({now.frame_size if now else None})")
         checks["moved"] = moved is not None and shift != (0, 0)
         assert checks["listed"][1] is False, "the X11 viewer is listed by itself in a Wayland session"
         assert checks["found"], "the X11 viewer's place is not inside its frame rect"
