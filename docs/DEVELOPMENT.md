@@ -1987,7 +1987,7 @@ rows' languages.
   per turn its role, the stand-in's sharp frame of it, the first bubble and the page done as the window showed them
   (standin_e2e's turn rows: the window's own display records, not pixels; a screen turned past has no page done of its
   own) and the regions; the right pane's counts and the moments the page in front and the pages passed were done; the
-  right pane's stack of the pages in play with each picture kept, where it changed (`stack_now`: the stack's plate box
+  right pane's column of the pages in play with each picture kept, where it changed (`stack_now`: the column's plate box
   in the copy's pixels, from the pane's picture - `panes.Picture.stack` - and where the pane shows, as the foot's box
   is found; [] while none shows; and its cards' states, the page in front first, from the row the picture was made
   of: `stack` rows [t, box, states, more]), a take whose pane showed no stack failing ("the right pane showed no stack
@@ -2003,7 +2003,14 @@ rows' languages.
   inpainting and the layout model have no setting and follow whether torch sees a GPU). The take fails where any part
   was placed on the GPU all the same, and prints `light-cpu_take`. It takes some minutes: the models loaded on the
   processor, then the first screen and the single turn, up to 300 s each. `--dry` prints either take's steps, its
-  screens, its settings and environment and the video's moments, and opens nothing.
+  screens, its settings and environment, the video's moments and the right pane the stand-in's size gives
+  (`light_pane`, estimated from the 2.9.0 takes at 1500x900 - the pane 188 x 573 px, the spread 1076 x 758 px in the
+  copy -: the window's height goes to the spread's, the spread's width with it, the pane gets what is left beside it,
+  up to 200 px, and the steady band's share of the height; then the column as the product fits it there, with the
+  status and the foot's rows as the window gives them), and opens nothing. A taller stand-in alone narrows the pane:
+  1500x1000 leaves it about 117 px wide, "too narrow"; the GPU take is recorded at `--standin-size 1720x1000` (a pane
+  200 x 646 px: the page on show and three pages behind), the processor's at 1500x900 (each take is fitted into the
+  window's slot on its own; the two windows' shapes after the stand-in's bars are 1.85 and 1.84).
   `features --only --with light=LIGHT.zip --with light-cpu=LIGHT-CPU.zip --out promo/NAME.mp4` makes the beat alone with
   its headline ("Lightweight", the line under it "Real time. Nothing sped up.") and the end card (one beat for both
   takes; either may be left out). It opens on a card of the takes' own figures, held 3 s (`LIGHT_CARD_S`; the owner's
@@ -2030,13 +2037,15 @@ rows' languages.
   (`light_claims`' front_first; else "With a graphics card: turning fast") - of the GPU's take the window at the left
   in real time from the first fast turn's new screen through the page in front done and the background work after
   it to 0.8 s after the last page passed done (`draw_light_stack`), and at the right "The right pane, enlarged": the
-  stack of the pages in play, its plate alone cut from the take's own pictures at its box as the screen showed it
+  column of the pages in play, its plate alone cut from the take's own pictures at its box as the screen showed it
   (`light_stack_shown`: the take notes the window's picture of the pane with each copy, and the see-through window
   draws it after, so a note whose plate moved is moved to the first copy showing the moved edge - `plate_edge` -, the
   others by those copies' median; one copy in the first GPU take) and within the copy (`light_plate`), at the top of a
-  frame of one size through the scene (its largest plate and 8 px round it fitted into 340x220, never past `MAX_ZOOM`)
-  filled with the viewer's ground beside the pane (`light_ground`), outlined in the window too, a line between; so
-  that "paused" is seen turning into "working" as the page in front is done; under it in words only what the stack
+  frame of one size through the scene (its largest plate and 8 px round it fitted into 340x480 - taller than wide, as
+  the column is, the right side's height from y 44, its words under it above the credit's line at 684 -, never past
+  `MAX_ZOOM`; about 1.15 times for a 1720x1000 take's column of four pages) filled with the viewer's ground beside the
+  pane (`light_ground`), outlined in the window too, a line between; so that "paused" is seen turning into "working"
+  as the page in front is done; under it in words only what the column
   shows at that moment (`light_stack_said`): "The page in front first: the pages passed wait" (pages passed paused and
   none working, the page in front at work or done), "Page in front done: the pages passed follow" (the page in front
   done, a page passed working: with the translator on the GPU two can be, one translated and the next read beside

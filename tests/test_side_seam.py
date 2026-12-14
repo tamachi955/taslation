@@ -15,6 +15,7 @@ from test_side_indicator import Window, no_way_to_the_viewer, pane_lines  # noqa
 
 from taslation.backlog import Backlog, backlog_of, merge_missed
 from taslation.ui import app as app_mod
+from taslation.ui import seethrough
 
 WITHIN = 4  # the fingerprint distance the backlog is given here (the window's own is 36: another book is far)
 
@@ -88,7 +89,8 @@ def test_a_screen_told_its_stages_the_page_on_show_and_the_totals(seam):
     w.pump()
     assert model.order == [1, 2] and model.on_show == 2 and model.screens[1].mark == "waiting"
     assert model.backlog.pages == 1
-    assert "1 paused" in pane_lines(w)  # (the stack of the pages in play: the page behind, its work to come)
+    stack = next(row for row in seethrough.right_rows(w)[0] if row.kind == "stack")  # (the column of the pages in play)
+    assert [(c.front, c.word) for c in stack.cards[1:]] == [(False, "paused")]  # (the page behind, its work to come)
 
 
 def test_the_work_behind_finishing_a_page_marks_it_done(seam):

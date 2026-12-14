@@ -2,7 +2,7 @@
 window, `ui.seethrough.right_rows` says it): the screens (`SideModel`), each with its two stages - reading the text and
 the translation - from the engine's ``page_stage`` events, the screen on show (``page_on_show``) and the backlog's
 totals and order of work (``backlog``); the mark each screen gets (`Screen.mark`), counted for the pane's lines
-(`SideModel.counts`); and the pages in play for the pane's stack (`SideModel.stack`): the pages behind the reader in
+(`SideModel.counts`); and the pages in play for the pane's column (`SideModel.stack`): the pages behind the reader in
 the backlog's order of work, each with its small picture (``page_thumb``) and, while it is translated, its lines done
 (``page_progress``). Memory only: a picture is held while its page is in play and dropped as it leaves (`prune`)."""
 
@@ -18,7 +18,7 @@ MERGED = "merged"  # read "merged": a screen that went by was taken all the same
 SIDE_STAGES = ("read", "translate")  # normal reading has no erase of its own: a page is erased as it is shown
 STATES = ("waiting", "working", "done", "failed", "skipped", "missed")
 MARKS = ("done", "working", "waiting", "failed", "missed")  # a screen's mark, by its stages (`Screen.mark`)
-LINGER_S = 2.5  # the stack of the pages in play stays so long with each page behind done, then goes (`SideModel.stack`)
+LINGER_S = 2.5  # the column of the pages in play stays so long with each page behind done, then goes (`stack`)
 
 
 # ------------------------------------------------------------------ the state
@@ -77,7 +77,7 @@ class Backlog:
 
 @dataclass(frozen=True)
 class InPlay:
-    """A page of the right pane's stack (`SideModel.stack`): its screen's number, its picture (None: none yet), its
+    """A page of the right pane's column (`SideModel.stack`): its screen's number, its picture (None: none yet), its
     state ("working", "waiting", "done", "failed"), its lines done of its lines where they are known (0 of 0: not),
     whether it is the page on show and whether it was caught on sight."""
 
@@ -163,7 +163,7 @@ class SideModel:
 
     def show(self, seq: Any) -> bool:
         """The screen on show (``page_on_show``; None: none of the book's); whether that changed. The picture of the
-        page it replaces goes unless that page is behind the reader in the stack."""
+        page it replaces goes unless that page is behind the reader in the column."""
         try:
             seq = None if seq is None else int(seq)
         except (TypeError, ValueError):
@@ -179,7 +179,7 @@ class SideModel:
     def set_backlog(self, pages: Any, lines: Any, paused: Any, dropped: Any, now: float = 0.0, queue: Any = (),
                     sight: Any = ()) -> bool:
         """The backlog's totals and its order of work (``backlog``); whether they changed. A page that leaves the
-        order of work done or not done (its translation told first: `backlog.Backlog._finish`) is kept for the stack
+        order of work done or not done (its translation told first: `backlog.Backlog._finish`) is kept for the column
         as finished (`stack`) - not the page on show, nor one that left it otherwise (shown again, let go) -, all of
         them until LINGER_S after the order of work is empty."""
         told = Backlog(_count(pages), _count(lines), bool(paused), _count(dropped) if dropped is not True else 0,
@@ -203,7 +203,7 @@ class SideModel:
 
     def set_thumb(self, seq: Any, thumb: Any) -> bool:
         """A screen's small picture (``page_thumb``); whether it was taken - by a screen known and in play (the
-        page on show, or behind the reader in the stack: `in_play`), else let go at once."""
+        page on show, or behind the reader in the column: `in_play`), else let go at once."""
         try:
             seq = int(seq)
         except (TypeError, ValueError):
@@ -229,7 +229,7 @@ class SideModel:
         return True
 
     def in_play(self, now: float | None = None) -> list[int]:
-        """The screens of the stack: the page on show, then the pages behind - those finished (`set_backlog`; not
+        """The screens of the column: the page on show, then the pages behind - those finished (`set_backlog`; not
         once LINGER_S passed with the order of work empty, when *now* is given), then the order of work."""
         behind = [s for s in self.finished if s != self.on_show]
         if now is not None and self.calm_since is not None and now - self.calm_since >= LINGER_S:
@@ -239,14 +239,15 @@ class SideModel:
         return [*front, *(s for s in behind if s in self.screens)]
 
     def stack(self, now: float, most: int = 4) -> tuple[list[InPlay], int]:
-        """The pages behind the reader as the right pane's stack shows them at *now*, nearest first - finished
-        first (a page done or not done: the most recent, as many as leave room for the order of work), then the
-        order of work's, at the most *most* -, and the pages of the order of work past those; ([], 0) where nothing
-        is behind (or LINGER_S passed since the last one finished). The page on show's card is the window's
-        (`seethrough`: its lettering's progress); the states are the screens' (`Screen.mark`): working (with its
-        lines done where told), waiting (paused behind the page on show, or the work paused), done, failed."""
+        """The pages behind the reader as the right pane's column is given them at *now*, nearest first -
+        finished first (a page done or not done: the most recent, as many as leave room for the order of work),
+        then the order of work's, at the most *most* (the pane shows as many as its room holds: `panes.fewer`) -,
+        and the pages of the order of work past those; ([], 0) where nothing is behind (or LINGER_S passed since the
+        last one finished). The page on show's own is the window's (`seethrough`: its lettering's progress); the
+        states are the screens' (`Screen.mark`): working (with its lines done where told), waiting (paused behind
+        the page on show, or the work paused), done, failed."""
         if self.calm_since is not None and now - self.calm_since >= LINGER_S and self.finished:
-            self.finished.clear()  # (the stack goes: each page behind done a while)
+            self.finished.clear()  # (the column goes: each page behind done a while)
             self.prune()
         queue = [s for s in self.backlog.queue if s != self.on_show and s in self.screens]
         done = [s for s in self.finished if s != self.on_show and s in self.screens and s not in queue]

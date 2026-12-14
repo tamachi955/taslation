@@ -841,9 +841,11 @@ def shown_and_noted(rows, width, code, dpi, said):
     said.clear()
     picture = pn.render(rows, width, code, dpi, pn.DARK)
     out, y, gap = [], 0, pn.scaled(pn.ROW_GAP, dpi)
-    for row, _face, _lines, h, _cut in pn._measure(rows, width, code, dpi):
-        if row.text:  # (a stack's words under its cards: its cards' own words left out)
-            top = y + (pn.stack_height(dpi) if row.kind == "stack" else 0)
+    for row, face, _lines, h, _cut in pn._measure(rows, width, code, dpi):
+        if row.text:  # (a column's words under its pages: its pages' own words left out)
+            under = (pn.stack_layout(row.cards, row.more, width, dpi, face, row.page_h, row.states_at)[2]
+                     + pn.scaled(pn.WORD_GAP, dpi))
+            top = y + (under if row.kind == "stack" else 0)
             shown = "".join(words for at, words in said if top <= at < y + h).replace(" ", "")
             out.append((row, shown, picture.cut_at(2, y + h // 2)))
         y += h + gap

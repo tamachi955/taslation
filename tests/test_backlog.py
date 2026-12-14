@@ -21,6 +21,7 @@ from taslation.backlog import Backlog, Entry, Preempt, Screen, Tracking, drop_ba
 from taslation.backlog import tick as backlog_tick
 from taslation.backlog import tracking_for
 from taslation.cache import CacheStore
+from taslation.frames import THUMB_H, THUMB_W
 from taslation.messages import Cancelled
 from taslation.pageimages import Packed, unpack
 from taslation.pipeline import PageGate, Pipeline, keeps_answered, turn_away
@@ -1676,7 +1677,8 @@ def test_guarantee_3_the_backlog_draws_nothing_and_shows_no_page(settings, sampl
     for _k, d in posted:
         for v in d.values():
             assert not hasattr(v, "size") or v.size[1] <= 96  # (a thumbnail at most; never a page)
-            assert not hasattr(v, "rgb") or (v.w <= 128 and v.h <= 96)  # (the stack's small picture, `page_thumb`)
+            assert not hasattr(v, "rgb") or (v.w <= THUMB_W and v.h <= THUMB_H)  # (the column's small picture,
+            # `page_thumb`)
 
 
 def test_guarantee_4_a_turn_waits_for_one_step_at_most(settings, sample_page):

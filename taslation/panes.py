@@ -46,8 +46,9 @@ ground, and their pictures (`ui.seethrough` fills them, `capture.seethrough` sho
   `Row.alike`; one with nothing to say keeps its room). The changing rows that do not fit above the foot are left
   out, in the order the caller gives (the oldest and least urgent first, the warnings last); the foot's spare rows
   go only where the column is short, by its height alone. Among the changing rows, while pages are behind the
-  reader, the stack of the pages in play (a row of kind "stack": `Card`s drawn by `draw_stack`, its words under
-  them; see its section).
+  reader, the column of the pages in play (a row of kind "stack": `Card`s drawn one under another by `draw_stack`,
+  its words under them; see its section): it takes the room the other rows leave, a page less at a time where they
+  leave less than it asks (`fewer`; "+N" for those past it), before any other row is left out.
 
 Every pixel size here is at 96 DPI and goes with the viewer's (`seethrough.scaled`)."""
 
@@ -167,8 +168,11 @@ class Row:
     more than FOOT_SHARE of the column. A control row's *alike* are the other words it may say (Translate's Stop):
     the room the pane needs for it is the most any of them asks (`width_for`), so that the pane is cut or hidden
     alike whichever it says. A row of kind "stack" (the right pane's) draws its *cards* - the pages in play, the
-    page on show first - as a stack seen in depth with "+N" for *more* (`draw_stack`), and its *text* under them as a
-    text row's, in STACK_LINES lines at the most; it takes no click."""
+    page on show first - as a column, one under another, with "+N" for *more* (`draw_stack`), and its *text* under
+    them as a text row's, in STACK_LINES lines at the most; it takes no click. Its *alike* are the words its pages may
+    say (the widest decides where their states may go), its *page_h* and *states_at* how `fit_column` fitted it to the
+    pane's room (its pictures' height, 0: as large as the plate lets them; its states "under", "beside" or "over"
+    them)."""
 
     name: str
     text: str
@@ -186,6 +190,8 @@ class Row:
     middle: tuple[str, ...] = ()
     cards: tuple["Card", ...] = ()
     more: int = 0
+    page_h: int = 0
+    states_at: str = "under"
 
 
 @dataclass(frozen=True)
@@ -195,7 +201,7 @@ class Colours:
     dim: tuple[int, int, int]
     accent: tuple[int, int, int]
     warn: tuple[int, int, int]  # a warn row's words (orange: Okabe-Ito's on dark, a darker one to read on light)
-    done: tuple[int, int, int] = (0, 158, 115)  # a page of the stack done (Okabe-Ito's bluish green)
+    done: tuple[int, int, int] = (0, 158, 115)  # a page in play done (Okabe-Ito's bluish green)
 
 
 DARK = Colours(plate=(36, 36, 36), text=(232, 232, 232), dim=(140, 140, 140), accent=(86, 180, 233),
@@ -219,7 +225,7 @@ class Picture:
     row's room, whether it says anything now or not); *cuts*: (its plate's box, its whole words) of each row whose
     words are not all on show - a control's cut with an ellipsis to its plate, a text row's cut at its last line, one
     its caller shortened (`Row.whole`) - (a tip says them: `ui.seethrough.tip_tick`); *stack*: the plate of the
-    stack of the pages in play where the column shows one (a row of kind "stack"), else None."""
+    pages in play where the column shows them (a row of kind "stack"), else None."""
 
     bgra: np.ndarray
     hits: tuple[tuple[str, Box], ...]
@@ -546,39 +552,44 @@ def glyph(name: str, size: int, ink: tuple[int, int, int], dpi: float) -> Image.
     return mark
 
 
-# ------------------------------------------------------------------ the stack of the pages in play (the right pane)
-# The right pane's row of the pages in play (`Row.cards`, kind "stack"): the page on show in front, facing the reader
-# and the largest, and the pages behind the reader in the backlog's order of work after it, each turned away a little
-# (its far edge shorter: a page seen at an angle), smaller, partly behind the one before it and dimmer - a stack seen
-# in depth, drawn flat -, each with its state as a mark at its lower right (`Card.state`: working - a ring filled as
-# far as its lines are -, waiting - two bars, the card greyer and dimmer -, done - a tick -, failed - an exclamation
-# mark), its word where it fits on what shows of it, a dashed edge for a page caught on sight; "+N" for the pages
-# behind past STACK_MOST or past the room; the row's words under it.
+# ------------------------------------------------------------------ the column of the pages in play (the right pane)
+# The right pane's row of the pages in play (`Row.cards`, kind "stack"): a column of their pictures, one under another,
+# each whole - the page on show at the top, then the pages behind the reader in the backlog's order of work -, with
+# its state: a mark (`Card.state`: working - a ring filled as far as its lines are -, waiting - two bars, the picture a
+# little greyer and dimmer -, done - a tick -, failed - an exclamation mark) and its word, always ("working 3/12",
+# "finishing", "paused", "done", "not done"); the page at work framed in the accent's colour, a page caught on sight
+# with a dashed edge; "+N" for the pages behind past those the pane's room holds at the right of the row's words under
+# them. The pictures are as wide as the plate lets them (at most PAGE_MOST_H of that width high: a spread whole, a
+# single page as high and narrower) while every page in play fits; where they do not, all of them smaller alike, down
+# to FLOOR_H high (the 1.0.x series' cells: a single page 58 x 80, a spread about 116 x 80), before any page goes into
+# "+N" (`fit_column`: the pages behind finished first, then from the end, `fewer`). Each page's state is under its
+# picture; where that does not let every page fit but the state beside the picture (its right, the picture at the
+# left) would, and the widest word the column can say fits there whole, beside it; else, where that would, over the
+# picture's foot on a strip of the plate (`Row.states_at`, by the room and the widest word: `Row.alike`).
 STATES = ("working", "waiting", "done", "failed")
-CARD_H, CARD_W = 68, 88  # the page on show's card at the most (its picture's shape kept)
-CARD_SHRINK = 0.82  # each card further back this much of the one before it ...
-CARD_TURN = 0.78  # ... drawn this much as wide and its far edge this much as high (turned away) ...
-CARD_HIDDEN = 0.42  # ... this much of its width behind the one before it ...
-CARD_DIM = 0.15  # ... and this much more of the plate's colour over its picture (a page waiting: CARD_WAIT_DIM more)
-CARD_WAIT_DIM = 0.3
-CARD_ASPECT = 0.7  # a card whose picture has not come yet: a page's shape
-STACK_MOST = 4  # the pages behind shown at the most
-STACK_PAD = 7  # px of plate above the cards and between them and the row's words
+CARD_ASPECT = 0.7  # a page whose picture has not come yet: a page's shape
+PAGE_MOST_H = 0.66  # a page's picture at most this much of the column's width high (a spread of two pages whole)
+FLOOR_H = 80  # px: the pictures made smaller to fit no lower than this (the 1.0.x series' cell, a single page 58 x 80)
+STATES_AT = ("under", "beside", "over")  # where a page's state goes, the first that lets the most pages fit
+STACK_MOST = 16  # the pages behind the window hands the pane at the most (it shows as many as its room holds)
+STACK_PAD = 5  # px of plate above the first page and under the row's words
 STACK_LINES = 2  # the row's words in at most so many lines
-MARK_PX = 15  # a card's mark: a disc at its lower right
-CHIP_PX = 9  # a card's word
-MORE_W = 26  # the room "+N" takes at the stack's right end
+PAGE_GAP = 4  # px between a page's state and the next page's picture
+WORD_GAP = 2  # px between a page's picture and its state's line, and between its mark and its word
+MARK_PX = 15  # a page's mark: a disc before its word
+FRAME_PX = 2  # the page at work's frame (the accent's colour), outside its picture
+WAIT_GREY = 0.55  # a page waiting: its picture this much towards its grey ...
+WAIT_DIM = 0.22  # ... and this much of the plate's colour over it (greyer and dimmer, still recognisable)
 Quad = tuple[tuple[int, int], tuple[int, int], tuple[int, int], tuple[int, int]]  # top left, top right, bottom right,
 # bottom left
 
 
 @dataclass(frozen=True)
 class Card:
-    """A page of the stack: its picture (None: none yet - a plain card of *aspect*), its *state* (`STATES`), its
+    """A page of the column: its picture (None: none yet - a plain one of *aspect*), its *state* (`STATES`), its
     *word* (in the window's language, with its lines done where they are known: "working 3/12", "finishing" once they
-    all are and the page is being completed; "" none), its lines done of its lines (*done*, *total*: 0 of 0 not
-    known), whether it is the page on show (*front*) and whether it was caught on sight (*provisional*: a dashed
-    edge)."""
+    all are and the page is being completed), its lines done of its lines (*done*, *total*: 0 of 0 not known), whether
+    it is the page on show (*front*) and whether it was caught on sight (*provisional*: a dashed edge)."""
 
     thumb: Thumb | None
     state: str
@@ -590,74 +601,187 @@ class Card:
     aspect: float = CARD_ASPECT
 
 
-def stack_height(dpi: float) -> int:
-    """The px the cards take, from the plate's top to under them (before the row's words)."""
-    return scaled(STACK_PAD, dpi) + scaled(CARD_H, dpi) + scaled(STACK_PAD, dpi)
+@dataclass(frozen=True)
+class PagePlace:
+    """Where a page of the column goes, from the row's top: its picture's box, its mark's middle, its word's top left
+    and the room its word has."""
+
+    picture: tuple[int, int, int, int]
+    mark: tuple[float, float]
+    word: tuple[int, int]
+    room: int
 
 
-def stack_layout(cards: tuple[Card, ...], more: int, width: int, dpi: float) -> tuple[list[Quad], int]:
-    """Where *cards* go on a stack row *width* px wide (the row's top at 0): each card's corners, nearest first - the
-    first facing the reader, the others turned away (`CARD_TURN`) - as many as fit with the room "+N" needs where any
-    is left out; and the "+N" to say (*more*, and those that did not fit)."""
+def _picture_size(card: Card, width: int, most_h: float | None = None) -> tuple[int, int]:
+    """*card*'s picture's size in a box *width* px wide and *most_h* high (None: PAGE_MOST_H of the width): as wide as
+    that, at most that high, its shape kept."""
+    aspect = card.thumb.w / max(1, card.thumb.h) if card.thumb is not None else (card.aspect or CARD_ASPECT)
+    w, h = float(width), width / max(0.05, aspect)
+    most = width * PAGE_MOST_H if most_h is None else most_h
+    if h > most:
+        h, w = most, most * aspect
+    return max(1, round(w)), max(1, round(h))
+
+
+def page_box(width: int, dpi: float, page_h: int = 0) -> tuple[int, int, int]:
+    """The box a column *width* px wide gives each page's picture, and the most its pictures may be high: (its width,
+    its height, the full height) - the plate's width less its PAD and the frame's room each side, PAGE_MOST_H of that
+    high, or *page_h* high where that is less (`Row.page_h`; 0: the full height) and as wide as that height needs."""
+    inner = max(1, width - 2 * scaled(PAD, dpi) - 2 * scaled(FRAME_PX, dpi))
+    full = max(1, round(inner * PAGE_MOST_H))
+    high = min(full, page_h) if page_h > 0 else full
+    return min(inner, max(1, round(high / PAGE_MOST_H))), high, full
+
+
+def stack_layout(cards: tuple[Card, ...], more: int, width: int, dpi: float, face: Any, page_h: int = 0,
+                 states_at: str = "under") -> tuple[list[PagePlace], int | None, int]:
+    """Where *cards* go on a column row *width* px wide (the row's top at 0), the page on show first, each picture in
+    the box `page_box` gives (*page_h*), PAGE_GAP between the pages: its state (the mark, then the word, in *face*)
+    *states_at* - "under" the picture (the picture in the middle of the plate), "beside" it (the picture at the left,
+    its state at its right, in the middle of its height) or "over" its foot (the picture in the middle, its state on a
+    strip at its bottom). The words' line under the pages and where "+N" goes on it (None: no page past them, *more*
+    0, its x from the left otherwise), and where the pages end."""
     pad = scaled(PAD, dpi)
-    middle = scaled(STACK_PAD, dpi) + scaled(CARD_H, dpi) / 2
-    quads: list[Quad] = []
-    x = float(pad)
-    for k, card in enumerate(cards):
-        k_scale = CARD_SHRINK ** k
-        aspect = card.thumb.w / max(1, card.thumb.h) if card.thumb is not None else (card.aspect or CARD_ASPECT)
-        h = scaled(CARD_H, dpi) * k_scale
-        w = h * aspect
-        if w > scaled(CARD_W, dpi) * k_scale:
-            w = scaled(CARD_W, dpi) * k_scale
-            h = w / aspect
-        near, far = h / 2, h / 2 * (CARD_TURN if k else 1.0)
-        drawn = w * (CARD_TURN if k else 1.0)
-        left = x if k == 0 else x - drawn * CARD_HIDDEN
-        right = left + drawn
-        left_over = more + len(cards) - k - 1
-        if k > 0 and right > width - pad - (scaled(MORE_W, dpi) if left_over else 0):
-            return quads, more + len(cards) - k
-        quads.append(((round(left), round(middle - near)), (round(right), round(middle - far)),
-                      (round(right), round(middle + far)), (round(left), round(middle + near))))
-        x = right
-    return quads, more
+    frame = scaled(FRAME_PX, dpi)
+    bw, bh, _full = page_box(width, dpi, page_h)
+    inner = max(1, width - 2 * pad - 2 * frame)
+    ascent, descent = face.getmetrics()
+    line_h = max(scaled(MARK_PX, dpi), ascent + descent)
+    r = scaled(MARK_PX, dpi) / 2
+    gap = scaled(WORD_GAP, dpi)
+    places: list[PagePlace] = []
+    y = scaled(STACK_PAD, dpi) - scaled(PAGE_GAP, dpi)
+    for card in cards:
+        y += scaled(PAGE_GAP, dpi)
+        w, h = _picture_size(card, bw, bh)
+        if states_at == "beside":
+            x0 = pad + frame
+            high = max(h + 2 * frame, line_h)
+            box = (x0, y + (high - h) // 2, x0 + w, y + (high - h) // 2 + h)
+            line = y + (high - line_h) / 2
+            mark_x = x0 + w + frame + gap + r
+            end = y + high
+        else:
+            x0 = pad + frame + (inner - w) // 2
+            box = (x0, y + frame, x0 + w, y + frame + h)
+            if states_at == "over":
+                line = y + frame + h - line_h
+                mark_x = x0 + gap + r
+                end = y + 2 * frame + h
+            else:
+                line = y + 2 * frame + h + gap
+                mark_x = x0 + r  # (under the picture's left edge)
+                end = round(line + line_h)
+        word = (round(mark_x + r + gap), round(line + (line_h - (ascent + descent)) / 2))
+        places.append(PagePlace(box, (mark_x, line + line_h / 2), word, max(0, width - pad - word[0])))
+        y = end
+    plus = None
+    if more > 0:
+        plus = width - pad - _text_w(face, f"+{more}")
+    return places, plus, y
 
 
-def _smaller(face: Any, px: int) -> Any:
-    """*face* at *px* (the default face where it has no other size)."""
-    try:
-        return face.font_variant(size=px)
-    except Exception:  # noqa: BLE001 - (a face of no file: Pillow's own)
-        return ImageFont.load_default(px)
+def stack_words(row: Row, width: int, dpi: float, face: Any) -> tuple[list[str], bool]:
+    """A column row's words in its lines (STACK_LINES at the most; whether they were cut), wrapped short of "+N" at
+    their right where pages are past those shown."""
+    pad = scaled(PAD, dpi)
+    room = width - 2 * pad - ((_text_w(face, f"+{row.more}") + scaled(GAP, dpi)) if row.more > 0 else 0)
+    return wrapped(face, row.text, room, STACK_LINES) if row.text else ([], False)
+
+
+def stack_height(row: Row, width: int, dpi: float, face: Any) -> int:
+    """The px a column row takes: its pages (`stack_layout`), its words' line(s) WORD_GAP under them (one for "+N"
+    alone), and STACK_PAD under those."""
+    _places, _plus, end = stack_layout(row.cards, row.more, width, dpi, face, row.page_h, row.states_at)
+    return end + _words_px(row, width, dpi, face) + scaled(STACK_PAD, dpi)
+
+
+def _words_px(row: Row, width: int, dpi: float, face: Any) -> int:
+    """The px a column row's words take under its pages (`stack_height`)."""
+    ascent, descent = face.getmetrics()
+    lines = max(len(stack_words(row, width, dpi, face)[0]), 1 if row.more > 0 else 0)
+    return scaled(WORD_GAP, dpi) + lines * (ascent + descent) if lines else 0
+
+
+def fewer(row: Row) -> Row | None:
+    """*row*'s column with one page less, for a pane whose room does not hold them all: the oldest page behind that is
+    finished (done or not done) first, else the last one (counted in "+N"); None where only the page on show is left."""
+    cards = list(row.cards)
+    if len(cards) <= 1:
+        return None
+    finished = [k for k, card in enumerate(cards) if k > 0 and card.state in ("done", "failed")]
+    if finished:
+        del cards[finished[0]]
+        return replace(row, cards=tuple(cards))
+    return replace(row, cards=tuple(cards[:-1]), more=row.more + 1)
+
+
+def fit_column(row: Row, width: int, dpi: float, face: Any, room: int) -> Row:
+    """*row*'s column as it fits *room* px: every page in play with its pictures as large as they may be (`page_box`)
+    and its states under them where that fits; else the pictures smaller alike, as large as fits, down to FLOOR_H,
+    the states where the first of STATES_AT lets every page fit (beside only where the widest word the column can say
+    - its pages' and *row*'s `alike` - fits there whole); else a page less (`fewer`) and so again, down to the page on
+    show alone (at FLOOR_H, its state under it, where nothing fits)."""
+    _bw, _bh, full = page_box(width, dpi)
+    floor = min(full, scaled(FLOOR_H, dpi))
+    widest = max([_text_w(face, w) for w in (*row.alike, *(card.word for card in row.cards)) if w] or [0])
+
+    def fits(candidate: Row, high: int, at: str) -> bool:
+        places, _plus, end = stack_layout(candidate.cards, candidate.more, width, dpi, face,
+                                          0 if high >= full else high, at)
+        if at != "under" and any(place.room < widest for place in places):
+            return False
+        return end + under <= room
+
+    candidate = row
+    step = floor + 2 * scaled(FRAME_PX, dpi) + scaled(PAGE_GAP, dpi)  # (a page at the least: its state over it)
+    words: dict[int, int] = {}  # (the words' room by the digits of "+N" at their right: the same widths)
+    while True:
+        key = len(str(candidate.more)) if candidate.more > 0 else 0
+        if key not in words:
+            words[key] = _words_px(candidate, width, dpi, face) + scaled(STACK_PAD, dpi)
+        under = words[key]
+        most = (room - under - scaled(STACK_PAD, dpi) + scaled(PAGE_GAP, dpi)) // max(1, step)
+        if len(candidate.cards) > max(1, most):  # (more pages than could fit in any way: a page less at once)
+            smaller = fewer(candidate)
+            if smaller is not None:
+                candidate = smaller
+                continue
+        for at in STATES_AT:
+            if not fits(candidate, floor, at):
+                continue
+            low, high = floor, full  # (the largest height that fits: a smaller one fits too)
+            while low < high:
+                mid = (low + high + 1) // 2
+                if fits(candidate, mid, at):
+                    low = mid
+                else:
+                    high = mid - 1
+            return replace(candidate, page_h=0 if low >= full else low, states_at=at)
+        smaller = fewer(candidate)
+        if smaller is None:
+            return replace(candidate, page_h=floor, states_at="under")
+        candidate = smaller
 
 
 @lru_cache(maxsize=64)
-def _card_picture(thumb: Thumb | None, quad: Quad, dim: float, grey: bool,
-                  plate: tuple[int, int, int]) -> tuple[Image.Image, tuple[int, int]]:
-    """A card's picture on its *quad* (its page's, or plain; *dim* of the plate's colour over it, grey where *grey*):
-    RGBA, transparent outside the quad, and where its top left goes."""
+def _card_picture(thumb: Thumb | None, size: tuple[int, int], waiting: bool,
+                  plate: tuple[int, int, int]) -> Image.Image:
+    """A page's picture *size* px large (its page's, or plain), greyer and dimmer where it is *waiting*: RGBA."""
     import cv2
 
-    xs, ys = [p[0] for p in quad], [p[1] for p in quad]
-    x0, y0 = min(xs), min(ys)
-    w, h = max(1, max(xs) - x0), max(1, max(ys) - y0)
+    w, h = size
     if thumb is None:
         flat = np.full((h, w, 3), [int(c * 0.55 + 128 * 0.45) for c in plate], np.uint8)
     else:
         flat = np.frombuffer(thumb.rgb, np.uint8).reshape(thumb.h, thumb.w, 3)
         flat = cv2.resize(flat, (w, h), interpolation=cv2.INTER_AREA if thumb.w >= w else cv2.INTER_LINEAR)
-    if grey:
-        flat = np.repeat(cv2.cvtColor(flat, cv2.COLOR_RGB2GRAY)[..., None], 3, axis=2)
-    if dim > 0:
-        flat = (flat * (1 - min(0.9, dim)) + np.array(plate) * min(0.9, dim)).astype(np.uint8)
-    source = np.float32([[0, 0], [w, 0], [w, h], [0, h]])
-    target = np.float32([[px - x0, py - y0] for px, py in quad])
-    matrix = cv2.getPerspectiveTransform(source, target)
+    if waiting:
+        grey = np.repeat(cv2.cvtColor(flat, cv2.COLOR_RGB2GRAY)[..., None], 3, axis=2).astype(np.float32)
+        mixed = flat.astype(np.float32) * (1 - WAIT_GREY) + grey * WAIT_GREY
+        flat = (mixed * (1 - WAIT_DIM) + np.array(plate, np.float32) * WAIT_DIM).astype(np.uint8)
     rgba = np.dstack([flat, np.full((h, w), 255, np.uint8)])
-    warped = cv2.warpPerspective(rgba, matrix, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT,
-                                 borderValue=(0, 0, 0, 0))
-    return Image.fromarray(np.ascontiguousarray(warped), "RGBA"), (x0, y0)
+    return Image.fromarray(np.ascontiguousarray(rgba), "RGBA")
 
 
 def _edge(draw: Any, quad: Quad, ink: tuple[int, ...], width: int, dash: int = 0) -> None:
@@ -675,7 +799,7 @@ def _edge(draw: Any, quad: Quad, ink: tuple[int, ...], width: int, dash: int = 0
 
 
 def _mark(draw: Any, card: Card, centre: tuple[float, float], dpi: float, scheme: Colours) -> None:
-    """A card's state at *centre*: a disc (`STATES`; see the section's comment)."""
+    """A page's state at *centre*: a disc (`STATES`; see the section's comment)."""
     r = scaled(MARK_PX, dpi) / 2
     cx, cy = centre
     disc = (cx - r, cy - r, cx + r, cy + r)
@@ -704,53 +828,45 @@ def _mark(draw: Any, card: Card, centre: tuple[float, float], dpi: float, scheme
             draw.rectangle((x, cy - r * 0.45, x + bar, cy + r * 0.45), fill=(*scheme.plate, 255))
 
 
-def draw_stack(image: Image.Image, row: Row, top: int, width: int, dpi: float, scheme: Colours, face: Any) -> None:
-    """*row*'s cards (`stack_layout`) on *image* from *top* down: the furthest first, each nearer one over it; its
-    mark at its lower right; its word where it fits on what shows of it (left of the mark, in *face* made smaller);
-    "+N" at the end."""
-    quads, more = stack_layout(row.cards, row.more, width, dpi)
+def draw_stack(image: Image.Image, row: Row, top: int, width: int, dpi: float, scheme: Colours, face: Any) -> int:
+    """*row*'s pages (`stack_layout`, as `fit_column` fitted them) on *image* from *top* down, the page on show first:
+    each picture whole, edged - the page at work in the accent's colour FRAME_PX wide, the others thin in the dim
+    colour, in dashes for a page caught on sight -, its mark and its word (the word cut with an ellipsis only where the
+    plate is too narrow for it; over the picture's foot on a strip of the plate); "+N" at the right of the words' line
+    under the pages. Where the pages end, from *top*."""
+    places, plus, end = stack_layout(row.cards, row.more, width, dpi, face, row.page_h, row.states_at)
     draw = ImageDraw.Draw(image)
-    chip_face = _smaller(face, scaled(CHIP_PX, dpi))
-    edge = max(1, scaled(1, dpi))
-    r = scaled(MARK_PX, dpi) / 2
-    inset = scaled(3, dpi)
-    shown = [((q[0][0], q[0][1] + top), (q[1][0], q[1][1] + top), (q[2][0], q[2][1] + top), (q[3][0], q[3][1] + top))
-             for q in quads]
-    for k in range(len(shown) - 1, -1, -1):
-        card, quad = row.cards[k], shown[k]
-        dim = CARD_DIM * k + (CARD_WAIT_DIM if card.state == "waiting" else 0.0)
-        shade = scaled(2, dpi)  # (its shadow: the quad moved down and right, over its own box alone)
-        x0, y0 = min(x for x, _y in quad), min(y for _x, y in quad)
-        size = (max(x for x, _y in quad) - x0 + 1, max(y for _x, y in quad) - y0 + 1)
-        shadow = Image.new("RGBA", size, (0, 0, 0, 0))
-        ImageDraw.Draw(shadow).polygon([(x - x0, y - y0) for x, y in quad], fill=(0, 0, 0, 90))
-        image.alpha_composite(shadow, (x0 + shade, y0 + shade))
-        picture, at = _card_picture(card.thumb, quad, round(dim, 3), card.state == "waiting", scheme.plate)
-        image.alpha_composite(picture, at)
+    thin, frame = max(1, scaled(1, dpi)), scaled(FRAME_PX, dpi)
+    gap = scaled(WORD_GAP, dpi)
+    ascent, descent = face.getmetrics()
+    line_h = max(scaled(MARK_PX, dpi), ascent + descent)
+    for card, place in zip(row.cards, places):
+        x0, y0, x1, y1 = place.picture
+        y0, y1 = y0 + top, y1 + top
+        image.alpha_composite(_card_picture(card.thumb, (x1 - x0, y1 - y0), card.state == "waiting", scheme.plate),
+                              (x0, y0))
         working = card.state == "working"
-        _edge(draw, quad, (*(scheme.accent if working else scheme.dim), 255),
-              max(1, scaled(2, dpi)) if working else edge, max(2, scaled(3, dpi)) if card.provisional else 0)
-        right, bottom = quad[2]
-        centre = (right - inset - r, bottom - inset - r)
-        _mark(draw, card, centre, dpi, scheme)
-        seen_from = quad[0][0] if k == 0 else max(quad[0][0], shown[k - 1][1][0])
-        room = int(centre[0] - r) - inset - (seen_from + inset)
-        word = card.word
-        if word and _text_w(chip_face, word) + 2 * inset > room:
-            word = word.split(" ")[0]  # (the word alone, without its lines)
-        if word and _text_w(chip_face, word) + 2 * inset <= room:
-            ascent, descent = chip_face.getmetrics()
-            chip = (seen_from + inset, int(centre[1] - (ascent + descent) / 2) - 1,
-                    seen_from + inset + _text_w(chip_face, word) + 2 * inset,
-                    int(centre[1] + (ascent + descent) / 2) + 1)
-            draw.rounded_rectangle(chip, radius=scaled(3, dpi), fill=(*scheme.plate, 255))
-            draw.text((chip[0] + inset, chip[1] + 1), word, font=chip_face, fill=(*scheme.text, 255))
-    if more > 0:
-        text = f"+{more}"
-        x = (shown[-1][1][0] if shown else scaled(PAD, dpi)) + scaled(4, dpi)
-        ascent, descent = face.getmetrics()
-        y = top + scaled(STACK_PAD, dpi) + scaled(CARD_H, dpi) // 2 - (ascent + descent) // 2
-        draw.text((x, y), text, font=face, fill=(*scheme.dim, 255))
+        w = frame if working else thin
+        ink = (*(scheme.accent if working else scheme.dim), 255)
+        if card.provisional:
+            half = w / 2
+            quad = ((round(x0 - half), round(y0 - half)), (round(x1 - 1 + half), round(y0 - half)),
+                    (round(x1 - 1 + half), round(y1 - 1 + half)), (round(x0 - half), round(y1 - 1 + half)))
+            _edge(draw, quad, ink, w, max(2, scaled(3, dpi)))
+        else:
+            draw.rectangle((x0 - w, y0 - w, x1 - 1 + w, y1 - 1 + w), outline=ink, width=w)
+        word = cut(face, card.word, place.room) if card.word else ""
+        if row.states_at == "over":  # (a strip of the plate at the picture's foot, as long as its state)
+            reach = min(width - scaled(PAD, dpi), max(x1, place.word[0] + _text_w(face, word) + gap))
+            line = round(place.mark[1] - line_h / 2) + top
+            draw.rectangle((x0, line, reach - 1, y1 - 1), fill=(*scheme.plate, 255))
+        _mark(draw, card, (place.mark[0], place.mark[1] + top), dpi, scheme)
+        if word:
+            draw.text((place.word[0], place.word[1] + top), word, font=face,
+                      fill=(*(scheme.dim if card.state == "waiting" else scheme.text), 255))
+    if plus is not None:
+        draw.text((plus, top + end + gap), f"+{row.more}", font=face, fill=(*scheme.dim, 255))
+    return top + end
 
 
 # a row, its font, its lines, its plate's height, whether a text row's words take more lines than it has (cut at its
@@ -767,10 +883,9 @@ def _measure(rows: list[Row], width: int, language: str, dpi: float) -> list[Pla
     for row in rows:
         face = font(row.lang, scaled(FONT_PX, dpi)) if row.lang else pane_face
         cut_off = False
-        if row.kind == "stack":  # (its cards, then its words as a text row's)
-            lines, cut_off = wrapped(face, row.text, width - 2 * pad, STACK_LINES) if row.text else ([], False)
-            h = stack_height(dpi) + (row_height(face, dpi, len(lines)) - scaled(ROW_PAD, dpi) if lines else 0)
-            plates.append((row, face, lines, h, cut_off))
+        if row.kind == "stack":  # (its pages, then its words as a text row's)
+            lines, cut_off = stack_words(row, width, dpi, face)
+            plates.append((row, face, lines, stack_height(row, width, dpi, face), cut_off))
             continue
         if row.kind == "text":
             room, most = width - 2 * pad - _lead(row, dpi), row.lines or TEXT_LINES
@@ -843,6 +958,11 @@ def render_column(top: list[Row], changing: list[Row], foot: list[Row], width: i
         upper = heads + [middle[i] for i in kept]
         return _stacked(upper, gap) + _stacked(feet, gap) + (gap if upper and feet else 0)
 
+    column = next((i for i, plate in enumerate(middle) if plate[0].kind == "stack"), None)
+    if column is not None:  # (the column of the pages in play takes the room the other rows leave: `fit_column`)
+        row, face, _lines, plate_h, _cut = middle[column]
+        fitted = fit_column(row, width, dpi, face, height - (used() - plate_h))
+        middle[column] = _measure([fitted], width, language, dpi)[0]
     for i in order:
         if used() <= height:
             break
@@ -877,13 +997,12 @@ def _draw(image: Image.Image, plates: list[Plate], y: int, width: int, dpi: floa
         if row.kind == "text" and not row.text:
             y += h + gap
             continue
-        if row.kind == "stack":  # (its plate, its cards, its words under them; no click)
+        if row.kind == "stack":  # (its plate, its pages, its words under them; no click)
             draw.rounded_rectangle((0, y, width - 1, y + h - 1), radius=radius, fill=(*scheme.plate, ALPHA))
-            draw_stack(image, row, y, width, dpi, scheme, face)
+            under = draw_stack(image, row, y, width, dpi, scheme, face) + scaled(WORD_GAP, dpi)
             ascent, descent = face.getmetrics()
             for i, line in enumerate(lines):
-                draw.text((pad, y + stack_height(dpi) + i * (ascent + descent)), line, font=face,
-                          fill=(*scheme.text, 255))
+                draw.text((pad, under + i * (ascent + descent)), line, font=face, fill=(*scheme.text, 255))
             if cuts is not None and cut_off:
                 cuts.append(((0, y, width, y + h), row.text))
             y += h + gap

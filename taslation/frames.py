@@ -3,7 +3,7 @@ how alike in their shapes two of them are whatever their grey levels (`alike`), 
 cell that tells a soft picture of a page from its sharp one (`sharper`), and how crisp a picture's edges are whatever
 it shows (`crispness`, `looks_sharp`, and `SharpSeen` for the pages whose sharp picture the live view has seen): how
 the live view (`ui.live`) and the window's other looks at the viewer judge its frames; and a page's small picture for
-the right pane's stack of the pages in play (`page_thumb`). Nothing here captures, keeps or writes anything: the
+the right pane's column of the pages in play (`page_thumb`). Nothing here captures, keeps or writes anything: the
 frames are given."""
 
 from __future__ import annotations
@@ -20,12 +20,12 @@ from PIL import Image
 from . import fingerprint
 
 
-THUMB_W, THUMB_H = 128, 96  # a page's small picture for the right pane's stack at the most (`page_thumb`)
+THUMB_W, THUMB_H = 360, 260  # a page's small picture for the right pane's column at the most (`page_thumb`)
 
 
 @dataclass(frozen=True)
 class Thumb:
-    """A page's small picture for the right pane's stack of the pages in play (`panes.Card`): RGB bytes, *w* x *h*.
+    """A page's small picture for the right pane's column of the pages in play (`panes.Card`): RGB bytes, *w* x *h*.
     Made from the capture the program already holds of the page (`page_thumb`), held in memory only, by the window's
     model of the pages while the page is in play (`ui.side_model`); never written, logged or cached."""
 
@@ -40,8 +40,9 @@ class Thumb:
 def page_thumb(image: Image.Image, box: tuple[int, int, int, int] | None = None) -> Thumb:
     """*image*'s part *box* (the page units' span: the page or the spread; the whole frame for None) as a `Thumb`
     within THUMB_W x THUMB_H, its shape kept: brought down by one whole step, each of its pixels the mean of the
-    step x step pixels under it (`Image.reduce`, from the part alone) - 0.5 ms from a 1500 x 900 frame, 0.7 ms from
-    1920 x 1080, 3 ms from 3840 x 2160 on the development computer's processor."""
+    step x step pixels under it (`Image.reduce`, from the part alone) - 1.1 ms from a 1500 x 900 frame, 1.4 ms from
+    1920 x 1080, 5.3 ms from 3840 x 2160 on the development computer's processor; about 160-200 KiB, sharp at the
+    right pane's width up to 200 %."""
     width, height = image.size
     left, top, right, bottom = box if box is not None else (0, 0, width, height)
     left, top = max(0, min(int(left), width - 1)), max(0, min(int(top), height - 1))

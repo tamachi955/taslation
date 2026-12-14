@@ -1,5 +1,5 @@
 """The window's strings for the indicator beside the page (`ui.side`, `ui.side_model`, `ui.side_view`): its hover text
-(the summary, a screen, a run of the narrow bar), the right pane's stack of the pages in play (`ui.seethrough`) and the
+(the summary, a screen, a run of the narrow bar), the right pane's column of the pages in play (`ui.seethrough`) and the
 Reader's status slot (`ui.status_slot`); its row in the Settings dialog is in `settings_dialog`. The viewer is named
 as the window's other strings name it (ja ビューア, de Viewer, pl czytnik, zh 查看器, zh-tw 檢視器, th โปรแกรมอ่าน); a
 page is counted as the window counts it (ja 「ページ目」, ko 「페이지」).
@@ -7,8 +7,8 @@ page is counted as the window counts it (ja 「ページ目」, ko 「페이지�
 Machine-translated; no native review."""
 
 TEXTS: dict[str, dict[str, str]] = {
-    # ------------------------------------------------------------------ the stack of the pages in play (the right pane)
-    # a card's word by its state ("done" is the page strip's), and the row's words: the pages behind by their states
+    # ----------------------------------------------------------------- the column of the pages in play (the right pane)
+    # a page's word by its state ("done" is the page strip's), and the row's words: the lines to go
     "working": {
         "ja": "処理中", "es": "en curso", "pt": "em andamento", "fr": "en cours", "de": "in Arbeit", "it": "in corso",
         "nl": "bezig", "pl": "w toku", "ru": "в работе", "tr": "işleniyor", "id": "dikerjakan", "vi": "đang xử lý",
@@ -29,30 +29,6 @@ TEXTS: dict[str, dict[str, str]] = {
         "ja": "未完了", "es": "sin terminar", "pt": "não concluído", "fr": "non terminé", "de": "nicht fertig",
         "it": "non finito", "nl": "niet klaar", "pl": "niegotowe", "ru": "не готово", "tr": "bitmedi",
         "id": "belum selesai", "vi": "chưa xong", "zh": "未完成", "zh-tw": "未完成", "ko": "미완료", "th": "ยังไม่เสร็จ",
-    },
-    "{n} working": {
-        "ja": "処理中 {n}", "es": "en curso: {n}", "pt": "em andamento: {n}", "fr": "en cours : {n}",
-        "de": "{n} in Arbeit", "it": "in corso: {n}", "nl": "{n} bezig", "pl": "w toku: {n}", "ru": "в работе: {n}",
-        "tr": "{n} işleniyor", "id": "{n} dikerjakan", "vi": "{n} đang xử lý", "zh": "处理中 {n}",
-        "zh-tw": "處理中 {n}", "ko": "처리 중 {n}", "th": "กำลังทำ {n}",
-    },
-    "{n} paused": {
-        "ja": "一時停止 {n}", "es": "en pausa: {n}", "pt": "em pausa: {n}", "fr": "en pause : {n}",
-        "de": "{n} pausiert", "it": "in pausa: {n}", "nl": "{n} gepauzeerd", "pl": "wstrzymane: {n}",
-        "ru": "на паузе: {n}", "tr": "{n} duraklatıldı", "id": "{n} dijeda", "vi": "{n} tạm dừng",
-        "zh": "已暂停 {n}", "zh-tw": "已暫停 {n}", "ko": "일시 정지 {n}", "th": "หยุดชั่วคราว {n}",
-    },
-    "{n} done": {
-        "ja": "完了 {n}", "es": "terminadas: {n}", "pt": "concluídas: {n}", "fr": "terminées : {n}",
-        "de": "{n} fertig", "it": "finite: {n}", "nl": "{n} klaar", "pl": "gotowe: {n}", "ru": "готово: {n}",
-        "tr": "{n} bitti", "id": "{n} selesai", "vi": "{n} xong", "zh": "完成 {n}", "zh-tw": "完成 {n}",
-        "ko": "완료 {n}", "th": "เสร็จแล้ว {n}",
-    },
-    "{n} not done": {
-        "ja": "未完了 {n}", "es": "sin terminar: {n}", "pt": "não concluídas: {n}", "fr": "non terminées : {n}",
-        "de": "{n} nicht fertig", "it": "non finite: {n}", "nl": "{n} niet klaar", "pl": "niegotowe: {n}",
-        "ru": "не готово: {n}", "tr": "{n} bitmedi", "id": "{n} belum selesai", "vi": "{n} chưa xong",
-        "zh": "未完成 {n}", "zh-tw": "未完成 {n}", "ko": "미완료 {n}", "th": "ยังไม่เสร็จ {n}",
     },
     "{n} line(s) to go": {
         "ja": "残り {n} 行", "es": "quedan {n} línea(s)", "pt": "faltam {n} linha(s)", "fr": "encore {n} ligne(s)",

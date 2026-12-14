@@ -3078,6 +3078,16 @@ def test_the_light_recorder_on_the_command_line(tmp_path, capsys, monkeypatch):
     dry = json.loads(capsys.readouterr().out)  # (single pages: a window taller than wide)
     assert (dry["start_screen"], dry["single"], dry["fast"], dry["back"]) == (
         [16], [17], [[18], [19], [20]], [[19], [18]])
+    # the right pane at the stand-in's size, estimated from the takes at 1500x900: its width and height, and the
+    # column's pages in it - a taller window alone makes the spread wider and the pane narrower
+    for size, wide, high in (("1500x900", 188, 573), ("1500x1000", 117, 646), ("1720x1000", 200, 646)):
+        for beat in ("light", "light-cpu"):
+            assert pv.main(["features-record", "--out", str(tmp_path / "l.zip"), "--beat", beat, "--dry",
+                            "--standin-size", size]) == 0
+            pane = json.loads(capsys.readouterr().out)["right_pane"]
+            assert (pane["width_px"], pane["height_px"]) == (wide, high), (size, beat)
+    assert "too narrow" in pv.light_pane("1500x1000")["column"]
+    assert pv.light_pane("1720x1000")["column"].startswith("the page on show and 3 behind")
     with pytest.raises(SystemExit):  # (--turns is gone: the take's turns are its script's)
         pv.parse(["features-record", "--out", str(tmp_path / "l.zip"), "--beat", "light", "--turns", "2"])
     capsys.readouterr()

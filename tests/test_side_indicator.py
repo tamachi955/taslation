@@ -217,10 +217,11 @@ def test_the_engines_events_reach_the_model_through_the_windows_own_handler(wind
     assert len(model) == 12 and model.on_show == 12 and model.counts()["missed"] == 2
     assert (model.backlog.pages, model.backlog.dropped) == (3, 2)
     lines = pane_lines(w)
-    assert "1 working · 2 paused · 18 line(s) to go" in lines  # (the stack of the pages in play: its words)
+    assert "18 line(s) to go" in lines  # (the column of the pages in play: its words, the lines still to go)
     stack = next(row for row in seethrough.right_rows(w)[0] if row.kind == "stack")
     assert [(c.front, c.state) for c in stack.cards] == [(True, "working"), (False, "working"), (False, "waiting"),
                                                          (False, "waiting")]
+    assert [c.word for c in stack.cards[2:]] == ["paused", "paused"]  # (each page's state said on its own row)
     assert "2 turned too fast to catch: turn back to them in the viewer to have them read." in lines
     w.post("backlog", {"pages": 0, "lines": 0, "paused": False, "dropped": True, "reading": True})  # dropped
     assert len(model) == 0 and not any("too fast" in line or "to go" in line for line in pane_lines(w))

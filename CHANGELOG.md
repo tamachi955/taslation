@@ -5,20 +5,26 @@ What changed for someone who uses TASlation, newest first. The version is under 
 
 ## 2.9.0 - 2026-12-14
 
-- The right pane shows the pages in play as a stack of small pictures while pages turned past are still to do: the
-  page on show in front, the pages behind you after it in the order they are worked, each further one smaller and
-  dimmer (four at the most, "+N" for the rest). Each has a mark: a ring that fills as its lines are translated
-  (working, "working 3/12" where it fits, "finishing" once they all are and the page is being completed), two bars
-  on a grey picture (paused: waiting while the page on show is worked), a tick (done) or "!" (not done). A page caught
-  only briefly has a dashed edge. The page on show is worked first; once it is done, the pages behind follow in that
-  order, translated one at a time (with the translator on the GPU the next one is read meanwhile, so two can show the
-  ring at once), and the stack shows it as it happens. Under the stack, the pages behind are counted by their marks
-  with their lines still to go while one of them is still to do, where the pane said "Working on the others: N
-  page(s), M line(s) to go." before. When the last of them is done, the stack stays a moment, then goes; with nothing
-  behind, the pane is as before.
-- The small pictures are made from the pictures TASlation already holds of those pages (at most 128 x 96 pixels,
-  under a millisecond for a 1920 x 1080 window), kept in memory only while the pages are in the stack, and never
-  saved, logged or exported.
+- The right pane shows the pages in play as a column of small pictures while pages turned past are still to do: the
+  page on show at the top, the pages behind you one under another in the order they are worked, none covering another,
+  each whole. Each picture's state has a mark and a word: a ring that fills as its lines are translated with "working
+  3/12" ("finishing" once they all are and the page is being completed), two bars with "paused" (waiting while the
+  page on show is worked; the picture a little greyer and dimmer), a tick with "done", "!" with "not done". The page
+  being worked has a coloured frame, a page caught only briefly a dashed edge. While every page in play fits, the
+  pictures are as wide as the pane (a spread about 170 pixels wide at 100 %) with their states under them; when they
+  do not, all of them get smaller alike, down to 80 pixels high (a spread about 116 pixels wide), their states at
+  their right or on a strip at their foot where that lets one more page fit (decided by the room and the longest word
+  the column can show, so that nothing moves as the counts change), and only then are pages counted as "+N" at the
+  right of the line under the column, the pages behind that are done leaving first. In a pane 650 pixels high (a
+  browser on a 1920 x 1080 screen) the column shows the page on show and three pages behind. The page on show is
+  worked first; once it is done, the pages behind follow in that order, translated one at a time (with the translator
+  on the GPU the next one is read meanwhile, so two can show the ring at once), and the column shows it as it happens.
+  Under the column, the lines still to go are given while a page behind is still to do, where the pane said "Working
+  on the others: N page(s), M line(s) to go." before. When the last of them is done, the column stays a moment, then
+  goes; with nothing behind, the pane is as before.
+- The small pictures are made from the pictures TASlation already holds of those pages (at most 360 x 260 pixels,
+  about 1.4 ms for a 1920 x 1080 window), kept in memory only while the pages are in the column, and never saved,
+  logged or exported.
 - docs/INSTALL lists what the install check verified on GitHub's hosted Linux and macOS machines on 2026-12-14, and
   what ran on GNOME under Wayland.
 

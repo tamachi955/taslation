@@ -247,13 +247,13 @@ Events to the window (through *post*, the window's ``_post``), each with ``readi
 * ``backlog`` {pages, lines, paused, dropped, queue, sight, reading}: the backlog's totals changed - the pages caught
   (for good or on sight) and not done yet, the lines still to translate of those read, whether it is paused, and the
   screens that went by too fast to be caught (`missed`, caught neither way or done since); *queue* the seqs of the
-  pages caught in the order of work (`_next`'s: the right pane's stack, `ui.side_model`), *sight* those of them
+  pages caught in the order of work (`_next`'s: the right pane's column, `ui.side_model`), *sight* those of them
   caught on sight; *dropped* True (pages and lines 0) when the backlog was dropped, told before anything else of it,
   the screens then numbered from 1 again. Empty totals are not told before anything was.
 * ``page_thumb`` {seq, thumb, reading}: a screen's small picture (`frames.page_thumb`: within THUMB_W x THUMB_H, a
-  `frames.Thumb`; 0.5-3 ms), made (`Backlog.picture`) from the capture its page job holds as its frame is confirmed on
+  `frames.Thumb`; 1-5 ms), made (`Backlog.picture`) from the capture its page job holds as its frame is confirmed on
   show (`Tracking._report`), or as it is caught on sight (never confirmed, so never reported): what the right pane's
-  stack of the pages in play shows. The backlog keeps no picture of it: one made before the screen was told waits on
+  column of the pages in play shows. The backlog keeps no picture of it: one made before the screen was told waits on
   its `Screen` until then and goes with the event; the window holds it in memory only, while the page is in play
   (`ui.side_model`). Never written, logged, cached or exported.
 * ``page_progress`` {seq, done, total, reading}: a page of the backlog's being translated - the lines answered of the
@@ -1612,7 +1612,7 @@ class Backlog:
             return
         try:
             thumb = page_thumb(image, box)
-        except Exception:  # noqa: BLE001 - no picture: the stack draws a plain card
+        except Exception:  # noqa: BLE001 - no picture: the column draws a page's plain shape
             LOG.debug("backlog: a page's small picture not made", exc_info=True)
             return
         with self._lock:
@@ -2999,7 +2999,7 @@ class Tracking:
                 self._progress("translate", "working")
             merge_missed(b, screen, self._within())
             b.show(screen)
-        b.picture(screen, self.image, getattr(self.work, "units", None))  # (the right pane's stack: `picture`)
+        b.picture(screen, self.image, getattr(self.work, "units", None))  # (the right pane's column: `picture`)
         b.totals()
 
     def _left(self, state: str) -> None:

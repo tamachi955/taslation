@@ -1920,7 +1920,7 @@ SAID: dict[str, Said] = {
                                             "viewer shows it."),
                             own=OWNER + " (said only where the take's figures bear it out: `light_claims`)"),
     "light_part_back_plain": Said("Turning back", own=LABEL + " (where the take's figures do not bear out more)"),
-    "light_inset": Said("The right pane, enlarged", own=LABEL + " (the stack of the pages in play, cut from the "
+    "light_inset": Said("The right pane, enlarged", own=LABEL + " (the column of the pages in play, cut from the "
                                                                "take's own pictures)"),
     "light_stack_wait": Said("The page in front first: the pages passed wait",
                              follows=cites(MANUAL, "The page on show is worked first"),
@@ -5375,7 +5375,7 @@ class FeatureRun:
 
     def draw_light_stack(self, c: Canvas, plan: LightPlan, part: LightPart, u: float, alpha: float) -> None:
         """The GPU's fast turns and the background work (`draw_light`): its window at the left in real time, the
-        right pane's stack of the pages in play marked on it, and at the right that stack enlarged - its plate alone
+        right pane's column of the pages in play marked on it, and at the right that column enlarged - its plate alone
         cut from the same picture, its box as the screen showed it at that moment (`LightPlan.stack_at`), within the
         copy (`light_plate`), at the top of a frame of the same size through the scene (the plan's *inset_w* x
         *inset_h*) filled with the viewer's ground beside the pane (`light_ground`), LIGHT_INSET_PAD of it round the
@@ -6272,16 +6272,18 @@ LIGHT_SLACK = 1.25  # the page in front "comes first" where its first bubble cam
 LIGHT_SLACK_S = 0.2  # turn's (and this many seconds more), and its lines lettered at no more than this many times the
 # single turn's seconds a line: two screens of other lines differ that much without anything in the way of either
 LIGHT_ROLES = {LIGHT_SCENE: ("single", "fast", "fast", "front", "back", "back"), LIGHT_CPU: ("single",)}
-LIGHT_INSET_LABEL_Y = 140.0  # the GPU's scene: the inset's label, ...
-LIGHT_INSET_Y = 166.0  # ... the right pane's stack of the pages in play cut from the take's pictures, enlarged from
-LIGHT_INSET_W, LIGHT_INSET_H = 340.0, 220.0  # here (its frame: its largest plate and LIGHT_INSET_PAD round it fitted
-LIGHT_INSET_PAD = 8.0  # into this, never past MAX_ZOOM; the plate at its top, the pane's ground round it and under it),
+LIGHT_INSET_LABEL_Y = 18.0  # the GPU's scene: the inset's label, ...
+LIGHT_INSET_Y = 44.0  # ... the right pane's column of the pages in play cut from the take's pictures, enlarged from
+LIGHT_INSET_W, LIGHT_INSET_H = 340.0, 480.0  # here (its frame: its largest plate and LIGHT_INSET_PAD round it fitted
+LIGHT_INSET_PAD = 8.0  # into this, never past MAX_ZOOM; the plate at its top, the pane's ground round it and under it:
+# taller than wide, as the column is, the right side's height above its words down to LIGHT_FOOT_Y),
 LIGHT_EDGE_CORNER = 8  # a plate's edge looked for on the screen past its rounded corners (the copy's pixels), ...
 LIGHT_EDGE_STEP = 4  # ... a step of this many greys at the least from the ground's row to the plate's, ...
 LIGHT_EDGE_GROUND = 3  # ... the ground's row within this many of the ground beside the pane, ...
 LIGHT_ALIGN_MS = 1500.0  # ... from a note of the stack to this long after it
-LIGHT_STATE_GAP = 26.0  # ... what it shows in words this far under it, ...
-LIGHT_LATER_GAP = 14.0  # ... and where the background work is cut, its seconds, this far under those
+LIGHT_STATE_GAP = 22.0  # ... what it shows in words this far under it, ...
+LIGHT_LATER_GAP = 14.0  # ... and where the background work is cut, its seconds, this far under those, ...
+LIGHT_FOOT_Y = 684.0  # ... all of it above this (the credit's line under it: `credit_box`)
 LIGHT_BEHIND_SHOW_S = 6.0  # the background work shown in real time from the page in front done, at the least, ...
 LIGHT_BEHIND_TAIL_S = 1.5  # ... and before the last page passed done; what lies between is cut where the video would
 LIGHT_VIDEO_MOST_S = 55.0  # run past this (the end card's seconds in it), as much as it would (LIGHT_CUT_MIN_S at the
@@ -7181,7 +7183,7 @@ def light_problems() -> list[str]:
     if most > 3:
         problems.append("a light stack's words take more than three lines")
     if (LIGHT_INSET_LABEL_Y + 20 > LIGHT_INSET_Y
-            or LIGHT_INSET_Y + LIGHT_INSET_H + LIGHT_STATE_GAP + 30 * most + LIGHT_LATER_GAP + 28 > LIGHT_SLOT[3]):
+            or LIGHT_INSET_Y + LIGHT_INSET_H + LIGHT_STATE_GAP + 30 * most + LIGHT_LATER_GAP + 28 > LIGHT_FOOT_Y):
         problems.append("the light stack's inset, its words and the cut's line run into each other or past the foot")
     if text_width(SAID["light_later"].text.replace("{s}", "88.8"), font(20, bold=True)) > width:
         problems.append("light_later is too wide")
@@ -8017,9 +8019,11 @@ SAMPLE_LIGHT_CPU = (("single", 4, 2600.0, 17400.0, 15, 18900.0),)  # the made-up
 SAMPLE_LIGHT_MEMORY = {"card_mib": 6144, "peak_mib": 3170, "python_mib": 1580, "engine_mib": 1650, "samples": 24,
                        "engines": 1}  # ... and what the GPU take says of the card (made up)
 SAMPLE_LIGHT_SIZE = (900, 540)
-SAMPLE_LIGHT_STACK = (650.0, 26.0, 890.0, 126.0)  # the made-up right pane's stack (the copy's pixels): the first page
-# passed paused from the second fast turn, then the page in front working and two pages passed paused, one following
-# after the other once it is done, all done, and none 2.5 s later (`sample_light_source`), drawn a card a state in
+SAMPLE_LIGHT_PAGE = (60.0, 40.0, 720.0, 520.0)  # the made-up window's spread (the copy's pixels), and beside it ...
+SAMPLE_LIGHT_STACK = (736.0, 30.0, 884.0, 330.0)  # ... the made-up right pane's column (the copy's pixels): the first
+# page passed paused from the second fast turn, then the page in front working and two pages passed paused, one
+# following after the other once it is done, all done, and none 2.5 s later (`sample_light_source`), drawn a page a
+# row with its state under it in
 SAMPLE_LIGHT_STATE_COLOURS = {"working": (245, 166, 35), "waiting": (120, 124, 132), "done": (0, 178, 130),
                               "failed": (230, 80, 70)}  # these colours
 
@@ -8042,7 +8046,7 @@ def sample_light_source(memory: dict[str, Any] | None = None, ran_on: str = "gpu
         memory, ran_on = light_memory([], 0, (), 0.0, 0.0, None), "cpu"
     w, h = SAMPLE_LIGHT_SIZE
     top = 20
-    page = (60.0, 40.0, 840.0, 520.0)
+    page = SAMPLE_LIGHT_PAGE
     images: dict[str, Image.Image] = {}
     stacks: list[list[Any]] = []  # (the made-up stack's notes: [t, box or [], states, more])
 
@@ -8065,7 +8069,7 @@ def sample_light_source(memory: dict[str, Any] | None = None, ran_on: str = "gpu
             d.rectangle((page[0], page[1], mid - 4, page[3]), fill=shade)
             d.rectangle((mid + 4, page[1], page[2], page[3]), fill=shade)
             for j in range(regions):
-                x = page[0] + 30 + (j % 4) * 180
+                x = page[0] + 24 + (j % 4) * 156
                 y = page[1] + 24 + (j // 4) * 80
                 d.rounded_rectangle((x, y, x + 140, y + 52), radius=8,
                                     fill=(250, 250, 250) if j < lettered else (180, 180, 186))
@@ -8073,20 +8077,19 @@ def sample_light_source(memory: dict[str, Any] | None = None, ran_on: str = "gpu
                     d.rectangle((x + 16, y + 20, x + 124, y + 30), fill=(40, 40, 46))
             d.text((page[0] + 16, page[3] - 16), f"MADE-UP FRAMES {screen}", fill=(90, 90, 96),
                    font=font(15, bold=True), anchor="ld")
-            if states:  # (the made-up stack: a card a state, the page in front largest, the first page passed's
-                # state in words)
+            if states:  # (the made-up column: a page a row, the page in front at the top, each with its state's
+                # mark and word under it, the page at work framed)
                 x0, y0, x1, y1 = SAMPLE_LIGHT_STACK
                 d.rectangle((x0, y0, x1, y1), fill=(24, 26, 30))
-                for j, state in reversed(list(enumerate(states))):
-                    s = 1.0 - 0.18 * j
-                    cx = x0 + 12 + j * 52
-                    d.rectangle((cx, y0 + 10 + 6 * j, cx + 60 * s, y0 + 10 + 6 * j + 56 * s), fill=(214, 212, 206),
-                                outline=SAMPLE_LIGHT_STATE_COLOURS.get(state, (200, 200, 200)), width=3)
-                    d.ellipse((cx + 60 * s - 14, y0 + 6 + 6 * j, cx + 60 * s + 2, y0 + 22 + 6 * j),
-                              fill=SAMPLE_LIGHT_STATE_COLOURS.get(state, (200, 200, 200)))
-                word = {"working": "working", "waiting": "paused", "done": "done"}.get(states[1] if len(states) > 1
-                                                                                         else states[0], "")
-                d.text((x0 + 12, y1 - 8), word, fill=(236, 238, 242), font=font(15, bold=True), anchor="ld")
+                for j, state in enumerate(states):
+                    colour = SAMPLE_LIGHT_STATE_COLOURS.get(state, (200, 200, 200))
+                    y = y0 + 10 + 72 * j
+                    d.rectangle((x0 + 10, y, x1 - 10, y + 46), fill=(214, 212, 206) if state != "waiting"
+                                else (150, 150, 150), outline=colour if state == "working" else (90, 90, 96),
+                                width=3 if state == "working" else 1)
+                    d.ellipse((x0 + 10, y + 52, x0 + 24, y + 66), fill=colour)
+                    word = {"working": "working", "waiting": "paused", "done": "done"}.get(state, "not done")
+                    d.text((x0 + 30, y + 66), word, fill=(236, 238, 242), font=font(13, bold=True), anchor="ld")
             images[name] = image
         return name
 
@@ -10312,6 +10315,65 @@ def light_screens(first: int, size: str) -> dict[str, Any]:
             "back": [screen(LIGHT_FAST), screen(LIGHT_FAST - 1)]}
 
 
+LIGHT_PANE_AT = (1500, 900, 1076, 758, 188, 573)  # the 2.9.0 GPU takes at the stand-in's 1500x900: the spread's
+# width and height in the copy, the right pane's width (the room beside the spread) and its height (`light_pane`)
+LIGHT_PANE_STATUS = "22 line(s) translated in 6 s."  # the status above the column there
+
+
+def light_pane(size: str, dpi: float = 96.0) -> dict[str, Any]:
+    """The right pane a light take's stand-in of *size* gives, estimated from LIGHT_PANE_AT (no window): the
+    window's height goes to the page's (the stand-in fits a spread, or a single page where the window is not wider
+    than high, to the height), the page's width with it by its shape, and what is left beside it to the pane's room
+    (half of it each side) - the pane as wide as that room up to `panes.INDICATORS_W`; the pane as high as the steady
+    band (`seethrough.steady_box`'s share of the height, less its gaps). With the status (LIGHT_PANE_STATUS) and the
+    foot's rows as the window gives them (`ui.seethrough.foot_rows`' words), the column as it fits (`panes.fit_column`,
+    six pages in play): how many pages it shows, how large and where their states are."""
+    from taslation import panes as pn
+    from taslation import seethrough as st
+    from taslation.frames import Thumb
+    from taslation.ui import seethrough as ui
+
+    w, h = (int(v) for v in str(size).lower().split("x"))
+    at_w, at_h, page_w, page_h, room_at, high_at = LIGHT_PANE_AT
+    spread = back_at(size) == 2
+    shape = page_w / page_h / (1 if spread else 2)
+    tall = page_h + (h - at_h)
+    wide = min(shape * tall, page_w + (w - at_w) + (room_at - 2 * pn.GAP) * 2)
+    room = room_at + ((w - at_w) - (wide - (page_w if spread else page_w / 2))) / 2
+    width = int(max(0, min(pn.scaled(pn.INDICATORS_W, dpi), room)))
+    height = int(round(high_at + (1.0 - st.STEADY_TOP - st.STEADY_BOTTOM) * (h - at_h)))
+    out: dict[str, Any] = {"estimated_from": f"the 2.9.0 takes at {at_w}x{at_h}: pane {room_at} x {high_at} px",
+                           "width_px": width, "height_px": height}
+    if width < pn.scaled(120, dpi):
+        out["column"] = "the pane too narrow for the column's pictures: give the stand-in more width"
+        return out
+    foot = [pn.Row("", ui.PROGRESS.format(done=22, total=22), "text", lines=ui.FOOT_LINES,
+                   alike=(ui.PROGRESS.format(done=888, total=888),)),
+            pn.Row("", "Reader mode", "text", lines=ui.FOOT_LINES, alike=(ui.MODE_EDITING, "Reader mode")),
+            pn.Row("", ui.TRANSLATOR_AT["gpu"], "text", lines=ui.FOOT_LINES,
+                   alike=(ui.TRANSLATOR_NOT_YET, *ui.TRANSLATOR_AT.values(), *ui.TRANSLATOR_READERS_AT.values())),
+            pn.Row("", "Viewer: Stand-in reader", "text", lines=1),
+            pn.Row("", "English · Stand-in sample", "text", lines=1, spare=True)]
+    thumb = Thumb(int(round(shape * 120)), 120, bytes(int(round(shape * 120)) * 120 * 3))
+    pages = tuple(pn.Card(thumb, "waiting", "paused") for _ in range(6))
+    column = pn.Row("", "44 line(s) to go", "stack", cards=pages, alike=ui.stack_words_alike(22))
+    status = pn.Row("", LIGHT_PANE_STATUS, "text")
+    gap = pn.scaled(pn.ROW_GAP, dpi)
+    feet = pn._measure(foot, width, "en", dpi)
+    left = height - pn._measure([status], width, "en", dpi)[0][3] - sum(p[3] for p in feet) - gap * (len(feet) + 1)
+    face = pn.font("en", pn.scaled(pn.FONT_PX, dpi))
+    fitted = pn.fit_column(column, width, dpi, face, left)
+    if pn.stack_height(fitted, width, dpi, face) > left:
+        out["column"] = "none: no room for the column"
+        return out
+    x0, y0, x1, y1 = pn.stack_layout(fitted.cards, fitted.more, width, dpi, face, fitted.page_h,
+                                     fitted.states_at)[0][0].picture
+    out["column"] = (f"the page on show and {len(fitted.cards) - 1} behind of 6 pages in play, '+N' for the rest; "
+                     f"their states {fitted.states_at} the pictures")
+    out["picture_px"] = [x1 - x0, y1 - y0]  # (each page's picture in the column)
+    return out
+
+
 def light_dry(args: argparse.Namespace) -> dict[str, Any]:
     """What `features-record --beat light` (or ``light-cpu``) would do, without a window: the pages, the take's steps
     and the video's moments - for a look before a recording."""
@@ -10320,6 +10382,7 @@ def light_dry(args: argparse.Namespace) -> dict[str, Any]:
     cpu = args.beat == LIGHT_CPU
     out: dict[str, Any] = {
         "beat": args.beat, "series": series, "first": first, "standin_size": args.standin_size,
+        "right_pane": light_pane(args.standin_size),
         "start_screen": screens["start_screen"], "single": screens["single"], "mode": "Reader mode",
         "settings": list(LIGHT_CPU_SETTINGS if cpu else ()),
         "environment": {"CUDA_VISIBLE_DEVICES": "-1"} if cpu else {},
@@ -10351,8 +10414,8 @@ def light_dry(args: argparse.Namespace) -> dict[str, Any]:
                                          + SAID["light_scene_fast_plain"].text),
         {"moment": "fast", "pages": screens["fast"], "from": "the first fast turn's new screen",
          "to": "the page in front done", "speed": "real time",
-         "inset": SAID["light_inset"].text + ": the right pane's stack of the pages in play, cut from the take's "
-                                             "pictures where it noted the stack's box",
+         "inset": SAID["light_inset"].text + ": the right pane's column of the pages in play, cut from the take's "
+                                             "pictures where it noted the column's box",
          "words": [SAID["light_stack_wait"].text, SAID["light_stack_follow"].text, SAID["light_stack_done"].text],
          "unless": "the stack does not show it at that moment: " + SAID["light_part_fast"].text},
         {"moment": "behind", "from": "the page in front done", "to": f"the last page passed done + {LIGHT_HOLD_S:g} s",
