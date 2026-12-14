@@ -248,11 +248,12 @@ def test_without_the_library_one_line_says_what_to_install(cli, monkeypatch):
         assert main(export) == 0  # an export needs no library (the cache is sealed with Windows' DPAPI)
         return
     # (Linux, macOS: the cache itself is sealed with that package's cipher, `protect`'s key format, so without it no
-    # command reads the book; the export says so in one line, naming the package, and writes nothing)
+    # command reads the book; the export says so in one line, naming the package and how to install it, and writes
+    # nothing)
     with pytest.raises(SystemExit) as raised:
         main(export)
     message = str(raised.value.code)
-    assert "cryptography package is missing" in message and "\n" not in message
+    assert "cryptography package is missing: pip install cryptography" in message and "\n" not in message
     assert not (cli / "x.mangamod").exists()
 
 

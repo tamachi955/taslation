@@ -251,6 +251,10 @@ def keyed() -> bool:
     return _keyed()
 
 
+# What lacks where the key format's cipher cannot be imported, with how to install it (as `backup.INSTALL_HINT` says it)
+NO_CIPHER = "the cryptography package is missing: pip install cryptography"
+
+
 def missing() -> str:
     """Why this system cannot protect saved files, in a few words for a line of the command line's ("Windows data
     protection is missing", "no secret store answered: ..."); "" when it can."""
@@ -259,7 +263,7 @@ def missing() -> str:
     if _held:
         return f"this session saves nothing ({_held})"
     if _cipher() is None:
-        return "the cryptography package is missing"
+        return NO_CIPHER
     from .osys import keystore
 
     answers, why = keystore.available()
@@ -393,8 +397,7 @@ def _seal_keyed(data: bytes) -> bytes:
         raise Unavailable(f"this system cannot protect saved files ({_held}); nothing was written")
     aead = _cipher()
     if aead is None:
-        raise Unavailable("this system cannot protect saved files (the cryptography package is missing); nothing was "
-                          "written")
+        raise Unavailable(f"this system cannot protect saved files ({NO_CIPHER}); nothing was written")
     try:
         kid, key = keystore.sealing_key()
     except keystore.StoreUnavailable as e:
@@ -435,7 +438,7 @@ def _open_keyed(data: bytes) -> bytes:
         raise Unavailable(f"the protected file cannot be opened in this session ({_held})")
     aead = _cipher()
     if aead is None:
-        raise Unavailable("this system cannot open protected files now (the cryptography package is missing)")
+        raise Unavailable(f"this system cannot open protected files now ({NO_CIPHER})")
     try:
         key = keystore.key_for(raw_id.hex())
     except keystore.StoreUnavailable as e:

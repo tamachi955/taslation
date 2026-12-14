@@ -182,10 +182,15 @@ def test_without_a_secret_store_nothing_is_saved_plain_or_otherwise(keyed, monke
 
 
 def test_without_the_cipher_nothing_is_saved(keyed, monkeypatch):
+    sealed = protect.seal(b"{}")  # (sealed while the package is there)
     monkeypatch.setattr(protect, "_cipher", lambda: None)
-    assert protect.missing() == "the cryptography package is missing" and not protect.available()
-    with pytest.raises(protect.Unavailable, match="cryptography"):
+    # what lacks, with how to install it, in one line (as the earlier export's import says it: backup.INSTALL_HINT)
+    assert protect.missing() == protect.NO_CIPHER and not protect.available()
+    assert protect.NO_CIPHER == "the cryptography package is missing: pip install cryptography"
+    with pytest.raises(protect.Unavailable, match="cryptography package is missing: pip install cryptography"):
         protect.seal(b"{}")
+    with pytest.raises(protect.Unavailable, match="cryptography package is missing: pip install cryptography"):
+        protect.open_(sealed)
 
 
 def test_the_stores_save_and_read_in_the_key_format_and_a_plain_file_is_converted(keyed, tmp_path):
