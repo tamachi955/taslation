@@ -60,10 +60,12 @@ Double-click `uninstall.cmd`, and delete the folder when it has finished.
 
 ### Linux and macOS (experimental)
 
-TASlation for Linux and macOS is experimental: built and tested on GitHub's hosted machines only, it has not yet been run on a real Mac or a real Linux PC.
+TASlation for Linux and macOS is experimental in 2.8.0. It was verified on GitHub's hosted machines only, on the processor: the whole test suite, and the program from end to end over a stand-in viewer on Linux with X11, on Linux with Wayland (GNOME, with the viewer's window in any state) and on macOS. It has not yet been run on a real Linux PC or a real Mac, nor on their GPUs. Windows is the system TASlation is verified on.
 
 1. Download the ZIP, extract all of it, go to that folder in a terminal and run `bash install.sh` (it speaks English only, installs nothing into the system, and says how to get what is missing).
-2. On Linux, start "TASlation" from the applications menu or with `./TASlation.sh` (it needs an X11 session). On macOS, double-click `TASlation.command`, after giving the program the installer names at its end the two permissions it names there (screen recording and accessibility). On a Mac the keys on the page are ⌃⌥ with a letter (⌃⌥S shows or hides the translation).
+2. On Linux, start "TASlation" from the applications menu or with `./TASlation.sh` (it needs an X11 or a Wayland session). On macOS, double-click `TASlation.command`, after giving the program the installer names at its end the two permissions it names there (screen recording and accessibility). On a Mac the keys on the page are ⌃⌥ with a letter (⌃⌥S shows or hides the translation).
+
+Under Wayland, TASlation reads the viewer through the desktop's screen-sharing dialog. On a desktop that sends no picture of the shared screen it works only with the viewer filling the screen, and on KDE Plasma a viewer in an ordinary window could not be verified.
 
 Update with Help → "Check for updates..." or `./update.sh`. What else differs, and what has not been verified, is in [docs/INSTALL.md](docs/INSTALL.md).
 
@@ -71,7 +73,7 @@ Update with Help → "Check for updates..." or `./update.sh`. What else differs,
 
 | Item | What is needed |
 |---|---|
-| OS | Windows 10 (version 1903 or later) / 11 (64-bit). Experimental: Linux (x86-64, an X11 session) and macOS 14 or later (Apple silicon) |
+| OS | Windows 10 (version 1903 or later) / 11 (64-bit). Experimental: Linux (x86-64, an X11 or a Wayland session) and macOS 14 or later (Apple silicon) |
 | GPU | An NVIDIA GPU (6 GB of memory) recommended. It runs with 4 GB, and without one |
 | Graphics driver | With an NVIDIA GPU, the current NVIDIA driver (confirmed with 621.47 of December 2026). With an older one, translation runs on the processor until the driver is updated |
 | Screen | 1920×1080 or larger recommended. A smaller screen, or a 16:10 one, works too: the panes beside the page get narrower where there is little room |

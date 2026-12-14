@@ -58,10 +58,12 @@ Haz doble clic en `uninstall.cmd` y, cuando termine, elimina la carpeta.
 
 ### Linux y macOS (experimental)
 
-TASlation para Linux y macOS es experimental: se ha compilado y probado solo en las máquinas alojadas de GitHub y todavía no se ha ejecutado en un Mac real ni en un PC con Linux real.
+TASlation para Linux y macOS es experimental en la 2.8.0. Solo se ha comprobado en las máquinas alojadas de GitHub, solo con el procesador: todo el conjunto de pruebas y el programa de principio a fin con un visor sustituto en Linux con X11, en Linux con Wayland (GNOME, con la ventana del visor en cualquier estado) y en macOS. Todavía no se ha ejecutado en un PC con Linux real ni en un Mac real, ni en sus GPU. El sistema en el que TASlation está comprobado es Windows.
 
 1. Descarga el ZIP, extrae todo su contenido, ve a esa carpeta en una terminal y ejecuta `bash install.sh` (solo habla inglés, no instala nada en el sistema y dice cómo conseguir lo que falta).
-2. En Linux, inicia «TASlation» desde el menú de aplicaciones o con `./TASlation.sh` (necesita una sesión X11). En macOS, haz doble clic en `TASlation.command` después de dar al programa que el instalador nombra al final los dos permisos que nombra allí (grabación de pantalla y accesibilidad). En un Mac, las teclas sobre la página son ⌃⌥ con una letra (⌃⌥S muestra u oculta la traducción).
+2. En Linux, inicia «TASlation» desde el menú de aplicaciones o con `./TASlation.sh` (necesita una sesión X11 o Wayland). En macOS, haz doble clic en `TASlation.command` después de dar al programa que el instalador nombra al final los dos permisos que nombra allí (grabación de pantalla y accesibilidad). En un Mac, las teclas sobre la página son ⌃⌥ con una letra (⌃⌥S muestra u oculta la traducción).
+
+Con Wayland, TASlation lee el visor a través del diálogo para compartir pantalla del escritorio. En un escritorio que no envía ninguna imagen de la pantalla compartida solo funciona con el visor ocupando toda la pantalla, y en KDE Plasma no se ha podido comprobar un visor en una ventana normal.
 
 Actualiza con Ayuda → «Buscar actualizaciones...» o con `./update.sh`. Lo demás que cambia, y lo que no se ha comprobado, está en [docs/INSTALL.md](../INSTALL.md).
 
@@ -69,7 +71,7 @@ Actualiza con Ayuda → «Buscar actualizaciones...» o con `./update.sh`. Lo de
 
 | Elemento | Lo que se necesita |
 |---|---|
-| Sistema operativo | Windows 10 (versión 1903 o posterior) / 11 (64 bits). Experimental: Linux (x86-64, una sesión X11) y macOS 14 o posterior (Apple silicon) |
+| Sistema operativo | Windows 10 (versión 1903 o posterior) / 11 (64 bits). Experimental: Linux (x86-64, una sesión X11 o Wayland) y macOS 14 o posterior (Apple silicon) |
 | GPU | Se recomienda una GPU NVIDIA (6 GB de memoria). También funciona con 4 GB y sin GPU |
 | Controlador gráfico | Con una GPU NVIDIA, el controlador NVIDIA más reciente (comprobado con el 621.47, de diciembre de 2026). Con un controlador más antiguo, la traducción se ejecuta en el procesador hasta que se actualice |
 | Pantalla | Se recomienda 1920×1080 o más. También sirve una pantalla más pequeña o de 16:10; donde hay poco espacio junto a la página, los paneles se estrechan |

@@ -58,10 +58,12 @@ TASlation 没有以下功能：
 
 ### Linux 和 macOS（试验性）
 
-Linux 和 macOS 版 TASlation 是试验性的：只在 GitHub 托管的机器上构建和测试过，还没有在真实的 Mac 或真实的 Linux 电脑上运行过。
+Linux 和 macOS 版 TASlation 在 2.8.0 中是试验性的。只在 GitHub 托管的机器上、只用处理器验证过：完整的测试套件，以及用替代查看器在使用 X11 的 Linux、使用 Wayland 的 Linux（GNOME，查看器窗口处于任何状态）和 macOS 上从头到尾运行程序。还没有在真实的 Linux 电脑或真实的 Mac 上运行过，也没有在它们的 GPU 上运行过。经过验证的系统是 Windows。
 
 1. 下载 ZIP 并全部解压，在终端中进入该文件夹，运行 `bash install.sh`（只用英语显示，不向系统安装任何东西，缺少的东西会告诉你如何获取）。
-2. 在 Linux 上，从应用程序菜单中的“TASlation”或用 `./TASlation.sh` 启动（需要 X11 会话）。在 macOS 上，先给安装程序最后指出的程序授予那里指出的两项权限（屏幕录制和辅助功能），然后双击 `TASlation.command`。在 Mac 上，页面上的按键是 ⌃⌥ 加字母键（⌃⌥S 显示或隐藏译文）。
+2. 在 Linux 上，从应用程序菜单中的“TASlation”或用 `./TASlation.sh` 启动（需要 X11 或 Wayland 会话）。在 macOS 上，先给安装程序最后指出的程序授予那里指出的两项权限（屏幕录制和辅助功能），然后双击 `TASlation.command`。在 Mac 上，页面上的按键是 ⌃⌥ 加字母键（⌃⌥S 显示或隐藏译文）。
+
+在 Wayland 下，TASlation 通过桌面的屏幕共享对话框读取查看器。在不发送共享屏幕画面的桌面上，只有查看器占满整个屏幕时才能使用；在 KDE Plasma 上，未能验证普通窗口中的查看器。
 
 用“帮助”→“检查更新...”或 `./update.sh` 更新。其他不同之处以及尚未验证的内容，见 [docs/INSTALL.md](../INSTALL.md)。
 
@@ -69,7 +71,7 @@ Linux 和 macOS 版 TASlation 是试验性的：只在 GitHub 托管的机器上
 
 | 项目 | 需要的条件 |
 |---|---|
-| 操作系统 | Windows 10（版本 1903 及以上）/ 11（64 位）。试验性：Linux（x86-64，X11 会话）和 macOS 14 及以上（Apple 芯片） |
+| 操作系统 | Windows 10（版本 1903 及以上）/ 11（64 位）。试验性：Linux（x86-64，X11 或 Wayland 会话）和 macOS 14 及以上（Apple 芯片） |
 | GPU | 推荐 NVIDIA 的 GPU（显存 6 GB）。4 GB 或没有 GPU 也能运行 |
 | 显卡驱动 | 使用 NVIDIA 的 GPU 时，需要最新的 NVIDIA 驱动（已用 2026 年 12 月的 621.47 确认）。驱动较旧时，在更新之前翻译在处理器上运行 |
 | 屏幕 | 推荐 1920×1080 及以上。更小的屏幕或 16:10 的屏幕也能使用。页面旁空间较少时，窗格会变窄 |

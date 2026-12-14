@@ -2,7 +2,7 @@
 
 English: [INSTALL.md](INSTALL.md)
 
-「動作環境」から「アンインストール」までは Windows のことです。Linux と macOS の TASlation は試験的なもので、それぞれこのページの最後に節があります（「Linux（試験的）」「macOS（試験的）」）。
+「動作環境」から「アンインストール」までは Windows のことです。動作を確かめてあるのは Windows です。Linux と macOS の TASlation は 2.8.0 では試験的なもので、それぞれこのページの最後に節があります（「Linux（試験的）」「macOS（試験的）」）。
 
 ## 動作環境
 
@@ -231,16 +231,20 @@ Ollama とそのモデルを `uninstall.cmd` が消すことはありません�
 
 ## Linux（試験的）
 
-Linux の TASlation は試験的なものです。GitHub のホスト型マシン（x86-64 の Ubuntu。テスト専用の X サーバー、ウィンドウマネージャーの openbox、コンポジットマネージャーの picom）でだけビルドしてテストしたもので、実際の Linux のパソコンではまだ動かしていません。
-確かめていないのは、ほかのデスクトップ（GNOME、KDE Plasma、Xfce など。メニューの項目とそのアイコン、メッセージのボックス、端末プログラムごとの更新の実行、パネルでウィンドウの代わりになる項目）、実際のビューア、
-Linux での NVIDIA の GPU（自動チェックでは CUDA 版をダウンロードしません）、実際の AMD や Intel の GPU での Vulkan 版です。Linux での速さは測っていません。install.sh と update.sh の表示は英語だけです。
+Linux の TASlation は、2.8.0 では試験的なものです。確かめたのは GitHub のホスト型マシン（x86-64 の Ubuntu）の上だけで、CPU だけで動かしました。テスト一式、代わりのビューアを相手にしたプログラムの最初から最後まで（X11 のセッション。テスト専用の X サーバー、ウィンドウマネージャーの openbox、コンポジットマネージャーの picom。そして GNOME の Wayland のセッション。ビューアを画面全体に表示したときと、ふつうのウィンドウで、動かす、最大化する、覆う、覆いを外すとき）、モデルを入れない install.sh（`--no-models`）、update.sh とその戻し方です。実際の Linux のパソコンでも、その GPU でも、まだ動かしていません。
+Wayland では、KDE Plasma（KWin）でも TASlation の部品を動かしましたが、そこでは共有した画面の映像が届かなかったので、確かめたのはビューアを画面全体に表示したときだけです。実際の KDE Plasma では違うかもしれません。sway の画面共有は画面全体しか共有しないので、そこではビューアを読み取れず、そう表示します。
+確かめていないのは、X11 のセッションのほかのデスクトップ（GNOME、KDE Plasma、Xfce など。メニューの項目とそのアイコン、メッセージのボックス、端末プログラムごとの更新の実行、パネルでウィンドウの代わりになる項目）、実際のビューア、
+Linux での NVIDIA の GPU（自動チェックでは CUDA 版をダウンロードしません）、実際の AMD や Intel の GPU での Vulkan 版、install.sh の質問と、install.sh を通したモデルのダウンロードです。Linux での速さは測っていません。install.sh と update.sh の表示は英語だけです。
 
 ### Linux で要るもの
 
 * 64 ビットの x86 のプロセッサー（x86-64）。install.sh は 64 ビットの Arm のプロセッサー（aarch64）でも先に進み、翻訳プログラムにはその CPU 版と Vulkan 版がありますが、GitHub のマシンも含めて、どこでも試していません。
-* ウィンドウには X11（Xorg）のデスクトップセッション。Wayland では、あるプログラムがほかのプログラムのウィンドウを追えないので、ウィンドウは起動せず、そう表示します（Wayland のセッションの XWayland でも同じです）。X11 のセッションでログインしてください。
+* ウィンドウには X11（Xorg）か Wayland のデスクトップセッション。
+  Wayland では、デスクトップの画面共有のダイアログを通してビューアを読み取ります。
+  XWayland と、GStreamer の PipeWire プラグイン（`pipewiresrc`）が要ります。
+  足りないものは `taslation doctor` が表示します。
   ウィンドウのないコマンド（`taslation translate IMAGE`、`taslation doctor`）は、どのセッションでも動きます。
-* そのセッションのコンポジットマネージャー。ないと透ける層の透明な部分が黒くなるので、TASlation は層を始めません。たいていのデスクトップにはあります。ウィンドウマネージャーだけの環境では、picom がその1つです。動いているかどうかは install.sh が表示します。
+* X11 のセッションでは、コンポジットマネージャー。ないと透ける層の透明な部分が黒くなるので、TASlation は層を始めません。たいていのデスクトップにはあります。ウィンドウマネージャーだけの環境では、picom がその1つです。動いているかどうかは install.sh が表示します。
 * ディストリビューションの Python 3.11 以降（venv と tkinter 付き）。install.sh は python3.13、python3.12、python3.11、python3、python のうち、最初に見つかった 3.11 以降のものを使います。ほかのものは `PYTHON=/path/to/python3 bash install.sh` で指定できます。
 * TASlation と翻訳プログラムが読み込むシステムのライブラリ。libgomp、OpenSSL 3、libGL、GLib、fontconfig と X のライブラリ（libX11、libXext、libXcomposite、libXdamage、libXrandr、libXRes）。Vulkan 版では、Vulkan のローダーと、その GPU 用の Mesa の Vulkan ドライバーも要ります。
 * 訳を保存するには、デスクトップのキーリング（Secret Service。GNOME Keyring、KDE Wallet、KeePassXC）が動いていて、ロックが解除されていること。ないときは、本の文字を含むものを何も保存しません。そのセッションの訳はメモリーにだけあり、閉じると消えます。そのことを1回表示し、何が要るかは `taslation doctor` が表示します。
@@ -266,7 +270,7 @@ Linux での NVIDIA の GPU（自動チェックでは CUDA 版をダウンロ�
 
 ### Linux での起動、更新、削除
 
-デスクトップのアプリケーションメニューの「TASlation」から起動します（フォルダーの `TASlation.sh` を端末なしで実行します。プログラムのファイルがないときや X11 のセッションでないときは、デスクトップのボックスでそう表示します。zenity、kdialog、xmessage のうち最初に見つかったものです）。
+デスクトップのアプリケーションメニューの「TASlation」から起動します（フォルダーの `TASlation.sh` を端末なしで実行します。プログラムのファイルがないときやデスクトップのセッションがないときは、デスクトップのボックスでそう表示します。zenity、kdialog、xmessage のうち最初に見つかったものです）。
 または、端末でフォルダーに移って `./TASlation.sh` を実行します。ウィンドウの使い方は Windows と同じです（docs/MANUAL.ja.md）。違うところは docs/MANUAL.ja.md の「Linux と macOS（試験的）」にあります。
 
 更新は「ヘルプ」>「更新を確認...」です。「今すぐ更新」で、端末のウィンドウで `update.sh` が動きます（`$TERMINAL`、なければ最初に見つかった端末プログラム。x-terminal-emulator、gnome-terminal、konsole、xterm など）。
@@ -283,9 +287,9 @@ Windows と同じく、置き換えるファイルを `.previous` に残し、`t
 
 ## macOS（試験的）
 
-macOS の TASlation は試験的なものです。GitHub のホスト型の Mac（Apple シリコン）でだけビルドしてテストしたもので、実際の Mac ではまだ動かしていません。
+macOS の TASlation は、2.8.0 では試験的なものです。確かめたのは GitHub のホスト型の Mac（Apple シリコン）の上だけで、CPU だけで動かしました。テスト一式、代わりのビューアを相手にしたプログラムの最初から最後まで、モデルを入れない install.sh（`--no-models`）です。実際の Mac でも、その GPU でも、まだ動かしていません。
 確かめていないのは、2つの許可の一覧と macOS 自身の問い合わせにどのプログラムの名前が出るか、`TASlation.command` と署名のない TASlation.app を Gatekeeper がどう扱うか、Retina の画面、Dock とメニューバー、フルスクリーンのビューア、実際のビューア、
-そして GPU です。翻訳プログラムの Metal 版はホスト型の Mac の仮想 GPU で起動しますが、そこでは PyTorch の MPS が使えないので、Metal と MPS での速さも結果も見ていません。macOS での速さは測っていません。install.sh と update.sh の表示は英語だけです。
+install.sh の質問と、install.sh を通したモデルのダウンロード、そして GPU です。翻訳プログラムの Metal 版はホスト型の Mac の仮想 GPU で起動しますが、そこでは PyTorch の MPS が使えないので、Metal と MPS での速さも結果も見ていません。macOS での速さは測っていません。install.sh と update.sh の表示は英語だけです。
 
 ### macOS で要るもの
 

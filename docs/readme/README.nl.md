@@ -58,10 +58,12 @@ Dubbelklik op `uninstall.cmd` en verwijder de map als het klaar is.
 
 ### Linux en macOS (experimenteel)
 
-TASlation voor Linux en macOS is experimenteel: het is alleen op de gehoste machines van GitHub gebouwd en getest, en heeft nog niet op een echte Mac of een echte Linux-pc gedraaid.
+TASlation voor Linux en macOS is experimenteel in 2.8.0. Het is alleen gecontroleerd op de gehoste machines van GitHub, alleen op de processor: de hele testsuite, en het programma van begin tot eind met een vervangende viewer op Linux met X11, op Linux met Wayland (GNOME, met het venster van de viewer in elke toestand) en op macOS. Het heeft nog niet gedraaid op een echte Linux-pc of een echte Mac, en ook niet op hun GPU's. Het systeem waarop TASlation gecontroleerd is, is Windows.
 
 1. Download de ZIP, pak alles uit, ga in een terminal naar die map en voer `bash install.sh` uit (het spreekt alleen Engels, installeert niets in het systeem en zegt hoe u krijgt wat ontbreekt).
-2. Start op Linux "TASlation" vanuit het toepassingenmenu of met `./TASlation.sh` (er is een X11-sessie nodig). Dubbelklik op macOS op `TASlation.command`, nadat u het programma dat het installatieprogramma aan het eind noemt de twee toestemmingen hebt gegeven die het daar noemt (schermopname en toegankelijkheid). Op een Mac zijn de toetsen op de pagina ⌃⌥ met een letter (⌃⌥S toont of verbergt de vertaling).
+2. Start op Linux "TASlation" vanuit het toepassingenmenu of met `./TASlation.sh` (er is een X11- of Wayland-sessie nodig). Dubbelklik op macOS op `TASlation.command`, nadat u het programma dat het installatieprogramma aan het eind noemt de twee toestemmingen hebt gegeven die het daar noemt (schermopname en toegankelijkheid). Op een Mac zijn de toetsen op de pagina ⌃⌥ met een letter (⌃⌥S toont of verbergt de vertaling).
+
+Onder Wayland leest TASlation de viewer via het dialoogvenster van het bureaublad voor schermdelen. Op een bureaublad dat geen beeld van het gedeelde scherm stuurt, werkt het alleen als de viewer het hele scherm vult, en op KDE Plasma kon een viewer in een gewoon venster niet worden gecontroleerd.
 
 Bijwerken gaat met Help → "Controleren op updates..." of met `./update.sh`. Wat verder anders is, en wat niet is gecontroleerd, staat in [docs/INSTALL.md](../INSTALL.md).
 
@@ -69,7 +71,7 @@ Bijwerken gaat met Help → "Controleren op updates..." of met `./update.sh`. Wa
 
 | Onderdeel | Wat nodig is |
 |---|---|
-| Besturingssysteem | Windows 10 (versie 1903 of later) / 11 (64-bit). Experimenteel: Linux (x86-64, een X11-sessie) en macOS 14 of later (Apple silicon) |
+| Besturingssysteem | Windows 10 (versie 1903 of later) / 11 (64-bit). Experimenteel: Linux (x86-64, een X11- of Wayland-sessie) en macOS 14 of later (Apple silicon) |
 | GPU | Een NVIDIA-GPU (6 GB geheugen) aanbevolen. Werkt ook met 4 GB, en zonder GPU |
 | Grafisch stuurprogramma | Met een NVIDIA-GPU het nieuwste NVIDIA-stuurprogramma (gecontroleerd met 621.47 van december 2026). Met een ouder stuurprogramma draait de vertaling op de processor tot het is bijgewerkt |
 | Scherm | 1920×1080 of groter aanbevolen. Een kleiner scherm of een 16:10-scherm werkt ook; waar naast de pagina weinig ruimte is, worden de panelen smaller |

@@ -4,7 +4,7 @@
 
 This is a translation. The Japanese text, [INSTALL.ja.md](INSTALL.ja.md), is the original, and it prevails where the two differ.
 
-Everything from "Requirements" to "Uninstalling" is for Windows. TASlation for Linux and macOS is experimental; each has a section of its own at the end of this page ("Linux (experimental)", "macOS (experimental)").
+Everything from "Requirements" to "Uninstalling" is for Windows, the system TASlation is verified on. TASlation for Linux and macOS is experimental in 2.8.0; each has a section of its own at the end of this page ("Linux (experimental)", "macOS (experimental)").
 
 ## Requirements
 
@@ -233,16 +233,17 @@ For an installation of 1.x that the installation of 2.0.0 never ran over, it als
 
 ## Linux (experimental)
 
-TASlation for Linux is experimental: it is built and tested on GitHub's hosted machines only (Ubuntu on x86-64, with an X server of the test's own, the openbox window manager and the picom compositing manager), and it has not yet been run on a real Linux PC.
-Not verified: other desktops (GNOME, KDE Plasma, Xfce and the rest: the menu entry and its icon, the message boxes, each terminal program's run of the update, the entry that stands for the window in the panel), a real viewer,
-an NVIDIA GPU under Linux (the automatic checks never download the CUDA builds), and the Vulkan build on a real AMD or Intel GPU. No speed has been measured on Linux. install.sh and update.sh speak English only.
+TASlation for Linux is experimental in 2.8.0. It was verified on GitHub's hosted machines only (Ubuntu on x86-64), on the processor: the whole test suite; the program from end to end over a stand-in viewer, in an X11 session (an X server of the test's own, the openbox window manager and the picom compositing manager) and in a GNOME Wayland session (the viewer filling the screen, and in an ordinary window moved, maximised, covered and uncovered); install.sh without the models (`--no-models`); update.sh and its way back. It has not yet been run on a real Linux PC, nor on its GPU.
+Under Wayland, TASlation's parts were run on KDE Plasma (KWin) too, but the shared screen's picture never came there, so only a viewer filling the screen was checked; a real KDE Plasma may differ. sway's screen sharing shares whole screens only, so TASlation cannot read the viewer there, and says so.
+Not verified: other desktops in an X11 session (GNOME, KDE Plasma, Xfce and the rest: the menu entry and its icon, the message boxes, each terminal program's run of the update, the entry that stands for the window in the panel), a real viewer,
+an NVIDIA GPU under Linux (the automatic checks never download the CUDA builds), the Vulkan build on a real AMD or Intel GPU, install.sh's questions and the models' downloads through it. No speed has been measured on Linux. install.sh and update.sh speak English only.
 
 ### What TASlation needs on Linux
 
 * A 64-bit x86 processor (x86-64). install.sh also goes on with a 64-bit Arm processor (aarch64), for which the translation program has a CPU and a Vulkan build, but nothing of it has been tried, not even on GitHub's machines.
-* An X11 (Xorg) desktop session for the window. Under Wayland one program cannot follow another's window, so the window does not start there and says so (XWayland in a Wayland session does not change that): log in with an X11 session.
+* An X11 (Xorg) or a Wayland desktop session for the window. Under Wayland TASlation reads the viewer through the desktop's screen-sharing dialog, and needs XWayland and GStreamer's PipeWire plugin (`pipewiresrc`); `taslation doctor` says what is missing.
   The commands without a window (`taslation translate IMAGE`, `taslation doctor`) work in any session.
-* A compositing manager in that session: without one the see-through layer's clear parts would show black, so TASlation does not start its layer. Most desktops have one; with a plain window manager, picom is one. install.sh says whether one runs.
+* In an X11 session, a compositing manager: without one the see-through layer's clear parts would show black, so TASlation does not start its layer. Most desktops have one; with a plain window manager, picom is one. install.sh says whether one runs.
 * Python 3.11 or newer with venv and tkinter, from the distribution. install.sh takes the first of python3.13, python3.12, python3.11, python3 and python that is 3.11 or newer; `PYTHON=/path/to/python3 bash install.sh` names another.
 * The system's libraries TASlation and the translation program load: libgomp, OpenSSL 3, libGL, GLib, fontconfig and the X libraries (libX11, libXext, libXcomposite, libXdamage, libXrandr, libXRes); for the Vulkan build also the Vulkan loader and Mesa's Vulkan driver for the GPU.
 * The desktop's keyring (the Secret Service: GNOME Keyring, KDE Wallet, KeePassXC), running and unlocked, to save translations. Without one TASlation saves nothing with text of a book: the session's translations stay in memory and are gone when it closes. It says so once, and `taslation doctor` says what is needed.
@@ -268,7 +269,7 @@ The licences are agreed to only at the console: run without one, install.sh stop
 
 ### Starting, updating and removing on Linux
 
-Start "TASlation" from the desktop's applications menu (it runs `TASlation.sh` in the folder, without a terminal; where the program files are missing or the session is not X11, it says so in a box of the desktop's: zenity, kdialog or xmessage, the first one there).
+Start "TASlation" from the desktop's applications menu (it runs `TASlation.sh` in the folder, without a terminal; where the program files are missing or there is no desktop session, it says so in a box of the desktop's: zenity, kdialog or xmessage, the first one there).
 Or in a terminal, in the folder: `./TASlation.sh`. The window is used as on Windows (docs/MANUAL.md); what differs is in docs/MANUAL.md, "On Linux and macOS (experimental)".
 
 To update, choose Help > "Check for updates...": "Update now" runs `update.sh` in a terminal window (`$TERMINAL`, else the first terminal program found, such as x-terminal-emulator, gnome-terminal, konsole or xterm).
@@ -285,9 +286,9 @@ There is no uninstaller: install.sh's last lines name each thing with its path. 
 
 ## macOS (experimental)
 
-TASlation for macOS is experimental: it is built and tested on GitHub's hosted Mac only (Apple silicon), and it has not yet been run on a real Mac.
+TASlation for macOS is experimental in 2.8.0. It was verified on GitHub's hosted Mac only (Apple silicon), on the processor: the whole test suite, the program from end to end over a stand-in viewer, and install.sh without the models (`--no-models`). It has not yet been run on a real Mac, nor on its GPU.
 Not verified: which program macOS names in the two permissions' lists and in its own questions, Gatekeeper's handling of `TASlation.command` and of the unsigned TASlation.app, Retina screens, the Dock and the menu bar, a viewer in full screen, a real viewer,
-and the GPU: the translation program's Metal build starts on the hosted Mac's virtual GPU, but PyTorch's MPS is not available there, so nothing of the speed or the results on Metal or MPS has been seen. No speed has been measured on macOS. install.sh and update.sh speak English only.
+install.sh's questions and the models' downloads through it, and the GPU: the translation program's Metal build starts on the hosted Mac's virtual GPU, but PyTorch's MPS is not available there, so nothing of the speed or the results on Metal or MPS has been seen. No speed has been measured on macOS. install.sh and update.sh speak English only.
 
 ### What TASlation needs on macOS
 

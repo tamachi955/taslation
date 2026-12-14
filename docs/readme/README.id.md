@@ -58,10 +58,12 @@ Klik dua kali `uninstall.cmd`, lalu hapus foldernya setelah selesai.
 
 ### Linux dan macOS (eksperimental)
 
-TASlation untuk Linux dan macOS masih eksperimental: hanya di-build dan diuji di mesin yang di-hosting GitHub, dan belum pernah dijalankan di Mac sungguhan maupun di PC Linux sungguhan.
+TASlation untuk Linux dan macOS masih eksperimental di 2.8.0. Ini hanya diperiksa di mesin yang di-hosting GitHub, hanya dengan prosesor: seluruh rangkaian pengujian, dan program dari awal sampai akhir dengan penampil pengganti di Linux dengan X11, di Linux dengan Wayland (GNOME, dengan jendela penampil dalam keadaan apa pun), dan di macOS. Ini belum pernah dijalankan di PC Linux sungguhan maupun Mac sungguhan, juga belum di GPU-nya. Sistem tempat TASlation sudah diperiksa adalah Windows.
 
 1. Unduh ZIP, ekstrak semuanya, buka folder itu di terminal, lalu jalankan `bash install.sh` (hanya berbahasa Inggris, tidak memasang apa pun ke sistem, dan memberi tahu cara mendapatkan yang kurang).
-2. Di Linux, jalankan "TASlation" dari menu aplikasi atau dengan `./TASlation.sh` (perlu sesi X11). Di macOS, klik dua kali `TASlation.command` setelah memberi program yang disebut penginstal di bagian akhirnya dua izin yang disebut di sana (perekaman layar dan aksesibilitas). Di Mac, tombol di halaman adalah ⌃⌥ dengan sebuah huruf (⌃⌥S menampilkan atau menyembunyikan terjemahan).
+2. Di Linux, jalankan "TASlation" dari menu aplikasi atau dengan `./TASlation.sh` (perlu sesi X11 atau Wayland). Di macOS, klik dua kali `TASlation.command` setelah memberi program yang disebut penginstal di bagian akhirnya dua izin yang disebut di sana (perekaman layar dan aksesibilitas). Di Mac, tombol di halaman adalah ⌃⌥ dengan sebuah huruf (⌃⌥S menampilkan atau menyembunyikan terjemahan).
+
+Di Wayland, TASlation membaca penampil melalui dialog berbagi layar milik desktop. Di desktop yang tidak mengirim gambar layar yang dibagikan, ini hanya berfungsi bila penampil memenuhi seluruh layar, dan di KDE Plasma penampil dalam jendela biasa belum dapat diperiksa.
 
 Perbarui dengan Bantuan → "Periksa pembaruan..." atau dengan `./update.sh`. Perbedaan lainnya, dan apa yang belum diperiksa, ada di [docs/INSTALL.md](../INSTALL.md).
 
@@ -69,7 +71,7 @@ Perbarui dengan Bantuan → "Periksa pembaruan..." atau dengan `./update.sh`. Pe
 
 | Item | Yang diperlukan |
 |---|---|
-| OS | Windows 10 (versi 1903 atau lebih baru) / 11 (64-bit). Eksperimental: Linux (x86-64, sesi X11) dan macOS 14 atau lebih baru (Apple silicon) |
+| OS | Windows 10 (versi 1903 atau lebih baru) / 11 (64-bit). Eksperimental: Linux (x86-64, sesi X11 atau Wayland) dan macOS 14 atau lebih baru (Apple silicon) |
 | GPU | Disarankan GPU NVIDIA (memori 6 GB). Bisa berjalan dengan 4 GB, juga tanpa GPU |
 | Driver grafis | Untuk GPU NVIDIA, driver NVIDIA terbaru (diperiksa dengan 621.47 dari Desember 2026). Dengan driver yang lebih lama, terjemahan berjalan di prosesor sampai driver diperbarui |
 | Layar | Disarankan 1920×1080 atau lebih besar. Layar yang lebih kecil atau layar 16:10 juga bisa dipakai; di tempat yang ruangnya sempit di samping halaman, panel menjadi lebih ramping |

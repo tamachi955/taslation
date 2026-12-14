@@ -10,8 +10,8 @@
 #
 #   1. what the system has, never as root (nothing is installed into the system: everything goes into this folder) -
 #      on Linux: an x86-64 or 64-bit Arm processor; Python 3.11 or newer with venv (and tkinter for the window); the
-#      desktop session (the window's part runs in X11 and in Wayland - with XWayland, the viewer full screen -; the
-#      commands without a window work anywhere) and, once the program files are there, in an X11 session a
+#      desktop session (the window's part runs in X11 and in Wayland - with XWayland, the viewer read through the
+#      desktop's screen sharing -; the commands without a window work anywhere) and, once the program files are there, in an X11 session a
 #      compositing manager, in a Wayland one the desktop's screen-sharing portal and GStreamer's pieces; the GPU, which
 #      chooses the builds as install.ps1 chooses them; the system's libraries TASlation and the translation program
 #      load. A missing package is never installed here - this script never runs sudo -: the distribution's own command
@@ -308,10 +308,11 @@ linux_system() {
         x11) ok "an X11 session (DISPLAY ${DISPLAY:-?}): TASlation's window can run here" ;;
         wayland)
             # (TASlation's windows are Tk's, X11's: XWayland; the viewer is read through the desktop's portal, full
-            # screen - what that needs besides is checked once the program files are there)
+            # screen or found on the screen shared beside it - what that needs besides is checked once the program
+            # files are there)
             if [ -n "${DISPLAY:-}" ]; then
                 ok "a Wayland session with XWayland (DISPLAY $DISPLAY): TASlation's window can run here, reading"
-                say "      the viewer full screen"
+                say "      the viewer through the desktop's screen sharing"
             else
                 warn "a Wayland session without XWayland (no DISPLAY): TASlation needs XWayland (turn it on"
                 warn "in the desktop's settings); the commands without a window work"
@@ -634,7 +635,7 @@ linux_after() {
     step "Starting TASlation"
     if [ "${SHORTCUT_MADE:-}" = 1 ]; then
         say "  From the desktop's menu: TASlation (it runs TASlation.sh in this folder; the window needs an X11"
-        say "  session, or a Wayland one with XWayland and the viewer full screen)."
+        say "  session, or a Wayland one with XWayland)."
         say "  Or in a terminal:"
     else
         say "  In a terminal:"

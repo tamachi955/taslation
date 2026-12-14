@@ -58,10 +58,12 @@ Bấm đúp vào `uninstall.cmd`, và xóa thư mục khi đã xong.
 
 ### Linux và macOS (thử nghiệm)
 
-TASlation cho Linux và macOS là bản thử nghiệm: chỉ được build và kiểm thử trên các máy do GitHub lưu trữ, và chưa từng chạy trên một máy Mac thật hay một máy tính Linux thật.
+TASlation cho Linux và macOS là bản thử nghiệm trong 2.8.0. Nó chỉ được kiểm chứng trên các máy do GitHub lưu trữ, chỉ bằng bộ xử lý: toàn bộ bộ kiểm thử, và chương trình từ đầu đến cuối với một trình xem thay thế trên Linux với X11, trên Linux với Wayland (GNOME, với cửa sổ của trình xem ở bất kỳ trạng thái nào) và trên macOS. Nó chưa từng chạy trên một máy tính Linux thật hay một máy Mac thật, cũng như trên GPU của chúng. Hệ thống mà TASlation đã được kiểm chứng là Windows.
 
 1. Tải ZIP về, giải nén toàn bộ, vào thư mục đó trong cửa sổ dòng lệnh (terminal) và chạy `bash install.sh` (chỉ hiển thị bằng tiếng Anh, không cài gì vào hệ thống, và cho biết cách lấy những gì còn thiếu).
-2. Trên Linux, khởi động "TASlation" từ menu ứng dụng hoặc bằng `./TASlation.sh` (cần một phiên X11). Trên macOS, bấm đúp vào `TASlation.command` sau khi đã cấp cho chương trình mà trình cài đặt nêu ở cuối hai quyền được nêu ở đó (ghi màn hình và trợ năng). Trên máy Mac, phím trên trang là ⌃⌥ cùng một chữ cái (⌃⌥S hiện hoặc ẩn bản dịch).
+2. Trên Linux, khởi động "TASlation" từ menu ứng dụng hoặc bằng `./TASlation.sh` (cần một phiên X11 hoặc Wayland). Trên macOS, bấm đúp vào `TASlation.command` sau khi đã cấp cho chương trình mà trình cài đặt nêu ở cuối hai quyền được nêu ở đó (ghi màn hình và trợ năng). Trên máy Mac, phím trên trang là ⌃⌥ cùng một chữ cái (⌃⌥S hiện hoặc ẩn bản dịch).
+
+Trên Wayland, TASlation đọc trình xem qua hộp thoại chia sẻ màn hình của môi trường màn hình nền. Trên một môi trường màn hình nền không gửi hình ảnh của màn hình được chia sẻ, nó chỉ hoạt động khi trình xem chiếm toàn bộ màn hình, và trên KDE Plasma chưa thể kiểm chứng trình xem trong một cửa sổ thông thường.
 
 Cập nhật bằng Trợ giúp → "Kiểm tra bản cập nhật..." hoặc bằng `./update.sh`. Những khác biệt khác, và những gì chưa được kiểm chứng, có trong [docs/INSTALL.md](../INSTALL.md).
 
@@ -69,7 +71,7 @@ Cập nhật bằng Trợ giúp → "Kiểm tra bản cập nhật..." hoặc b�
 
 | Mục | Cần có |
 |---|---|
-| Hệ điều hành | Windows 10 (phiên bản 1903 trở lên) / 11 (64-bit). Thử nghiệm: Linux (x86-64, một phiên X11) và macOS 14 trở lên (Apple silicon) |
+| Hệ điều hành | Windows 10 (phiên bản 1903 trở lên) / 11 (64-bit). Thử nghiệm: Linux (x86-64, một phiên X11 hoặc Wayland) và macOS 14 trở lên (Apple silicon) |
 | GPU | Khuyến nghị GPU NVIDIA (6 GB bộ nhớ). Với 4 GB, hoặc không có GPU, vẫn chạy được |
 | Trình điều khiển đồ họa | Nếu dùng GPU NVIDIA, trình điều khiển NVIDIA mới nhất (đã kiểm tra với 621.47 của tháng 12 năm 2026). Với trình điều khiển cũ hơn, việc dịch chạy trên bộ xử lý cho đến khi cập nhật |
 | Màn hình | Khuyến nghị 1920×1080 trở lên. Màn hình nhỏ hơn hoặc tỷ lệ 16:10 cũng dùng được; ở nơi có ít chỗ bên cạnh trang, các khung sẽ hẹp lại |

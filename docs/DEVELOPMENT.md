@@ -22,7 +22,7 @@ taslation doctor
 TASlation writes any longer: the bookshelf's export and `taslation cache export` write mangamod files, docs/MANGAMOD.md,
 with the standard library alone (the earlier writer lives on in `tests/old_export.py`, for the tests that make such files). `--font` fetches Comic Neue Bold and Bold Italic for English lettering, `--fonts` the Noto Sans family for other scripts (both SIL Open Font License); without them Windows' own fonts are used.
 
-**On Linux** (EXPERIMENTAL: to be released as such, not verified on a real Linux PC; "Other operating systems:
+**On Linux** (EXPERIMENTAL since 2.8.0, not verified on a real Linux PC; "Other operating systems:
 where the port stands" below) `./install.sh` does all of this in the repository's folder, in English alone: it
 checks the system and prints the distribution's command for the packages that lack (apt, dnf or pacman - it never
 runs sudo), chooses PyTorch's build and the translation program's as install.ps1 does (`Select-EngineVariant`,
@@ -48,7 +48,7 @@ What the system must have (Debian's and Ubuntu's names; install.sh names Fedora'
 window loads (`libx11-6`, `libxext6`, `libxcomposite1`, `libxdamage1`, `libxrandr2`, `libxres1`) and, for the Vulkan
 build, `libvulkan1` and `mesa-vulkan-drivers`; the window wants an X11 session with a compositing manager.
 
-**On macOS** (EXPERIMENTAL: to be released as such, not verified on a real Mac; a Mac with Apple silicon and
+**On macOS** (EXPERIMENTAL since 2.8.0, not verified on a real Mac; a Mac with Apple silicon and
 macOS 14 or newer) the same `./install.sh` does it, run in Terminal from the repository's folder: it checks the Mac,
 finds a Python 3.11 or newer of python.org's or Homebrew's (it installs none and runs no Homebrew command: what
 lacks is named with where to get it; python.org's installer recommended, Homebrew's for a person who uses Homebrew),
@@ -2593,8 +2593,8 @@ each workflow runs for.
 
 ## Releases
 
-What people download is GitHub's source ZIP of `main`, and `install.cmd` or `update.cmd` in it does the rest. Nothing is
-built. So every push to `main` that changes what a person installs is a release and carries a new version:
+What people download is GitHub's source ZIP of `main`, and `install.cmd` or `update.cmd` in it does the rest
+(`install.sh` or `update.sh` on Linux and macOS). Nothing is built. So every push to `main` that changes what a person installs is a release and carries a new version:
 
 * the version is `X.Y.Z`, written in two places that must agree: `version` in `pyproject.toml` (what `update.cmd` and
   the installer read from a copy) and `__version__` in `taslation/__init__.py`;
@@ -2609,35 +2609,10 @@ tag and fails when a file a person installs differs while the version has not go
 entry for it. `tests/test_version.py` keeps the two places and the changelog's top entry in step. `.gitattributes`
 keeps CRLF for `*.cmd` and `*.ps1` in the ZIP, and leaves `docs/media` and `.github` out of it.
 
-### The prepared CHANGELOG entry for the Linux and macOS release (not released yet)
-
-The port's branch prepared its changelog entry under 2.6.0, dated 2026-12-10, a number `main` has since released for
-other work. CHANGELOG.md takes only released entries (every `## ` heading must be `## X.Y.Z - YYYY-MM-DD`:
-`check_update.py` stops at the first that is not, `tools/version_check.py` and `tests/test_version.py` read the top
-one as the version), so the entry waits here until the release that brings Linux and macOS, when it goes to the top of
-CHANGELOG.md under that release's version and date:
-
-```
-- TASlation for Linux and macOS, experimental: built and tested on GitHub's hosted machines only, it has not yet
-  been run on a real Mac or a real Linux PC. On Linux it needs an x86-64 processor and an X11 session; on macOS, a
-  Mac with Apple silicon and macOS 14 or newer. It is installed with `bash install.sh` in a terminal in the
-  unpacked folder (in English only; it installs nothing into the system and never runs sudo) and updated with
-  Help → "Check for updates..." or `./update.sh`. What it needs, what differs from Windows and what has not been
-  verified are in docs/INSTALL.md ("Linux (experimental)", "macOS (experimental)") and docs/MANUAL.md ("On Linux
-  and macOS (experimental)").
-- When Windows' data protection refuses to protect the saved translations, the status line now says that
-  TASlation saves them protected or not at all and keeps them in memory until a save works. Before, it asked to
-  free disk space or close what holds the file, which does not help there.
-- `taslation translate --book ...` and `taslation read` print a warning with the reason when the book's
-  translations could not be saved. Before, the command line said nothing of it.
-- `taslation windows` says in one line why the windows could not be listed, where it showed Python's error
-  report before.
-```
-
 ## Other operating systems: where the port stands
 
-TASlation runs on Windows, and on Linux and macOS as EXPERIMENTAL: to be released as such (its changelog entry waits
-in "Releases" above), built and tested on GitHub's hosted machines only, not verified on a real Linux PC or a real
+TASlation runs on Windows, and on Linux and macOS as EXPERIMENTAL: released as such in 2.8.0 (CHANGELOG.md), built
+and tested on GitHub's hosted machines only, not verified on a real Linux PC or a real
 Mac (README, docs/INSTALL.md, "Linux (experimental)" and "macOS (experimental)"). The port goes in four stages; the first is done, the second and the
 third under way:
 
@@ -2812,7 +2787,7 @@ third under way:
    `KWIN_WAYLAND_NO_PERMISSION_CHECKS` for its fake input, its screencast protocol and plasma-shell's panel role. A
    restore token of the ScreenCast portal (the consent kept for the next session) cannot be had without a person and is
    not tried for.
-5. **Wayland, stage 1 in the program (in work).** A viewer that is a native Wayland window, made full screen: the
+5. **Wayland, stage 1 in the program (released, EXPERIMENTAL, in 2.8.0).** A viewer that is a native Wayland window, made full screen: the
    window the person shares through the ScreenCast portal is the viewer, its content box the whole output, and the
    see-through layer lies over it. The program has exactly two choices of the session and none of a desktop: the
    session's kind (X11 or Wayland, `osys`) and inside Wayland the see-through layer's kind - a layer surface where the
@@ -2956,7 +2931,7 @@ third under way:
    the patches are (against a screenshot of the stand-in before the window started), the side panes beside the page,
    Translate (the runner's "translate", `translate_now`: the pipeline made anew, its first frame, the same page lettered
    again), and the close. Each line of the runner's says the faults the layer's looks ended with.
-6. **Wayland, stage 2 in the program (in work): a viewer that does not fill the screen.** A window stream tells nothing
+6. **Wayland, stage 2 in the program (released, EXPERIMENTAL, in 2.8.0): a viewer that does not fill the screen.** A window stream tells nothing
    of the window's place (Mutter's frames are the output's size with the rest clear, KWin's the window's own size), so
    where the person shares the screen the viewer is on as well, the window's place is found in the screen's picture and
    kept watched there (`capture.wayland.place`, `capture.wayland.screen`). The window stream stays the one source of
@@ -3069,37 +3044,6 @@ third under way:
      in a Wayland session the seam's services are Wayland's, whose window list holds the shared window alone
      (TASlation's own X windows beside it); an X11 viewer is read only by sharing it through the portal as a window -
      full screen as stage 1 has it, as a normal window with its screen as stage 2 has it.
-   * **The sentences prepared for the public docs** (parked here: docs/INSTALL.md, docs/MANUAL.md and their Japanese
-     masters on this branch have no Wayland section - their Linux sections still say that the window needs an X11
-     session and does not start under Wayland). When the window under Wayland is released, the first pair replaces
-     the X11 bullet of "What TASlation needs on Linux" / 「Linux で要るもの」, and the second is a bullet of its own in
-     "On Linux and macOS (experimental)" / 「Linux と macOS（試験的）」, after "Starting and quitting" / 「起動と終了」.
-     * docs/INSTALL.md: "An X11 (Xorg) or a Wayland desktop session for the window. Under Wayland TASlation reads the
-       viewer through the desktop's screen-sharing dialog, and needs XWayland and GStreamer's PipeWire plugin
-       (`pipewiresrc`); `taslation doctor` says what is missing."
-     * docs/INSTALL.ja.md: 「ウィンドウには X11（Xorg）か Wayland のデスクトップセッション。
-       Wayland では、デスクトップの画面共有のダイアログを通してビューアを読み取ります。
-       XWayland と、GStreamer の PipeWire プラグイン（`pipewiresrc`）が要ります。
-       足りないものは `taslation doctor` が表示します。」
-     * docs/MANUAL.md: "**Under Wayland.** When you choose the viewer, the desktop asks in its own sharing dialog what
-       to share: choose the viewer's window, and, where the dialog offers screens too, the screen the viewer is on
-       unless the viewer is to fill the whole screen. TASlation reads the page from the shared window only. The shared
-       screen's picture is used only to find where the viewer's window is on the screen, so that the translation is
-       shown over it: it is compared in memory and dropped, never read for its text, kept or written anywhere. Without a
-       shared screen, TASlation reads the viewer while it fills the whole screen. While the viewer's window is not
-       found on the shared screen (moved, covered, on another screen), the translation is hidden and the window says
-       why. The desktop may keep your choice so that the dialog does not come again; `taslation windows
-       --forget-share` forgets it."
-     * docs/MANUAL.ja.md: 「**Wayland では。** ビューアを選ぶと、デスクトップの共有ダイアログで、何を共有するかを聞かれます。
-       ビューアのウィンドウを選んでください。
-       ダイアログで画面も選べるときは、ビューアを画面全体に表示しない限り、ビューアのある画面も選んでください。
-       TASlation がページを読み取るのは、共有されたウィンドウからだけです。
-       共有された画面の映像は、画面上のどこにビューアのウィンドウがあるかを見つけて、その上に翻訳を表示するためだけに使います。
-       その映像はメモリーの中で比べて捨てるだけで、文字を読み取ることも、保存することも、どこかに書き出すこともありません。
-       画面を共有しないときは、ビューアが画面全体に表示されている間だけ読み取ります。
-       共有された画面でビューアのウィンドウが見つからない間（動かした、覆われた、別の画面にある）は、翻訳を隠し、ウィンドウにその理由を表示します。
-       デスクトップが選択を覚えて、次からはダイアログが出ないことがあります。
-       `taslation windows --forget-share` で忘れさせられます。」
 
    Wayland core's stage 2 legs (tests/test_wayland_live.py; GNOME must pass, KWin as far as its streams allow, sway
    skipped: its portal shares no window): the native window a normal one, its stream and its output's started together
@@ -3586,8 +3530,8 @@ after the page was secured. A Retina display (Tk's places in
 points against the layer's pixels), a full-screen viewer and a real viewer are for a real Mac; the hints that name
 Windows' keys (the action keys) are not changed for macOS yet.
 
-**macOS's install path** (install.sh on a Mac, EXPERIMENTAL; in README and INSTALL, and in the changelog entry
-prepared for the port's release, "Releases" above). One
+**macOS's install path** (install.sh on a Mac, EXPERIMENTAL; in README and INSTALL, and in the changelog's 2.8.0
+entry). One
 script for Linux and macOS, not a second one: the most of install.sh is the same on both - the options, the venv, the
 pip installs, the three runs of setup_models.py with their exit codes, the final check and its words -, and what
 differs is the look at the system (`linux_system`, `macos_system`) and macOS's last words (`macos_after`). It runs in

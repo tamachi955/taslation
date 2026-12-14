@@ -58,10 +58,12 @@ TASlation 1.x'ten 2.0.0 veya sonrasına güncelleme geri alınamaz. 2.0.0 Ollama
 
 ### Linux ve macOS (deneysel)
 
-Linux ve macOS için TASlation deneyseldir: yalnızca GitHub'ın barındırılan makinelerinde derlenip test edildi; henüz gerçek bir Mac'te ya da gerçek bir Linux bilgisayarda çalıştırılmadı.
+Linux ve macOS için TASlation 2.8.0'da deneyseldir. Yalnızca GitHub'ın barındırılan makinelerinde ve yalnızca işlemciyle doğrulandı: tüm test takımı ve programın baştan sona, yerine geçen bir görüntüleyiciyle X11'li Linux'ta, Wayland'li Linux'ta (GNOME, görüntüleyicinin penceresi her durumdayken) ve macOS'ta çalıştırılması. Henüz gerçek bir Linux bilgisayarda ya da gerçek bir Mac'te, ne de onların GPU'larında çalıştırılmadı. TASlation'ın doğrulandığı sistem Windows'tur.
 
 1. ZIP'i indirin, tamamını çıkarın, bir terminalde o klasöre geçin ve `bash install.sh` komutunu çalıştırın (yalnızca İngilizce konuşur, sisteme hiçbir şey kurmaz ve eksik olanın nasıl edinileceğini söyler).
-2. Linux'ta "TASlation"ı uygulamalar menüsünden ya da `./TASlation.sh` ile başlatın (bir X11 oturumu gerekir). macOS'ta, yükleyicinin sonunda adını verdiği programa orada adını verdiği iki izni (ekran kaydı ve erişilebilirlik) verdikten sonra `TASlation.command` dosyasına çift tıklayın. Mac'te sayfadaki tuşlar ⌃⌥ ile bir harftir (⌃⌥S çeviriyi gösterir veya gizler).
+2. Linux'ta "TASlation"ı uygulamalar menüsünden ya da `./TASlation.sh` ile başlatın (bir X11 ya da Wayland oturumu gerekir). macOS'ta, yükleyicinin sonunda adını verdiği programa orada adını verdiği iki izni (ekran kaydı ve erişilebilirlik) verdikten sonra `TASlation.command` dosyasına çift tıklayın. Mac'te sayfadaki tuşlar ⌃⌥ ile bir harftir (⌃⌥S çeviriyi gösterir veya gizler).
+
+Wayland'de TASlation görüntüleyiciyi masaüstünün ekran paylaşma iletişim kutusu üzerinden okur. Paylaşılan ekranın görüntüsünü göndermeyen bir masaüstünde yalnızca görüntüleyici tüm ekranı kapladığında çalışır; KDE Plasma'da ise sıradan bir penceredeki görüntüleyici doğrulanamadı.
 
 Yardım → "Güncellemeleri denetle..." ile ya da `./update.sh` ile güncelleyin. Başka nelerin farklı olduğu ve nelerin doğrulanmadığı [docs/INSTALL.md](../INSTALL.md) içinde yazılıdır.
 
@@ -69,7 +71,7 @@ Yardım → "Güncellemeleri denetle..." ile ya da `./update.sh` ile güncelleyi
 
 | Öğe | Gerekenler |
 |---|---|
-| İşletim sistemi | Windows 10 (sürüm 1903 veya sonrası) / 11 (64 bit). Deneysel: Linux (x86-64, bir X11 oturumu) ve macOS 14 veya sonrası (Apple silicon) |
+| İşletim sistemi | Windows 10 (sürüm 1903 veya sonrası) / 11 (64 bit). Deneysel: Linux (x86-64, bir X11 ya da Wayland oturumu) ve macOS 14 veya sonrası (Apple silicon) |
 | GPU | NVIDIA GPU (6 GB bellek) önerilir. 4 GB ile de, GPU olmadan da çalışır |
 | Grafik sürücüsü | NVIDIA GPU kullanılıyorsa en güncel NVIDIA sürücüsü (Aralık 2026 tarihli 621.47 ile doğrulandı). Daha eski bir sürücüde, sürücü güncellenene kadar çeviri işlemcide çalışır |
 | Ekran | 1920×1080 veya üstü önerilir. Daha küçük ya da 16:10 bir ekranda da kullanılabilir; sayfanın yanında az yer olan yerlerde bölmeler daralır |

@@ -58,10 +58,12 @@ Doppelklicken Sie auf `uninstall.cmd` und löschen Sie den Ordner, wenn es ferti
 
 ### Linux und macOS (experimentell)
 
-TASlation für Linux und macOS ist experimentell: Es wurde nur auf den gehosteten Maschinen von GitHub gebaut und getestet und lief noch auf keinem echten Mac und keinem echten Linux-PC.
+TASlation für Linux und macOS ist in 2.8.0 experimentell. Es wurde nur auf den gehosteten Maschinen von GitHub geprüft, nur auf dem Prozessor: die gesamte Testsuite und das Programm von Anfang bis Ende mit einem Ersatz-Viewer unter Linux mit X11, unter Linux mit Wayland (GNOME, mit dem Fenster des Viewers in jedem Zustand) und unter macOS. Auf einem echten Linux-PC oder einem echten Mac lief es noch nicht, auch nicht auf deren GPUs. Geprüft ist TASlation unter Windows.
 
 1. Laden Sie das ZIP herunter, entpacken Sie alles, wechseln Sie in einem Terminal in diesen Ordner und führen Sie `bash install.sh` aus (es spricht nur Englisch, installiert nichts ins System und sagt, wie Sie bekommen, was fehlt).
-2. Unter Linux starten Sie „TASlation“ aus dem Anwendungsmenü oder mit `./TASlation.sh` (es braucht eine X11-Sitzung). Unter macOS doppelklicken Sie auf `TASlation.command`, nachdem Sie dem Programm, das das Installationsprogramm am Ende nennt, die beiden dort genannten Berechtigungen gegeben haben (Bildschirmaufnahme und Bedienungshilfen). Auf einem Mac sind die Tasten auf der Seite ⌃⌥ mit einem Buchstaben (⌃⌥S blendet die Übersetzung ein oder aus).
+2. Unter Linux starten Sie „TASlation“ aus dem Anwendungsmenü oder mit `./TASlation.sh` (es braucht eine X11- oder Wayland-Sitzung). Unter macOS doppelklicken Sie auf `TASlation.command`, nachdem Sie dem Programm, das das Installationsprogramm am Ende nennt, die beiden dort genannten Berechtigungen gegeben haben (Bildschirmaufnahme und Bedienungshilfen). Auf einem Mac sind die Tasten auf der Seite ⌃⌥ mit einem Buchstaben (⌃⌥S blendet die Übersetzung ein oder aus).
+
+Unter Wayland liest TASlation den Viewer über den Dialog des Desktops zur Bildschirmfreigabe. Auf einem Desktop, der kein Bild des freigegebenen Bildschirms sendet, funktioniert es nur, wenn der Viewer den ganzen Bildschirm füllt, und unter KDE Plasma konnte ein Viewer in einem gewöhnlichen Fenster nicht geprüft werden.
 
 Aktualisieren Sie mit Hilfe → „Nach Updates suchen...“ oder `./update.sh`. Was sich sonst unterscheidet und was nicht geprüft wurde, steht in [docs/INSTALL.md](../INSTALL.md).
 
@@ -69,7 +71,7 @@ Aktualisieren Sie mit Hilfe → „Nach Updates suchen...“ oder `./update.sh`.
 
 | Punkt | Was nötig ist |
 |---|---|
-| Betriebssystem | Windows 10 (Version 1903 oder neuer) / 11 (64 Bit). Experimentell: Linux (x86-64, eine X11-Sitzung) und macOS 14 oder neuer (Apple Silicon) |
+| Betriebssystem | Windows 10 (Version 1903 oder neuer) / 11 (64 Bit). Experimentell: Linux (x86-64, eine X11- oder Wayland-Sitzung) und macOS 14 oder neuer (Apple Silicon) |
 | GPU | Eine NVIDIA-GPU (6 GB Speicher) empfohlen. Läuft auch mit 4 GB und ohne GPU |
 | Grafiktreiber | Mit einer NVIDIA-GPU der aktuelle NVIDIA-Treiber (geprüft mit 621.47 vom Dezember 2026). Mit einem älteren Treiber läuft die Übersetzung auf dem Prozessor, bis der Treiber aktualisiert ist |
 | Bildschirm | 1920×1080 oder größer empfohlen. Ein kleinerer Bildschirm oder einer im Format 16:10 geht auch; wo neben der Seite wenig Platz ist, werden die Bereiche schmaler |

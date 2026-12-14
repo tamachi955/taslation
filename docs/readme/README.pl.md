@@ -58,10 +58,12 @@ Kliknij dwukrotnie `uninstall.cmd`, a po zakończeniu usuń folder.
 
 ### Linux i macOS (wersja eksperymentalna)
 
-TASlation dla Linuksa i macOS jest eksperymentalny: zbudowano go i przetestowano tylko na maszynach hostowanych przez GitHub i nie uruchomiono go jeszcze na prawdziwym Macu ani na prawdziwym komputerze z Linuksem.
+TASlation dla Linuksa i macOS jest w wersji 2.8.0 eksperymentalny. Sprawdzono go tylko na maszynach hostowanych przez GitHub, wyłącznie na procesorze: cały zestaw testów oraz program od początku do końca z zastępczym czytnikiem w Linuksie z X11, w Linuksie z Waylandem (GNOME, z oknem czytnika w dowolnym stanie) i w macOS. Nie uruchomiono go jeszcze na prawdziwym komputerze z Linuksem ani na prawdziwym Macu, ani na ich GPU. Systemem, na którym TASlation jest sprawdzony, jest Windows.
 
 1. Pobierz plik ZIP, wypakuj całą zawartość, przejdź do tego folderu w terminalu i uruchom `bash install.sh` (mówi tylko po angielsku, niczego nie instaluje w systemie i podaje, jak zdobyć to, czego brakuje).
-2. W Linuksie uruchom „TASlation” z menu aplikacji albo poleceniem `./TASlation.sh` (potrzebna jest sesja X11). W macOS kliknij dwukrotnie `TASlation.command`, gdy już dasz programowi, który instalator wskazuje na końcu, dwa wymienione tam uprawnienia (nagrywanie ekranu i dostępność). Na Macu klawisze na stronie to ⌃⌥ z literą (⌃⌥S pokazuje lub ukrywa tłumaczenie).
+2. W Linuksie uruchom „TASlation” z menu aplikacji albo poleceniem `./TASlation.sh` (potrzebna jest sesja X11 albo Wayland). W macOS kliknij dwukrotnie `TASlation.command`, gdy już dasz programowi, który instalator wskazuje na końcu, dwa wymienione tam uprawnienia (nagrywanie ekranu i dostępność). Na Macu klawisze na stronie to ⌃⌥ z literą (⌃⌥S pokazuje lub ukrywa tłumaczenie).
+
+W Waylandzie TASlation odczytuje czytnik przez okno udostępniania ekranu pulpitu. Na pulpicie, który nie wysyła obrazu udostępnionego ekranu, działa tylko wtedy, gdy czytnik wypełnia cały ekran, a w KDE Plasma nie udało się sprawdzić czytnika w zwykłym oknie.
 
 Aktualizuj przez Pomoc → „Sprawdź aktualizacje...” albo poleceniem `./update.sh`. Pozostałe różnice i to, czego nie sprawdzono, opisuje [docs/INSTALL.md](../INSTALL.md).
 
@@ -69,7 +71,7 @@ Aktualizuj przez Pomoc → „Sprawdź aktualizacje...” albo poleceniem `./upd
 
 | Element | Co jest potrzebne |
 |---|---|
-| System operacyjny | Windows 10 (wersja 1903 lub nowsza) / 11 (64-bitowy). Eksperymentalnie: Linux (x86-64, sesja X11) i macOS 14 lub nowszy (Apple silicon) |
+| System operacyjny | Windows 10 (wersja 1903 lub nowsza) / 11 (64-bitowy). Eksperymentalnie: Linux (x86-64, sesja X11 albo Wayland) i macOS 14 lub nowszy (Apple silicon) |
 | GPU | Zalecany GPU NVIDIA (6 GB pamięci). Działa też z 4 GB i bez GPU |
 | Sterownik graficzny | Przy GPU NVIDIA najnowszy sterownik NVIDIA (sprawdzono z 621.47 z grudnia 2026). Ze starszym sterownikiem tłumaczenie działa na procesorze, dopóki sterownik nie zostanie zaktualizowany |
 | Ekran | Zalecane 1920×1080 lub więcej. Mniejszy ekran albo ekran 16:10 też się nadaje; tam, gdzie obok strony jest mało miejsca, panele są węższe |
