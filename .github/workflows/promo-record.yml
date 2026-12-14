@@ -7,7 +7,8 @@
 # translator run on the CPU), for when the developer's computer cannot give a recording its screen and its GPU. The
 # light beat's processor take here is the proof that the beat works: its beat is its card with that column alone (no
 # card memory read, none shown) and its turn in real time, after its scene's card; the published beat's GPU column
-# and its scenes of fast turns and turns back are the GPU take's (--beat light), recorded on a computer with a GPU.
+# and its scene of fast turns, background work (the right pane's stack enlarged) and turns back are the GPU take's
+# (--beat light), recorded on a computer with a GPU.
 #
 # It runs for a push to a branch named ci/promo-... and for nothing else (tests.yml and gpu-checks.yml leave those
 # branches alone; a workflow that is not on the default branch cannot be started by hand). Its job runs once for each
