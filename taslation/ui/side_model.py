@@ -1,8 +1,10 @@
 """What the right side pane knows of the screens turned past in normal reading, no Tk (`ui.side` keeps it on the
 window, `ui.seethrough.right_rows` says it): the screens (`SideModel`), each with its two stages - reading the text and
 the translation - from the engine's ``page_stage`` events, the screen on show (``page_on_show``) and the backlog's
-totals (``backlog``); the mark each screen gets (`Screen.mark`), counted for the pane's lines (`SideModel.counts`).
-Memory only."""
+totals and order of work (``backlog``); the mark each screen gets (`Screen.mark`), counted for the pane's lines
+(`SideModel.counts`); and the pages in play for the pane's stack (`SideModel.stack`): the pages behind the reader in
+the backlog's order of work, each with its small picture (``page_thumb``) and, while it is translated, its lines done
+(``page_progress``). Memory only: a picture is held while its page is in play and dropped as it leaves (`prune`)."""
 
 from __future__ import annotations
 
@@ -16,6 +18,7 @@ MERGED = "merged"  # read "merged": a screen that went by was taken all the same
 SIDE_STAGES = ("read", "translate")  # normal reading has no erase of its own: a page is erased as it is shown
 STATES = ("waiting", "working", "done", "failed", "skipped", "missed")
 MARKS = ("done", "working", "waiting", "failed", "missed")  # a screen's mark, by its stages (`Screen.mark`)
+LINGER_S = 2.5  # the stack of the pages in play stays so long with each page behind done, then goes (`SideModel.stack`)
 
 
 # ------------------------------------------------------------------ the state
@@ -27,6 +30,8 @@ class Screen:
     seq: int
     fingerprint: str = ""
     stages: dict[str, str] = field(default_factory=lambda: {s: "waiting" for s in SIDE_STAGES})
+    thumb: Any = None  # (its small picture, ``page_thumb``: held while it is in play, `SideModel.prune`)
+    progress: tuple[int, int] | None = None  # (its lines done of those its translation behind asks for: done, total)
 
     @property
     def mark(self) -> str:
@@ -66,6 +71,27 @@ class Backlog:
     lines: int = 0
     paused: bool = False
     dropped: int = 0
+    queue: tuple[int, ...] = ()  # (the screens caught, in the order of work)
+    sight: tuple[int, ...] = ()  # (those of them caught on sight)
+
+
+@dataclass(frozen=True)
+class InPlay:
+    """A page of the right pane's stack (`SideModel.stack`): its screen's number, its picture (None: none yet), its
+    state ("working", "waiting", "done", "failed"), its lines done of its lines where they are known (0 of 0: not),
+    whether it is the page on show and whether it was caught on sight."""
+
+    seq: int | None
+    thumb: Any
+    state: str
+    done: int = 0
+    total: int = 0
+    front: bool = False
+    provisional: bool = False
+
+    def __repr__(self) -> str:  # (its picture never in a log)
+        return (f"InPlay({self.seq}, {self.state}, {self.done}/{self.total}"
+                f"{', front' if self.front else ''}{', on sight' if self.provisional else ''})")
 
 
 class SideModel:
@@ -78,6 +104,8 @@ class SideModel:
         self.order: list[int] = []
         self.on_show: int | None = None
         self.backlog = Backlog()
+        self.finished: list[int] = []  # (the pages behind that left the order of work since it was last empty)
+        self.calm_since: float | None = None  # (when the order of work became empty with pages finished in it)
 
     def __len__(self) -> int:
         return len(self.order)
@@ -87,6 +115,8 @@ class SideModel:
         self.order.clear()
         self.on_show = None
         self.backlog = Backlog()
+        self.finished.clear()
+        self.calm_since = None
 
     def update(self, seq: Any, fingerprint: Any = "", stage: Any = None, state: Any = None) -> bool:
         """One ``page_stage`` event; True when it brought a screen not seen before. A stage or a state it does not
@@ -101,6 +131,8 @@ class SideModel:
                 self.order.remove(seq)
                 if self.on_show == seq:
                     self.on_show = None
+                if seq in self.finished:
+                    self.finished.remove(seq)
             return False
         screen = self.screens.get(seq)
         new = screen is None
@@ -111,6 +143,8 @@ class SideModel:
             screen.fingerprint = str(fingerprint)
         if stage in SIDE_STAGES and state in STATES:
             screen.stages[stage] = state
+            if stage == "translate" and state != "working":
+                screen.progress = None  # (its lines done: the step's while it is under way)
         return new
 
     def renumbered(self, seq: Any, fingerprint: Any, within: int) -> bool:
@@ -128,7 +162,8 @@ class SideModel:
             return screen.fingerprint != str(fingerprint)
 
     def show(self, seq: Any) -> bool:
-        """The screen on show (``page_on_show``; None: none of the book's); whether that changed."""
+        """The screen on show (``page_on_show``; None: none of the book's); whether that changed. The picture of the
+        page it replaces goes unless that page is behind the reader in the stack."""
         try:
             seq = None if seq is None else int(seq)
         except (TypeError, ValueError):
@@ -136,15 +171,105 @@ class SideModel:
         if seq == self.on_show:
             return False
         self.on_show = seq
+        if seq in self.finished:
+            self.finished.remove(seq)
+        self.prune()
         return True
 
-    def set_backlog(self, pages: Any, lines: Any, paused: Any, dropped: Any, now: float = 0.0) -> bool:
-        """The backlog's totals (``backlog``); whether they changed."""
-        told = Backlog(_count(pages), _count(lines), bool(paused), _count(dropped) if dropped is not True else 0)
+    def set_backlog(self, pages: Any, lines: Any, paused: Any, dropped: Any, now: float = 0.0, queue: Any = (),
+                    sight: Any = ()) -> bool:
+        """The backlog's totals and its order of work (``backlog``); whether they changed. A page that leaves the
+        order of work done or not done (its translation told first: `backlog.Backlog._finish`) is kept for the stack
+        as finished (`stack`) - not the page on show, nor one that left it otherwise (shown again, let go) -, all of
+        them until LINGER_S after the order of work is empty."""
+        told = Backlog(_count(pages), _count(lines), bool(paused), _count(dropped) if dropped is not True else 0,
+                       _seqs(queue), _seqs(sight))
         if told == self.backlog:
             return False
+        before = self.backlog.queue
         self.backlog = told
+        if told.queue:
+            self.calm_since = None
+        for seq in before:
+            screen = self.screens.get(seq)
+            if (seq not in told.queue and seq not in self.finished and seq != self.on_show and screen is not None
+                    and screen.mark in ("done", "failed")):
+                self.finished.append(seq)
+        self.finished = [s for s in self.finished if s not in told.queue]
+        if not told.queue and self.finished and self.calm_since is None:
+            self.calm_since = now
+        self.prune()
         return True
+
+    def set_thumb(self, seq: Any, thumb: Any) -> bool:
+        """A screen's small picture (``page_thumb``); whether it was taken - by a screen known and in play (the
+        page on show, or behind the reader in the stack: `in_play`), else let go at once."""
+        try:
+            seq = int(seq)
+        except (TypeError, ValueError):
+            return False
+        screen = self.screens.get(seq)
+        if screen is None or thumb is None or seq not in self.in_play():
+            return False
+        screen.thumb = thumb
+        return True
+
+    def set_progress(self, seq: Any, done: Any, total: Any) -> bool:
+        """A screen's lines done of those its translation behind asks for (``page_progress``); whether it changed."""
+        try:
+            screen = self.screens.get(int(seq))
+        except (TypeError, ValueError):
+            return False
+        if screen is None:
+            return False
+        told = (min(_count(done), _count(total)), _count(total))
+        if told == screen.progress:
+            return False
+        screen.progress = told
+        return True
+
+    def in_play(self, now: float | None = None) -> list[int]:
+        """The screens of the stack: the page on show, then the pages behind - those finished (`set_backlog`; not
+        once LINGER_S passed with the order of work empty, when *now* is given), then the order of work."""
+        behind = [s for s in self.finished if s != self.on_show]
+        if now is not None and self.calm_since is not None and now - self.calm_since >= LINGER_S:
+            behind = []
+        behind += [s for s in self.backlog.queue if s != self.on_show and s not in behind]
+        front = [self.on_show] if self.on_show is not None else []
+        return [*front, *(s for s in behind if s in self.screens)]
+
+    def stack(self, now: float, most: int = 4) -> tuple[list[InPlay], int]:
+        """The pages behind the reader as the right pane's stack shows them at *now*, nearest first - finished
+        first (a page done or not done: the most recent, as many as leave room for the order of work), then the
+        order of work's, at the most *most* -, and the pages of the order of work past those; ([], 0) where nothing
+        is behind (or LINGER_S passed since the last one finished). The page on show's card is the window's
+        (`seethrough`: its lettering's progress); the states are the screens' (`Screen.mark`): working (with its
+        lines done where told), waiting (paused behind the page on show, or the work paused), done, failed."""
+        if self.calm_since is not None and now - self.calm_since >= LINGER_S and self.finished:
+            self.finished.clear()  # (the stack goes: each page behind done a while)
+            self.prune()
+        queue = [s for s in self.backlog.queue if s != self.on_show and s in self.screens]
+        done = [s for s in self.finished if s != self.on_show and s in self.screens and s not in queue]
+        if not queue and not done:
+            return [], 0
+        shown_queue = queue[:most]
+        room = max(0, most - len(shown_queue))  # (the most recent of those finished: as many as leave room)
+        shown_done = done[max(0, len(done) - room):] if room else []
+        out = []
+        for seq in [*shown_done, *shown_queue]:
+            screen = self.screens[seq]
+            mark = screen.mark
+            state = {"working": "working", "failed": "failed", "done": "done"}.get(mark, "waiting")
+            done_n, total = screen.progress if state == "working" and screen.progress else (0, 0)
+            out.append(InPlay(seq, screen.thumb, state, done_n, total, False, seq in self.backlog.sight))
+        return out, max(0, len(queue) - len(shown_queue))
+
+    def prune(self) -> None:
+        """The pictures of the screens no longer in play let go."""
+        keep = set(self.in_play())
+        for seq, screen in self.screens.items():
+            if screen.thumb is not None and seq not in keep:
+                screen.thumb = None
 
     def working(self) -> bool:
         return any("working" in s.stages.values() for s in self.screens.values())
@@ -155,6 +280,16 @@ class SideModel:
         for screen in self.screens.values():
             out[screen.mark] += 1
         return out
+
+
+def _seqs(value: Any) -> tuple[int, ...]:
+    out = []
+    for v in value or ():
+        try:
+            out.append(int(v))
+        except (TypeError, ValueError):
+            continue
+    return tuple(out)
 
 
 def _count(value: Any) -> int:

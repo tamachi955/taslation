@@ -798,9 +798,15 @@ def every_row(code, role="translator"):
     from taslation.ui.banner import PROBLEM_COLOURS
     from taslation.ui.status import StatusMixin
 
+    from taslation.ui.side_model import SideModel
+
     i18n.set_language(code)
     result = page_result()
-    backlog = SimpleNamespace(pages=4, lines=40, dropped=0)
+    model = SideModel()  # (four pages behind the reader, in the order of work, 40 lines to go; three gone by)
+    for seq in range(1, 9):
+        model.update(seq, "", "read", "missed" if seq in (5, 6, 7) else "waiting")
+    model.show(8)
+    model.set_backlog(4, 40, False, 0, 0.0, queue=(1, 2, 3, 4))
     return SimpleNamespace(
         _see_hidden=True, _see_through=None, auto_var=Var(True), lang_var=Var("Portuguese (Brazil)"),
         role_var=Var(role), last_result=result, _compute_where="gpu", book_var=Var(LONG_BOOK),
@@ -808,7 +814,7 @@ def every_row(code, role="translator"):
         status_var=Var(StatusMixin._summary(result, role == "translator")), guard_var=Var(GUARD),
         _see_banner_rows=[(BANNER, PROBLEM_COLOURS, None)],
         _tab_away=True, _pick_trial=object(),
-        _side=SimpleNamespace(slot=None, model=SimpleNamespace(counts=lambda: {"missed": 3}, backlog=backlog)),
+        _side=SimpleNamespace(slot=None, model=model, now=lambda: 0.0),
         _fill=SimpleNamespace(final=None, states=["lettered"] * 3 + ["read"] * 5, filled=3),
         _see_bubble=(id(result.original), (10, 10, 60, 60), 0.0, 0.0),
         settings=SimpleNamespace(see_through_indicators=True))
@@ -836,8 +842,9 @@ def shown_and_noted(rows, width, code, dpi, said):
     picture = pn.render(rows, width, code, dpi, pn.DARK)
     out, y, gap = [], 0, pn.scaled(pn.ROW_GAP, dpi)
     for row, _face, _lines, h, _cut in pn._measure(rows, width, code, dpi):
-        if row.text:
-            shown = "".join(words for at, words in said if y <= at < y + h).replace(" ", "")
+        if row.text:  # (a stack's words under its cards: its cards' own words left out)
+            top = y + (pn.stack_height(dpi) if row.kind == "stack" else 0)
+            shown = "".join(words for at, words in said if top <= at < y + h).replace(" ", "")
             out.append((row, shown, picture.cut_at(2, y + h // 2)))
         y += h + gap
     return out
@@ -865,7 +872,7 @@ def test_every_row_whose_words_are_not_all_on_show_has_its_whole_words_noted_for
             for width in (pn.TEXT_LEAST, 100, 140, 200):
                 for name, rows in groups.items():
                     for row, shown, at in shown_and_noted(rows, pn.scaled(width, dpi), code, dpi, said):
-                        kind = "control" if row.kind != "text" else kinds[row.text]
+                        kind = "control" if row.kind not in ("text", "stack") else kinds[row.text]
                         seen.add(kind)
                         words = sources.get(kind, row.text)
                         where = (code, dpi, width, kind, row.text)

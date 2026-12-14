@@ -244,11 +244,20 @@ Events to the window (through *post*, the window's ``_post``), each with ``readi
   it went by or was caught on sight - then its stages as its work goes, as a page caught for good's (a page caught on
   sight thrown away at its check is told "waiting", then as its page job goes: never "done" before that job is).
 * ``page_on_show`` {seq, reading}: the screen on show changed (None: none of the book's).
-* ``backlog`` {pages, lines, paused, dropped, reading}: the backlog's totals changed - the pages caught (for good or
-  on sight) and not done yet, the lines still to translate of those read, whether it is paused, and the screens that
-  went by too fast to be caught (`missed`, caught neither way or done since); *dropped* True (pages and lines 0) when
-  the backlog was dropped, told before anything else of it, the screens then numbered from 1 again. Empty totals are
-  not told before anything was.
+* ``backlog`` {pages, lines, paused, dropped, queue, sight, reading}: the backlog's totals changed - the pages caught
+  (for good or on sight) and not done yet, the lines still to translate of those read, whether it is paused, and the
+  screens that went by too fast to be caught (`missed`, caught neither way or done since); *queue* the seqs of the
+  pages caught in the order of work (`_next`'s: the right pane's stack, `ui.side_model`), *sight* those of them
+  caught on sight; *dropped* True (pages and lines 0) when the backlog was dropped, told before anything else of it,
+  the screens then numbered from 1 again. Empty totals are not told before anything was.
+* ``page_thumb`` {seq, thumb, reading}: a screen's small picture (`frames.page_thumb`: within THUMB_W x THUMB_H, a
+  `frames.Thumb`; 0.5-3 ms), made (`Backlog.picture`) from the capture its page job holds as its frame is confirmed on
+  show (`Tracking._report`), or as it is caught on sight (never confirmed, so never reported): what the right pane's
+  stack of the pages in play shows. The backlog keeps no picture of it: one made before the screen was told waits on
+  its `Screen` until then and goes with the event; the window holds it in memory only, while the page is in play
+  (`ui.side_model`). Never written, logged, cached or exported.
+* ``page_progress`` {seq, done, total, reading}: a page of the backlog's being translated - the lines answered of the
+  lines its step asks for (`_Host.answered`), at the step's start and at every line answered.
 """
 
 from __future__ import annotations
@@ -314,8 +323,8 @@ MARK_WAIT_S = 0.5  # how long the check at a page's showing waits for the mark o
 
 def reading_event(window: Any, kind: str, data: dict[str, Any]) -> None:
     """(the window's event pump: `ui.jobs._handle_event`) An event of normal reading's - ``page_stage`` with
-    ``reading``, ``page_on_show``, ``backlog`` - to the window's handler of it (``_on_reading_<kind>``), when it has
-    one; else nothing."""
+    ``reading``, ``page_on_show``, ``backlog``, ``page_thumb``, ``page_progress`` - to the window's handler of it
+    (``_on_reading_<kind>``), when it has one; else nothing."""
     handler = getattr(window, f"_on_reading_{kind}", None)
     if handler is not None:
         handler(data)
@@ -419,6 +428,7 @@ class Screen:
     stages: dict[str, str] = field(default_factory=dict)
     missed: bool = False  # (told as gone by, not caught or done since)
     behind_did: str = ""  # (what the backlog did of it last: "read", "translated" - the analysis log's, `Tracking`)
+    thumb: Any = None  # (its small picture made before it was told: told with its number, then let go - `picture`)
 
 
 @dataclass(eq=False)
@@ -768,6 +778,10 @@ class _Host:
         self.complete: set[int] = set()
         self.final: set[int] = set()
         self.stored = 0  # lines stored
+        self.answered = 0  # lines answered in the step's requests (a line asked again in a new request: again)
+        # (the right pane's progress: called with the lines done - answered or stored, the more - at each of either;
+        # the caller keeps it within the step's lines)
+        self.on_line: Callable[[int], None] | None = None
 
     def _translate_units(self, units: list[Any], recent: Any, notes_text: str, upcoming: list[str], language: str,
                          depth: int = 0) -> None:
@@ -800,7 +814,19 @@ class _Host:
 
     def _answered(self, answered: set[int], k: int, count: int) -> None:
         if 0 <= k < count:
+            fresh = k not in answered
             answered.add(k)
+            if fresh:
+                self.answered += 1
+                self._lines_done()
+
+    def _lines_done(self) -> None:
+        """`on_line` with the lines done by now."""
+        if self.on_line is not None:
+            try:
+                self.on_line(max(self.answered, self.stored))
+            except Exception:  # noqa: BLE001 - the pane's progress never stops a translation
+                pass
 
     def _model_loaded(self) -> None:
         return None
@@ -814,6 +840,7 @@ class _Host:
         self.stored += fresh
         if complete:
             self.complete.add(id(unit))
+        self._lines_done()
         return bool(complete)
 
     def _units_final(self, units: Sequence[Any]) -> None:
@@ -1114,6 +1141,7 @@ class _ApartHost(_Host):
         self.stored += fresh
         if complete:
             self.complete.add(id(unit))
+        self._lines_done()
         return complete
 
 
@@ -1569,6 +1597,36 @@ class Backlog:
             data: dict[str, Any] = {"seq": screen.seq, "fingerprint": screen.fingerprint, "stage": stage,
                                     "state": state, "reading": True, **extra}
             self._post("page_stage", **data)
+            if screen.thumb is not None:  # (made before the screen was told: told now, and let go here)
+                thumb, screen.thumb = screen.thumb, None
+                self._post("page_thumb", seq=screen.seq, thumb=thumb, reading=True)
+
+    def picture(self, screen: Screen, image: Any, units: Sequence[Any] | None) -> None:
+        """*screen*'s small picture (`frames.page_thumb` of *image*'s page units' span, 0.5-3 ms: made in place, so
+        that it is told in its order among the screen's events) told (``page_thumb``) - or, for a screen not told
+        yet, kept on it until it is (`tell`). Nothing for no frame or no units."""
+        from .frames import page_thumb
+
+        box = _span(list(units or ()))
+        if image is None or box is None:
+            return
+        try:
+            thumb = page_thumb(image, box)
+        except Exception:  # noqa: BLE001 - no picture: the stack draws a plain card
+            LOG.debug("backlog: a page's small picture not made", exc_info=True)
+            return
+        with self._lock:
+            if not any(s is screen for s in self.screens):
+                return  # (dropped since, or merged into another)
+            if not screen.seq:
+                screen.thumb = thumb
+                return
+            self._post("page_thumb", seq=screen.seq, thumb=thumb, reading=True)
+
+    def progress(self, screen: Screen, done: int, total: int) -> None:
+        """``page_progress``: *done* lines answered of the *total* a step of the backlog's asks for *screen*."""
+        if screen.seq:
+            self._post("page_progress", seq=screen.seq, done=int(done), total=int(total), reading=True)
 
     def show(self, screen: Screen | None) -> None:
         """``page_on_show`` when the screen on show is another than the one told last; nothing for a screen the
@@ -1585,16 +1643,21 @@ class Backlog:
             self._post("page_on_show", seq=seq, reading=True)
 
     def totals(self) -> None:
-        """``backlog`` when its totals changed - never while they were never other than empty (no page, no line, no
-        screen gone by: a window that was told nothing of the backlog is told nothing of its pauses either)."""
+        """``backlog`` when its totals or its order of work changed - never while they were never other than empty
+        (no page, no line, no screen gone by: a window that was told nothing of the backlog is told nothing of its
+        pauses either)."""
         with self._lock:
             entries = [*self.entries, *self._held.values()]
+            order = sorted(self.entries, key=lambda e: (e.provisional, self._rank(e.screen.sight)))
+            queue = tuple(e.screen.seq for e in order if e.screen.seq)
+            sight = tuple(e.screen.seq for e in order if e.screen.seq and e.provisional)
             told = (len(entries), sum(e.lines for e in entries), bool(self.paused),
-                    sum(1 for s in self.screens if s.missed))
+                    sum(1 for s in self.screens if s.missed), queue, sight)
             if told == self._told or (self._told is None and not (told[0] or told[1] or told[3])):
                 return
             self._told = told
-            self._post("backlog", pages=told[0], lines=told[1], paused=told[2], dropped=told[3], reading=True)
+            self._post("backlog", pages=told[0], lines=told[1], paused=told[2], dropped=told[3], queue=list(queue),
+                       sight=list(sight), reading=True)
 
     # ------------------------------------------------------------------ memory
     def _all(self) -> list[Entry]:
@@ -2074,7 +2137,8 @@ class Backlog:
             self.fatal = None
             self.book = ""
             if had:
-                self._post("backlog", pages=0, lines=0, paused=bool(self.paused), dropped=True, reading=True)
+                self._post("backlog", pages=0, lines=0, paused=bool(self.paused), dropped=True, queue=[], sight=[],
+                           reading=True)
                 self._told = ()  # (the totals told after it, empty as they are)
         if had:
             LOG.info("backlog dropped (%s)", why or "-")
@@ -2688,6 +2752,9 @@ class Backlog:
         grown = on and grows_context(translator) and isinstance(grown_pairs, GrowingContext)
         self.tell(entry.screen, "translate", "working")
         host = _Host(pipeline, stop, threading.Lock())
+        total = sum(len(u.japanese()) for u in todo)
+        self.progress(entry.screen, 0, total)
+        host.on_line = lambda n: self.progress(entry.screen, min(n, total), total)
         if grown:
             recent: Any = grown_pairs
         else:
@@ -2759,6 +2826,9 @@ class Backlog:
         before = draws() if callable(draws) else None
         self.tell(entry.screen, "translate", "working")
         host = _ApartHost(seen, stop, threading.Lock(), apart)
+        total = sum(len(u.japanese()) for u in views)
+        self.progress(entry.screen, 0, total)
+        host.on_line = lambda n: self.progress(entry.screen, min(n, total), total)
         line = self._line
         self._start_ahead(pipeline, entry, stop)  # (``behind_read_ahead``: the next page read beside it)
         try:
@@ -2927,6 +2997,7 @@ class Tracking:
                 self._progress("translate", "working")
             merge_missed(b, screen, self._within())
             b.show(screen)
+        b.picture(screen, self.image, getattr(self.work, "units", None))  # (the right pane's stack: `picture`)
         b.totals()
 
     def _left(self, state: str) -> None:
@@ -3157,6 +3228,7 @@ class Tracking:
         if entry is None:
             self.sight_why = b.refused or "other"
             return False
+        b.picture(screen, self.image, getattr(work, "units", None))  # (never reported: its picture made here)
         if entry.finished:  # (its work over before, its check to come: as it was)
             b.tell(screen, "read", "done")
             b.tell(screen, "translate", entry.finished)

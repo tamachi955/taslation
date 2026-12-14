@@ -184,7 +184,8 @@ def test_a_frame_that_changed_before_its_confirmation_is_told_as_gone_by_and_kep
     assert _stages(posted) == [("read", "missed")]
     missed = next(d for k, d in posted if k == "page_stage")
     assert "thumb" not in missed
-    assert posted[-1] == ("backlog", {"pages": 0, "lines": 0, "paused": False, "dropped": 1, "reading": True})
+    assert posted[-1] == ("backlog", {"pages": 0, "lines": 0, "paused": False, "dropped": 1, "queue": [], "sight": [],
+                                      "reading": True})
     assert not p.cache.pages or all(not page.bubbles for page in p.cache.pages)  # (`Provisional`: put back)
 
 
@@ -1024,8 +1025,10 @@ def test_a_drop_tells_the_window_at_once_and_the_numbering_starts_at_1_again(set
     told = len(posted)
     b.drop("another book")
     after = posted[told:]
-    assert after[0] == ("backlog", {"pages": 0, "lines": 0, "paused": False, "dropped": True, "reading": True})
-    assert after[-1] == ("backlog", {"pages": 0, "lines": 0, "paused": False, "dropped": 0, "reading": True})
+    assert after[0] == ("backlog", {"pages": 0, "lines": 0, "paused": False, "dropped": True, "queue": [], "sight": [],
+                                    "reading": True})
+    assert after[-1] == ("backlog", {"pages": 0, "lines": 0, "paused": False, "dropped": 0, "queue": [], "sight": [],
+                                     "reading": True})
     assert ("page_on_show", {"seq": None, "reading": True}) in after  # (between the two)
     assert sum(1 for k, d in after if k == "backlog" and d["dropped"] is True) == 1
     told = len(posted)
@@ -1669,10 +1672,11 @@ def test_guarantee_3_the_backlog_draws_nothing_and_shows_no_page(settings, sampl
     _job(p, b, sample_page, _confirmed())
     p.translator = DictTranslator(EN_TEXTS)
     _drain(p, b)
-    assert {k for k, _d in posted} <= {"page_stage", "page_on_show", "backlog"}
+    assert {k for k, _d in posted} <= {"page_stage", "page_on_show", "backlog", "page_thumb", "page_progress"}
     for _k, d in posted:
         for v in d.values():
             assert not hasattr(v, "size") or v.size[1] <= 96  # (a thumbnail at most; never a page)
+            assert not hasattr(v, "rgb") or (v.w <= 128 and v.h <= 96)  # (the stack's small picture, `page_thumb`)
 
 
 def test_guarantee_4_a_turn_waits_for_one_step_at_most(settings, sample_page):

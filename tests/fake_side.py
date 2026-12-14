@@ -105,7 +105,8 @@ def story(post: Post, pages: int = 12, on_show: int | None = None, missed: tuple
           working: tuple[int, ...] = (), waiting_from: int | None = None) -> None:
     """Normal reading so far: *pages* screens turned; those before *waiting_from* translated,
     those in *working* being translated, the rest waiting, those in *missed* gone by too fast; *on_show* the one the
-    viewer shows (being read, when it is the last), and the backlog's totals."""
+    viewer shows (being read, when it is the last), and the backlog's totals and its order of work (those being
+    translated, then those waiting behind the reader)."""
     waiting_from = pages - 3 if waiting_from is None else waiting_from
     for seq in range(1, pages + 1):
         if seq in missed:
@@ -122,8 +123,9 @@ def story(post: Post, pages: int = 12, on_show: int | None = None, missed: tuple
             stage(post, seq, read="done", translate="waiting")
     post("page_on_show", {"seq": on_show, "reading": True})
     left = [s for s in range(waiting_from, pages + 1) if s not in missed]
+    queue = [*working, *(s for s in left if s != on_show and s not in working)]
     post("backlog", {"pages": len(left), "lines": 6 * len(left), "paused": False, "dropped": len(missed),
-                     "reading": True})
+                     "queue": queue, "sight": [], "reading": True})
 
 
 class Cache:

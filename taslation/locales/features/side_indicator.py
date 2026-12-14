@@ -1,29 +1,58 @@
 """The window's strings for the indicator beside the page (`ui.side`, `ui.side_model`, `ui.side_view`): its hover text
-(the summary, a screen, a run of the narrow bar) and the Reader's status slot (`ui.status_slot`); its row in the
-Settings dialog is in `settings_dialog`. The viewer is named as the window's other strings name it (ja ビューア, de
-Viewer, pl czytnik, zh 查看器, zh-tw 檢視器, th โปรแกรมอ่าน); a page is counted as the window counts it (ja
-「ページ目」, ko 「페이지」).
+(the summary, a screen, a run of the narrow bar), the right pane's stack of the pages in play (`ui.seethrough`) and the
+Reader's status slot (`ui.status_slot`); its row in the Settings dialog is in `settings_dialog`. The viewer is named
+as the window's other strings name it (ja ビューア, de Viewer, pl czytnik, zh 查看器, zh-tw 檢視器, th โปรแกรมอ่าน); a
+page is counted as the window counts it (ja 「ページ目」, ko 「페이지」).
 
 Machine-translated; no native review."""
 
 TEXTS: dict[str, dict[str, str]] = {
-    "Working on the others: {pages} page(s), {lines} line(s) to go.": {
-        "ja": "残りを処理中: あと {pages} ページ、{lines} 行。",
-        "es": "Trabajando en las demás: quedan {pages} página(s), {lines} línea(s).",
-        "pt": "Trabalhando nas outras: faltam {pages} página(s), {lines} linha(s).",
-        "fr": "Travail sur les autres : encore {pages} page(s), {lines} ligne(s).",
-        "de": "Arbeit an den übrigen: noch {pages} Seite(n), {lines} Zeile(n).",
-        "it": "Al lavoro sulle altre: restano {pages} pagina/e, {lines} riga/e.",
-        "nl": "Bezig met de rest: nog {pages} pagina('s), {lines} regel(s).",
-        "pl": "Praca nad pozostałymi: zostało stron: {pages}, wierszy: {lines}.",
-        "ru": "Работа над остальными: осталось страниц: {pages}, строк: {lines}.",
-        "tr": "Diğerleri üzerinde çalışılıyor: {pages} sayfa, {lines} satır kaldı.",
-        "id": "Mengerjakan sisanya: tinggal {pages} halaman, {lines} baris.",
-        "vi": "Đang xử lý các trang còn lại: còn {pages} trang, {lines} dòng.",
-        "zh": "正在处理其余页面：还剩 {pages} 页、{lines} 行。",
-        "zh-tw": "正在處理其餘頁面：還剩 {pages} 頁、{lines} 行。",
-        "ko": "나머지 작업 중: {pages}페이지, {lines}줄 남음.",
-        "th": "กำลังทำหน้าที่เหลือ: เหลือ {pages} หน้า {lines} บรรทัด",
+    # ------------------------------------------------------------------ the stack of the pages in play (the right pane)
+    # a card's word by its state ("done" is the page strip's), and the row's words: the pages behind by their states
+    "working": {
+        "ja": "処理中", "es": "en curso", "pt": "em andamento", "fr": "en cours", "de": "in Arbeit", "it": "in corso",
+        "nl": "bezig", "pl": "w toku", "ru": "в работе", "tr": "işleniyor", "id": "dikerjakan", "vi": "đang xử lý",
+        "zh": "处理中", "zh-tw": "處理中", "ko": "처리 중", "th": "กำลังทำ",
+    },
+    "paused": {
+        "ja": "一時停止", "es": "en pausa", "pt": "em pausa", "fr": "en pause", "de": "pausiert", "it": "in pausa",
+        "nl": "gepauzeerd", "pl": "wstrzymane", "ru": "на паузе", "tr": "duraklatıldı", "id": "dijeda",
+        "vi": "tạm dừng", "zh": "已暂停", "zh-tw": "已暫停", "ko": "일시 정지", "th": "หยุดชั่วคราว",
+    },
+    "not done": {
+        "ja": "未完了", "es": "sin terminar", "pt": "não concluído", "fr": "non terminé", "de": "nicht fertig",
+        "it": "non finito", "nl": "niet klaar", "pl": "niegotowe", "ru": "не готово", "tr": "bitmedi",
+        "id": "belum selesai", "vi": "chưa xong", "zh": "未完成", "zh-tw": "未完成", "ko": "미완료", "th": "ยังไม่เสร็จ",
+    },
+    "{n} working": {
+        "ja": "処理中 {n}", "es": "en curso: {n}", "pt": "em andamento: {n}", "fr": "en cours : {n}",
+        "de": "{n} in Arbeit", "it": "in corso: {n}", "nl": "{n} bezig", "pl": "w toku: {n}", "ru": "в работе: {n}",
+        "tr": "{n} işleniyor", "id": "{n} dikerjakan", "vi": "{n} đang xử lý", "zh": "处理中 {n}",
+        "zh-tw": "處理中 {n}", "ko": "처리 중 {n}", "th": "กำลังทำ {n}",
+    },
+    "{n} paused": {
+        "ja": "一時停止 {n}", "es": "en pausa: {n}", "pt": "em pausa: {n}", "fr": "en pause : {n}",
+        "de": "{n} pausiert", "it": "in pausa: {n}", "nl": "{n} gepauzeerd", "pl": "wstrzymane: {n}",
+        "ru": "на паузе: {n}", "tr": "{n} duraklatıldı", "id": "{n} dijeda", "vi": "{n} tạm dừng",
+        "zh": "已暂停 {n}", "zh-tw": "已暫停 {n}", "ko": "일시 정지 {n}", "th": "หยุดชั่วคราว {n}",
+    },
+    "{n} done": {
+        "ja": "完了 {n}", "es": "terminadas: {n}", "pt": "concluídas: {n}", "fr": "terminées : {n}",
+        "de": "{n} fertig", "it": "finite: {n}", "nl": "{n} klaar", "pl": "gotowe: {n}", "ru": "готово: {n}",
+        "tr": "{n} bitti", "id": "{n} selesai", "vi": "{n} xong", "zh": "完成 {n}", "zh-tw": "完成 {n}",
+        "ko": "완료 {n}", "th": "เสร็จแล้ว {n}",
+    },
+    "{n} not done": {
+        "ja": "未完了 {n}", "es": "sin terminar: {n}", "pt": "não concluídas: {n}", "fr": "non terminées : {n}",
+        "de": "{n} nicht fertig", "it": "non finite: {n}", "nl": "{n} niet klaar", "pl": "niegotowe: {n}",
+        "ru": "не готово: {n}", "tr": "{n} bitmedi", "id": "{n} belum selesai", "vi": "{n} chưa xong",
+        "zh": "未完成 {n}", "zh-tw": "未完成 {n}", "ko": "미완료 {n}", "th": "ยังไม่เสร็จ {n}",
+    },
+    "{n} line(s) to go": {
+        "ja": "残り {n} 行", "es": "quedan {n} línea(s)", "pt": "faltam {n} linha(s)", "fr": "encore {n} ligne(s)",
+        "de": "noch {n} Zeile(n)", "it": "restano {n} riga/e", "nl": "nog {n} regel(s)",
+        "pl": "zostało wierszy: {n}", "ru": "осталось строк: {n}", "tr": "{n} satır kaldı", "id": "tinggal {n} baris",
+        "vi": "còn {n} dòng", "zh": "还剩 {n} 行", "zh-tw": "還剩 {n} 行", "ko": "{n}줄 남음", "th": "เหลือ {n} บรรทัด",
     },
     "{n} turned too fast to catch: turn back to them in the viewer to have them read.": {
         "ja": "{n} ページはめくるのが速すぎて取り込めませんでした。ビューアでそのページに戻ると読み取ります。",

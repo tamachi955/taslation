@@ -5,12 +5,15 @@ from `JobsMixin._handle_event` to the ``_on_reading_<kind>`` handlers here):
 * ``page_stage`` {seq, fingerprint, stage "read" or "translate", state[, thumb][, into]} - a screen and one of its
   stages (`side_model.SideModel.update`; read "merged" {into}: a page that went by was the screen *into*);
 * ``page_on_show`` {seq} - the screen the viewer shows (None: one not told yet, or none of the book's);
-* ``backlog`` {pages, lines, paused, dropped} - the work still to do on the screens behind; *dropped* the screens
-  that went by too fast, not caught or done since, or True: the backlog was dropped (another book, another viewer
-  window) - everything goes, and the screens are numbered from 1 again.
+* ``backlog`` {pages, lines, paused, dropped, queue, sight} - the work still to do on the screens behind, and their
+  order of work (*queue*; *sight* those caught on sight); *dropped* the screens that went by too fast, not caught or
+  done since, or True: the backlog was dropped (another book, another viewer window) - everything goes, and the
+  screens are numbered from 1 again;
+* ``page_thumb`` {seq, thumb} - a screen's small picture (`frames.Thumb`), held while the screen is in play;
+* ``page_progress`` {seq, done, total} - the lines done of a screen translated behind the reader.
 
-The right pane's lines (`seethrough.right_rows`) read the model's counts and its backlog, and the Reader's status
-slot (`status_slot`). The window's other parts reach all this through the few functions here (`before`, `after`,
+The right pane's lines (`seethrough.right_rows`) read the model's counts, its backlog and its stack of the pages in
+play (`side_model.SideModel.stack`), and the Reader's status slot (`status_slot`). The window's other parts reach all this through the few functions here (`before`, `after`,
 `clear`), which do nothing before `_build_side` made it. Memory only; no page is ever shown from memory, and nothing
 goes to the viewer."""
 
@@ -75,7 +78,22 @@ def on_backlog(window: Any, data: dict[str, Any]) -> None:
         return
     if data.get("dropped") is True:
         clear(window)
-    st.model.set_backlog(data.get("pages"), data.get("lines"), data.get("paused"), data.get("dropped"), st.now())
+    st.model.set_backlog(data.get("pages"), data.get("lines"), data.get("paused"), data.get("dropped"), st.now(),
+                         data.get("queue") or (), data.get("sight") or ())
+
+
+def on_thumb(window: Any, data: dict[str, Any]) -> None:
+    """``page_thumb``: a screen's small picture, held while it is in play (else let go at once)."""
+    st = state(window)
+    if st is not None:
+        st.model.set_thumb(data.get("seq"), data.get("thumb"))
+
+
+def on_progress(window: Any, data: dict[str, Any]) -> None:
+    """``page_progress``: the lines done of a screen translated behind the reader."""
+    st = state(window)
+    if st is not None:
+        st.model.set_progress(data.get("seq"), data.get("done"), data.get("total"))
 
 
 def before(window: Any, kind: str, data: dict[str, Any]) -> Any:
@@ -141,3 +159,9 @@ class SideMixin:
 
     def _on_reading_backlog(self, data: dict[str, Any]) -> None:
         _quietly(on_backlog, self, data)
+
+    def _on_reading_page_thumb(self, data: dict[str, Any]) -> None:
+        _quietly(on_thumb, self, data)
+
+    def _on_reading_page_progress(self, data: dict[str, Any]) -> None:
+        _quietly(on_progress, self, data)

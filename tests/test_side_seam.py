@@ -88,7 +88,7 @@ def test_a_screen_told_its_stages_the_page_on_show_and_the_totals(seam):
     w.pump()
     assert model.order == [1, 2] and model.on_show == 2 and model.screens[1].mark == "waiting"
     assert model.backlog.pages == 1
-    assert "Working on the others: 1 page(s), 0 line(s) to go." in pane_lines(w)
+    assert "1 paused" in pane_lines(w)  # (the stack of the pages in play: the page behind, its work to come)
 
 
 def test_the_work_behind_finishing_a_page_marks_it_done(seam):

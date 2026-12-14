@@ -1475,7 +1475,7 @@ class JobsMixin:
                 self.say(failed)
         elif kind == "refined":  # a step of the inpainting after the page (no GPU): its page shown in place
             refine.shown(self, data)
-        elif kind in ("page_on_show", "backlog", "page_stage"):
+        elif kind in ("page_on_show", "backlog", "page_stage", "page_thumb", "page_progress"):
             reading_event(self, kind, data)  # (normal reading's screens: `backlog`)
         elif kind == "start_role":  # the book in the Book box is counted: the role it opens in
             self._start_role_known(data)

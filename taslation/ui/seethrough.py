@@ -1381,6 +1381,12 @@ TRANSLATOR_READERS_AT = {("gpu", "cpu"): "Translator: on the GPU; OCR: on the pr
                          ("cpu", "gpu"): "Translator: on the processor; OCR: on the GPU"}  # (the readers elsewhere)
 NO_VIEWER = "Viewer: none chosen"
 PROGRESS = "This page: {done} of {total} lines"
+# the stack of the pages in play (`stack_row`): a card's word by its state, and the row's words - the pages behind by
+# their states in the cards' order (finished, at work, to come), and their lines to go - joined by STACK_JOIN
+STACK_WORDS = {"working": "working", "waiting": "paused", "done": "done", "failed": "not done"}
+STACK_COUNTS = {"done": "{n} done", "failed": "{n} not done", "working": "{n} working", "waiting": "{n} paused"}
+STACK_LINES = "{n} line(s) to go"
+STACK_JOIN = " · "
 FOOT_LINES = 2  # a row of the right pane's foot is wrapped into at most so many lines
 READERS_NOT_PLACED = "not_asked"  # (`ocr.place.NOT_ASKED`: the readers' place not judged yet)
 
@@ -1444,9 +1450,9 @@ def right_rows(app: Any) -> tuple[list[pn.Row], list[pn.Row]]:
         try:
             counts = model.counts()
             backlog = model.backlog
-            if backlog.pages > 0:
-                rows.append(pn.Row("", _("Working on the others: {pages} page(s), {lines} line(s) to go.").format(
-                    pages=backlog.pages, lines=backlog.lines), "text"))
+            stack = stack_row(app, model)
+            if stack is not None:
+                rows.append(stack)
             missed = max(counts["missed"], backlog.dropped)
             if missed:
                 rows.append(pn.Row("", _("{n} turned too fast to catch: turn back to them in the viewer to have them read.").format(n=missed), "text"))
@@ -1462,6 +1468,48 @@ def right_rows(app: Any) -> tuple[list[pn.Row], list[pn.Row]]:
     if offer is not None:
         rows.append(offer)
     return rows, foot
+
+
+def stack_row(app: Any, model: Any) -> pn.Row | None:
+    """The right pane's stack of the pages in play (`pn.draw_stack`), while pages are behind the reader (and
+    `side_model.LINGER_S` after the last of them is done; None otherwise): the page on show in front - working with
+    its lines lettered of its lines while it fills in (`_fill`), else as its screen's mark says -, then the pages
+    behind in the backlog's order of work (`side_model.SideModel.stack`), each with its picture; its words the pages
+    behind by their states and their lines to go, in the window's words."""
+    from .side import state as side_state
+
+    st_ = side_state(app)
+    now = st_.now() if st_ is not None else time.monotonic()
+    behind, more = model.stack(now, pn.STACK_MOST)
+    if not behind:
+        return None
+    fill = getattr(app, "_fill", None)
+    front_screen = model.screens.get(model.on_show) if model.on_show is not None else None
+    done = total = 0
+    if fill is not None and fill.final is None and any(s != "skipped" for s in fill.states):
+        state, done, total = "working", fill.filled, sum(1 for s in fill.states if s != "skipped")
+    elif front_screen is not None:
+        state = {"working": "working", "waiting": "working", "failed": "failed"}.get(front_screen.mark, "done")
+    else:
+        state = "working" if getattr(app, "busy", False) else "done"
+    cards = [pn.Card(getattr(front_screen, "thumb", None), state, _card_word(state, done, total), done, total, True)]
+    for page in behind:
+        cards.append(pn.Card(page.thumb, page.state, _card_word(page.state, page.done, page.total), page.done,
+                             page.total, False, page.provisional))
+    tally = {s: 0 for s in STACK_COUNTS}
+    for page in behind:
+        tally[page.state] = tally.get(page.state, 0) + 1
+    tally["waiting"] += more  # (the pages past those shown are still to come)
+    words = [_(STACK_COUNTS[s]).format(n=n) for s, n in tally.items() if n]
+    if model.backlog.lines:
+        words.append(_(STACK_LINES).format(n=model.backlog.lines))
+    return pn.Row("", STACK_JOIN.join(words), "stack", cards=tuple(cards), more=more)
+
+
+def _card_word(state: str, done: int, total: int) -> str:
+    """A card's word in the window's words ("working 3/12": its lines where they are known)."""
+    word = _(STACK_WORDS.get(state, "paused"))
+    return f"{word} {done}/{total}" if state == "working" and total else word
 
 
 def review_apart(app: Any, status: str) -> tuple[str, str]:

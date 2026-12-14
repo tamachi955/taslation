@@ -3,6 +3,23 @@
 What changed for someone who uses TASlation, newest first. The version is under Help → "About TASlation", and
 `update.cmd` shows it before it updates.
 
+## 2.9.0 - 2026-12-14
+
+- The right pane shows the pages in play as a stack of small pictures while pages turned past are still to do: the
+  page on show in front, the pages behind you after it in the order they are worked, each further one smaller and
+  dimmer (four at the most, "+N" for the rest). Each has a mark: a ring that fills as its lines are done (working),
+  two bars on a grey picture (paused: waiting while the page on show is worked), a tick (done) or "!" (not done). A
+  page caught only briefly has a dashed edge. The page on show is worked first; once it is done, the pages behind
+  follow one at a time, and the stack shows it as it happens. Under the stack, the pages behind are counted by their
+  marks with their lines still to go, where the pane said "Working on the others: N page(s), M line(s) to go."
+  before. When the last of them is done, the stack stays a moment, then goes; with nothing behind, the pane is as
+  before.
+- The small pictures are made from the pictures TASlation already holds of those pages (at most 128 x 96 pixels,
+  under a millisecond for a 1920 x 1080 window), kept in memory only while the pages are in the stack, and never
+  saved, logged or exported.
+- docs/INSTALL lists what the install check verified on GitHub's hosted Linux and macOS machines on 2026-12-14, and
+  what ran on GNOME under Wayland.
+
 ## 2.8.0 - 2026-12-14
 
 - TASlation for Linux and macOS, experimental. It was built and tested on GitHub's hosted machines only, on the

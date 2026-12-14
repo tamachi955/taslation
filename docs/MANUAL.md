@@ -90,7 +90,7 @@ They take their colours from that ground (light on a dark ground, dark on a ligh
   "Show translation" (checked: the translation over the page; unchecked: the page as the viewer has it); "Reader mode" (checked: the mouse is the viewer's; unchecked: editing);
   then the seven groups of the menus: "File", "Edit", "Format", "View", "Review", "Tools" and "Help" (below). A click on a control never takes the keyboard from the viewer, and in Reader mode a click between the rows goes to the viewer.
 * **The right pane** (while "View > Indicators" is on) shows, at its top, the bubble last under the pointer (see "The bubble under the pointer"); under it what changes: the lines of the setup
-  (what is missing and how to fix it), the status line, how many pages turned past are still to do, and a name the translations brought that the series dictionary does not have yet ("New name: ..."; see "Series dictionary..." under "Editing: correcting the page"). Its foot keeps its rows in their places whatever the rest says:
+  (what is missing and how to fix it), the status line, the pages in play as a stack of small pictures (see "Pages you turn past"), and a name the translations brought that the series dictionary does not have yet ("New name: ..."; see "Series dictionary..." under "Editing: correcting the page"). Its foot keeps its rows in their places whatever the rest says:
   how far the page on show is, the mode ("Editing: turn pages with the keys" or "Reader mode"), where the translator runs (on the GPU or the processor; and the OCR, where it runs elsewhere),
   the viewer followed ("Viewer: <title>", a long title shortened in the middle), and, where there is room, the target language with the book's name. What does not fit above the foot is left out,
   the oldest lines first and the warnings last. In Reader mode, clicks on it go to the viewer, except on the bubble's three buttons and the "New name" row. With "View > Indicators" off (or "Indicators at the right of the viewer" in "View > Appearance...", `see_through_indicators`; the choice is kept for the next starts),
@@ -150,7 +150,12 @@ TASlation writes the clipboard only when you press a Copy button. A line of the 
 
 While you read, TASlation goes on reading and translating the pages you have turned past.
 This work runs at a lower priority than the programs you use, so that turning a page, and the page you are on, come first.
-The right pane says how many pages and lines are still to go, and how many pages were turned too fast to be taken; turn back to such a page in the viewer and it is read like any other.
+While pages turned past are still to do, the right pane shows the pages in play as a stack of small pictures: the page on show in front, then the pages behind you in the order they are worked, each further one smaller and dimmer (four at the most, "+N" for the rest).
+Each carries a mark: a ring that fills as its lines are done (working), two bars on a grey picture (paused: waiting while the page on show is worked, or while the work is paused), a tick (done), "!" (not done: it is asked for again when you open it).
+A page turned past only briefly (taken on sight, below) has a dashed edge. The page on show is worked first; once it is done, the pages behind follow one at a time.
+Under the stack, the pages behind are counted by their marks, with their lines still to go ("1 working · 2 paused · 34 line(s) to go"). When the last of them is done, the stack stays a moment, then goes.
+The small pictures are made from the pictures TASlation already holds of those pages, kept in memory only while the pages are in the stack, and never saved.
+The right pane also says how many pages were turned too fast to be taken; turn back to such a page in the viewer and it is read like any other.
 Back on a page done behind you, its lettering shows as soon as the viewer shows it.
 A page you turn before its picture has stayed the same for 0.8 seconds is taken all the same when the viewer held it still for a twentieth of a second (a picture the turn's animation only passes through is not), unless it was on show for less than about a sixth of a second.
 Such a page is worked after the others and kept aside, in memory only: nothing of it is stored or shown until you are back on it.
