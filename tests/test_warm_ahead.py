@@ -214,8 +214,12 @@ def test_a_cancelled_requests_prompt_counts_as_held_and_a_start_holds_nothing(st
     threading.Timer(0.2, cancel.set).start()
     with pytest.raises(Cancelled):
         tr.translate_page(["二"], PAIRS, cancel=cancel)
-    server.endless = False
+    # (the answer goes on until the server finds the client gone - a write of it failing, which a connection the client
+    # closed gives at the latest at the write after the one its end answered -, and is not ended before that: ended
+    # first, its last two writes may both go out before that answer comes - ci/linux-67, macOS -, and the server ends
+    # its answer as to a client still there; a client that kept the connection open would leave it writing)
     assert server.gone.wait(5.0)
+    server.endless = False
     server.requests.clear()
     assert tr.warm_prefix("", PAIRS)["why"] == "held" and server.requests == []  # (the server computed that prompt)
     tr.engine.stop()  # (its idle timer, say)
