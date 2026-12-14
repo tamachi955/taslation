@@ -2031,10 +2031,10 @@ rows' languages.
   stack of the pages in play cut from the take's own pictures at the box it noted at that moment (its largest box
   fitted into 340x220, never past `MAX_ZOOM`; outlined in the window too, a line between), so that "paused" is seen
   turning into "working" as the page in front is done; under it in words only what the stack shows at that moment
-  (`light_stack_said`): "The page in front first: the pages passed wait" (the page in front working, the pages passed
-  paused, none working), "Page in front done: the pages passed follow, one at a time" (the page in front done, a page
-  passed working), "Every page passed done" (each one done); elsewhere - before a page is passed, nothing behind - the
-  part's caption ("Turning fast: the page in front comes first"). The background work is shown in real time; only
+  (`light_stack_said`): "The page in front first: the pages passed wait" (pages passed paused and none working, the
+  page in front at work or done), "Page in front done: the pages passed follow, one at a time" (the page in front done,
+  a page passed working), "Every page passed done" (each one done); elsewhere (before a page is passed: nothing behind)
+  the part's caption ("Turning fast: the page in front comes first"). The background work is shown in real time; only
   where the video would run past 55 s (`LIGHT_VIDEO_MOST_S`, the end card in it) it is cut, by as much as it would run
   past and never less than 1 s: shown at the least 6 s from the page in front done (`LIGHT_BEHIND_SHOW_S`), the
   picture then jumps to 1.5 s before the last page passed done (`LIGHT_BEHIND_TAIL_S`) with "N s later" under the

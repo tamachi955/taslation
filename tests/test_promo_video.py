@@ -2593,8 +2593,14 @@ def test_a_light_take_without_the_stack_is_refused_and_the_stacks_words_say_only
     assert pv.light_stack_said(note(0, box, ("working",), 3)) is None  # (none of them shown)
     assert pv.light_stack_said(note(0, box, ("working", "working"))) is None  # (the page in front not done)
     assert pv.light_stack_said(note(0, box, ("done", "working", "waiting"))) is pv.SAID["light_stack_follow"]
+    # (the page in front done, the next step not begun yet: they still wait)
+    assert pv.light_stack_said(note(0, box, ("done", "waiting", "waiting"))) is pv.SAID["light_stack_wait"]
+    assert pv.light_stack_said(note(0, box, ("waiting", "waiting"))) is None  # (the page in front not at work)
     assert pv.light_stack_said(note(0, box, ("done", "done", "done"))) is pv.SAID["light_stack_done"]
-    assert pv.light_stack_said(note(0, box, ("done", "done"), 2)) is None  # (more not shown, not known done)
+    assert pv.light_stack_said(note(0, box, ("done", "done"), 2)) is pv.SAID["light_stack_wait"]  # (the pages not
+    # shown are still to do, and the one at work is always shown: they wait)
+    assert pv.light_stack_said(note(0, box, ("working", "done"))) is pv.SAID["light_stack_done"]  # (whatever the
+    # page in front does)
     assert pv.light_stack_said(note(0, None, ())) is None and pv.light_stack_said(None) is None
     assert pv.light_stack_notes({"stack": [[5, [], [], 0], [1, [1, 2, 3, 4], ["working", "waiting"], 2]]}) == [
         note(1.0, (1.0, 2.0, 3.0, 4.0), ("working", "waiting"), 2), note(5.0, None, (), 0)]

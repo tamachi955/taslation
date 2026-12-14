@@ -1924,8 +1924,8 @@ SAID: dict[str, Said] = {
                                                                "take's own pictures)"),
     "light_stack_wait": Said("The page in front first: the pages passed wait",
                              follows=cites(MANUAL, "The page on show is worked first"),
-                             own=OWNER + " (said while the take's right pane shows the page in front working and the "
-                                         "pages passed paused, none working: `light_stack_said`)"),
+                             own=OWNER + " (said while the take's right pane shows pages passed paused and none "
+                                         "working, the page in front at work or done: `light_stack_said`)"),
     "light_stack_follow": Said("Page in front done: the pages passed follow, one at a time",
                                follows=cites(MANUAL, "once it is done, the pages behind follow one at a time"),
                                own=OWNER + " (said while the take's right pane shows the page in front done and a page "
@@ -6369,15 +6369,16 @@ def light_stack_notes(take: dict[str, Any]) -> list[LightStack]:
 
 
 def light_stack_said(note: LightStack | None) -> Said | None:
-    """What a stack shows in words, said only where it shows that: the page in front working and the pages passed
-    paused, none working (``light_stack_wait``); the page in front done and a page passed working
-    (``light_stack_follow``); each page passed done (``light_stack_done``); None otherwise (the part's caption)."""
+    """What a stack shows in words, said only where it shows that: pages passed paused and none working, the page in
+    front at work or finished (``light_stack_wait``: so in the moment between the page in front done and the next
+    step's start too); the page in front finished and a page passed working (``light_stack_follow``); each page passed
+    done (``light_stack_done``); None otherwise (the part's caption)."""
     if note is None or note.box is None or len(note.states) < 2:
         return None
     front, behind = note.states[0], note.states[1:]
     if "working" in behind:
         return SAID["light_stack_follow"] if front in ("done", "failed") else None
-    if front == "working" and ("waiting" in behind or note.more):
+    if front in ("working", "done", "failed") and ("waiting" in behind or note.more):
         return SAID["light_stack_wait"]
     if all(s == "done" for s in behind) and not note.more:
         return SAID["light_stack_done"]
