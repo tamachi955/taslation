@@ -59,6 +59,31 @@ def test_a_browser_windows_tab_title():
     assert NOTEPAD.tab_title == NOTEPAD.title and APP.tab_title == "Yomizuq for PC"
 
 
+def test_on_windows_a_class_other_systems_give_a_browser_is_no_browser_s(monkeypatch):
+    """Windows keeps the two classes it had up to 2.7.1: a window whose class is a name a browser has on X11 or on
+    macOS ("Firefox", "Opera", "Safari") is no browser's there - its title is its own, not a tab's, and it is not
+    matched to a book as a browser's tab is. Off Windows every name counts, Windows' two included."""
+    from taslation import osys
+    from taslation.capture import windowinfo
+
+    monkeypatch.setattr(osys, "family", lambda platform=None: osys.WINDOWS)
+    assert windowinfo.browser_classes() == (CHROME, FIREFOX)
+    others = [name for name in windowinfo.ALL_BROWSER_CLASSES if name not in (CHROME, FIREFOX)]
+    assert len(others) == 26 and {"Firefox", "Opera", "Safari", "Chromium", "Google Chrome"} <= set(others)
+    title = "Yomizuq - 個人 - Microsoft Edge"
+    for name in others:
+        window = _win(30, title, name)
+        assert not capture_mod.is_browser_class(name), name
+        assert tab_title(title, name) == title and window.tab_title == title and taskbar_title(window) == title
+    assert capture_mod.is_browser_class(CHROME) and capture_mod.is_browser_class(FIREFOX)
+    assert capture_mod.is_browser_class("")  # (a window picked by its title alone: its title is checked as before)
+    assert tab_title(title, CHROME) == "Yomizuq"
+    for family in (osys.LINUX, osys.MACOS, osys.OTHER):
+        monkeypatch.setattr(osys, "family", lambda platform=None, family=family: family)
+        assert all(capture_mod.is_browser_class(name) for name in windowinfo.ALL_BROWSER_CLASSES), family
+        assert tab_title(title, "Firefox") == "Yomizuq"
+
+
 def test_the_chooser_names_a_window_as_its_taskbar_button_does():
     assert taskbar_title(READER) == "Yomizuq - Google Chrome"
     assert taskbar_title(STORE) == "見本の物語 1 - FOLIO☆QAT - Microsoft Edge"  # (no zero-width space)

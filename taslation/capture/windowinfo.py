@@ -29,6 +29,7 @@ import re
 from dataclasses import dataclass
 from typing import NamedTuple, Sequence
 
+from .. import osys
 from ..messages import Message, as_message
 
 
@@ -120,15 +121,28 @@ class WindowInfo:
 
 
 # ------------------------------------------------------------------ which window is the viewer
-# Chrome, Edge and the other Chromium browsers; Firefox - on Windows by their window classes, on X11 by the second
-# string of their WM_CLASS (`capture.x11.desktop`), on macOS by the program's name the window server gives (`capture.
-# macos.desktop`; Safari there too, macOS's own)
-BROWSER_CLASSES = ("Chrome_WidgetWin_1", "MozillaWindowClass",
-                   "Google-chrome", "Google-chrome-beta", "Google-chrome-unstable", "Chromium", "Chromium-browser",
-                   "chromium", "Microsoft-edge", "Microsoft-edge-beta", "Microsoft-edge-dev", "Brave-browser",
-                   "Vivaldi-stable", "Opera", "firefox", "Firefox", "firefox-esr", "Firefox-esr",
-                   "Google Chrome", "Google Chrome Beta", "Google Chrome Canary", "Microsoft Edge", "Brave Browser",
-                   "Vivaldi", "Firefox Developer Edition", "Firefox Nightly", "Safari", "Safari Technology Preview")
+# Chrome, Edge and the other Chromium browsers; Firefox - on Windows by their two window classes alone, as ever; on X11
+# by the second string of their WM_CLASS (`capture.x11.desktop`), on macOS by the program's name the window server
+# gives (`capture.macos.desktop`; Safari there too, macOS's own). A Windows window whose class is one of the other
+# systems' names ("Firefox", "Opera") is no browser's (`browser_classes`); off Windows every name counts - no X11 or
+# macOS window has Windows' classes, and the rules' tests run on every system with them.
+WINDOWS_BROWSER_CLASSES = ("Chrome_WidgetWin_1", "MozillaWindowClass")
+X11_BROWSER_CLASSES = ("Google-chrome", "Google-chrome-beta", "Google-chrome-unstable", "Chromium", "Chromium-browser",
+                       "chromium", "Microsoft-edge", "Microsoft-edge-beta", "Microsoft-edge-dev", "Brave-browser",
+                       "Vivaldi-stable", "Opera", "firefox", "Firefox", "firefox-esr", "Firefox-esr")
+MACOS_BROWSER_CLASSES = ("Google Chrome", "Google Chrome Beta", "Google Chrome Canary", "Microsoft Edge",
+                         "Brave Browser", "Vivaldi", "Firefox Developer Edition", "Firefox Nightly", "Safari",
+                         "Safari Technology Preview")  # (and X11's "Chromium", "Opera", "Firefox": the same names)
+ALL_BROWSER_CLASSES = WINDOWS_BROWSER_CLASSES + X11_BROWSER_CLASSES + MACOS_BROWSER_CLASSES
+
+
+def browser_classes() -> tuple[str, ...]:
+    """The browsers' window classes on the system that runs (`osys.family`, read at each call): on Windows its two
+    alone, elsewhere every system's (`ALL_BROWSER_CLASSES`)."""
+    return WINDOWS_BROWSER_CLASSES if osys.family() == osys.WINDOWS else ALL_BROWSER_CLASSES
+
+
+BROWSER_CLASSES = browser_classes()  # the system's, taken at import (the checks below ask `browser_classes`)
 BROWSER_NAMES = ("google chrome", "microsoft edge", "mozilla firefox", "firefox", "chromium", "brave", "opera",
                  "vivaldi")
 # The profile a browser names between the tab's title and its own name ("<tab> - 個人 - Microsoft Edge").
@@ -175,7 +189,7 @@ def tab_title(title: str, class_name: str = "") -> str:
     Microsoft Edge") or what follows it, nor Edge's "and 2 more pages". The whole *title* for a window of another
     *class_name* than a browser's (`BROWSER_CLASSES`), and for a browser window that names no browser (an app
     window, Electron)."""
-    return browser_tab(title) if class_name in BROWSER_CLASSES else title.strip()
+    return browser_tab(title) if class_name in browser_classes() else title.strip()
 
 
 def browser_tab(title: str) -> str:
@@ -197,7 +211,7 @@ def taskbar_title(window: "WindowInfo") -> str:
     nor its "and 2 more pages": `browser_tab`), any other by its title; its spaces as single spaces, without
     zero-width characters."""
     title = " ".join(window.title.translate(INVISIBLE).split())
-    if window.class_name not in BROWSER_CLASSES:
+    if window.class_name not in browser_classes():
         return title
     parts, marks = SEPARATOR.split(title), SEPARATOR.findall(title)
     at = next((i for i in range(len(parts) - 1, 0, -1) if _is_browser_name(parts[i])), None)
@@ -255,7 +269,7 @@ def is_browser_class(class_name: str) -> bool:
     """Whether a window of the class *class_name* is a browser's, whose title is its active tab's
     (`BROWSER_CLASSES`). A class that is not known ("": a window picked by its title alone) counts as a browser's:
     its title is checked as before."""
-    return not class_name or class_name in BROWSER_CLASSES
+    return not class_name or class_name in browser_classes()
 
 
 def still_the_book(win: WindowInfo, current_title: str, query: str = "", shown: bool = True) -> bool:

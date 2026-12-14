@@ -98,7 +98,7 @@ from ..frames import (CRISP_KEPT, SharpSeen, crispness, detail, frames_differ, l
 from ..capture import layer as overlay
 from ..config import Settings
 from ..capture import (
-    BROWSER_CLASSES,
+    browser_classes,
     IS_WINDOWS,
     CaptureError,
     OtherTab,
@@ -1414,7 +1414,7 @@ class LiveViewMixin(BlackViewerMixin):
         them (`capture.covered_by_opaque`; TASlation's see-through windows hide nothing so). Any other viewer:
         as this session saw it (`_note_covered`), else as a session before saw it (its profile's "while_covered":
         `pagekeys.Profiles.covered_for`). None: not known yet."""
-        if window_class(hwnd) in BROWSER_CLASSES:
+        if window_class(hwnd) in browser_classes():
             return not covered_by_opaque(hwnd)
         seen = getattr(self, "_covered_seen", {})
         if hwnd in seen:
@@ -1432,7 +1432,7 @@ class LiveViewMixin(BlackViewerMixin):
         was raised (`_raise_helped`). Kept for the session and in the viewer's profile ("while_covered"), so that a
         later session does not find it out again; of a viewer that draws nothing so the reader is told, once. A
         browser follows the published rule instead (`_draws_covered`), and nothing is kept for it."""
-        if window_class(hwnd) in BROWSER_CLASSES:
+        if window_class(hwnd) in browser_classes():
             return
         seen = self.__dict__.setdefault("_covered_seen", {})
         known = seen.get(hwnd)

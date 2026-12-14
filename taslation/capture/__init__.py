@@ -54,6 +54,7 @@ from .windowinfo import (  # noqa: F401
     Rect,
     ViewerCovered,
     WindowInfo,
+    browser_classes,
     browser_tab,
     covers,
     Fronted,
