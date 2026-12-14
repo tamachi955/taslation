@@ -1,12 +1,11 @@
-""".github/workflows/promo-record.yml, the promotional video's drawn, compare and light beats recorded on GitHub's
-runners (a job for each beat; the light beat's take there, on the processor, the proof that the beat works): that it
-runs for a push to ci/promo-... alone and tests.yml and gpu-checks.yml for every other ci/ branch as before, that it
+""".github/workflows/promo-record.yml, the promotional video's drawn and compare beats and the light beat's processor
+take recorded on GitHub's runners (a job for each; the processor take there the proof that the light beat works): that
+it runs for a push to ci/promo-... alone and tests.yml and gpu-checks.yml for every other ci/ branch as before, that it
 prepares as gpu-checks.yml's stand-in jobs do (main's caches, read only, under the same keys; the dataset from its
-publisher), that the recorder's command line is one the tool takes (the runner's one monitor, the first rest's
-timeout, the runner image's windows tidied, evidence kept), and that the pictures it keeps - the recording, the
-stills, the MP4, and on a failure the console and the evidence - are kept for one day only. Nothing here runs the
-workflow or a recorder; GitHub's ZIP has no .github, so a copy unpacked from it skips these.
-"""
+publisher), that the recorder's command line is one the tool takes (the runner's one monitor, the first rest's timeout,
+the runner image's windows tidied, evidence kept), and that the pictures it keeps - the recording, the stills, the MP4,
+and on a failure the console and the evidence - are kept for one day only. Nothing here runs the workflow or a recorder;
+GitHub's ZIP has no .github, so a copy unpacked from it skips these."""
 
 from __future__ import annotations
 
@@ -101,7 +100,7 @@ def test_it_has_read_only_rights_one_bounded_job_and_githubs_own_actions():
     # once for each beat with a recording of its own, each on a runner of its own; one failing leaves the others going
     assert job["strategy"] == {"fail-fast": False, "matrix": {"include": [
         {"beat": "drawn", "recording": "DRAWN.zip"}, {"beat": "compare", "recording": "COMPARE.zip"},
-        {"beat": "light", "recording": "LIGHT.zip"}]}}
+        {"beat": "light-cpu", "recording": "LIGHT-CPU.zip"}]}}
     assert job["name"] == "Record the ${{ matrix.beat }} beat"
     assert job["env"]["BEAT"] == "${{ matrix.beat }}" and job["env"]["RECORDING"] == "${{ matrix.recording }}"
     assert job["defaults"]["run"]["shell"] == "pwsh"
@@ -162,12 +161,12 @@ def test_the_recorders_command_lines_are_ones_the_tool_takes():
                        "--evidence-dir"]
     assert "'features-record'" in block and "'--beat', $env:BEAT" in block and "--dry" in run.split("$arguments")[0]
     assert "--beat $env:BEAT --dry" in run and "(Join-Path $promo $env:RECORDING)" in block
-    assert "'^(drawn|compare|light)$'" in run.split("$arguments")[0]  # (a beat the tool records, checked first)
+    assert "'^(drawn|compare|light-cpu)$'" in run.split("$arguments")[0]  # (a beat the tool records, checked first)
     matrix = [m["beat"] for m in wf["jobs"]["beat"]["strategy"]["matrix"]["include"]]
     assert re.search(r"'\^\((.*)\)\$'", run).group(1).split("|") == matrix  # (every beat of the matrix, no other)
     for beat, (series, first) in (("drawn", (pv.DRAWN_SERIES, pv.DRAWN_FIRST)),
                                   ("compare", (pv.COMPARE_SERIES, pv.COMPARE_FIRST)),
-                                  ("light", (pv.LIGHT_SERIES, pv.LIGHT_FIRST))):
+                                  ("light-cpu", (pv.LIGHT_SERIES, pv.LIGHT_FIRST))):
         out = f"D:/a/_temp/promo/{beat.upper()}.zip"
         args = pv.parse(["features-record", "--out", out, "--beat", beat, "--models", "models", "--standin-monitor",
                          "1", "--timeout", "600", "--tidy-runner-desktop", "--evidence-dir", "D:/a/_temp/promo/evidence"])
@@ -185,7 +184,7 @@ def test_the_recorders_command_lines_are_ones_the_tool_takes():
     for step in (stills, mp4):
         assert '--with "$($env:BEAT)=$(Join-Path $promo $env:RECORDING)"' in step["run"]
         assert '--out (Join-Path $promo "$($env:BEAT).mp4")' in step["run"]
-    for beat in ("drawn", "compare", "light"):
+    for beat in ("drawn", "compare", "light-cpu"):
         for argv in (["features", "--only", "--with", f"{beat}=x.zip", "--out", "x.mp4", "--stills", "s",
                       "--stills-only"],
                      ["features", "--only", "--with", f"{beat}=x.zip", "--out", "x.mp4", "--keep-recording"]):
@@ -212,8 +211,10 @@ def test_its_pictures_are_kept_one_day_and_nothing_else_is_kept():
     # the header says what the pictures show and for how long they are kept
     header = text.split("\nname:")[0]
     for words in ("public sample pages", "CC BY-NC 4.0", "ONE DAY", "gh run download RUN-ID -n promo-drawn",
-                  "-n promo-compare", "-n promo-light", "promo-compare-failed", "promo-light-failed", "--beat compare",
-                  "--beat light", "on the processor (no card memory read, none shown)", "never in a cache",
+                  "-n promo-compare", "-n promo-light-cpu", "promo-compare-failed", "promo-light-cpu-failed",
+                  "--beat compare", "--beat light-cpu", "its card with that column alone (no card memory read, "
+                  "none shown) and its turn in real time", "--beat light), recorded on a computer with a GPU",
+                  "never in a cache",
                   "tools/runner_evidence.py"):
         assert words in " ".join(header.replace("#", " ").split()), words
 

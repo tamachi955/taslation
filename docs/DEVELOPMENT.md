@@ -1968,47 +1968,84 @@ rows' languages.
   43) changes one word only; page 12's was already translated with the right person when the session starts at its
   screen, on either side of a spread; page 11's came out wrong-then-right on the right of a spread only, and it and
   the line beside it with the most words changing are on pages not shown in a public video.
-  `features-record --out LIGHT.zip --beat light` takes the light beat (the README's "Runs on a modest computer": how
-  fast a page is lettered and how little card memory the program uses) in Reader mode with the session's default
-  settings, on series 1 from page 2 at 1500x900 unless `--series`/`--first` say otherwise: the stand-in opens on the
-  screen 2-3 (translated before the take, never shown) and turns `--turns` screens (4) by itself, each hold let go by
-  the take - to 4-5, 6-7, 8-9 and 10-11, the screens the other beats' recordings of the series show (the feature
-  run's, from its default page 4, and the three the background beat turns past), no other. Each screen is waited
-  for lettered (`LIGHT_PAGE_S`, 300 s at the most; a screen not lettered by then fails the take with `timed out:
-  screen K of N lettered within 300 s`, and the recorder ends on `the light take failed: ...`), its regions
-  translated counted, the window at rest 2 s before each turn and after the last. Before the first turn the
-  take reads the card's size through NVIDIA's driver library and starts Windows' per-process card memory counters
-  (`tools/gpu_room_bench.py`'s `Card` and `ProcessWatch`; on a computer without an NVIDIA card neither, and the video
-  shows no card memory); its notes (`light_meta`, numbers only) are per turn the stand-in's sharp frame of it, the
-  first line and the page done as the window showed them (standin_e2e's turn rows: the window's own display records,
-  not pixels) and the regions; the most dedicated card memory this process and the translation program it started
-  (`llama-server` in its process tree; never the stand-in's browser) used at once from the first turn to a second
-  after the last page done, and the card's size - never its name; and where the window placed its work (the OCR
-  readers' placement and the translator's, `ran_on`). It prints `light_take` (those notes and the figures).
-  `--dry` prints the steps, the start's screen and the screens turned to, and the video's moments, and opens nothing.
-  `features --only --with light=LIGHT.zip --out promo/NAME.mp4` makes the beat alone with its headline and the end
-  card. It opens on a card of the take's own figures, held 3 s (`LIGHT_CARD_S`; the owner's order: the figures first,
-  the turns as their proof): `light_figures` from the notes alone - the medians to the first line and to the page
-  done, the pages lettered a minute (every turn's pages over the seconds from each turn to its page done), and the most
-  card memory in GB with the card's size, "3.1 GB of a 6 GB card", only where the take ran on the GPU and read the
-  card (on the processor that tile is left out and the line under the headline says so) - each in a tile, then "Medians
-  of N page turns." No figure is typed into the tool. The card goes and the window comes (0.5 s, never over each
-  other), then the window cut below the stand-in's title and band at the left, each screen in real time from the first
-  picture of its new screen to 0.8 s after its page done (the rests between them cut, nothing faster), a stopwatch from
-  the turn in the opening's speed's style (running, then stopped at the page done) with the first line's and the page
-  done's seconds and the lines lettered under it as they come; the last picture is held still 0.7 s, then the usual
-  end card. The beat is as long as its take: 3.5 s + about 4 x (the screen's seconds + 0.8 s) + 0.7 s; the report's
-  `light_take` holds the figures and `beat_s`. `--stills DIR` writes the card as `light_card.png` (beside each screen
-  done and the end card), and `promo_video.py light-card --out CARD.png` draws the card alone, as the video's frame
-  shows it, from `--recording LIGHT.zip` (its notes; its pictures not read), `--sample` (a made-up take's notes) or
-  `--notes TAKE.json` (the `light_take` features-record printed): no window, no model, no page, so that its look can
-  be judged before a video is made.
-  `tests/test_promo_video.py` checks the beat from a made-up take (`sample_light_source`, `--sample --with light`):
-  the figures' arithmetic from the notes, the card first and alone (its figures, still, then going before the window
-  comes, the same picture as `light-card` draws), each screen in real time from its new screen to its page done, the
-  stopwatch's frames (running from the turn, the first line's row lit, stopped on the page done), a take on the
-  processor with no card tile, the card memory summed over this process and its translator alone, the notes from the
-  turn rows, the take's turns and its failure line, `light-card` from each source, `--dry` and the recorder's plan.
+  `features-record --out LIGHT.zip --beat light` takes the light beat's GPU take ("Lightweight", for the README's "Runs
+  on a modest computer": how fast a screen is lettered, how little card memory the program uses, and that the page in
+  front comes first while the pages turned past are translated in the background) in Reader mode with the session's
+  default settings, on series 1 from page 2 at 1500x900 unless `--series`/`--first` say otherwise. The stand-in opens on
+  the screen 2-3 (translated before the take, never shown) and turns by itself, each hold let go by the take
+  (`LIGHT_SCRIPT`): one turn to 4-5, waited for lettered (the single turn); three fast turns to 6-7, 8-9 and 10-11, the
+  first two screens on show 0.9 s each (a page the viewer showed for 0.8 s or more goes on in the background, as in the
+  background beat), the last - the page in front - waited for lettered; then the right pane's counts of the pages turned
+  past (`app._side.model.backlog`) sampled until they are done (`LIGHT_DRAIN_S`, 300 s at the most; none counted 3 s
+  after the page in front was done: none went behind); then two turns back, to 8-9 and 6-7, each waited for lettered -
+  the screens the other beats' recordings of the series show (the feature run's from its default page 4, and the three
+  the background beat turns past), no other. A screen not lettered within `LIGHT_PAGE_S` (300 s) fails the take with a
+  line saying which (`timed out: single turn: its screen lettered within 300 s`, and the recorder ends on `the light
+  take failed: ...`); the window rests 2 s before each turn. Before the single turn the take reads the card's size
+  through NVIDIA's driver library and starts Windows' per-process card memory counters (`tools/gpu_room_bench.py`'s
+  `Card` and `ProcessWatch`; on a computer without an NVIDIA card neither). Its notes (`light_meta`, numbers only) are
+  per turn its role, the stand-in's sharp frame of it, the first bubble and the page done as the window showed them
+  (standin_e2e's turn rows: the window's own display records, not pixels; a screen turned past has no page done of its
+  own) and the regions; the right pane's counts and the moments the page in front and the pages passed were done; the
+  most dedicated card memory this process and the translation program it started (`llama-server` in its process tree;
+  never the stand-in's browser) used at once from the single turn to a second after the last page done, and the card's
+  size - never its name; where the window placed its work (the OCR readers, the translator, and the inpainting and
+  layout models, which go to a GPU wherever torch sees one: `ran_on`); and what the figures bear out (`light_claims`).
+  It prints `light_take` (those notes and the figures).
+  `features-record --out LIGHT-CPU.zip --beat light-cpu` takes the processor's take, recorded as the GPU's: the same
+  single turn (to 4-5, `LIGHT_CPU_SCRIPT`) with the program's own settings `ocr_runs_on=cpu` and `translator_device=cpu`
+  (the System page's "Translate on: The processor") and the card hidden from the program (`CUDA_VISIBLE_DEVICES=-1` in
+  the recorder's process before torch is loaded, put back afterwards, refused where torch is loaded already: the
+  inpainting and the layout model have no setting and follow whether torch sees a GPU). The take fails where any part
+  was placed on the GPU all the same, and prints `light-cpu_take`. It takes some minutes: the models loaded on the
+  processor, then the first screen and the single turn, up to 300 s each. `--dry` prints either take's steps, its
+  screens, its settings and environment and the video's moments, and opens nothing.
+  `features --only --with light=LIGHT.zip --with light-cpu=LIGHT-CPU.zip --out promo/NAME.mp4` makes the beat alone with
+  its headline and the end card (one beat for both takes; either may be left out). It opens on a card of the takes' own
+  figures, held 3 s (`LIGHT_CARD_S`; the owner's order: the figures first, the turns as their proof): a small table
+  (`light_card_of`) with a column for each take given ("With a GPU", "Processor alone", named by where the take placed
+  its work), a row for the first bubble and one for the screen's two pages, each the single turn's seconds from its
+  notes alone; under it the GPU take's most card memory, "3.1 GB of a 6 GB card at its peak", where it read the card;
+  and lines saying what was measured (seconds from the page turn on this computer, both columns of the same page turn,
+  the processor's column the same computer with its GPU left unused, that page turn following in real time). A take not
+  given leaves its column out; no figure is typed into the tool; the card names no hardware but the card's size, and no
+  processor thread count (the program does not know one). Each column is one page turn, the same screen in both takes,
+  not a median: the published screens after it are spent on the fast turns and the turns back. The card goes and the
+  windows come (0.5 s, never over each other). Then the two takes' single turns side by side, started at the same moment
+  (the first picture of each one's new screen): each half under its column's name ("With a GPU", "Processor alone"), its
+  window cut below the stand-in's title and band and fitted into 590 pixels' width (about 0.4 of the stand-in's size:
+  the bubbles filling in are plain, the lettering's words small), its own stopwatch and rows under it, each in real time
+  to 0.8 s after its page done, never faster and never cut inside the turn; the GPU's, done first, is held still while
+  the processor's goes on (the owner's wish: the processor take shown too, not only measured). With one take given, its
+  single turn alone, the window at the left and its column's name over the stopwatch at the right. Then, of the GPU's
+  take, the window at the left in real time from the first picture of each part's new screen to 0.8 s after its page
+  done (the rests cut, nothing faster): the fast turns, "Turn k of 3", the page in front's seconds beside the single
+  turn's ("Turning fast: the page in front comes first"); each turn back ("The pages passed were translated in the
+  background"), the wait for the background work before the first cut and its seconds said. A stopwatch from each turn
+  in the opening's speed's style stops at its page done, with the first bubble's and the page done's seconds and the
+  lines lettered as they come; the last picture is held still 0.7 s, then the usual end card. The two captions are said
+  only where the figures bear them out (`light_claims`): the page in front's first bubble within 1.25 times the single
+  turn's and 0.2 s more, and its seconds a line within 1.25 times the single turn's; the right pane counted pages
+  passed, and each turn back lettered within 2.5 s (`BEHIND_AT_ONCE_MS`, the background beat's). Elsewhere plain words
+  stand ("Turning fast", "Turning back") and the report's `captions_refused` names the claims. The beat is as long as
+  its takes: with the made-up ones about 34 s - the card 3.5 s, the single turns side by side as long as the processor's
+  (about 18 s: the README's "about 3.5 times as long" for a screen of two pages over the GPU's 4.9 s), the fast turns
+  about 8 s, the turns back about 2 s each, 0.7 s -, the video about 38 s with the end card. The processor's turn is
+  never shortened; what keeps the rest short is the cut wait for the background work (its seconds said) and the turns
+  back lettered at once. The report's `light_take` holds the figures, the claims and `beat_s`. `--stills DIR` writes the
+  card as `light_card.png`, then each part at its end (`single`, `front`, `back1`, `back2`) and the end card, and
+  `promo_video.py light-card --out CARD.png` draws the card alone, as the video's frame shows it, from `--with
+  light=LIGHT.zip` and `--with light-cpu=LIGHT-CPU.zip` (their notes; their pictures not read), `--notes
+  light=TAKE.json` (a take as features-record printed it) or `--sample` (the made-up takes): no window, no model, no
+  page, so that its look can be judged before a video is made.
+  `tests/test_promo_video.py` checks the beat from made-up takes (`sample_light_source`, of either take, `--sample
+  --with light --with light-cpu`): the figures and the claims from the notes, the card's columns for the takes given,
+  the card first and alone (still, then going before the windows come, the same picture as `light-card` draws), each
+  part in real time, the single turns side by side from the same moment (the GPU's held once done), the stopwatches'
+  frames, the captions refused where the figures do not bear them out, the processor's take alone as the card and its
+  turn, the card memory summed over this process and its translator alone, the notes from the turn rows, the takes'
+  turns and their failure lines, `light-card` from each source, `--dry`, and the recorder's plans with the processor's
+  settings and the card hidden while it runs.
   What the scenes note is moments, boxes and counts (`check_no_text`). `features --recording
   FEATURES.zip --assets ASSETS.zip --speed SPEED.zip --with background=BACKGROUND.zip --out promo/NAME.mp4 --stills
   FOLDER` makes the 1280x720 MP4 at 2.5 Mbit/s (Media Foundation's sink writer) and deletes the recordings
@@ -2608,31 +2645,31 @@ process of that list still running that is not the browser's). The headless chec
 closes its browser the same way.
 `tests/test_gpu_checks_workflow.py` checks the workflow without running it.
 
-The promotional video's drawn, compare and light beats can be recorded on runners when the developer's computer cannot
-give a recording its screen: a push to a branch named `ci/promo-...` starts `.github/workflows/promo-record.yml` alone
-(`tests.yml`, `gpu-checks.yml`, `linux-core.yml` and `macos-core.yml` leave those branches out; a workflow not on
-`main` cannot be started by hand). Its
-job runs once for each beat, each on a runner of its own (a matrix of `drawn`, `compare` and `light`, with `fail-fast`
-off: one that fails leaves the others going). It prepares as the stand-in jobs do (main's caches read, nothing saved;
-the sample pages from their publisher; the screen at 1920x1080), prints `--dry`'s plan and runs `promo_video.py
-features-record --beat drawn` (or `--beat compare`, `--beat light`) with
-`--standin-monitor 1` (the runner's one monitor; the tool's default stays 2), `--timeout 600` for the window's first
-rest, `--tidy-runner-desktop` (the image's terminal, console and dialog do not count against the stand-in's clean
-1500x900 place, as the run minimises them before its checks begin; any other window there still refuses it) and
-`--evidence-dir` (a picture of the desktop when the place is not clean); then `features --only --with drawn=...`
-(or `compare=...`, `light=...`) `--stills ... --stills-only` and the MP4. Every wait of the takes ends on its state,
-at the most a slow computer's (`DRAWN_WORK_S`, `DRAWN_FOLLOW_S`: the page waited for until it shows the editor's
-newest change; Compare's rows waited for until the model has answered, the model asked seven times on the processor;
-`LIGHT_PAGE_S` a screen), and the drawn and the compare beat show each moment from just before it, so the waits are
-never on the screen; the light beat shows its screens in real time, each as long as it took. Its take on the runner
-runs on the processor and reads no card: it is the proof that the beat works (its figures the processor's, no card
-line), and the published light beat is recorded on a computer with a GPU. The MP4 is Media Foundation's, which a
-Windows Server may lack: that step may fail without failing the job, and the MP4 is then made from the recording on
-a developer's computer (the render opens no window). The artifacts `promo-drawn` (DRAWN.zip, the stills, the MP4),
-`promo-compare` (COMPARE.zip, ...) and `promo-light` (LIGHT.zip, ...) - pictures of the public sample pages - are kept
-for one day: `gh run list --branch ci/promo-1` for the run's id, then `gh run download RUN-ID -n promo-drawn -D
-FOLDER` (or `-n promo-compare`, `-n promo-light`; a scratch folder); a failed take keeps `promo-drawn-failed`,
-`promo-compare-failed` or `promo-light-failed` (the console output and the evidence), one day too.
+The promotional video's drawn and compare beats and the light beat's processor take can be recorded on runners when the
+developer's computer cannot give a recording its screen: a push to a branch named `ci/promo-...` starts
+`.github/workflows/promo-record.yml` alone (`tests.yml`, `gpu-checks.yml`, `linux-core.yml` and `macos-core.yml` leave
+those branches out; a workflow not on `main` cannot be started by hand). Its job runs once for each beat, each on a
+runner of its own (a matrix of `drawn`, `compare` and `light-cpu`, with `fail-fast` off: one that fails leaves the
+others going). It prepares as the stand-in jobs do (main's caches read, nothing saved; the sample pages from their
+publisher; the screen at 1920x1080), prints `--dry`'s plan and runs `promo_video.py features-record --beat drawn` (or
+`--beat compare`, `--beat light-cpu`) with `--standin-monitor 1` (the runner's one monitor; the tool's default stays 2),
+`--timeout 600` for the window's first rest, `--tidy-runner-desktop` (the image's terminal, console and dialog do not
+count against the stand-in's clean 1500x900 place, as the run minimises them before its checks begin; any other window
+there still refuses it) and `--evidence-dir` (a picture of the desktop when the place is not clean); then `features
+--only --with drawn=...` (or `compare=...`, `light-cpu=...`) `--stills ... --stills-only` and the MP4. Every wait of the
+takes ends on its state, at the most a slow computer's (`DRAWN_WORK_S`, `DRAWN_FOLLOW_S`: the page waited for until it
+shows the editor's newest change; Compare's rows waited for until the model has answered, the model asked seven times on
+the processor; `LIGHT_PAGE_S` a screen), and the drawn and the compare beat show each moment from just before it, so the
+waits are never on the screen. The light beat's take there is the processor's (`--beat light-cpu`; the runner has no
+GPU): it is the proof that the take works, and its beat is its card with that column alone (no card memory read, none
+shown); the GPU's take, its column and the turns shown are recorded on a computer with a GPU. The MP4 is Media
+Foundation's, which a Windows Server may lack: that step may fail without failing the job, and the MP4 is then made from
+the recording on a developer's computer (the render opens no window). The artifacts `promo-drawn` (DRAWN.zip, the
+stills, the MP4), `promo-compare` (COMPARE.zip, ...) and `promo-light-cpu` (LIGHT-CPU.zip, ...) - pictures of the public
+sample pages - are kept for one day: `gh run list --branch ci/promo-1` for the run's id, then `gh run download RUN-ID -n
+promo-drawn -D FOLDER` (or `-n promo-compare`, `-n promo-light-cpu`; a scratch folder); a failed take keeps
+`promo-drawn-failed`, `promo-compare-failed` or `promo-light-cpu-failed` (the console output and the evidence), one day
+too.
 `tests/test_promo_record_workflow.py` checks the workflow and the branches each workflow runs for.
 
 ## Releases

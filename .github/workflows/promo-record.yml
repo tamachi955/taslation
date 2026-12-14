@@ -1,15 +1,17 @@
 # The promotional video's beats with recordings of their own - the drawn beat (tools/promo_video.py features-record
 # --beat drawn: lettering drawn into the picture framed, erased with the drawing redrawn, lettered anew), the compare
 # beat (--beat compare: a line translated with the wrong person, the region editor's Compare, the row of the right
-# subject taken) and the light beat (--beat light: four screens turned in Reader mode, each timed from the turn to its
-# first line and to its page done) - recorded on GitHub's own Windows runners (4 processors, 16 GB, no GPU: the OCR,
-# the layout model, the inpainting and the translator run on the CPU), for when the developer's computer cannot give a
-# recording its screen and its GPU. The light beat's take here is the proof that the beat works, on the processor (no
-# card memory read, none shown); its published take is recorded on a computer with a GPU.
+# subject taken) and the light beat's processor take (--beat light-cpu: one screen turned in Reader mode with the
+# program's work on the processor, timed from the turn to its first bubble and to its page done) - recorded on
+# GitHub's own Windows runners (4 processors, 16 GB, no GPU: the OCR, the layout model, the inpainting and the
+# translator run on the CPU), for when the developer's computer cannot give a recording its screen and its GPU. The
+# light beat's processor take here is the proof that the beat works: its beat is its card with that column alone (no
+# card memory read, none shown) and its turn in real time; the published beat's GPU column and turns are the GPU
+# take's (--beat light), recorded on a computer with a GPU, the processor take's turn beside its own.
 #
 # It runs for a push to a branch named ci/promo-... and for nothing else (tests.yml and gpu-checks.yml leave those
 # branches alone; a workflow that is not on the default branch cannot be started by hand). Its job runs once for each
-# beat, on a runner of its own (a matrix: drawn, compare and light; one that fails leaves the others going), and
+# beat, on a runner of its own (a matrix: drawn, compare and light-cpu; one that fails leaves the others going), and
 # prepares as the stand-in jobs of gpu-checks.yml do: the caches a run of that workflow on main makes - the
 # translation program (keyed by engine-pin.json), the translation model (by its pinned SHA-256), the OCR, layout and
 # inpainting models, pip's downloads - read and never saved; the sample pages (OpenMantra, CC BY-NC 4.0) downloaded
@@ -21,19 +23,19 @@
 # (--evidence-dir, tools/runner_evidence.py); and longer for the window's first rest (--timeout), as the stand-in
 # jobs give it. Every wait of the take ends on the state it waits for, never after fixed seconds, and the rendered
 # beat shows each moment from just before it, the waits between them left out, so a slow computer makes the same
-# beat (the light beat shows its screens in real time, each as long as it took). From the recording it makes the
+# beat (the light beat shows its turns in real time, each as long as it took). From the recording it makes the
 # beat's stills and its MP4 (the tool's own writer, Windows' Media Foundation: where the runner's Windows has none the
 # step fails, the job does not, and the MP4 is made from the recording on a developer's computer; nothing is
 # downloaded for it).
 #
-# Its artifacts promo-drawn, promo-compare and promo-light hold pictures: each beat's recording (DRAWN.zip,
-# COMPARE.zip, LIGHT.zip: copies of the stand-in's window, which shows the public sample pages with TASlation's
+# Its artifacts promo-drawn, promo-compare and promo-light-cpu hold pictures: each beat's recording (DRAWN.zip,
+# COMPARE.zip, LIGHT-CPU.zip: copies of the stand-in's window, which shows the public sample pages with TASlation's
 # lettering over them; its meta.json numbers, ids and the program's short answers in printable ASCII only), the
 # stills cut from it and the MP4. They are kept for ONE DAY, for the developer to download (gh run download RUN-ID -n
-# promo-drawn, or -n promo-compare, or -n promo-light), and never in a cache. When a recording fails,
-# promo-drawn-failed, promo-compare-failed or promo-light-failed keeps the recorder's console output (numbers and ids,
-# no line of the pages) and what tools/runner_evidence.py kept - pictures of the runner's desktop, which may show the
-# stand-in with the sample pages, and listings of its windows and processes -, one day too.
+# promo-drawn, or -n promo-compare, or -n promo-light-cpu), and never in a cache. When a recording fails,
+# promo-drawn-failed, promo-compare-failed or promo-light-cpu-failed keeps the recorder's console output (numbers and
+# ids, no line of the pages) and what tools/runner_evidence.py kept - pictures of the runner's desktop, which may show
+# the stand-in with the sample pages, and listings of its windows and processes -, one day too.
 name: Promotional video on a runner
 
 on:
@@ -70,8 +72,8 @@ jobs:
             recording: DRAWN.zip
           - beat: compare
             recording: COMPARE.zip
-          - beat: light
-            recording: LIGHT.zip
+          - beat: light-cpu
+            recording: LIGHT-CPU.zip
     defaults:
       run:
         shell: pwsh
@@ -167,7 +169,7 @@ jobs:
       - name: 'Run: the beat recorded'
         timeout-minutes: 45
         run: |
-          if ($env:BEAT -notmatch '^(drawn|compare|light)$') { throw "no beat '$env:BEAT' to record" }
+          if ($env:BEAT -notmatch '^(drawn|compare|light-cpu)$') { throw "no beat '$env:BEAT' to record" }
           if ($env:RECORDING -cne "$($env:BEAT.ToUpper()).zip") { throw "the recording is BEAT.zip, not '$env:RECORDING'" }
           if ($env:STANDIN_MONITOR -notmatch '^\d$') { throw "the stand-in's monitor is a number, not '$env:STANDIN_MONITOR'" }
           if ($env:FIRST_REST_S -notmatch '^\d{2,4}$') { throw "the first rest is seconds, not '$env:FIRST_REST_S'" }

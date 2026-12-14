@@ -11,7 +11,8 @@ never committed or shipped.
     python tools/promo_video.py features-record --out BACKGROUND.zip --beat background
     python tools/promo_video.py features-record --out DRAWN.zip --beat drawn [--dry]
     python tools/promo_video.py features-record --out COMPARE.zip --beat compare [--dry]
-    python tools/promo_video.py features-record --out LIGHT.zip --beat light [--turns 4] [--dry]
+    python tools/promo_video.py features-record --out LIGHT.zip --beat light [--dry]          (the GPU's take)
+    python tools/promo_video.py features-record --out LIGHT-CPU.zip --beat light-cpu [--dry]  (the processor's)
         every recorder also takes [--fps 12] [--standin-size 1500x900] [--standin-monitor 2] [--browser auto|chrome|
         edge] [--series 1] [--first N] [--models DIR] [--beside-a-running-one]
     python tools/promo_video.py features --out NAME.mp4 (--sample | --recording FEATURES.zip --assets ASSETS.zip
@@ -19,10 +20,11 @@ never committed or shipped.
                                          [--stills FOLDER] [--turn-stills FOLDER] [--stills-only] [--parts a,b]
                                          [--bitrate 2.5] [--profile baseline|main|high] [--keep-recording]
     python tools/promo_video.py features --only --with drawn=DRAWN.zip [--with compare=COMPARE.zip]
-                                         [--with light=LIGHT.zip] --out NAME.mp4 [--stills FOLDER] [--stills-only]
-                                         [--keep-recording]
+                                         [--with light=LIGHT.zip] [--with light-cpu=LIGHT-CPU.zip] --out NAME.mp4
+                                         [--stills FOLDER] [--stills-only] [--keep-recording]
                                                                                      (a beat alone, --sample too)
-    python tools/promo_video.py light-card --out CARD.png (--recording LIGHT.zip | --sample | --notes TAKE.json)
+    python tools/promo_video.py light-card --out CARD.png (--sample | [--with light=LIGHT.zip]
+                                           [--with light-cpu=LIGHT-CPU.zip] [--notes light=TAKE.json])
                                                                   (the light beat's opening card alone, no window)
     python tools/promo_video.py opening --out NAME.mp4 (--sample | --assets ASSETS.zip) [--speed SPEED.zip |
                                         --no-speed] [--size 1280x720] [--fps 30] [--end-card [--news LINE]]
@@ -97,15 +99,19 @@ double click (its Subject row and Compare in sight), Compare pressed and its row
 than the line's own), that row clicked - its translation in the box, the Subject list set to it (``answer_taken``,
 ``subject_after``), the rows held with it marked -, the page following, Save
 (``answer_after``), then Reader mode checked, held; printed as ``compare_take``. *--beat light* (`light_program`,
-Reader mode, the session's default settings; its pages by default LIGHT_SERIES from LIGHT_FIRST, the screens the
-feature run and the background beat show): *--turns* screens (4) turned by the stand-in itself, each waited for
-lettered (LIGHT_PAGE_S at the most, or the take fails with a line saying which screen), the window at rest between
-them; noted, numbers only
-(`light_meta`): per turn the stand-in's sharp frame of it, the first line and the page done as the window showed them
-(standin_e2e's turn rows) and the regions translated; the most dedicated card memory of this process and of the
-translation program it started, and the card's size, as tools/gpu_room_bench.py reads them (none without an NVIDIA
-card; never the card's name); where the window placed its work (``ran_on``); printed as ``light_take``. Every wait of
-the drawn and the compare take ends on its
+the GPU's take, Reader mode, the session's default settings; its pages by default LIGHT_SERIES from LIGHT_FIRST, the
+screens the feature run and the background beat show; `LIGHT_SCRIPT`): one screen turned by the stand-in, then three
+fast (the first two on show 0.9 s) to the page in front, the pages turned past waited for done (the right pane's
+counts), then two turns back, each screen waited for lettered (LIGHT_PAGE_S at the most, or the take fails with a
+line saying which); noted, numbers only (`light_meta`): per turn its role, the stand-in's sharp frame of it, the first
+bubble and the page done as the window showed them (standin_e2e's turn rows) and the regions translated; the right
+pane's counts; the most dedicated card memory of this process and of the translation program it started, and the
+card's size, as tools/gpu_room_bench.py reads them (none without an NVIDIA card; never the card's name); where the
+window placed its work (``ran_on``); what its figures bear out (``claims``, `light_claims`); printed as
+``light_take``. *--beat light-cpu*, the processor's take: the one turn, recorded as the GPU's, with the settings
+``ocr_runs_on`` and ``translator_device`` set to cpu and the card hidden from it (`LIGHT_CPU_SETTINGS`, `hide_gpu`),
+failing where any part was placed on the GPU all the same; printed as ``light-cpu_take``. Every wait of the drawn and
+the compare take ends on its
 state, at the most a slow computer's (DRAWN_FIRST_S, DRAWN_WORK_S, DRAWN_FOLLOW_S: the page until it shows the
 editor's newest change, `preview_caught_up`), so that it holds on GitHub's runners, the CPU doing it all
 (.github/workflows/promo-record.yml, with *--standin-monitor 1*, *--timeout*, *--tidy-runner-desktop* and
@@ -128,21 +134,24 @@ step is taken, the region editor's part in use at the right under the steps, the
 the other; the report says what the take did and how much the word's place changed between them (``word_changed``:
 about 0 where nothing was done). The compare beat (`compare_plan`) shows the page close round the line at the left,
 the steps and the region editor's part in use at the right - its Subject row and Compare, the rows, the translation's
-box -, then the line before and after side by side (``line_changed``). The light beat (`light_plan`) opens on a card
-of the take's own figures (`light_figures`, `draw_light_card`: the medians to the first line and to the page done, the
-pages lettered a minute, the most card memory with the card's size - left out on the processor, where the line under
-the headline says so) held LIGHT_CARD_S, then shows as their proof the stand-in's window in real time from each turn
-to its page done (the rests between them cut, nothing faster), a stopwatch from the turn stopping at the page done
-with the first line's and the page done's seconds under it; its length is the take's, and the report's ``light_take``
-holds its figures. *--stills* writes frames of the opening's parts, a frame of each beat at its fullest (of the erase
+box -, then the line before and after side by side (``line_changed``). The light beat ("Lightweight", `light_plan`)
+opens on a card of the takes' own figures held LIGHT_CARD_S (`light_card_of`, `draw_light_card`: a column for the GPU's
+take, *--with light*, and one for the processor's, *--with light-cpu*, either left out where its take is not given -
+the first bubble and the screen's pages in seconds, the most card memory with the card's size); then the turns in
+real time with a stopwatch from each turn stopping at its page done, never faster and never cut inside a turn: each
+take's single turn - both side by side from the same moment where both are given, each half under its column's name,
+the one done first held still until the other is -, then of the GPU's take the fast turns to the page in front (its
+figures beside the single turn's) and each turn back to a page passed (the wait for the background work between them
+cut and its seconds said); a caption is said only where the take's figures bear it out (`light_claims`), plain words
+elsewhere, and the report's ``light_take`` holds the figures, the claims and the captions refused. *--stills* writes frames of the opening's parts, a frame of each beat at its fullest (of the erase
 beat, each state; of the drawn and the compare beat, each step's end; of the light beat, its card as
-``light_card.png`` and each screen done) and one of the end card, *--turn-stills* the
+``light_card.png``, each part at its end) and one of the end card, *--turn-stills* the
 frames where texts take their turns, *--parts* a preview of some parts; *--sample* draws made-up pictures (no window,
 no model, no manga page). The recordings are deleted once the video is written (*--keep-recording* keeps them).
 
-**light-card** draws the light beat's opening card alone into a PNG, as the video's frame shows it, from a light
-recording's notes (*--recording*), a made-up take's (*--sample*) or a take's printed ``light_take`` (*--notes*): no
-window, no model, no page; its look can be judged before a video is made.
+**light-card** draws the light beat's opening card alone into a PNG, as the video's frame shows it, from the light
+takes' recordings' notes (*--with light=*, *--with light-cpu=*), their printed takes (*--notes light=TAKE.json*) or
+the made-up takes (*--sample*): no window, no model, no page; its look can be judged before a video is made.
 
 **opening** makes the opening alone (with *--end-card*, a whole video of its own). The speed in it: TASlation's
 see-through layer over the stand-in in real time while a recording of *record*'s is turned, a clock from the turn's
@@ -1865,34 +1874,45 @@ SAID: dict[str, Said] = {
     # the background beat's: each page turned back to as measured (none shown in the beat itself)
     "back_figure": Said("Turn back {k}: translation shown {s} s after the turn",
                         own="measured in the recording: from the turn back to the first picture of the page lettered"),
-    # the light beat's (`features-record --beat light`): the line under its headline as the take ran, its card of the
-    # take's own figures (each value the take's, put in by the code: `light_figures`), then its stopwatch's rows
-    "light_sub": Said("Real time on a computer with a {card} GB GPU: nothing sped up.",
-                      own="what the recording is; the card's size as the take read it"),
-    "light_sub_gpu": Said("Real time on a computer with a GPU: nothing sped up.",
-                          own="what the recording is (the card's size not read)"),
-    "light_sub_cpu": Said("Real time on the processor alone, no GPU: nothing sped up.",
-                          own="what the recording is (the program placed its work on the processor)"),
-    "light_sub_plain": Said("Real time: nothing sped up.", own="what the recording is (where its work ran not noted)"),
-    "light_first": Said("first line", own=LABEL),
-    "light_done": Said("page done", own=LABEL),
-    "light_done_two": Said("both pages done", own=LABEL),
+    # the light beat's (`features-record --beat light` and `--beat light-cpu`): the line under its headline, its card
+    # (each value the takes', put in by the code: `light_card_of`), then the GPU take's parts and its stopwatch's rows
+    "light_sub": Said("Measured on this computer, in real time: nothing sped up.",
+                      own="what the recordings are (the takes' figures and turns as they came)"),
+    "light_col_gpu": Said("With a GPU", own=LABEL + " (the take the program placed on the GPU)"),
+    "light_col_cpu": Said("Processor alone", own=LABEL + " (the take the program placed on the processor)"),
+    "light_col_plain": Said("This computer", own=LABEL + " (a take whose placement was not noted)"),
+    "light_row_first": Said("First bubble", own="measured in the take: from the turn to the first bubble lettered"),
+    "light_row_two": Said("Two pages", own="measured in the take: from the turn to the screen of two pages done"),
+    "light_row_page": Said("Whole page", own="measured in the take: from the turn to the page done"),
+    "light_memory": Said("of a {card} GB card at its peak",
+                         own="measured in the take: the most dedicated card memory TASlation's own processes (the "
+                             "program and its translator) used at once, and the card's size"),
+    "light_note_measured": Said("Seconds from the page turn, on this computer.", own="what the figures are"),
+    "light_note_same": Said("Both columns: the same page turn.", own="what the figures are (the takes' screens)"),
+    "light_note_cpu": Said("Processor alone: the same computer with its GPU left unused.",
+                           own="what the processor's take is (the program's work placed on the processor, the card "
+                               "hidden from it)"),
+    "light_card_next": Said("That page turn follows, in real time.", own="what the beat shows next"),
+    "light_part_fast": Said("Turning fast: the page in front comes first",
+                            follows=cites(MANUAL, "turning a page, and the page you are on, come first"),
+                            own=OWNER + " (said only where the take's figures bear it out: `light_claims`)"),
+    "light_part_fast_plain": Said("Turning fast", own=LABEL + " (where the take's figures do not bear out more)"),
+    "light_part_back": Said("The pages passed were translated in the background",
+                            follows=cites(README, "goes on being read and translated in the background")
+                            + cites(MANUAL, "Back on a page done behind you, its lettering shows as soon as the "
+                                            "viewer shows it."),
+                            own=OWNER + " (said only where the take's figures bear it out: `light_claims`)"),
+    "light_part_back_plain": Said("Turning back", own=LABEL + " (where the take's figures do not bear out more)"),
+    "light_behind_cut": Said("{s} s of background work before this, not shown",
+                             own="measured in the take: from the page in front done to the pages passed done; the "
+                                 "wait the video cuts"),
+    "light_first": Said("first bubble", own=LABEL),
+    "light_done": Said("whole page", own=LABEL),
+    "light_done_two": Said("two pages", own=LABEL),
+    "light_vs": Said("one turn alone: {s} s", own="measured in the take: the single turn's figure beside the page in "
+                                                  "front's"),
     "light_regions": Said("{n} lines lettered", own=LABEL + " (the regions the program translated on the screen)"),
     "light_turn": Said("Turn {k} of {n}", own=LABEL),
-    "light_figures": Said("Measured in this take", own=LABEL),
-    "light_fig_first": Said("to the first line", own="measured in the take: the median from the turn to the first "
-                                                     "line lettered"),
-    "light_fig_page": Said("to a whole page", own="measured in the take: the median from the turn to the page done"),
-    "light_fig_page_two": Said("to both pages of a screen",
-                               own="measured in the take: the median from the turn to the screen of two pages done"),
-    "light_fig_rate": Said("pages lettered a minute",
-                           own="measured in the take: its pages over the seconds from each turn to its page done"),
-    "light_fig_card": Said("of a {card} GB card at the most, TASlation and its translator together",
-                           own="measured in the take: the most dedicated card memory TASlation's own processes (the "
-                               "program and its translator) used at once, and the card's size"),
-    "light_fig_note": Said("Medians of {turns} page turns.", own="what the figures are"),
-    "light_card_next": Said("The page turns they were measured on follow, in real time.",
-                            own="what the beat shows after its card"),
     # the feature run's
     "your_computer": Said("YOUR COMPUTER", own=LABEL),
 }
@@ -4137,11 +4157,11 @@ COMPARE_MANUAL = ("**Compare**, beside the subject's list, has the model transla
 PICK_MANUAL = ("Click the row that fits the picture: its translation goes into the box as an answer to \"Ask again\" "
                "does, and the subject becomes the row's.")
 OPEN_MANUAL = "a double click on its box opens the region editor beside it"
-# The light beat (`features-record --beat light`): first a card of the take's own figures - the medians, the pages a
-# minute and the most card memory TASlation's own processes used (`light_figures`) -, then as their proof the
-# LIGHT_TURNS screens turned in Reader mode, each shown in real time from the turn to its page done (the waits between
-# the pages cut), a stopwatch from each turn stopping at the first line and at the page done (`light_plan`). Its length
-# is the take's, never a fixed one.
+# The light beat ("Lightweight", owner 2026-12-14; `features-record --beat light` and `--beat light-cpu`): first a
+# card of the takes' own figures - the first bubble and the screen's pages with a GPU and on the processor alone, the
+# most card memory TASlation's own processes used (`light_card_of`) -, then as their proof the GPU take's turns in
+# Reader mode in real time with a stopwatch from each turn (`light_plan`): one page turn; three fast turns to the page
+# in front; two turns back to the pages passed, translated meanwhile in the background. Its length is the take's.
 MODEST = "**Runs on a modest computer**: an NVIDIA GPU with 6 GB of memory is enough."
 OPTIONAL_FEATURES: tuple[Feature, ...] = (
     Feature("background", Said("Background translation", follows=cites(README, "**Background translation**")),
@@ -4184,10 +4204,11 @@ OPTIONAL_FEATURES: tuple[Feature, ...] = (
                    Tile("save", Said("Saved: lettered over the viewer",
                                      follows=cites(MANUAL, SAVED, "Nothing is kept until \"Save\".")))),
             before="editing"),
-    # (its line under the headline is the take's: `light_plan` puts SAID's light_sub, light_sub_gpu or light_sub_cpu
-    # in its place; its seconds are the take's too)
-    Feature("light", Said("Runs on a modest computer", follows=cites(README, MODEST)), "Runs on a modest computer",
-            "light", seconds=0.0, sub=None, before="more"),
+    # (its line under the headline is `light_plan`'s, SAID's light_sub - speed_sub_made_up for made-up takes -; its
+    # seconds are its takes' too)
+    Feature("light", Said("Lightweight", follows=cites(README, MODEST),
+                          own=OWNER + " (the beat's title, for the README's entry it follows)"),
+            "Runs on a modest computer", "light", seconds=0.0, sub=None, before="more"),
 )
 BEHIND_PARTS = ("turning", "on_show", "behind", "back")  # the background beat's steps' parts, in the tiles' order
 DRAWN_PARTS = ("frame", "erase", "type", "effects", "save")  # the drawn beat's steps' parts, in the tiles' order
@@ -4774,11 +4795,12 @@ class FeatureRun:
         self.extra = dict(extra or {})
         plans = dict(plans or {})
         lacking = [f.id for f in self.features if f.layout in ("background", "drawn", "compare", "light")
-                   and f.id not in self.extra]
+                   and f.id not in self.extra and not (f.layout == "light" and LIGHT_CPU in self.extra)]
         if lacking:
             raise SystemExit(f"the beat {', '.join(lacking)} needs its own recording (--with ID=RECORDING)")
-        # (the light beat: as long as its take's turns, the line under its headline as the take ran)
-        self.light = {f.id: light_plan(self.extra[f.id]) for f in self.features if f.layout == "light"}
+        # (the light beat: from the GPU's take and/or the processor's, as long as the shown take's turns)
+        self.light = {f.id: light_plan(self.extra.get(f.id), self.extra.get(LIGHT_CPU)) for f in self.features
+                      if f.layout == "light"}
         self.features = [replace(f, seconds=self.light[f.id].seconds, sub=self.light[f.id].sub)
                          if f.layout == "light" else f for f in self.features]
         self.behind = {f.id: plans[f.id] if f.id in plans else behind_plan(self.extra[f.id], f.seconds)
@@ -5229,57 +5251,114 @@ class FeatureRun:
             for words, colour, slot in ((before, O_NO, COMPARE_HALVES[0]), (after, O_GREEN, COMPARE_HALVES[1])):
                 self.said(c, words, colour, (slot[0] + 12, COMPARE_SAID_Y[0], slot[2] - 12, COMPARE_SAID_Y[1]), split)
 
-    def light_window(self, plan: LightPlan) -> tuple[float, float, float, float]:
-        """Where the light beat's window goes: its cut fitted into LIGHT_SLOT (never larger than MAX_ZOOM), from the
-        slot's left, at its middle."""
-        box = plan.cut.box
-        x0, y0, x1, y1 = LIGHT_SLOT
+    def light_window(self, box: Sequence[float], slot: Sequence[float]) -> tuple[float, float, float, float]:
+        """Where a light take's window goes: *box* (the copy's pixels shown) fitted into *slot* (never larger than
+        MAX_ZOOM), from the slot's left, at its middle."""
+        x0, y0, x1, y1 = (float(v) for v in slot)
         k = min((x1 - x0) / max(1.0, box[2] - box[0]), (y1 - y0) / max(1.0, box[3] - box[1]), MAX_ZOOM)
         w, h = (box[2] - box[0]) * k, (box[3] - box[1]) * k
         top = y0 + ((y1 - y0) - h) / 2
         return (x0, top, x0 + w, top + h)
 
+    def light_show(self, c: Canvas, plan: LightPlan, take: str, t: float, slot: Sequence[float],
+                   alpha: float) -> None:
+        """*take*'s window at its recording's moment *t*, fitted into *slot*, framed."""
+        clip, box = plan.windows[take]
+        a0, a1, b0, b1 = self.light_window(box, slot)
+        px = (max(1, round((b0 - a0) * self.s)), max(1, round((b1 - a1) * self.s)))
+        put(c, clip.cut(t, box, px), (a0, a1, b0, b1), alpha, exact=True)
+        c.round_box((a0 - 2, a1 - 2, b0 + 2, b1 + 2), 3, None, (96, 102, 114), 2.0, alpha)
+
+    @staticmethod
+    def light_stopwatch(c: Canvas, x: float, y: float, value: float, stopped: bool, alpha: float) -> None:
+        """A stopwatch from the turn, in the opening's speed's style: running, then stopped (green) at the page done."""
+        colour = SPEED_GREEN if stopped else O_KEY
+        c.round_box((x, y, x + 138, y + 74), 10, (14, 16, 20), outline=colour, width=2, alpha=0.94 * alpha)
+        c.text((x + 16, y + 6), f"{value:.1f} s", 34, bold=True, colour=colour, alpha=alpha)
+        c.text((x + 16, y + 50), SAID["speed_clock"].text, 12, colour=O_DIM, alpha=alpha)
+
+    @staticmethod
+    def light_rows(turn: LightTurn, t: float) -> list[tuple[str, str, Sequence[int], bool, str]]:
+        """A turn's two rows at its recording's moment *t*: the first bubble's seconds and the page done's ("–" until
+        they come), their labels, colours, whether lit, and the single turn's figure beside them (the page in
+        front's)."""
+        firsted = turn.first_t is not None and t >= turn.first_t
+        done = turn.done_t is not None and t >= turn.done_t
+        vs = SAID["light_vs"].text
+        return [(f"{turn.first_s:.1f} s" if firsted else "–", SAID["light_first"].text, O_SHOT, firsted,
+                 vs.replace("{s}", f"{turn.vs_first:.1f}") if turn.vs_first is not None else ""),
+                (f"{turn.done_s:.1f} s" if done else "–",
+                 SAID["light_done_two" if turn.spread else "light_done"].text, SPEED_GREEN, done,
+                 vs.replace("{s}", f"{turn.vs_done:.1f}") if turn.vs_done is not None else "")]
+
     def draw_light(self, c: Canvas, f: Feature, u: float) -> None:
-        """The light beat (`light_plan`): first the card of the take's own figures (`draw_light_card`), held
-        LIGHT_CARD_S, then giving way in LIGHT_CARD_OUT_S to the proof: at the left the stand-in's window with
-        TASlation's layer over it, in real time from each turn to its page done (its first picture held while it comes
-        in); at the right the stopwatch from the turn (running, then stopped at the page done, in the opening's speed's
-        style), the first line's and the page done's seconds under it as they come, the lines lettered and which turn
-        it is."""
+        """The light beat (`light_plan`): first its card (`draw_light_card`: the takes' figures), held LIGHT_CARD_S,
+        then giving way in LIGHT_CARD_OUT_S to the proof, part by part (`LightPart`): the takes' single turns side by
+        side where both were given (`draw_light_pair`), else one window at the left - the stand-in's window with
+        TASlation's layer over it, in real time - and at the right the part's caption (the take's name for a single
+        turn alone; plain words where the take's figures do not bear the caption out, `light_claims`), the stopwatch
+        from the turn on show (running, then stopped at its page done), the first bubble's and the page done's
+        seconds under it as they come - for the page in front, the single turn's beside them -, the lines lettered
+        and the part's last line."""
         plan = self.light[f.id]
         card, alpha = plan.card_alpha(u), plan.window_alpha(u)
         if card > 0.0:
-            draw_light_card(c, plan.figures, card)
-        if alpha > 0.0:  # the window and the stopwatch
-            place = self.light_window(plan)
-            a, b = place[:2], place[2:]
-            t = plan.cut.clock(u)
-            px = (max(1, round((b[0] - a[0]) * self.s)), max(1, round((b[1] - a[1]) * self.s)))
-            put(c, plan.cut.clip.cut(t, plan.cut.box, px), (a[0], a[1], b[0], b[1]), alpha, exact=True)
-            c.round_box((a[0] - 2, a[1] - 2, b[0] + 2, b[1] + 2), 3, None, (96, 102, 114), 2.0, alpha)
-            k, turn = plan.turn_at(u)
+            draw_light_card(c, plan.card, card)
+        if alpha <= 0.0 or not plan.parts:
+            return
+        part, k, turn = plan.at(u)
+        if len(part.shows) > 1:
+            self.draw_light_pair(c, plan, part, u, alpha)
+            return
+        show = part.shows[0]
+        t = show.clock(u - part.from_u)
+        self.light_show(c, plan, show.take, t, LIGHT_SLOT, alpha)
+        width = OPENING_SIZE[0] - LIGHT_X - 36
+        y = LIGHT_CAPTION_Y
+        for line in wrap(part.caption, font(20, bold=True), width):
+            c.text((LIGHT_X, y), line, 20, bold=True, colour=O_INK, alpha=alpha)
+            y += 27
+        value, stopped = turn.clock(t)
+        self.light_stopwatch(c, LIGHT_X, LIGHT_CLOCK_Y, value, stopped, alpha)
+        y = LIGHT_ROWS_Y
+        for big, label, accent, lit_now, beside in self.light_rows(turn, t):
+            c.text((LIGHT_X, y), big, 30, bold=True, colour=accent if lit_now else O_FAINT, alpha=alpha)
+            y += 40
+            c.text((LIGHT_X, y), label, 18, colour=O_INK if lit_now else O_FAINT, alpha=alpha)
+            y += 24
+            if beside:
+                c.text((LIGHT_X, y), beside, 15, colour=O_DIM, alpha=alpha)
+            y += 22 + 12
+        if turn.done_t is not None and t >= turn.done_t and turn.regions:
+            c.text((LIGHT_X, y), SAID["light_regions"].text.replace("{n}", str(turn.regions)), 15, colour=O_DIM,
+                   alpha=alpha)
+        y += 34
+        footer = part.footer
+        if part.kind == "fast" and len(part.turns) > 1:
+            footer = SAID["light_turn"].text.replace("{k}", str(k + 1)).replace("{n}", str(len(part.turns)))
+        for line in wrap(footer, font(15), width):
+            c.text((LIGHT_X, y), line, 15, colour=O_DIM, alpha=alpha)
+            y += 21
+
+    def draw_light_pair(self, c: Canvas, plan: LightPlan, part: LightPart, u: float, alpha: float) -> None:
+        """The takes' single turns side by side (LIGHT_PAIR_X), started at the same moment on the same screen: each
+        under its column's name ("With a GPU", "Processor alone"), in real time from its new screen, with its own
+        stopwatch and rows under it; the one done first held still, its stopwatch stopped, until the other is."""
+        for show, x in zip(part.shows, LIGHT_PAIR_X):
+            t = show.clock(u - part.from_u)
+            turn = show.turns[0]
+            c.text((x, LIGHT_PAIR_LABEL_Y), plan.name_of(show.take), 22, bold=True, colour=O_INK, alpha=alpha)
+            self.light_show(c, plan, show.take, t, (x, LIGHT_PAIR_TOP, x + LIGHT_PAIR_W, LIGHT_PAIR_BOTTOM), alpha)
             value, stopped = turn.clock(t)
-            colour = SPEED_GREEN if stopped else O_KEY
-            cx, cy = LIGHT_X, LIGHT_CLOCK_Y
-            c.round_box((cx, cy, cx + 138, cy + 74), 10, (14, 16, 20), outline=colour, width=2, alpha=0.94 * alpha)
-            c.text((cx + 16, cy + 6), f"{value:.1f} s", 34, bold=True, colour=colour, alpha=alpha)
-            c.text((cx + 16, cy + 50), SAID["speed_clock"].text, 12, colour=O_DIM, alpha=alpha)
-            firsted, done = t >= turn.first_t, t >= turn.done_t
-            rows = [(f"{turn.first_s:.1f} s" if firsted else "–", SAID["light_first"].text, O_SHOT, firsted, ""),
-                    (f"{turn.done_s:.1f} s" if done else "–",
-                     SAID["light_done_two" if turn.spread else "light_done"].text, SPEED_GREEN, done,
-                     SAID["light_regions"].text.replace("{n}", str(turn.regions)) if done else "")]
-            y = LIGHT_ROWS_Y
-            for big, label, accent, lit_now, more in rows:
-                c.text((LIGHT_X, y), big, 30, bold=True, colour=accent if lit_now else O_FAINT, alpha=alpha)
-                y += 44
-                c.text((LIGHT_X, y), label, 18, colour=O_INK if lit_now else O_FAINT, alpha=alpha)
-                y += 26
-                if more:
-                    c.text((LIGHT_X, y), more, 15, colour=O_DIM, alpha=alpha)
-                y += 22 + 24
-            c.text((LIGHT_X, y + 8), SAID["light_turn"].text.replace("{k}", str(k + 1)).replace(
-                "{n}", str(len(plan.turns))), 15, colour=O_DIM, alpha=alpha)
+            self.light_stopwatch(c, x, LIGHT_PAIR_CLOCK_Y, value, stopped, alpha)
+            for (big, label, accent, lit_now, _beside), dx in zip(self.light_rows(turn, t), LIGHT_PAIR_ROWS_DX):
+                c.text((x + dx, LIGHT_PAIR_CLOCK_Y - 2), big, 28, bold=True, colour=accent if lit_now else O_FAINT,
+                       alpha=alpha)
+                c.text((x + dx, LIGHT_PAIR_CLOCK_Y + 36), label, 16, colour=O_INK if lit_now else O_FAINT,
+                       alpha=alpha)
+            if turn.done_t is not None and t >= turn.done_t and turn.regions:
+                c.text((x + LIGHT_PAIR_ROWS_DX[0], LIGHT_PAIR_CLOCK_Y + 62),
+                       SAID["light_regions"].text.replace("{n}", str(turn.regions)), 15, colour=O_DIM, alpha=alpha)
 
     def compare_words(self, fid: str) -> tuple[list[tuple[str, bool]], list[tuple[str, bool]]]:
         """The compare beat's line before and after as the take noted them, word by word (`changed_words`)."""
@@ -6060,133 +6139,302 @@ def compare_plan(clips: Any, seconds: float) -> DrawnPlan:
                             "lettered")
 
 
-# The light beat's composition: first a card of the take's own figures, side by side in tiles under the headline;
-# then the stand-in's window with the see-through layer over it at the left, in real time from each turn to its page
-# done (the waits between the pages cut), and at the right a stopwatch from the turn, stopping at the page done, and
-# the turn's moments under it as they come.
+# The light beat's composition: first a card of the takes' own figures - a small table, a column for each take (the
+# GPU's, the processor's alone), a row for the first bubble and one for the screen's pages, the card's memory under
+# it -; then its proof in real time, the stand-in's window with the see-through layer over it and a stopwatch from
+# each turn, stopping at its page done, with the turn's moments under it as they come: the single turn of each take,
+# side by side from the same moment where both were given (each half under its column's name), else the one at the
+# left with its stopwatch at the right; then, of the GPU's take, the fast turns to the page in front and the turns
+# back to the pages passed (translated meanwhile in the background, that wait cut).
 LIGHT_SCENE = "light"
+LIGHT_CPU = "light-cpu"  # the processor's take: the card's second column, its turn beside the GPU's
 LIGHT_CARD_S = 3.0  # the card alone, held this long (long enough to read) ...
 LIGHT_CARD_OUT_S = 0.5  # ... then giving way to the window in this long (its first picture held, nothing running)
-LIGHT_CARD_TITLE_Y = 200.0  # the card's title ...
-LIGHT_TILES = (72.0, 246.0, 1208.0, 452.0)  # ... its figures' tiles side by side within this ...
-LIGHT_TILE_GAP = 24.0  # ... this far apart ...
-LIGHT_CARD_NOTE_Y = 484.0  # ... and its two lines under them
+LIGHT_TABLE_X = 72.0  # the card's table: its rows' names from here ...
+LIGHT_COLUMNS_X = (430.0, 790.0)  # ... its columns' values from these (the GPU's take first) ...
+LIGHT_COLUMN_W = 330.0  # ... each this wide
+LIGHT_HEAD_Y = 182.0  # the columns' names
+LIGHT_ROW_Y = (236.0, 318.0)  # the first bubble's row, the screen's
+LIGHT_MEMORY_Y = 418.0  # the card's memory under the table
+LIGHT_NOTES_Y = 492.0  # the lines under that, LIGHT_NOTE_STEP apart
+LIGHT_NOTE_STEP = 30.0
 LIGHT_SLOT = (40.0, 132.0, 872.0, 664.0)  # the window (below the stand-in's title and band) fitted into this
-LIGHT_X = 904.0  # the stopwatch, at the right of it
-LIGHT_CLOCK_Y, LIGHT_ROWS_Y = 150.0, 262.0  # the stopwatch's top, its rows' top
+LIGHT_X = 904.0  # the part's caption, the stopwatch and its rows, at the right of it
+LIGHT_CAPTION_Y = 140.0
+LIGHT_CLOCK_Y, LIGHT_ROWS_Y = 236.0, 330.0  # the stopwatch's top, its rows' top
+LIGHT_PAIR_X = (40.0, 650.0)  # the two takes' single turns side by side: each half from here ...
+LIGHT_PAIR_W = 590.0  # ... this wide
+LIGHT_PAIR_LABEL_Y = 124.0  # its column's name
+LIGHT_PAIR_TOP, LIGHT_PAIR_BOTTOM = 160.0, 500.0  # its window fitted between these
+LIGHT_PAIR_CLOCK_Y = 518.0  # its stopwatch, and its rows to the right of it, this far from the stopwatch's left
+LIGHT_PAIR_ROWS_DX = (162.0, 352.0)
 LIGHT_HOLD_S = 0.8  # each screen shown this long more once done (the window at rest; the next turn comes later)
 LIGHT_END_S = 0.7  # the last screen's last picture held this long more, still, before the end card comes
+LIGHT_SLACK = 1.25  # the page in front "comes first" where its first bubble came within this many times the single
+LIGHT_SLACK_S = 0.2  # turn's (and this many seconds more), and its lines lettered at no more than this many times the
+# single turn's seconds a line: two screens of other lines differ that much without anything in the way of either
+LIGHT_ROLES = {LIGHT_SCENE: ("single", "fast", "fast", "front", "back", "back"), LIGHT_CPU: ("single",)}
 
 
 @dataclass(frozen=True)
 class LightTurn:
-    """A turn of the light beat as the video shows it: where its moments begin and end in the beat (*from_u*, *to_u*:
+    """A turn of the light beat as the video shows it: where it begins and ends in the beat (*from_u*, *to_u*:
     seconds), the recording's moments (ms) of the turn (*zero_t*: the stand-in's sharp frame, where its stopwatch
-    starts), of the first line lettered (*first_t*) and of the page done (*done_t*: the last line), the take's seconds
-    to the two (*first_s*, *done_s*), the regions the program translated on the screen and whether it showed two
-    pages."""
+    starts), of the first bubble lettered (*first_t*) and of the page done (*done_t*: the last line; None for a page
+    turned past before), the take's seconds to the two, the regions the program translated on the screen, whether it
+    showed two pages, its *role* ("single", "fast", "front", "back") and, for the page in front, the single turn's
+    seconds beside its own (*vs_first*, *vs_done*)."""
 
     from_u: float
     to_u: float
     zero_t: float
-    first_t: float
-    done_t: float
-    first_s: float
-    done_s: float
+    first_t: float | None
+    done_t: float | None
+    first_s: float | None
+    done_s: float | None
     regions: int
     spread: bool
+    role: str
+    vs_first: float | None = None
+    vs_done: float | None = None
 
     def clock(self, t: float) -> tuple[float, bool]:
         """The stopwatch at the recording's moment *t* (ms): its seconds since the turn, and whether it has stopped
         (at the page done, on the take's own figure)."""
-        if t >= self.done_t:
+        if self.done_t is not None and self.done_s is not None and t >= self.done_t:
             return self.done_s, True
         return max(0.0, (t - self.zero_t) / 1000.0), False
 
 
+@dataclass(frozen=True)
+class LightShow:
+    """A take's window in a part of the light beat: the take (``light``, ``light-cpu``), its recording's moment (ms)
+    where the part begins - the first picture of its first turn's new screen -, the seconds it runs from there in
+    real time (to LIGHT_HOLD_S after its last page done; its last picture held after that, to the part's end: never
+    faster, never cut inside a turn) and its turns."""
+
+    take: str
+    start: float
+    runs: float
+    turns: tuple[LightTurn, ...]
+
+    def clock(self, du: float) -> float:
+        """The recording's moment (ms) *du* seconds into the part: in real time, then held."""
+        return self.start + max(0.0, min(float(du), self.runs)) * 1000.0
+
+
+@dataclass(frozen=True)
+class LightPart:
+    """A part of the light beat's proof: *kind* ("single", "fast", "back"), where it begins and ends in the beat, the
+    words over its stopwatch (*caption*; "" where the two takes are side by side, each under its column's name), the
+    line under its rows (*footer*, or "") and the takes' windows it shows (`LightShow`: the single turn of each take
+    given, side by side from the same moment; else the GPU's)."""
+
+    kind: str
+    from_u: float
+    to_u: float
+    caption: str
+    footer: str
+    shows: tuple[LightShow, ...]
+
+    @property
+    def turns(self) -> tuple[LightTurn, ...]:
+        """The turns of its first window (the GPU's, where that take was given)."""
+        return self.shows[0].turns
+
+
 @dataclass
 class LightPlan:
-    """The light beat from its recording (`light_plan`): the cut of the window (*cut*: every turn's moments, from
-    *turns_at* on), its turns (`LightTurn`), where its first turn begins after the card (*turns_at*) and the beat's
-    seconds, the line under its headline as the take ran (*sub*), its figures (`light_figures`) and what the
-    recording says of the take (*facts*: numbers only)."""
+    """The light beat from its takes (`light_plan`): the card (*card*, `light_card_of`), each shown take's recording
+    and the box of it shown (*windows*: take -> (`WindowClips`, box), cut below the stand-in's title and band), its
+    parts (`LightPart`, from *turns_at* on), the beat's seconds, the line under its headline (*sub*), each take's
+    figures (*figures*, `light_figures`), what the figures bear out (*claims*, `light_claims`) and what the recordings
+    say of the takes (*facts*: numbers only)."""
 
-    cut: Cut
-    turns: list[LightTurn]
+    card: dict[str, Any]
+    windows: dict[str, tuple[Any, tuple[float, float, float, float]]]
+    parts: list[LightPart]
     turns_at: float
     seconds: float
     sub: Said
     figures: dict[str, Any]
+    claims: dict[str, Any]
     facts: dict[str, Any]
 
+    @property
+    def turns(self) -> list[LightTurn]:
+        return [turn for part in self.parts for turn in part.turns]
+
     def card_alpha(self, u: float) -> float:
-        """How much of the card is on show *u* seconds into the beat: all of it for LIGHT_CARD_S, then going in the
-        first half of LIGHT_CARD_OUT_S (the window comes in the second: the two never over each other)."""
+        """How much of the card is on show *u* seconds into the beat: all of it for LIGHT_CARD_S (to the end where
+        there is no window to show), then going in the first half of LIGHT_CARD_OUT_S (the windows come in the
+        second: the two never over each other)."""
+        if not self.parts:
+            return 1.0
         return 1.0 - ease(ramp(u, LIGHT_CARD_S, LIGHT_CARD_S + LIGHT_CARD_OUT_S / 2))
 
     def window_alpha(self, u: float) -> float:
-        """How much of the window and its stopwatch is on show: none while the card is, all from the first turn on."""
+        """How much of the windows and their stopwatches is on show: none while the card is, all from the first turn
+        on."""
+        if not self.parts:
+            return 0.0
         return ease(ramp(u, LIGHT_CARD_S + LIGHT_CARD_OUT_S / 2, LIGHT_CARD_S + LIGHT_CARD_OUT_S))
 
-    def turn_at(self, u: float) -> tuple[int, LightTurn]:
-        """The turn on show *u* seconds into the beat (the last one from its end on) and its index."""
-        k = max([j for j, turn in enumerate(self.turns) if turn.from_u <= u] or [0])
-        return k, self.turns[k]
+    def part_at(self, u: float) -> LightPart:
+        """The part on show *u* seconds into the beat (the first before it, the last after it)."""
+        return ([p for p in self.parts if p.from_u <= u] or self.parts[:1])[-1]
+
+    def at(self, u: float) -> tuple[LightPart, int, LightTurn]:
+        """The part on show *u* seconds into the beat, and its first window's turn on show with its index."""
+        part = self.part_at(u)
+        k = max([j for j, turn in enumerate(part.turns) if turn.from_u <= u] or [0])
+        return part, k, part.turns[k]
+
+    def clock(self, u: float, take: str = LIGHT_SCENE) -> float | None:
+        """The moment (ms) of *take*'s recording on show *u* seconds into the beat (its first picture held before the
+        first part, its last after the last; None where the part shows no window of it)."""
+        part = self.part_at(u)
+        show = next((s for s in part.shows if s.take == take), None)
+        return None if show is None else show.clock(u - part.from_u)
+
+    def name_of(self, take: str) -> str:
+        """The card's name of *take*'s column ("With a GPU", "Processor alone")."""
+        return next((c["name"] for c in self.card["columns"] if c["take"] == take), "")
 
 
-def median(values: Sequence[float]) -> float:
-    ordered = sorted(float(v) for v in values)
-    if not ordered:
-        raise ValueError("no values")
-    mid = len(ordered) // 2
-    return ordered[mid] if len(ordered) % 2 else (ordered[mid - 1] + ordered[mid]) / 2
+def light_turns_of(take: dict[str, Any], role: str) -> list[dict[str, Any]]:
+    """The turns of a light take's notes in *role*, in their order."""
+    return [t for t in take.get("turns") or [] if t.get("role") == role and t.get("turn_t") is not None]
 
 
-def lettered_turns(take: dict[str, Any]) -> list[dict[str, Any]]:
-    """The turns of a light take's notes whose first line and page done were both noted."""
-    return [t for t in take.get("turns") or [] if t.get("first_ms") is not None and t.get("done_ms") is not None
-            and t.get("turn_t") is not None]
+def light_screen(turn: dict[str, Any] | None) -> dict[str, Any] | None:
+    """A lettered turn's figures: the seconds to its first bubble and to its page done, its regions, its pages; None
+    where either moment was not noted."""
+    if turn is None or turn.get("first_ms") is None or turn.get("done_ms") is None:
+        return None
+    return {"first_s": round(float(turn["first_ms"]) / 1000.0, 3), "done_s": round(float(turn["done_ms"]) / 1000.0, 3),
+            "regions": int(turn.get("regions") or 0), "two_pages": bool(turn.get("spread"))}
 
 
 def light_figures(take: dict[str, Any]) -> dict[str, Any]:
-    """The light take's figures, from its notes alone (``meta["light"]``, `light_meta`): each turn's seconds to the
-    first line and to the page done, their medians, the pages lettered a minute (every turn's pages over the seconds
-    from each turn to its page done), and - where the take ran on the GPU and read the card - the most dedicated card
+    """A light take's figures, from its notes alone (``meta["light"]``, `light_meta`): the single turn's seconds to the
+    first bubble and to its page done (the card's), and in the GPU's take the page in front after the fast turns, the
+    pages turned past (how many the right pane counted, the seconds from the page in front done to the last of them
+    done), each turn back's seconds, and - where the take ran on the GPU and read the card - the most dedicated card
     memory TASlation's own processes used at once, in GB (one place), and the card's size in GB (whole). Nothing here
     is a figure of the tool's own."""
-    turns = lettered_turns(take)
-    if not turns:
-        raise SystemExit("the light recording noted no screen lettered: record it again")
-    first = [float(t["first_ms"]) / 1000.0 for t in turns]
-    done = [float(t["done_ms"]) / 1000.0 for t in turns]
-    pages = sum(2 if t.get("spread") else 1 for t in turns)
-    rate = 60.0 * pages / sum(done) if sum(done) > 0 else 0.0
+    single = light_screen((light_turns_of(take, "single") or [None])[0])
+    if single is None:
+        raise SystemExit("the light recording noted no single turn lettered: record it again")
+    front = light_screen((light_turns_of(take, "front") or [None])[0])
+    back = [light_screen(t) for t in light_turns_of(take, "back")]
+    rows = [r for r in take.get("backlog") or [] if len(r) >= 3]
+    behind_t, front_t = take.get("behind_done_t"), take.get("front_done_t")
     memory = take.get("memory") or {}
     ran_on = str(take.get("ran_on") or "")
     peak, card = memory.get("peak_mib"), memory.get("card_mib")
     on_card = ran_on == "gpu" and bool(peak) and bool(card) and float(peak) > 0 and float(card) > 0
-    return {"turns": len(turns), "first_s": [round(v, 3) for v in first], "page_s": [round(v, 3) for v in done],
-            "first_median_s": round(median(first), 3), "page_median_s": round(median(done), 3),
-            "two_pages": all(bool(t.get("spread")) for t in turns), "pages": pages,
-            "pages_a_minute": (round(rate) if rate >= 10 else round(rate, 1)) if rate >= 1 else None,
+    return {"take": str(take.get("take") or LIGHT_SCENE), "ran_on": ran_on, "single": single, "front": front,
+            "passed": len(light_turns_of(take, "fast")), "back": back,
+            "behind_pages": max([int(r[1]) for r in rows] or [0]),
+            "behind_s": (round((float(behind_t) - float(front_t)) / 1000.0, 1)
+                         if behind_t is not None and front_t is not None else None),
             "peak_gb": round(float(peak) / 1024.0, 1) if on_card else None,
-            "card_gb": int(round(float(card) / 1024.0)) if on_card else None, "ran_on": ran_on}
+            "card_gb": int(round(float(card) / 1024.0)) if on_card else None}
 
 
-def light_sub(take: dict[str, Any], figures: dict[str, Any], made_up: bool = False) -> Said:
-    """The line under the light beat's headline as the take ran: made-up frames, the processor alone, a GPU of the
-    card's size, or a GPU whose size the take did not read."""
-    if made_up:
-        return SAID["speed_sub_made_up"]
-    if figures.get("ran_on") == "cpu":
-        return SAID["light_sub_cpu"]
-    memory = take.get("memory") or {}
-    if figures.get("ran_on") == "gpu" and memory.get("card_mib"):
-        said = SAID["light_sub"]
-        return replace(said, text=said.text.replace("{card}", str(int(round(float(memory["card_mib"]) / 1024.0)))))
-    if figures.get("ran_on") == "gpu":
-        return SAID["light_sub_gpu"]
-    return SAID["light_sub_plain"]
+def light_claims(figures: dict[str, Any]) -> dict[str, Any]:
+    """What a GPU take's figures bear out (None where it took no such turns): ``front_first`` - the page in front after
+    the fast turns came no slower than the single turn (its first bubble within LIGHT_SLACK times the single turn's
+    and LIGHT_SLACK_S more, its lines at no more than LIGHT_SLACK times the single turn's seconds a line) -, and
+    ``behind_at_once`` - the right pane counted pages turned past, and each turned back to came lettered within
+    BEHIND_AT_ONCE_MS, as the background beat's turn back must. The video says either only where it holds; elsewhere
+    the take's notes say so and the render puts plain words in its place."""
+    single, front, back = figures["single"], figures.get("front"), figures.get("back") or []
+    out: dict[str, Any] = {"front_first": None, "behind_at_once": None}
+    if front is not None:
+        a = single["done_s"] / max(1, single["regions"])
+        b = front["done_s"] / max(1, front["regions"])
+        out["front_first"] = bool(front["first_s"] <= single["first_s"] * LIGHT_SLACK + LIGHT_SLACK_S
+                                  and b <= a * LIGHT_SLACK)
+    if back:
+        out["behind_at_once"] = bool(figures.get("behind_pages") and all(
+            s is not None and s["done_s"] * 1000.0 <= BEHIND_AT_ONCE_MS for s in back))
+    return out
+
+
+def light_card_of(takes: dict[str, dict[str, Any]], pictures: bool) -> dict[str, Any]:
+    """What the light beat's card shows, from the takes' notes (*takes*: ``light``, the GPU's take, and
+    ``light-cpu``, the processor's, either or both): a column for each - named by where the take ran (its own
+    placement: "With a GPU", "Processor alone") - with its single turn's seconds to the first bubble and to its
+    page done; the card's memory of the GPU's take, where it read it; whether both columns are of the same screen;
+    whether the processor's column is there; whether the takes' turns follow as pictures (*pictures*)."""
+    columns = []
+    memory = None
+    screens = []
+    for kind in (LIGHT_SCENE, LIGHT_CPU):
+        take = takes.get(kind)
+        if take is None:
+            continue
+        figures = light_figures(take)
+        name = {"gpu": "light_col_gpu", "cpu": "light_col_cpu"}.get(figures["ran_on"], "light_col_plain")
+        columns.append({"take": kind, "name": SAID[name].text, "first_s": figures["single"]["first_s"],
+                        "done_s": figures["single"]["done_s"], "two_pages": figures["single"]["two_pages"],
+                        "ran_on": figures["ran_on"]})
+        single = (light_turns_of(take, "single") or [{}])[0]
+        screens.append(tuple(single.get("screen") or ()))
+        if memory is None and figures["peak_gb"] is not None:
+            memory = {"peak_gb": figures["peak_gb"], "card_gb": figures["card_gb"]}
+    if not columns:
+        raise SystemExit("the light beat needs a take: --with light=LIGHT.zip and/or --with light-cpu=LIGHT-CPU.zip")
+    return {"columns": columns, "two_pages": all(c["two_pages"] for c in columns), "memory": memory,
+            "same_turn": len(columns) > 1 and len(set(screens)) == 1 and bool(screens[0]),
+            "processor": any(c["ran_on"] == "cpu" for c in columns), "pictures": bool(pictures)}
+
+
+def light_card_lines(card: dict[str, Any]) -> list[str]:
+    """The lines under the card's table, as they apply: both columns measured on the same page turn, what the
+    processor's column is, the page turn following in real time."""
+    lines = [SAID["light_note_measured"].text]
+    if card["same_turn"]:
+        lines.append(SAID["light_note_same"].text)
+    if card["processor"]:
+        lines.append(SAID["light_note_cpu"].text)
+    if card["pictures"]:
+        lines.append(SAID["light_card_next"].text)
+    return lines
+
+
+def draw_light_card(c: Canvas, card: dict[str, Any], alpha: float = 1.0) -> None:
+    """The light beat's opening card (`light_card_of`): a small table - the columns' names, the first bubble's row and
+    the screen's, each value the take's own -, the card's memory under it where the GPU's take read it, and the lines
+    that say what was measured (`light_card_lines`)."""
+    columns = card["columns"]
+    right = LIGHT_COLUMNS_X[len(columns) - 1] + LIGHT_COLUMN_W - 30
+    for column, x in zip(columns, LIGHT_COLUMNS_X):
+        c.text((x, LIGHT_HEAD_Y), column["name"], 24, bold=True, colour=O_DIM, alpha=alpha)
+    c.round_box((LIGHT_TABLE_X, LIGHT_HEAD_Y + 40, right, LIGHT_HEAD_Y + 42), 1, O_EDGE, alpha=alpha)
+    rows = ((SAID["light_row_first"].text, "first_s", O_SHOT),
+            (SAID["light_row_two" if card["two_pages"] else "light_row_page"].text, "done_s", SPEED_GREEN))
+    for (name, key, colour), y in zip(rows, LIGHT_ROW_Y):
+        c.text((LIGHT_TABLE_X, y + 14), name, 28, colour=O_INK, alpha=alpha)
+        for column, x in zip(columns, LIGHT_COLUMNS_X):
+            c.text((x, y), f"{column[key]:.1f} s", 50, bold=True, colour=colour, alpha=alpha)
+    if card["memory"] is not None:
+        big = f"{card['memory']['peak_gb']:.1f} GB"
+        c.text((LIGHT_TABLE_X, LIGHT_MEMORY_Y), big, 40, bold=True, colour=O_KEY, alpha=alpha)
+        rest = SAID["light_memory"].text.replace("{card}", str(card["memory"]["card_gb"]))
+        c.text((LIGHT_TABLE_X + text_width(big, font(40, bold=True)) + 14, LIGHT_MEMORY_Y + 12), rest, 26,
+               colour=O_INK, alpha=alpha)
+    y = LIGHT_NOTES_Y
+    for line in light_card_lines(card):
+        c.text((LIGHT_TABLE_X, y), line, 20, colour=O_DIM, alpha=alpha)
+        y += LIGHT_NOTE_STEP
+
+
+def light_sub(made_up: bool) -> Said:
+    """The line under the light beat's headline: what the takes are, or that the frames are made up."""
+    return SAID["speed_sub_made_up"] if made_up else SAID["light_sub"]
 
 
 def shown_from(clips: Any, t: float) -> float | None:
@@ -6199,83 +6447,109 @@ def shown_from(clips: Any, t: float) -> float | None:
     return None
 
 
-def light_plan(clips: Any) -> LightPlan:
-    """The light beat's moments in its recording *clips* (`WindowClips`; `features-record --beat light`): first the
-    card of the take's figures (LIGHT_CARD_S, then LIGHT_CARD_OUT_S giving way), then each turn in real time from the
-    window's first picture of its new screen to LIGHT_HOLD_S after its page done (the program's own moments,
-    `light_meta`), one after another, the rests between them cut, nothing shown faster; the last picture held still
-    LIGHT_END_S. The window is cut below the stand-in's title and band (`WindowClips.ground`). A recording with no
-    screen lettered makes no beat."""
-    meta = clips.src.meta
+def take_meta(path: Path) -> dict[str, Any]:
+    """The notes of the recording at *path* (`intro_video.ZipSource`'s meta.json; its pictures are not read)."""
+    src = intro_tool().ZipSource(path)
+    try:
+        return dict(src.meta)
+    finally:
+        getattr(src, "close", lambda: None)()
+
+
+def light_take_of(meta: dict[str, Any], kind: str) -> dict[str, Any]:
+    """The light take *kind* ("light", "light-cpu") in a recording's notes *meta*: refused where the recording holds
+    the other take (or none)."""
     take = dict(meta.get(LIGHT_SCENE) or {})
-    figures = light_figures(take)
-    noted = lettered_turns(take)
-    segments: list[tuple[float, float]] = []
-    turns: list[LightTurn] = []
+    if str(take.get("take") or "") != kind:
+        other = str(take.get("take") or "no light take")
+        raise SystemExit(f"--with {kind}=RECORDING: that recording holds {other!r} (features-record --beat {kind})")
+    return take
+
+
+def light_plan(clips: Any, cpu: Any = None) -> LightPlan:
+    """The light beat from its takes' recordings (`WindowClips`): *clips*, `features-record --beat light` (the
+    GPU's), and *cpu*, `features-record --beat light-cpu` (the processor's), either or both. First the card
+    (LIGHT_CARD_S, then LIGHT_CARD_OUT_S giving way); then each take's single turn in real time from the window's
+    first picture of its new screen to LIGHT_HOLD_S after its page done (the program's own moments, `light_meta`) -
+    both side by side from the same moment where both were given, the one done first held still until the other is,
+    never faster and never cut inside the turn -; then, of the GPU's take, the fast turns, from the first to the page
+    in front done, and each turn back - the wait between the page in front and the first turn back cut (the pages
+    passed worked behind the reader then) and the rests between the turns cut; the last picture held still
+    LIGHT_END_S. The parts' captions say what the figures bear out (`light_claims`), plain words elsewhere."""
+    takes: dict[str, dict[str, Any]] = {}
+    given: dict[str, Any] = {}
+    made_up = False
+    for kind, recording in ((LIGHT_SCENE, clips), (LIGHT_CPU, cpu)):
+        if recording is None:
+            continue
+        takes[kind] = light_take_of(recording.src.meta, kind)
+        given[kind] = recording
+        made_up = made_up or bool(recording.src.meta.get("made_up"))
+    card = light_card_of(takes, pictures=bool(given))
+    figures = {kind: light_figures(take) for kind, take in takes.items()}
+    claims = light_claims(figures[LIGHT_SCENE]) if LIGHT_SCENE in figures else {}
     turns_at = LIGHT_CARD_S + LIGHT_CARD_OUT_S
+    parts: list[LightPart] = []
     u = turns_at
-    for j, t in enumerate(noted):
+
+    def turn_of(t: dict[str, Any], from_u: float, to_u: float, vs: bool = False) -> LightTurn:
         zero = float(t["turn_t"])
-        first_t, done_t = zero + float(t["first_ms"]), zero + float(t["done_ms"])
-        start = shown_from(clips, zero) or zero
-        start = min(start, first_t)  # (the first line is never cut off)
-        end = done_t + LIGHT_HOLD_S * 1000.0
-        if j + 1 < len(noted):  # (never into the next turn)
-            end = min(end, float(noted[j + 1]["turn_t"]) - 1.0)
-        show = max(0.05, (end - start) / 1000.0)
-        segments.append((start, show))
-        turns.append(LightTurn(u, u + show, zero, first_t, done_t, float(t["first_ms"]) / 1000.0,
-                               float(t["done_ms"]) / 1000.0, int(t.get("regions") or 0), bool(t.get("spread"))))
-        u += show
-    facts = {**figures, "memory": dict(take.get("memory") or {}), "runs_on": dict(take.get("runs_on") or {}),
-             "turns_asked": take.get("turns_asked"), "made_up": bool(meta.get("made_up")),
-             "card_s": LIGHT_CARD_S, "beat_s": round(u + LIGHT_END_S, 2)}
-    return LightPlan(Cut(clips, clips.ground(), forward(segments), pointer=False, delay=turns_at), turns, turns_at,
-                     round(u + LIGHT_END_S, 6), light_sub(take, figures, bool(meta.get("made_up"))), figures, facts)
+        first = None if t.get("first_ms") is None else float(t["first_ms"])
+        done = None if t.get("done_ms") is None else float(t["done_ms"])
+        single = figures[LIGHT_SCENE]["single"] if vs else None
+        return LightTurn(from_u, to_u, zero, None if first is None else zero + first,
+                         None if done is None else zero + done, None if first is None else first / 1000.0,
+                         None if done is None else done / 1000.0, int(t.get("regions") or 0),
+                         bool(t.get("spread")), str(t.get("role") or ""),
+                         single["first_s"] if single else None, single["done_s"] if single else None)
 
+    def show_of(kind: str, noted: list[dict[str, Any]]) -> LightShow:
+        """*kind*'s *noted* turns in one run of real time from *u*: from the first one's new screen to the last
+        one's page done and LIGHT_HOLD_S more."""
+        last = noted[-1]
+        if last.get("done_ms") is None:
+            raise SystemExit(f"the {kind} recording noted no page done for its {last.get('role')} turn: record it "
+                             f"again")
+        start = shown_from(given[kind], float(noted[0]["turn_t"])) or float(noted[0]["turn_t"])
+        if noted[0].get("first_ms") is not None:
+            start = min(start, float(noted[0]["turn_t"]) + float(noted[0]["first_ms"]))
+        runs = max(0.05, (float(last["turn_t"]) + float(last["done_ms"]) + LIGHT_HOLD_S * 1000.0 - start) / 1000.0)
+        froms = [u + max(0.0, (float(t["turn_t"]) - start) / 1000.0) for t in noted]
+        froms[0] = u
+        return LightShow(kind, start, runs, tuple(turn_of(t, a, b, vs=t.get("role") == "front")
+                                                  for t, a, b in zip(noted, froms, [*froms[1:], u + runs])))
 
-def light_rows(figures: dict[str, Any]) -> list[tuple[str, str, tuple[int, int, int]]]:
-    """The light beat's figures as it shows them: (the value, what it is, its colour) - the median to the first line,
-    to the page done, the pages a minute where there is a figure, the card's memory where the take ran on the GPU and
-    read it."""
-    rows = [(f"{figures['first_median_s']:.1f} s", SAID["light_fig_first"].text, O_SHOT),
-            (f"{figures['page_median_s']:.1f} s",
-             SAID["light_fig_page_two" if figures.get("two_pages") else "light_fig_page"].text, SPEED_GREEN)]
-    if figures.get("pages_a_minute"):
-        rows.append((f"{figures['pages_a_minute']:g}", SAID["light_fig_rate"].text, O_INK))
-    if figures.get("peak_gb") is not None and figures.get("card_gb"):
-        rows.append((f"{figures['peak_gb']:.1f} GB", SAID["light_fig_card"].text.replace("{card}",
-                                                                                         str(figures["card_gb"])),
-                     O_KEY))
-    return rows
+    def part_of(kind: str, shows: list[LightShow], caption: str, footer: str) -> None:
+        nonlocal u
+        seconds = max(show.runs for show in shows)
+        parts.append(LightPart(kind, u, u + seconds, caption, footer, tuple(shows)))
+        u += seconds
 
-
-LIGHT_VALUE_SIZE, LIGHT_LABEL_SIZE, LIGHT_LABEL_LINE = 54, 20, 28  # a tile's value, the words under it
-
-
-def light_tiles(n: int) -> list[tuple[float, float, float, float]]:
-    """Where the card's *n* tiles go: side by side across LIGHT_TILES, LIGHT_TILE_GAP apart."""
-    x0, y0, x1, y1 = LIGHT_TILES
-    w = (x1 - x0 - LIGHT_TILE_GAP * (n - 1)) / max(1, n)
-    return [(x0 + k * (w + LIGHT_TILE_GAP), y0, x0 + k * (w + LIGHT_TILE_GAP) + w, y1) for k in range(n)]
-
-
-def draw_light_card(c: Canvas, figures: dict[str, Any], alpha: float = 1.0) -> None:
-    """The light beat's opening card: its title, the take's figures (`light_rows`) each in a tile of its own - the
-    value large in its colour, what it is under it -, then what they are (the medians of how many turns) and that
-    the turns they were measured on follow. Every value is the take's (`light_figures`)."""
-    c.text((LIGHT_TILES[0], LIGHT_CARD_TITLE_Y), SAID["light_figures"].text, 22, bold=True, colour=O_DIM, alpha=alpha)
-    rows = light_rows(figures)
-    for (big, what, colour), (x0, y0, x1, y1) in zip(rows, light_tiles(len(rows))):
-        c.round_box((x0, y0, x1, y1), 12, (14, 16, 20), outline=colour, width=2.0, alpha=0.94 * alpha)
-        c.text((x0 + 22, y0 + 24), big, LIGHT_VALUE_SIZE, bold=True, colour=colour, alpha=alpha)
-        y = y0 + 24 + LIGHT_VALUE_SIZE + 24
-        for line in wrap(what, font(LIGHT_LABEL_SIZE), x1 - x0 - 44):
-            c.text((x0 + 22, y), line, LIGHT_LABEL_SIZE, colour=O_INK, alpha=alpha)
-            y += LIGHT_LABEL_LINE
-    note = SAID["light_fig_note"].text.replace("{turns}", str(figures["turns"]))
-    c.text((LIGHT_TILES[0], LIGHT_CARD_NOTE_Y), note, 18, colour=O_DIM, alpha=alpha)
-    c.text((LIGHT_TILES[0], LIGHT_CARD_NOTE_Y + 36), SAID["light_card_next"].text, 20, colour=O_INK, alpha=alpha)
+    if given:
+        singles = [show_of(kind, light_turns_of(takes[kind], "single")[:1]) for kind in given]
+        names = {c["take"]: c["name"] for c in card["columns"]}
+        part_of("single", singles, names[singles[0].take] if len(singles) == 1 else "", "")
+    if LIGHT_SCENE in given:
+        take = takes[LIGHT_SCENE]
+        fast = light_turns_of(take, "fast") + light_turns_of(take, "front")
+        if fast:
+            caption = SAID["light_part_fast" if claims.get("front_first") else "light_part_fast_plain"].text
+            part_of("fast", [show_of(LIGHT_SCENE, fast)], caption, "")
+        behind_s = figures[LIGHT_SCENE].get("behind_s")
+        for j, back in enumerate(light_turns_of(take, "back")):
+            caption = SAID["light_part_back" if claims.get("behind_at_once") else "light_part_back_plain"].text
+            footer = (SAID["light_behind_cut"].text.replace("{s}", f"{behind_s:.0f}")
+                      if j == 0 and behind_s is not None else "")
+            part_of("back", [show_of(LIGHT_SCENE, [back])], caption, footer)
+    seconds = u + LIGHT_END_S if parts else LIGHT_CARD_S + LIGHT_END_S
+    refused = [name for name, holds in claims.items() if holds is False]
+    facts = {"figures": figures, "claims": claims, "captions_refused": refused, "card": card,
+             "shown": list(given), "side_by_side": len(given) > 1,
+             "memory": {kind: dict(take.get("memory") or {}) for kind, take in takes.items()},
+             "runs_on": {kind: dict(take.get("runs_on") or {}) for kind, take in takes.items()},
+             "made_up": made_up, "card_s": LIGHT_CARD_S, "beat_s": round(seconds, 2)}
+    windows = {kind: (recording, recording.ground()) for kind, recording in given.items()}
+    return LightPlan(card, windows, parts, turns_at, round(seconds, 6), light_sub(made_up), figures, claims, facts)
 
 
 class FeaturesVideo:
@@ -6449,35 +6723,64 @@ def light_problems() -> list[str]:
     width = OPENING_SIZE[0] - LIGHT_X - 36
     if LIGHT_SLOT[2] + 24 > LIGHT_X or LIGHT_X + 138 > OPENING_SIZE[0] - 36:
         problems.append("the light beat's window and stopwatch run into each other or past the frame")
-    for key in ("light_sub", "light_sub_gpu", "light_sub_cpu", "light_sub_plain"):
-        if 58 + text_width(SAID[key].text.replace("{card}", "24"), font(SUB_LINE_SIZE)) > OPENING_SIZE[0] - 40:
-            problems.append(f"{key} is too wide for the line under the headline")
+    if 58 + text_width(SAID["light_sub"].text, font(SUB_LINE_SIZE)) > OPENING_SIZE[0] - 40:
+        problems.append("light_sub is too wide for the line under the headline")
+    # the proof's column: each part's caption in at most three lines, the rows, the part's last line in two
+    for key in ("light_col_gpu", "light_col_cpu", "light_col_plain", "light_part_fast", "light_part_fast_plain",
+                "light_part_back", "light_part_back_plain"):
+        if len(wrap(SAID[key].text, font(20, bold=True), width)) > 3:
+            problems.append(f"{key} takes more than three lines")
+    if LIGHT_CAPTION_Y + 3 * 27 + 12 > LIGHT_CLOCK_Y:
+        problems.append("the light beat's captions run into its stopwatch")
     for key in ("light_first", "light_done", "light_done_two"):
         if text_width(SAID[key].text, font(18)) > width:
             problems.append(f"{key} is too wide for the stopwatch's rows")
-    if text_width(SAID["light_regions"].text.replace("{n}", "88"), font(15)) > width:
-        problems.append("light_regions is too wide for the stopwatch's rows")
-    y = LIGHT_ROWS_Y + 2 * (44 + 26 + 22 + 24) + 8 + 20  # (the two rows, then "Turn k of N")
+    for key, value in (("light_regions", "88"), ("light_vs", "888.8"), ("light_turn", "8")):
+        said = SAID[key].text.replace("{n}", value).replace("{s}", value).replace("{k}", value)
+        if text_width(said, font(15)) > width:
+            problems.append(f"{key} is too wide for the stopwatch's rows")
+    if len(wrap(SAID["light_behind_cut"].text.replace("{s}", "888"), font(15), width)) > 2:
+        problems.append("light_behind_cut takes more than two lines")
+    # the two takes side by side: each half's name, window, stopwatch and rows inside it, the halves apart
+    if LIGHT_PAIR_X[0] + LIGHT_PAIR_W + 16 > LIGHT_PAIR_X[1] or LIGHT_PAIR_X[1] + LIGHT_PAIR_W > OPENING_SIZE[0] - 36:
+        problems.append("the light beat's halves run into each other or past the frame")
+    for key in ("light_col_gpu", "light_col_cpu", "light_col_plain"):
+        if text_width(SAID[key].text, font(22, bold=True)) > LIGHT_PAIR_W:
+            problems.append(f"{key} is too wide for its half")
+    if LIGHT_PAIR_LABEL_Y < 88.0 + SUB_LINE_SIZE + 10 or LIGHT_PAIR_TOP < LIGHT_PAIR_LABEL_Y + 32:
+        problems.append("the halves' names run into the line under the headline or into their windows")
+    rows = [LIGHT_PAIR_ROWS_DX[0] - 138, LIGHT_PAIR_ROWS_DX[1] - LIGHT_PAIR_ROWS_DX[0], LIGHT_PAIR_W - LIGHT_PAIR_ROWS_DX[1]]
+    widest = max(text_width("888.8 s", font(28, bold=True)),
+                 *(text_width(SAID[k].text, font(16)) for k in ("light_first", "light_done", "light_done_two")))
+    if rows[0] < 16 or widest + 16 > min(rows[1:]):
+        problems.append("the halves' stopwatch rows run into each other or past their half")
+    regions = text_width(SAID["light_regions"].text.replace("{n}", "88"), font(15))
+    if LIGHT_PAIR_ROWS_DX[0] + regions > LIGHT_PAIR_W or LIGHT_PAIR_CLOCK_Y + 62 + 20 > OPENING_SIZE[1] - 40:
+        problems.append("the halves' lines lettered run past their half or into the credit")
+    y = LIGHT_ROWS_Y + 2 * (40 + 24 + 22 + 12) + 34 + 2 * 21  # (the two rows, the lines lettered, the last line)
     if y > LIGHT_SLOT[3]:
         problems.append("the light beat's stopwatch rows run past the window's foot")
-    # the card, with the widest values a take can give, four tiles (a GPU's) and three (the processor's)
-    widest = {"first_median_s": 88.8, "page_median_s": 888.8, "two_pages": True, "pages_a_minute": 888,
-              "peak_gb": 88.8, "card_gb": 88, "turns": 8}
-    for figures in (widest, {**widest, "peak_gb": None, "card_gb": None}):
-        rows = light_rows(figures)
-        for (big, what, _colour), (x0, y0, x1, y1) in zip(rows, light_tiles(len(rows))):
-            lines = wrap(what, font(LIGHT_LABEL_SIZE), x1 - x0 - 44)
-            if text_width(big, font(LIGHT_VALUE_SIZE, bold=True)) > x1 - x0 - 44:
-                problems.append(f"{big!r} is too wide for its tile")
-            if y0 + 24 + LIGHT_VALUE_SIZE + 24 + LIGHT_LABEL_LINE * len(lines) > y1 - 12:
-                problems.append(f"{what!r} runs past its tile's foot")
-    for key, size in (("light_fig_note", 18), ("light_card_next", 20)):
-        if LIGHT_TILES[0] + text_width(SAID[key].text.replace("{turns}", "8"), font(size)) > OPENING_SIZE[0] - 40:
+    # the card: the columns' names and the widest values in their columns, the rows' names left of them, the memory's
+    # line and the lines under it across the frame
+    for key in ("light_col_gpu", "light_col_cpu", "light_col_plain"):
+        if text_width(SAID[key].text, font(24, bold=True)) > LIGHT_COLUMN_W - 30:
+            problems.append(f"{key} is too wide for its column")
+    if text_width("888.8 s", font(50, bold=True)) > LIGHT_COLUMN_W - 30:
+        problems.append("the card's values are too wide for their columns")
+    for key in ("light_row_first", "light_row_two", "light_row_page"):
+        if LIGHT_TABLE_X + text_width(SAID[key].text, font(28)) + 24 > LIGHT_COLUMNS_X[0]:
+            problems.append(f"{key} runs into the card's first column")
+    memory = (LIGHT_TABLE_X + text_width("88.8 GB", font(40, bold=True)) + 14
+              + text_width(SAID["light_memory"].text.replace("{card}", "88"), font(26)))
+    if memory > OPENING_SIZE[0] - 40:
+        problems.append("the card's memory line is too wide")
+    for key in ("light_note_measured", "light_note_same", "light_note_cpu", "light_card_next"):
+        if LIGHT_TABLE_X + text_width(SAID[key].text, font(20)) > OPENING_SIZE[0] - 40:
             problems.append(f"{key} is too wide for the card")
-    if LIGHT_CARD_TITLE_Y < 88.0 + SUB_LINE_SIZE + 24 or LIGHT_TILES[1] < LIGHT_CARD_TITLE_Y + 34:
-        problems.append("the light card's title runs into the line under the headline or into its tiles")
-    if LIGHT_CARD_NOTE_Y < LIGHT_TILES[3] + 16 or LIGHT_CARD_NOTE_Y + 36 + 28 > LIGHT_SLOT[3]:
-        problems.append("the light card's lines run into its tiles or past the window's foot")
+    if LIGHT_HEAD_Y < 88.0 + SUB_LINE_SIZE + 30 or LIGHT_ROW_Y[0] < LIGHT_HEAD_Y + 48:
+        problems.append("the card's table runs into the line under the headline or its rows into its head")
+    if LIGHT_NOTES_Y < LIGHT_MEMORY_Y + 56 or LIGHT_NOTES_Y + 4 * LIGHT_NOTE_STEP > LIGHT_SLOT[3]:
+        problems.append("the card's lines run into its memory line or past the window's foot")
     return problems
 
 
@@ -6516,12 +6819,16 @@ def features_stills(video: FeaturesVideo, folder: Path) -> list[str]:
                            else (video.run.compare[f.id], COMPARE_PARTS))
             at = [int(round(plan.parts[part][1] * video.fps)) - 1 for part in steps]
             names = [f"beat_{k + 1}_{f.id}_{part}.png" for part in steps] + [f"beat_{k + 1}_{f.id}.png"]
-        elif f.layout == "light":  # (its card, as `light-card` draws it, at its middle; each screen done, its
-            # stopwatch stopped, just before the next turn; then its end)
-            turns = video.run.light[f.id].turns
-            at = [int(round(LIGHT_CARD_S / 2 * video.fps))] + [int(round(turn.to_u * video.fps)) - 1 for turn in turns]
-            names = ([LIGHT_CARD_STILL] + [f"beat_{k + 1}_{f.id}_turn{j + 1}.png" for j in range(len(turns))]
-                     + [f"beat_{k + 1}_{f.id}.png"])
+        elif f.layout == "light":  # (its card, as `light-card` draws it, at its middle; each part at its end, its
+            # screens done and its stopwatches stopped - the single turns, the page in front, each turn back -, just
+            # before the next; its end)
+            plan = video.run.light[f.id]
+            at = [int(round(LIGHT_CARD_S / 2 * video.fps))] + [int(round(part.to_u * video.fps)) - 1
+                                                                for part in plan.parts]
+            names = [LIGHT_CARD_STILL] + [f"beat_{k + 1}_{f.id}_{light_still_name(part, plan.parts)}.png"
+                                          for part in plan.parts]
+            if plan.parts:
+                names.append(f"beat_{k + 1}_{f.id}.png")
         else:
             at, names = [], [f"beat_{k + 1}_{f.id}.png"]
         at.append(video.run.lengths[k] - int(round(0.2 * video.fps)))
@@ -6535,54 +6842,83 @@ def features_stills(video: FeaturesVideo, folder: Path) -> list[str]:
 
 
 TURN_STILL_AT = (0.35, 0.7)  # a layer's work shown part of the way: this far through it
+
+
+def light_still_name(part: LightPart, parts: Sequence[LightPart]) -> str:
+    """A light part's still's name: "single", "front" (the fast turns' part, at the page in front done), the turns
+    back numbered ("back1", "back2")."""
+    if part.kind != "back":
+        return {"fast": "front"}.get(part.kind, part.kind)
+    return f"back{[p for p in parts if p.kind == 'back'].index(part) + 1}"
+
+
 LIGHT_CARD_STILL = "light_card.png"  # the light beat's card among the stills (`features_stills`)
 
 
-def light_card_image(take: dict[str, Any], made_up: bool = False,
+def light_card_image(takes: dict[str, dict[str, Any]], made_up: bool = False,
                      size: tuple[int, int] = OPENING_SIZE) -> Image.Image:
-    """The light beat's opening card alone, as the video's frame shows it (its headline, the line under it as the take
-    ran, `draw_light_card`, the dataset's credit), from a light take's notes *take* (``meta["light"]``) alone: no
-    recording's picture, no window."""
-    figures = light_figures(take)
+    """The light beat's opening card alone, as the video's frame shows it (its headline, the line under it,
+    `draw_light_card`, the dataset's credit), from the light takes' notes *takes* (``light``, ``light-cpu``: their
+    ``meta["light"]``) alone: no recording's picture, no window. The takes' turns are taken to follow, as they do
+    in the video."""
+    card = light_card_of(takes, pictures=bool(takes))
     beat = next(f for f in OPTIONAL_FEATURES if f.layout == "light")
     w, h = int(size[0]), int(size[1])
     s = min(w / OPENING_SIZE[0], h / OPENING_SIZE[1])
     off = ((w - OPENING_SIZE[0] * s) / 2, (h - OPENING_SIZE[1] * s) / 2)
     c = Canvas((w, h), s, off)
-    draw_light_card(c, figures, 1.0)
-    headline(c, replace(beat, sub=light_sub(take, figures, made_up)))
+    draw_light_card(c, card, 1.0)
+    headline(c, replace(beat, sub=light_sub(made_up)))
     return with_credit(c.image(), s, off)
 
 
 def light_card_command(args: argparse.Namespace) -> dict[str, Any]:
-    """`light-card`: the light beat's card alone into *args.out* (a PNG), from a light recording's notes, a made-up
-    take's (`sample_light_source`) or a take's printed ``light_take`` (a JSON file: ``{"light_take": {...}}`` as
-    features-record prints it, or the take itself); its figures."""
+    """`light-card`: the light beat's card alone into *args.out* (a PNG), from the made-up takes (*args.sample*), the
+    takes' recordings (*args.with_takes*: ``light=LIGHT.zip``, ``light-cpu=LIGHT-CPU.zip``; their notes, no picture
+    read) or their printed notes (*args.notes*: ``light=TAKE.json``, as features-record prints them - ``{"light_take":
+    {...}}`` - or the notes themselves); the card's figures."""
     out = check_video_path(args.out)
     if out.suffix.lower() != ".png":
         raise SystemExit("the card is a PNG: --out NAME.png")
-    if sum(bool(x) for x in (args.recording, args.sample, args.notes)) != 1:
-        raise SystemExit("one of --recording LIGHT.zip, --sample or --notes TAKE.json")
+    given = [*(getattr(args, "with_takes", None) or []), *(getattr(args, "notes", None) or [])]
+    if bool(args.sample) == bool(given):
+        raise SystemExit("--sample, or the takes: --with light=LIGHT.zip, --with light-cpu=LIGHT-CPU.zip, "
+                         "--notes light=TAKE.json")
+    takes: dict[str, dict[str, Any]] = {}
     made_up = False
     if args.sample:
-        clips = sample_light_source()
-        try:
-            take, made_up = dict(clips.src.meta[LIGHT_SCENE]), True
-        finally:
-            clips.close()
-    elif args.recording:
-        src = intro_tool().ZipSource(check_scratch_path(args.recording))
-        try:
-            take, made_up = dict(src.meta.get(LIGHT_SCENE) or {}), bool(src.meta.get("made_up"))
-        finally:
-            getattr(src, "close", lambda: None)()
-    else:
-        got = json.loads(Path(args.notes).read_text(encoding="utf-8"))
-        take = dict(got.get(f"{LIGHT_SCENE}_take", got) if isinstance(got, dict) else {})
-        made_up = bool(take.get("made_up"))
+        for kind in (LIGHT_SCENE, LIGHT_CPU):
+            clips = sample_light_source(take=kind)
+            try:
+                takes[kind] = dict(clips.src.meta[LIGHT_SCENE])
+            finally:
+                clips.close()
+        made_up = True
+    for item in getattr(args, "with_takes", None) or []:
+        kind, path = light_given(item)
+        meta = take_meta(check_scratch_path(path))
+        takes[kind] = light_take_of(meta, kind)
+        made_up = made_up or bool(meta.get("made_up"))
+    for item in getattr(args, "notes", None) or []:
+        kind, path = light_given(item)
+        got = json.loads(Path(path).read_text(encoding="utf-8"))
+        got = got if isinstance(got, dict) else {}
+        printed = {k: v for k, v in got.items() if k.endswith("_take") and isinstance(v, dict)}
+        take = dict(printed.get(f"{kind}_take") or (next(iter(printed.values())) if len(printed) == 1 else got))
+        takes[kind] = light_take_of({LIGHT_SCENE: take}, kind)
+        made_up = made_up or bool(take.get("made_up"))
     out.parent.mkdir(parents=True, exist_ok=True)
-    light_card_image(take, made_up).save(out)
-    return {"card": str(out), "figures": light_figures(take), "made_up": made_up}
+    light_card_image(takes, made_up).save(out)
+    card = light_card_of(takes, pictures=bool(takes))
+    return {"card": str(out), "columns": card["columns"], "memory": card["memory"], "made_up": made_up}
+
+
+def light_given(item: str) -> tuple[str, Path]:
+    """A take named on light-card's command line: ``light=PATH`` or ``light-cpu=PATH``."""
+    kind, _eq, path = str(item).partition("=")
+    if kind.strip() not in (LIGHT_SCENE, LIGHT_CPU) or not path.strip():
+        raise SystemExit(f"{item!r}: light=PATH or light-cpu=PATH")
+    return kind.strip(), Path(path.strip())
 
 
 def turn_stills(video: FeaturesVideo, folder: Path) -> list[str]:
@@ -6647,7 +6983,11 @@ def features_command(args: argparse.Namespace) -> dict[str, Any]:
         beat, _eq, path = str(item).partition("=")
         asked[beat.strip()] = Path(path) if path.strip() else None
     only = bool(getattr(args, "only", False))  # (the beats --with names alone: no opening, no feature run)
-    features_of(list(asked), only=only)  # (a beat it has not, or --only with none: said before anything is read)
+    # (the light beat's processor take is no beat of its own: its card's second column and its turn beside the
+    # GPU's, or with no GPU take the beat alone)
+    named = [LIGHT_SCENE if beat == LIGHT_CPU else beat for beat in asked]
+    named = [beat for j, beat in enumerate(named) if beat not in named[:j]]
+    features_of(named, only=only)  # (a beat it has not, or --only with none: said before anything is read)
     recording = None
     speed = None
     extra: dict[str, Any] = {}
@@ -6675,7 +7015,7 @@ def features_command(args: argparse.Namespace) -> dict[str, Any]:
         cut_from = load_opening_assets(check_scratch_path(args.erase_from))
     missing = [] if clips is None else sorted({kind for kind, scene in TILE_SCENES.items() if not clips.has(scene)})
     erase = cut_from is not None and erase_close(cut_from) is not None
-    beats = features_of(list(asked), missing, erase=erase, only=only)
+    beats = features_of(named, missing, erase=erase, only=only)
     try:
         opening = Opening(assets, OPENING_SIZE, OPENING_FPS, speed) if assets is not None else None
         run = FeatureRun(beats, clips, OPENING_SIZE, OPENING_FPS, extra=extra, erase=cut_from if erase else None)
@@ -7246,32 +7586,45 @@ def sample_compare_source() -> WindowClips:
     return WindowClips(iv.MemorySource(meta, images))
 
 
-SAMPLE_LIGHT = (  # the made-up light recording's turns: ms from the turn to the first line and to the page done,
-    # and the regions the made-up program translated on the screen
-    (650.0, 4600.0, 14), (720.0, 5200.0, 17), (700.0, 4800.0, 12), (810.0, 5300.0, 16))
+SAMPLE_LIGHT = (  # the made-up GPU take's turns, in LIGHT_ROLES' order: its role, its screen's first page, ms from the
+    # turn to the first bubble and to the page done (None: turned past before), the regions translated there, and how
+    # long the made-up window stays on the screen after the turn (to the next turn)
+    ("single", 4, 700.0, 4900.0, 15, 6400.0), ("fast", 6, 720.0, None, 16, 900.0), ("fast", 8, 760.0, None, 13, 900.0),
+    ("front", 10, 760.0, 5100.0, 17, 6600.0 + 9000.0), ("back", 8, 180.0, 1500.0, 13, 3000.0),
+    ("back", 6, 170.0, 1400.0, 16, 2500.0))
+SAMPLE_LIGHT_BEHIND = 9000.0  # ... the made-up pages passed done this long after the page in front
+SAMPLE_LIGHT_CPU = (("single", 4, 2600.0, 17400.0, 15, 18900.0),)  # the made-up processor's take: its single turn
+# (about 3.5 times the GPU's, as the README says of a screen of two pages)
 SAMPLE_LIGHT_MEMORY = {"card_mib": 6144, "peak_mib": 3170, "python_mib": 1580, "engine_mib": 1650, "samples": 24,
-                       "engines": 1}  # ... and what it says of the card (made up)
+                       "engines": 1}  # ... and what the GPU take says of the card (made up)
 SAMPLE_LIGHT_SIZE = (900, 540)
-SAMPLE_LIGHT_REST = 1500.0  # the made-up window at rest this long after each page done
 
 
-def sample_light_source(memory: dict[str, Any] | None = None, ran_on: str = "gpu") -> WindowClips:
-    """A made-up recording of the light beat's (a drawn window of two pages, the lines lettered one after another from
-    each turn's first line to its page done, marked MADE-UP FRAMES; a picture every 100 ms; no window, no model, no
-    manga page); *memory*, *ran_on*: what its notes say of the card and of where its work ran."""
+def sample_light_source(memory: dict[str, Any] | None = None, ran_on: str = "gpu",
+                        front: tuple[float, float] | None = None, back_ms: float | None = None,
+                        take: str = LIGHT_SCENE) -> WindowClips:
+    """A made-up recording of a light take (a drawn window of two pages, the lines lettered one after another from
+    each turn's first bubble to its page done, marked MADE-UP FRAMES; a picture every 100 ms; no window, no model, no
+    manga page): of the GPU's take `SAMPLE_LIGHT`'s turns, the right pane's counts of the pages passed going down after
+    the page in front is done; of the processor's (*take* ``light-cpu``) `SAMPLE_LIGHT_CPU`'s one turn, no card read,
+    every part on the processor. *memory*, *ran_on*: what the GPU take's notes say of the card and of where its work
+    ran; *front*, *back_ms*: other times for the page in front (first, done ms) and for each turn back's page done."""
     iv = intro_tool()
+    cpu = take == LIGHT_CPU
+    if cpu:
+        memory, ran_on = light_memory([], 0, (), 0.0, 0.0, None), "cpu"
     w, h = SAMPLE_LIGHT_SIZE
     top = 20
     page = (60.0, 40.0, 840.0, 520.0)
     images: dict[str, Image.Image] = {}
 
-    def window(turn: int, lettered: int, regions: int) -> str:
-        name = f"frames/l{turn}_{lettered}.png"
+    def window(screen: int, lettered: int, regions: int) -> str:
+        name = f"frames/l{screen}_{lettered}.png"
         if name not in images:
             image = Image.new("RGB", (w, h), (32, 32, 32))
             d = ImageDraw.Draw(image)
             d.rectangle((0, 0, w, top), fill=(54, 56, 62))  # (the stand-in's title and band)
-            shade = (226, 222, 214) if turn % 2 else (206, 214, 226)
+            shade = (226, 222, 214) if screen % 4 else (206, 214, 226)
             mid = (page[0] + page[2]) / 2
             d.rectangle((page[0], page[1], mid - 4, page[3]), fill=shade)
             d.rectangle((mid + 4, page[1], page[2], page[3]), fill=shade)
@@ -7282,8 +7635,8 @@ def sample_light_source(memory: dict[str, Any] | None = None, ran_on: str = "gpu
                                     fill=(250, 250, 250) if j < lettered else (180, 180, 186))
                 if j < lettered:
                     d.rectangle((x + 16, y + 20, x + 124, y + 30), fill=(40, 40, 46))
-            d.text((page[0] + 16, page[3] - 16), f"MADE-UP FRAMES {turn}", fill=(90, 90, 96), font=font(15, bold=True),
-                   anchor="ld")
+            d.text((page[0] + 16, page[3] - 16), f"MADE-UP FRAMES {screen}", fill=(90, 90, 96),
+                   font=font(15, bold=True), anchor="ld")
             images[name] = image
         return name
 
@@ -7291,37 +7644,67 @@ def sample_light_source(memory: dict[str, Any] | None = None, ran_on: str = "gpu
     beats: dict[str, float] = {}
     frames: list[list[Any]] = []
     turns: list[dict[str, Any]] = []
+    backlog: list[list[float]] = [[t0, 0, 0]]
     step, t = 100.0, t0
-    frames.append([t, window(0, 99, 12)])  # (the start's screen, lettered)
+    frames.append([t, window(2, 99, 12)])  # (the start's screen, lettered)
     t += 1000.0
-    for k, (first, done, regions) in enumerate(SAMPLE_LIGHT, start=1):
+    backs = 0
+    for k, (role, screen, first, done, regions, stay) in enumerate(SAMPLE_LIGHT_CPU if cpu else SAMPLE_LIGHT,
+                                                                    start=1):
+        if role == "front" and front is not None:
+            first, done = front
+        if role == "back" and back_ms is not None:
+            done = back_ms
+        if done is not None:
+            stay = max(stay, float(done) + 1500.0)  # (the window at rest on the screen done before the next turn)
         zero = t + 30.0  # (the stand-in's sharp frame: between two pictures)
-        beats[f"turn_{k}"] = zero - 20.0
-        turns.append({"k": k, "turn_t": zero, "first_ms": first, "done_ms": done, "first_t": zero + first,
-                      "done_t": zero + done, "regions": regions, "spread": 1, "screen": [2 + 2 * k, 1]})
-        end = zero + done + SAMPLE_LIGHT_REST
+        name = {"single": "single", "front": "front"}.get(role)
+        if role == "back":
+            backs += 1
+            name = f"back_{backs}"
+        if role == "fast" and k == 2:
+            beats["fast_asked"] = zero - 20.0
+        if name is not None:
+            beats[f"{name}_asked"] = zero - 20.0
+        turns.append({"k": k, "role": role, "turn_t": zero, "first_ms": first, "done_ms": done,
+                      "first_t": zero + first, "done_t": None if done is None else zero + done,
+                      "regions": regions if done is not None else 0, "spread": 1, "screen": [screen, 1]})
+        if role == "fast" and k == 2:
+            backlog.append([zero + 200.0, 0, 0])
+        end = zero + stay - 30.0
         while t < end:
             t += step
             u = t - zero
-            lettered = (0 if u < first else regions if u >= done
-                        else 1 + int((regions - 1) * (u - first) / (done - first)))
-            frames.append([t, window(k, lettered, regions)])
-        beats[f"done_{k}"] = zero + done + 120.0
+            fill = done if done is not None else first + 3000.0
+            lettered = (0 if u < first else regions if u >= fill
+                        else 1 + int((regions - 1) * (u - first) / (fill - first)))
+            frames.append([t, window(screen, lettered, regions)])
+        if role == "front":
+            done_at = zero + float(done)
+            beats["front_done"] = done_at + 120.0
+            backlog += [[zero + 300.0, 2, 26], [done_at + 2000.0, 2, 14], [done_at + 5000.0, 1, 6],
+                        [done_at + SAMPLE_LIGHT_BEHIND, 0, 0]]
+            beats["behind_done"] = done_at + SAMPLE_LIGHT_BEHIND + 50.0
+        elif name is not None and done is not None:
+            beats[f"{name}_done"] = zero + float(done) + 120.0
     meta: dict[str, Any] = {
         "intro_format": iv.FORMAT, "made_up": True, "client": [w, h], "crop_top": top, "page": list(page),
         "scenes": [{"id": LIGHT_SCENE, "t0": t0, "t1": t + step, "failed": ""}],
         "beats": {LIGHT_SCENE: beats}, "pointer": [], "frames": frames, "panes": [], "foot": [], "regions": [],
         "cuts": [],
-        LIGHT_SCENE: {"made_up": 1, "turns_asked": len(SAMPLE_LIGHT), "turns": turns,
+        LIGHT_SCENE: {"made_up": 1, "take": take, "turns": turns, "backlog": [] if cpu else backlog,
+                      "front_done_t": beats.get("front_done"), "behind_done_t": beats.get("behind_done"),
                       "memory": dict(SAMPLE_LIGHT_MEMORY if memory is None else memory),
-                      "runs_on": {"readers": ran_on, "translator": ran_on}, "ran_on": ran_on}}
+                      "runs_on": {"readers": ran_on, "translator": ran_on, "page_models": ran_on}, "ran_on": ran_on}}
+    meta[LIGHT_SCENE]["claims"] = light_claims(light_figures(meta[LIGHT_SCENE]))
     return WindowClips(iv.MemorySource(meta, images))
 
 
-def sample_beat_source(beat: str) -> WindowClips:
-    """A made-up recording of the optional beat *beat* (`features --sample --with ID`)."""
+def sample_beat_source(beat: str) -> Any:
+    """A made-up recording of the optional beat *beat* (`features --sample --with ID`; ``light-cpu``: the light
+    beat's processor take)."""
     makers = {"background": sample_behind_source, "drawn": sample_drawn_source, "compare": sample_compare_source,
-              LIGHT_SCENE: sample_light_source}
+              LIGHT_SCENE: sample_light_source, LIGHT_CPU: lambda: sample_light_source(take=LIGHT_CPU)}
     if beat not in makers:
         raise SystemExit(f"no made-up recording of the beat {beat} (there are: {', '.join(makers)})")
     return makers[beat]()
@@ -9397,74 +9780,123 @@ def compare_program(notes: Notes) -> Callable[[Any, Any], Iterator[Any]]:
     return beat_program(notes, COMPARE_SCENE, act_compare)
 
 
-# The light beat's take (`features-record --beat light`): Reader mode, the session's default settings (as a reader's
-# and as the README's figures were measured), the stand-in sharp from the start (no wait of the viewer's in the
-# figures). Its pages: series 1, the one the published videos show (the README credits it), from page 2 at the
-# stand-in's size (1500x900: screens of two pages, paired from --first, the first of a pair on the right), so that
-# the four screens turned to are 4-5, 6-7, 8-9 and 10-11 - the screens the other beats' recordings of that series
-# show: the feature run's (its default --first, 4) and the three the background beat turns past (6-7 and 8-9 for
-# 0.9 s, 10-11 translated) - and no other; the start's screen 2-3 is translated before the take and never shown (each
-# turn is shown from its new screen's first picture).
-LIGHT_SERIES, LIGHT_FIRST = 1, 2  # --series and --first of the light beat when they are not given
-LIGHT_TURNS = 4  # the screens it turns (--turns)
-LIGHT_MOST_TURNS = 8
+# The light beat's takes (`features-record --beat light`, the GPU's; `--beat light-cpu`, the processor's, one turn):
+# Reader mode, the stand-in sharp from the start (no wait of the viewer's in the figures). Their pages:
+# series 1, the one the published videos show (the README credits it), from page 2 at the stand-in's size (1500x900:
+# screens of two pages, paired from --first, the first of a pair on the right); the start's screen 2-3 is translated
+# before the take and never shown (each turn is shown from its new screen's first picture). Both takes turn once to
+# 4-5 (the card's figures, of the same page turn). The GPU's then turns fast past 6-7 and 8-9 to 10-11 and back to 8-9
+# and 6-7 - the screens the other beats' recordings of that series show: the feature run's (its default --first, 4)
+# and the three the background beat turns past, as this one does (6-7 and 8-9 for 0.9 s, 10-11 translated) - and no
+# other.
+LIGHT_SERIES, LIGHT_FIRST = 1, 2  # --series and --first of the light takes when they are not given
+LIGHT_SCRIPT = ("h1", "n", "h2", "n", "w900", "n", "w900", "n", "h3", "p", "h4", "p", "h5")  # the GPU take's stand-in:
+# one turn; three fast ones, the first two screens on show 0.9 s (a page the viewer showed for 0.8 s or more goes on
+# in the background, as the background beat's are); two back
+LIGHT_CPU_SCRIPT = ("h1", "n", "h2")  # the processor's take: the one turn
+LIGHT_FAST = 3  # the GPU take's fast turns (the last one's screen the page in front)
+LIGHT_CPU_SETTINGS = ("ocr_runs_on=cpu", "translator_device=cpu")  # the processor's take: the program's own settings
+# for the OCR readers and the translation program ("Translate on: The processor"); the inpainting and the layout model
+# follow whether the computer has a GPU, which has no setting: the take hides the card from the program as on a
+# computer without one (CUDA_VISIBLE_DEVICES=-1 in the recorder's process before the window starts, standin_e2e's way
+# to a computer without a GPU), and fails where any part was placed on the GPU all the same
 LIGHT_PAGE_S = DRAWN_WORK_S  # a screen not lettered within this long fails the take (a slow computer's processor)
+LIGHT_DRAIN_S = 300.0  # the pages turned past done within this long, or the take fails
+LIGHT_NONE_MS = 3000.0  # no page turned past counted this long after the page in front was done: none went behind
 LIGHT_REST_S = SPEED_REST_S  # the window at rest before each turn and after the last page
-LIGHT_STEPS = (  # what the take does, in its order (`features-record --beat light --dry` lists it)
+LIGHT_STEPS = (  # what the GPU take does, in its order (`features-record --beat light --dry` lists it)
     ("first_page", "the stand-in's first screen translated (the models loaded), Reader mode, the window at rest"),
     ("watch", "the card's size read (NVIDIA's driver library) and Windows' per-process card memory sampled every "
               "second, as tools/gpu_room_bench.py reads them; with no NVIDIA card nothing is read and the video shows "
               "no card memory"),
-    ("turns", "each screen turned by the stand-in itself (its hold let go), then waited for lettered (LIGHT_PAGE_S at "
-              "the most, else the take fails), its regions translated counted, the window at rest LIGHT_REST_S"),
-    ("placement", "where the program placed its work: the OCR readers' placement and the translator's "
-                  "(`ui.seethrough._readers_at`, `ui.trouble.engine_compute`)"),
-    ("notes", "per turn the stand-in's sharp frame of the turn, the first line and the page done as the window showed "
-              "them (standin_e2e's turn rows) and the regions; the most card memory of this process and of the "
-              "translation program it started (dedicated, MiB) and the card's size; numbers only"),
+    ("single", "one screen turned by the stand-in (its hold let go) and waited for lettered (LIGHT_PAGE_S at the most, "
+               "else the take fails), its regions counted, the window at rest LIGHT_REST_S"),
+    ("fast", "three screens turned by the stand-in, the first two on show 0.9 s each, the third - the page in front - "
+             "waited for lettered, its regions counted; the right pane's counts of the pages turned past noted until "
+             "they are done (LIGHT_DRAIN_S at the most), or none was counted LIGHT_NONE_MS after the page in front"),
+    ("back", "two screens turned back, each waited for lettered and its regions counted, the window at rest between"),
+    ("placement", "where the program placed its work: the OCR readers, the translator and the page's models "
+                  "(`ui.seethrough._readers_at`, `ui.trouble.engine_compute`, `render.artwork.has_cuda`)"),
+    ("notes", "per turn its role, the stand-in's sharp frame of it, the first bubble and the page done as the window "
+              "showed them (standin_e2e's turn rows) and the regions; the right pane's counts; the most card memory "
+              "of this process and of the translation program it started (dedicated, MiB) and the card's size; what "
+              "the figures bear out (`light_claims`); numbers only"),
+)
+LIGHT_CPU_STEPS = (  # the processor's take (`--beat light-cpu --dry`)
+    ("hidden", "the card hidden from the program (CUDA_VISIBLE_DEVICES=-1 in this process, before the window "
+               "starts) and its settings ocr_runs_on and translator_device set to cpu"),
+    ("first_page", "the stand-in's first screen translated (the models loaded), Reader mode, the window at rest; the "
+                   "take fails where the program placed any part on the GPU"),
+    ("single", "one screen turned by the stand-in and waited for lettered (LIGHT_PAGE_S at the most, else the take "
+               "fails), its regions counted, the window at rest LIGHT_REST_S (its pictures recorded throughout, as "
+               "the GPU take's)"),
+    ("notes", "the turn's sharp frame, first bubble and page done (standin_e2e's turn rows), its regions and the "
+              "placement; no card memory; numbers only"),
 )
 
 
-def light_turns(args: argparse.Namespace) -> int:
-    """The light take's screens turned: --turns, else LIGHT_TURNS."""
-    turns = getattr(args, "turns", None)
-    turns = LIGHT_TURNS if turns is None else int(turns)
-    if not 1 <= turns <= LIGHT_MOST_TURNS:
-        raise SystemExit(f"--turns is 1 to {LIGHT_MOST_TURNS} screens")
-    return turns
-
-
-def light_screens(first: int, turns: int, size: str) -> tuple[list[int], list[list[int]]]:
-    """The screen the stand-in opens on and those the light take turns to: pairs of pages from *first* where the
-    window is wider than high (the stand-in's own rule), else single pages."""
+def light_screens(first: int, size: str) -> dict[str, Any]:
+    """The light takes' screens: the one the stand-in opens on, the single turn's, the fast turns' (the last the page
+    in front) and the turns back's - pairs of pages from *first* where the window is wider than high (the stand-in's
+    own rule), else single pages."""
     per = 2 if back_at(size) == 2 else 1
-    return ([first + j for j in range(per)],
-            [[first + per * k + j for j in range(per)] for k in range(1, turns + 1)])
+
+    def screen(k: int) -> list[int]:
+        return [first + per * k + j for j in range(per)]
+
+    return {"start_screen": screen(0), "single": screen(1), "fast": [screen(k) for k in range(2, 2 + LIGHT_FAST)],
+            "back": [screen(LIGHT_FAST), screen(LIGHT_FAST - 1)]}
 
 
 def light_dry(args: argparse.Namespace) -> dict[str, Any]:
-    """What `features-record --beat light` would do, without a window: the pages, the take's steps and the video's
-    moments - for a look before a recording."""
+    """What `features-record --beat light` (or ``light-cpu``) would do, without a window: the pages, the take's steps
+    and the video's moments - for a look before a recording."""
     series, first = recorder_page(args)
-    turns = light_turns(args)
-    start, screens = light_screens(first, turns, args.standin_size)
-    return {"beat": LIGHT_SCENE, "series": series, "first": first, "standin_size": args.standin_size,
-            "start_screen": start, "screens": screens, "turns": turns, "mode": "Reader mode", "settings": [],
-            "first_page_limit_s": DRAWN_FIRST_S, "page_limit_s": LIGHT_PAGE_S, "rest_s": LIGHT_REST_S,
-            "steps": [{"step": s, "does": what} for s, what in LIGHT_STEPS],
-            "video": [{"moment": "card", "seconds": LIGHT_CARD_S, "then": f"giving way in {LIGHT_CARD_OUT_S:g} s",
-                       "shows": "the take's figures, from its notes (light-card draws it alone)"}]
-                     + [{"moment": f"turn {k}", "pages": screen, "from": "the first picture of its new screen",
-                         "to": f"its page done + {LIGHT_HOLD_S:g} s", "speed": "real time"}
-                        for k, screen in enumerate(screens, start=1)]
-                     + [{"moment": "end", "seconds": LIGHT_END_S, "shows": "the last screen's last picture, still"}],
-            "beat_s": "the take's: the card's seconds + its turns' + the end's", "end_card_s": FEATURES_END_S}
+    screens = light_screens(first, args.standin_size)
+    cpu = args.beat == LIGHT_CPU
+    out: dict[str, Any] = {
+        "beat": args.beat, "series": series, "first": first, "standin_size": args.standin_size,
+        "start_screen": screens["start_screen"], "single": screens["single"], "mode": "Reader mode",
+        "settings": list(LIGHT_CPU_SETTINGS if cpu else ()),
+        "environment": {"CUDA_VISIBLE_DEVICES": "-1"} if cpu else {},
+        "script": list(LIGHT_CPU_SCRIPT if cpu else LIGHT_SCRIPT), "first_page_limit_s": DRAWN_FIRST_S,
+        "page_limit_s": LIGHT_PAGE_S, "rest_s": LIGHT_REST_S,
+        "steps": [{"step": s, "does": what} for s, what in (LIGHT_CPU_STEPS if cpu else LIGHT_STEPS)]}
+    card = {"moment": "card", "seconds": LIGHT_CARD_S,
+            "shows": "the takes' figures from their notes, a column each (light-card draws it alone)"}
+    single = {"moment": "single", "pages": screens["single"], "from": "the first picture of its new screen",
+              "to": f"its page done + {LIGHT_HOLD_S:g} s", "speed": "real time, never cut inside the turn"}
+    if cpu:
+        out["video"] = [{**card, "column": "Processor alone"},
+                        {**single, "beside": "the GPU take's single turn, from the same moment, the one done first "
+                                             "held still (alone where no GPU take is given)",
+                         "label": "Processor alone"}]
+        out.update(beat_s="the card's seconds + the turn's (+ the GPU take's parts where it is given) + the end's",
+                   end_card_s=FEATURES_END_S)
+        return out
+    out.update(fast=screens["fast"], front=screens["fast"][-1], back=screens["back"], drain_limit_s=LIGHT_DRAIN_S)
+    out["video"] = [
+        {**card, "then": f"giving way in {LIGHT_CARD_OUT_S:g} s"},
+        {**single, "beside": "the processor take's single turn, from the same moment, the one done first held still "
+                             "(alone where no processor take is given)", "label": "With a GPU"},
+        {"moment": "fast", "pages": screens["fast"], "from": "the first fast turn's new screen",
+         "to": f"the page in front done + {LIGHT_HOLD_S:g} s", "speed": "real time",
+         "caption": SAID["light_part_fast"].text, "unless": "the figures do not bear it out (light_claims)"},
+        {"moment": "behind", "cut": "the pages passed worked in the background: its seconds said, not shown"},
+        *[{"moment": f"back {k}", "pages": screen, "from": "the first picture of its new screen",
+           "to": f"its page done + {LIGHT_HOLD_S:g} s", "speed": "real time", "caption": SAID["light_part_back"].text,
+           "unless": "the figures do not bear it out (light_claims)"}
+          for k, screen in enumerate(screens["back"], start=1)],
+        {"moment": "end", "seconds": LIGHT_END_S, "shows": "the last screen's last picture, still"}]
+    out.update(beat_s="the takes': the card's seconds + each shown part's + the end's", end_card_s=FEATURES_END_S)
+    return out
 
 
 def placement_of(app: Any) -> dict[str, str]:
     """Where the window placed its work (its own state, as its placement lines say): the OCR readers ("gpu", "cpu"; ""
-    not yet placed) and the translator ("gpu", "cpu"; "" not known)."""
-    out = {"readers": "", "translator": ""}
+    not yet placed), the translator ("gpu", "cpu"; "" not known) and the page's models, the inpainting and the layout
+    model ("gpu" where the program has a CUDA GPU to put them on, else "cpu")."""
+    out = {"readers": "", "translator": "", "page_models": ""}
     with contextlib.suppress(Exception):
         from taslation.ui.seethrough import _readers_at
 
@@ -9473,6 +9905,10 @@ def placement_of(app: Any) -> dict[str, str]:
         from taslation.ui.trouble import engine_compute
 
         out["translator"] = engine_compute(getattr(app, "settings", None))
+    with contextlib.suppress(Exception):
+        from taslation.render.artwork import has_cuda
+
+        out["page_models"] = "gpu" if has_cuda() else "cpu"
     return out
 
 
@@ -9480,6 +9916,24 @@ def ran_on_of(placed: dict[str, str]) -> str:
     """"gpu" where any of the work was placed on the GPU, "cpu" where it all was on the processor, "" not known."""
     values = {str(v or "") for v in placed.values()}
     return "gpu" if "gpu" in values else "cpu" if "cpu" in values else ""
+
+
+def hide_gpu() -> str | None:
+    """The card hidden from this process's CUDA from now on (CUDA_VISIBLE_DEVICES=-1; the translation program it
+    starts inherits it), as on a computer without a GPU: the processor's take. Refused where torch is loaded already
+    (its CUDA may have seen the card). The value before, to put back."""
+    if "torch" in sys.modules:
+        raise SystemExit("the processor's take hides the GPU before torch is loaded: run it in a process of its own")
+    before = os.environ.get("CUDA_VISIBLE_DEVICES")
+    os.environ["CUDA_VISIBLE_DEVICES"] = "-1"
+    return before
+
+
+def show_gpu(before: str | None) -> None:
+    if before is None:
+        os.environ.pop("CUDA_VISIBLE_DEVICES", None)
+    else:
+        os.environ["CUDA_VISIBLE_DEVICES"] = before
 
 
 def light_watch() -> tuple[int, Any] | None:
@@ -9533,54 +9987,95 @@ def light_memory(samples: Sequence[tuple[float, dict[int, tuple[str, int, int]]]
     return out
 
 
-def light_program(notes: Notes, holder: dict[str, Any], turns: int = LIGHT_TURNS
+def light_drained(rows: Sequence[Sequence[float]], since: float, now: float) -> bool:
+    """Whether the pages turned past are done, by the right pane's counts (*rows*: [ms, pages, lines]): its last count
+    is none, and pages were counted before - or none was counted at all LIGHT_NONE_MS after *since* (the page in
+    front done)."""
+    if not rows or rows[-1][1] or rows[-1][2]:
+        return False
+    return any(r[1] or r[2] for r in rows) or now - since >= LIGHT_NONE_MS
+
+
+def light_program(notes: Notes, holder: dict[str, Any], beat: str = LIGHT_SCENE
                   ) -> Callable[[Any, Any], Iterator[Any]]:
-    """The light beat's take (`LIGHT_STEPS`), Reader mode, the stand-in sharp from the start: the first screen
-    translated and the window at rest, the card's memory watched (`light_watch`), then *turns* turns, each let go by
-    the scene and its screen waited for lettered (LIGHT_PAGE_S at the most: a screen not lettered by then fails the
-    take, and says which), the window at rest before each and after the last; its regions translated counted once it
-    is done (its result's, memory only), the translation programs this process started looked up, and where the
-    window placed its work noted. `light_meta` times the turns."""
+    """A light take (`LIGHT_STEPS`; `LIGHT_CPU_STEPS` for *beat* ``light-cpu``), Reader mode, the stand-in sharp
+    from the start: the first screen translated and the window at rest, the card's memory watched (`light_watch`, the
+    GPU's take), one turn let go and its screen waited for lettered; in the GPU's take then the three fast turns
+    (`LIGHT_SCRIPT`: the stand-in turns them itself, 0.9 s apart) and the page in front waited for lettered, the
+    pages turned past for done (the right pane's counts, as the background beat reads them), and two turns back, each
+    waited for lettered. A screen not lettered within LIGHT_PAGE_S fails the take, and says which. Each screen's
+    regions are counted once it is done (its result's, memory only), the translation programs this process started
+    looked up, and where the window placed its work noted; the processor's take fails where any of it was placed on
+    the GPU. `light_meta` times the turns."""
 
     def program(director: Any, run: Any) -> Iterator[Any]:
         stage = Stage(director, run, notes)
-        iv = stage.iv
+        iv, app = stage.iv, stage.app
         holder["director"] = director
         yield from stage.first_page(DRAWN_FIRST_S)
         yield 2.0
         run.crop_top = iv.crop_of(director)
         run.on.set()
         take = notes.extra.setdefault(LIGHT_SCENE, {})
-        counts: list[int] = []
-        take.update(turns_asked=turns, regions=counts)
+        counts: dict[str, int] = {}
+        backlog: list[list[float]] = []
+        take.update(take=beat, regions=counts, backlog=backlog)
         holder["engines"] = set()
-        holder["watch"] = light_watch()
+        holder["watch"] = light_watch() if beat == LIGHT_SCENE else None
         run.begin(LIGHT_SCENE)
+
+        def sample() -> bool:  # (the right pane's counts of the pages turned past: pages, lines)
+            model = getattr(getattr(app, "_side", None), "model", None)
+            told = getattr(model, "backlog", None)
+            if told is not None:
+                row = [int(getattr(told, "pages", 0) or 0), int(getattr(told, "lines", 0) or 0)]
+                if not backlog or backlog[-1][1:] != row:
+                    backlog.append([round(now_ms(), 1), *row])
+            return True
+
+        def drawn(since: int, why: str) -> list[float]:
+            return [float(e["recv"]) for e in director.events[since:] if e.get("ev") == "draw" and e.get("why") == why]
+
+        def lettered(name: str, hold: int, why: str, turns: int, what: str) -> Iterator[Any]:
+            """Hold *hold* let go (*turns* turns made by the stand-in), the last screen waited for lettered."""
+            first = iv.final_set(stage.over())
+            before = first.serial if first is not None else None
+            prior = getattr(app, "last_result", None)
+            since = len(director.events)
+            notes.beat(LIGHT_SCENE, f"{name}_asked")
+            iv.release_hold(director, hold)
+            yield from stage.wait(lambda: sample() and len(drawn(since, why)) >= turns, 20.0, f"the stand-in's {what}")
+            yield from stage.wait(lambda: sample() and iv.page_done(director, stage.over(), before), LIGHT_PAGE_S,
+                                  f"{what}: its screen lettered within {LIGHT_PAGE_S:g} s")
+            yield from stage.wait(lambda: sample() and getattr(app, "last_result", None) is not prior, 10.0,
+                                  f"{what}: its result in the window")
+            counts[name] = len(stage.regions())
+            notes.beat(LIGHT_SCENE, f"{name}_done")
+            with contextlib.suppress(Exception):
+                holder["engines"] |= own_engines()
+
         try:
+            if beat == LIGHT_CPU:
+                placed = placement_of(app)
+                if any(v == "gpu" for v in placed.values()):
+                    raise iv.SceneFailed(f"the processor's take placed work on the GPU: {placed}")
             with contextlib.suppress(Exception):
                 holder["engines"] |= own_engines()
             yield LIGHT_REST_S
-            for k in range(1, turns + 1):
-                first = iv.final_set(stage.over())
-                before = first.serial if first is not None else None
-                prior = getattr(stage.app, "last_result", None)
-                since = len(director.events)
-                notes.beat(LIGHT_SCENE, f"turn_{k}")
-                iv.release_hold(director, k)
-                yield from stage.wait(lambda: any(e.get("ev") == "draw" and e.get("why") == "next"
-                                                  for e in director.events[since:]), 10.0,
-                                      f"the stand-in's turn {k} of {turns}")
-                yield from stage.wait(lambda: iv.page_done(director, stage.over(), before), LIGHT_PAGE_S,
-                                      f"screen {k} of {turns} lettered within {LIGHT_PAGE_S:g} s")
-                yield from stage.wait(lambda: getattr(stage.app, "last_result", None) is not prior, 10.0,
-                                      f"screen {k}'s result in the window")
-                counts.append(len(stage.regions()))
-                notes.beat(LIGHT_SCENE, f"done_{k}")
-                with contextlib.suppress(Exception):
-                    holder["engines"] |= own_engines()
+            yield from lettered("single", 1, "next", 1, "single turn")
+            yield LIGHT_REST_S
+            if beat == LIGHT_SCENE:
+                yield from lettered("front", 2, "next", LIGHT_FAST, "fast turns")
+                done_at = now_ms()
+                yield from stage.wait(lambda: sample() and light_drained(backlog, done_at, now_ms()), LIGHT_DRAIN_S,
+                                      "the pages turned past done")
+                notes.beat(LIGHT_SCENE, "behind_done")
                 yield LIGHT_REST_S
+                for k in (1, 2):
+                    yield from lettered(f"back_{k}", 2 + k, "previous", 1, f"turn back {k}")
+                    yield LIGHT_REST_S
         finally:
-            take["runs_on"] = placement_of(stage.app)
+            take["runs_on"] = placement_of(app)
         run.end(LIGHT_SCENE)
         run.on.clear()
         yield 0.2
@@ -9589,62 +10084,75 @@ def light_program(notes: Notes, holder: dict[str, Any], turns: int = LIGHT_TURNS
 
 
 def light_meta(notes: Notes, holder: dict[str, Any]) -> dict[str, Any]:
-    """The light take's notes for the recording (``meta["light"]``, numbers only): per turn the stand-in's sharp frame
-    of the turn (``turn_t``, on this process's clock), the ms from it to the first line lettered and to the page done
-    as the window showed them (standin_e2e's turn rows, `standin_e2e.turn_rows`: the window's own display records,
-    not pixels; ``first_ms``, ``done_ms``, and the moments ``first_t``, ``done_t``), the regions translated, whether
-    the screen showed two pages; the card memory (`light_memory`, from the first turn to a second after the last page
-    done; the sampler stopped here); where the window placed its work (``runs_on``) and so where the take ran
-    (``ran_on``: "gpu", "cpu"). Kept in *holder* too (``light``) for the recorder's printout."""
+    """The light take's notes for the recording (``meta["light"]``, numbers only): which take it is (``take``); per
+    turn its role (`LIGHT_ROLES`), the stand-in's sharp frame of the turn (``turn_t``, on this process's clock), the
+    ms from it to the first bubble lettered and to the page done as the window showed them (standin_e2e's turn rows,
+    `standin_e2e.turn_rows`: the window's own display records, not pixels; ``first_ms``, ``done_ms``, and the moments
+    ``first_t``, ``done_t``), the regions translated, whether the screen showed two pages; the right pane's counts of
+    the pages turned past (``backlog``) and the moments the page in front and they were done; the card memory
+    (`light_memory`, from the single turn to a second after the last page done; the sampler stopped here); where the
+    window placed its work (``runs_on``) and so where the take ran (``ran_on``: "gpu", "cpu"); what its figures bear
+    out (``claims``, `light_claims`: the video says no more). Kept in *holder* too (``light``) for the printout."""
     import standin_e2e as e2e
 
     take = dict(notes.extra.get(LIGHT_SCENE) or {})
-    counts = list(take.get("regions") or [])
+    kind = str(take.get("take") or LIGHT_SCENE)
+    counts = dict(take.get("regions") or {})
     placed = dict(take.get("runs_on") or {})
-    out: dict[str, Any] = {"turns_asked": take.get("turns_asked"), "turns": [], "runs_on": placed,
-                           "ran_on": ran_on_of(placed)}
+    beats = notes.beats.get(LIGHT_SCENE, {})
+    out: dict[str, Any] = {"take": kind, "turns": [], "backlog": [list(r) for r in take.get("backlog") or []],
+                           "front_done_t": beats.get("front_done"), "behind_done_t": beats.get("behind_done"),
+                           "runs_on": placed, "ran_on": ran_on_of(placed)}
     director = holder.get("director")
     if director is not None:
         events = list(director.events)
         lat = [e["recv"] - e["t"] for e in events]
         offset = min(lat) if lat else 0.0
         end = now_ms()
-        turns = [t for t in e2e.turns_of(events, offset, end) if t.get("why") == "next"]
+        turns = [t for t in e2e.turns_of(events, offset, end) if t.get("why") in ("next", "previous")]
+        roles = LIGHT_ROLES[kind]
+        backs = 0
         for k, (turn, row) in enumerate(zip(turns, e2e.turn_rows(turns, director.notes, end))):
+            role = roles[k] if k < len(roles) else "more"
+            if role == "back":
+                backs += 1
+            name = f"back_{backs}" if role == "back" else role
             sharp = turn["sharp_t"] if turn["sharp_t"] is not None else turn["soft_t"]
             first, done = row.get("first_lettered_ms"), row.get("finished_ms")
+            if role == "fast":
+                done = None  # (turned past before its page was done: never a page done of its own)
             spread = int(bool(turn["screen"][1]))
-            out["turns"].append({"k": k + 1, "turn_t": round(float(sharp), 1), "first_ms": first, "done_ms": done,
+            out["turns"].append({"k": k + 1, "role": role, "turn_t": round(float(sharp), 1), "first_ms": first,
+                                 "done_ms": done,
                                  "first_t": None if first is None else round(float(sharp) + float(first), 1),
                                  "done_t": None if done is None else round(float(sharp) + float(done), 1),
-                                 "regions": counts[k] if k < len(counts) else 0, "spread": spread,
+                                 "regions": int(counts.get(name, 0)), "spread": spread,
                                  "screen": [int(turn["screen"][0]), spread]})
     watch = holder.pop("watch", None)
     samples: list[Any] = []
     if watch is not None and watch[1] is not None:
         samples = watch[1].samples()
         watch[1].close()
-    beats = notes.beats.get(LIGHT_SCENE, {})
-    dones = [float(v) for name, v in beats.items() if name.startswith("done_")]
-    start = beats.get("turn_1")
+    dones = [float(v) for name, v in beats.items() if name.endswith("_done")]
+    start = beats.get("single_asked")
     if watch is None or start is None or not dones:
         out["memory"] = light_memory([], os.getpid(), (), 0.0, 0.0, None if watch is None else watch[0])
     else:
         out["memory"] = light_memory(samples, os.getpid(), holder.get("engines") or (), float(start) / 1000.0,
                                      max(dones) / 1000.0 + 1.0, watch[0])
+    single = light_turns_of(out, "single")
+    out["claims"] = light_claims(light_figures(out)) if single and light_screen(single[0]) else {}
     holder["light"] = out
     return {LIGHT_SCENE: out}
 
 
 def light_take(out: dict[str, Any] | None) -> dict[str, Any]:
-    """What the light take did, printed by the recorder (numbers only): per turn its seconds, regions and screen, the
-    card memory, the placement, and the figures the video will show (`light_figures`) where a screen was lettered."""
-    out = dict(out or {})
-    shown = {"turns": [{k: t.get(k) for k in ("k", "first_ms", "done_ms", "regions", "screen")}
-                       for t in out.get("turns") or []],
-             "memory": out.get("memory"), "runs_on": out.get("runs_on"), "ran_on": out.get("ran_on")}
-    if lettered_turns(out):
-        shown["figures"] = light_figures(out)
+    """What a light take did, printed by the recorder (numbers only): its notes (`light_meta`) and, where its single
+    turn was lettered, the figures the card shows of it (`light_figures`). `light-card --notes` takes it as it is."""
+    shown = dict(out or {})
+    single = light_turns_of(shown, "single")
+    if single and light_screen(single[0]):
+        shown["figures"] = light_figures(shown)
     return shown
 
 
@@ -9653,7 +10161,8 @@ def recorder_page(args: argparse.Namespace) -> tuple[int, int]:
     own (DRAWN_SERIES, DRAWN_FIRST), the compare beat's (COMPARE_SERIES, COMPARE_FIRST) or the light beat's
     (LIGHT_SERIES, LIGHT_FIRST) for it, else series 1 from the intro tool's first page."""
     own = {DRAWN_SCENE: (DRAWN_SERIES, DRAWN_FIRST), COMPARE_SCENE: (COMPARE_SERIES, COMPARE_FIRST),
-           LIGHT_SCENE: (LIGHT_SERIES, LIGHT_FIRST)}.get(getattr(args, "beat", ""), (1, int(intro_tool().FIRST_PAGE)))
+           LIGHT_SCENE: (LIGHT_SERIES, LIGHT_FIRST), LIGHT_CPU: (LIGHT_SERIES, LIGHT_FIRST)}.get(
+        getattr(args, "beat", ""), (1, int(intro_tool().FIRST_PAGE)))
     series = getattr(args, "series", None)
     first = getattr(args, "first", None)
     return (int(series) if series is not None else own[0], int(first) if first is not None else own[1])
@@ -9744,42 +10253,48 @@ def features_record(args: argparse.Namespace) -> int:
     """`features-record`: the feature run's recording (`feature_program`, editing), or with ``--beat background`` the
     background beat's (`behind_program`, Reader mode), or with ``--beat drawn`` the drawn beat's (`drawn_program`,
     editing), or with ``--beat compare`` the compare beat's (`compare_program`, editing), or with ``--beat light`` the
-    light beat's (`light_program`, Reader mode, ``--turns`` screens; what it did printed, ``light_take``, and on a
-    failure one line that says why), into *args.out*; with ``--dry`` what the drawn, the compare or the light take
-    would do, printed, and no window."""
+    light beat's GPU take (`light_program`, Reader mode) and with ``--beat light-cpu`` its processor's take (the same,
+    one turn, the card hidden from the program and its OCR and translator set to the processor: `LIGHT_CPU_SETTINGS`;
+    what a light take did printed, ``light_take``, and on a failure one line that says why), into *args.out*; with
+    ``--dry`` what the drawn, the compare or a light take would do, printed, and no window."""
     iv = intro_tool()
     if getattr(args, "back", False):
         raise SystemExit("--back is the opening's and the speed's (one turn back to --first's page)")
-    if args.beat not in ("", "background", DRAWN_SCENE, COMPARE_SCENE, LIGHT_SCENE):
-        raise SystemExit(f"no beat {args.beat} to record (there are: background, {DRAWN_SCENE}, {COMPARE_SCENE}, "
-                         f"{LIGHT_SCENE})")
-    if getattr(args, "turns", None) is not None and args.beat != LIGHT_SCENE:
-        raise SystemExit("--turns is the light beat's (--beat light)")
+    beats = ("background", DRAWN_SCENE, COMPARE_SCENE, LIGHT_SCENE, LIGHT_CPU)
+    if args.beat not in ("", *beats):
+        raise SystemExit(f"no beat {args.beat} to record (there are: {', '.join(beats)})")
     if getattr(args, "dry", False):
-        dry = {DRAWN_SCENE: drawn_dry, COMPARE_SCENE: compare_dry, LIGHT_SCENE: light_dry}.get(args.beat)
+        dry = {DRAWN_SCENE: drawn_dry, COMPARE_SCENE: compare_dry, LIGHT_SCENE: light_dry,
+               LIGHT_CPU: light_dry}.get(args.beat)
         if dry is None:
-            raise SystemExit("--dry lists the drawn, the compare or the light beat's take (--beat drawn | compare | "
-                             "light)")
+            raise SystemExit("--dry lists the drawn, the compare or a light beat's take (--beat drawn | compare | "
+                             "light | light-cpu)")
         print(json.dumps(dry(args), indent=1))
         return 0
     out = check_scratch_path(args.out)
     notes = Notes()
     holder: dict[str, Any] = {}
-    if args.beat == LIGHT_SCENE:
-        turns = light_turns(args)
-        plan = iv.RecordPlan(light_program(notes, holder, turns), (LIGHT_SCENE,), script=turn_script(turns),
-                             editing=False, chooser=False,
-                             title="the promotional video's light beat (tools/promo_video.py)",
-                             meta=lambda: {**notes.meta(), **light_meta(notes, holder)})
+    if args.beat in (LIGHT_SCENE, LIGHT_CPU):
+        cpu = args.beat == LIGHT_CPU
+        plan = iv.RecordPlan(light_program(notes, holder, args.beat), (LIGHT_SCENE,),
+                             script=LIGHT_CPU_SCRIPT if cpu else LIGHT_SCRIPT, editing=False, chooser=False,
+                             title=f"the promotional video's light beat, {'the processor' if cpu else 'the GPU'}'s "
+                                   f"take (tools/promo_video.py)",
+                             meta=lambda: {**notes.meta(), **light_meta(notes, holder)},
+                             settings=LIGHT_CPU_SETTINGS if cpu else ())
+        hidden = hide_gpu() if cpu else None
         try:
             code = iv.record(record_args(out, args, args.fps), plan)
         finally:
+            if cpu:
+                show_gpu(hidden)
             watch = holder.pop("watch", None)  # (the sampler stopped, whatever became of the run)
             if watch is not None and watch[1] is not None:
                 watch[1].close()
-        print(json.dumps({f"{LIGHT_SCENE}_take": light_take(holder.get("light"))}, indent=1))
+        print(json.dumps({f"{args.beat}_take": light_take(holder.get("light"))}, indent=1))
         if code != 0:
-            print(f"the light take failed: {plan.report.get('failed') or 'see the report above'}", file=sys.stderr)
+            print(f"the {args.beat} take failed: {plan.report.get('failed') or 'see the report above'}",
+                  file=sys.stderr)
         return code
     if args.beat == "background":
         plan = iv.RecordPlan(behind_program(notes), (BEHIND_SCENE,), script=BEHIND_SCRIPT, editing=False,
@@ -9894,14 +10409,15 @@ def parse(argv: Sequence[str] | None = None) -> argparse.Namespace:
     op_rec.add_argument("--out", type=Path, required=True, help="the assets file (a .zip in a scratch folder)")
     recorder_options(op_rec)
     fe_rec = sub.add_parser("features-record",
-                            help="record the feature run's scenes (or --beat background | drawn | compare | light)")
+                            help="record the feature run's scenes (or --beat background | drawn | compare | light | "
+                                 "light-cpu)")
     fe_rec.add_argument("--out", type=Path, required=True, help="the recording (a .zip in a scratch folder)")
-    fe_rec.add_argument("--beat", default="", help="background | drawn | compare | light: that beat's own recording")
+    fe_rec.add_argument("--beat", default="",
+                        help="background | drawn | compare | light | light-cpu: that beat's own recording (light-cpu: "
+                             "the light beat's processor take, its one turn)")
     fe_rec.add_argument("--dry", action="store_true",
-                        help="with --beat drawn, compare or light: its pages, word or line, steps and the video's "
-                             "moments printed, no window")
-    fe_rec.add_argument("--turns", type=int, default=None,
-                        help=f"with --beat light: the screens turned (default {LIGHT_TURNS})")
+                        help="with --beat drawn, compare, light or light-cpu: its pages, word or line, steps and the "
+                             "video's moments printed, no window")
     recorder_options(fe_rec)
     op = sub.add_parser("opening", help="the opening alone (a video's first part, or a whole video with --end-card)")
     op.add_argument("--out", type=Path, required=True)
@@ -9924,7 +10440,8 @@ def parse(argv: Sequence[str] | None = None) -> argparse.Namespace:
                          "page, whose lettering on the drawing shows the erase; with --assets)")
     fe.add_argument("--with", dest="with_beats", action="append", default=[], metavar="ID=RECORDING",
                     help="an optional beat with its own recording (background=REC.zip, drawn=REC.zip, "
-                         "compare=REC.zip, light=REC.zip)")
+                         "compare=REC.zip, light=REC.zip; light-cpu=REC.zip: the light beat's processor take, its "
+                         "card's second column and its turn beside the GPU's)")
     fe.add_argument("--only", action="store_true",
                     help="the beats --with names alone, each with its headline, then the end card (no opening, no "
                          "feature run: no --recording)")
@@ -9940,10 +10457,11 @@ def parse(argv: Sequence[str] | None = None) -> argparse.Namespace:
     fe.add_argument("--keep-recording", action="store_true")
     card = sub.add_parser("light-card", help="the light beat's opening card alone, as a PNG (no window)")
     card.add_argument("--out", type=Path, required=True, help="the card (NAME.png, where git ignores it or outside)")
-    card.add_argument("--recording", type=Path, default=None, help="a light recording (features-record --beat light)")
-    card.add_argument("--sample", action="store_true", help="a made-up take's notes")
-    card.add_argument("--notes", type=Path, default=None, metavar="TAKE.json",
-                      help="a take's light_take as features-record printed it")
+    card.add_argument("--with", dest="with_takes", action="append", default=[], metavar="ID=RECORDING",
+                      help="a light take's recording: light=LIGHT.zip, light-cpu=LIGHT-CPU.zip (its notes alone)")
+    card.add_argument("--notes", action="append", default=[], metavar="ID=TAKE.json",
+                      help="a light take's notes as features-record printed them: light=TAKE.json, light-cpu=...")
+    card.add_argument("--sample", action="store_true", help="the made-up takes' notes (both columns)")
     ren = sub.add_parser("render", help="recordings side by side, with a stopwatch (the comparison video)")
     ren.add_argument("recordings", type=Path, nargs="+")
     ren.add_argument("--out", type=Path, required=True)
