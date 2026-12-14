@@ -233,10 +233,10 @@ For an installation of 1.x that the installation of 2.0.0 never ran over, it als
 
 ## Linux (experimental)
 
-TASlation for Linux is experimental in 2.8.0. It was verified on GitHub's hosted machines only (Ubuntu on x86-64), on the processor: the whole test suite; the program from end to end over a stand-in viewer, in an X11 session (an X server of the test's own, the openbox window manager and the picom compositing manager) and in a GNOME Wayland session (the viewer filling the screen, and in an ordinary window, moved too; TASlation's finding of the window was also checked there with the window maximised, covered and uncovered); install.sh without the models (`--no-models`); update.sh and its way back. It has not yet been run on a real Linux PC, nor on its GPU.
+TASlation for Linux is experimental in 2.8.0. It was verified on GitHub's hosted machines only (Ubuntu on x86-64), on the processor: the whole test suite; the program from end to end over a stand-in viewer, in an X11 session (an X server of the test's own, the openbox window manager and the picom compositing manager) and in a GNOME Wayland session (the viewer filling the screen, and in an ordinary window, moved too; TASlation's finding of the window was also checked there with the window maximised, covered and uncovered); install.sh without the models (`--no-models`); update.sh and its way back; and, on 2026-12-14, an installation from scratch from GitHub's ZIP by an automatic check: install.sh, the models' downloads (through setup_models.py, as install.sh runs it, with the licences agreed by the check's own settings), install.sh again with everything in place and its final check, and a test page translated. It has not yet been run on a real Linux PC, nor on its GPU.
 Under Wayland, TASlation's parts were run on KDE Plasma (KWin) too, but the shared screen's picture never came there, so only a viewer filling the screen was checked; a real KDE Plasma may differ. sway's screen sharing shares whole screens only, so TASlation cannot read the viewer there, and says so.
 Not verified: other desktops in an X11 session (GNOME, KDE Plasma, Xfce and the rest: the menu entry and its icon, the message boxes, each terminal program's run of the update, the entry that stands for the window in the panel), a real viewer,
-an NVIDIA GPU under Linux (the automatic checks never download the CUDA builds), the Vulkan build on a real AMD or Intel GPU, install.sh's questions and the models' downloads through it. No speed has been measured on Linux. install.sh and update.sh speak English only.
+an NVIDIA GPU under Linux (the automatic checks never download the CUDA builds), the Vulkan build on a real AMD or Intel GPU, install.sh's questions in a terminal (the check answers none of them). No speed has been measured on Linux. install.sh and update.sh speak English only.
 
 ### What TASlation needs on Linux
 
@@ -286,9 +286,9 @@ There is no uninstaller: install.sh's last lines name each thing with its path. 
 
 ## macOS (experimental)
 
-TASlation for macOS is experimental in 2.8.0. It was verified on GitHub's hosted Mac only (Apple silicon), on the processor: the whole test suite, the program from end to end over a stand-in viewer, and install.sh without the models (`--no-models`). It has not yet been run on a real Mac, nor on its GPU.
+TASlation for macOS is experimental in 2.8.0. It was verified on GitHub's hosted Mac only (Apple silicon), on the processor: the whole test suite, the program from end to end over a stand-in viewer, install.sh without the models (`--no-models`), and, on 2026-12-14, an installation from scratch from GitHub's ZIP by an automatic check: install.sh, the models' downloads (through setup_models.py, as install.sh runs it, with the licences agreed by the check's own settings), install.sh again with everything in place and its final check, and a test page translated. It has not yet been run on a real Mac, nor on its GPU.
 Not verified: which program macOS names in the two permissions' lists and in its own questions, Gatekeeper's handling of `TASlation.command` and of the unsigned TASlation.app, Retina screens, the Dock and the menu bar, a viewer in full screen, a real viewer,
-install.sh's questions and the models' downloads through it, and the GPU: the translation program's Metal build starts on the hosted Mac's virtual GPU, but PyTorch's MPS is not available there, so nothing of the speed or the results on Metal or MPS has been seen. No speed has been measured on macOS. install.sh and update.sh speak English only.
+install.sh's questions in a terminal (the check answers none of them), and the GPU: the translation program's Metal build starts on the hosted Mac's virtual GPU, but PyTorch's MPS is not available there, so nothing of the speed or the results on Metal or MPS has been seen. No speed has been measured on macOS. install.sh and update.sh speak English only.
 
 ### What TASlation needs on macOS
 
