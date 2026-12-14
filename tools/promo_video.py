@@ -1926,8 +1926,8 @@ SAID: dict[str, Said] = {
                              follows=cites(MANUAL, "The page on show is worked first"),
                              own=OWNER + " (said while the take's right pane shows pages passed paused and none "
                                          "working, the page in front at work or done: `light_stack_said`)"),
-    "light_stack_follow": Said("Page in front done: the pages passed follow, one at a time",
-                               follows=cites(MANUAL, "once it is done, the pages behind follow one at a time"),
+    "light_stack_follow": Said("Page in front done: the pages passed follow",
+                               follows=cites(MANUAL, "once it is done, the pages behind follow in that order"),
                                own=OWNER + " (said while the take's right pane shows the page in front done and a page "
                                            "passed working)"),
     "light_stack_done": Said("Every page passed done",
@@ -5375,10 +5375,12 @@ class FeatureRun:
 
     def draw_light_stack(self, c: Canvas, plan: LightPlan, part: LightPart, u: float, alpha: float) -> None:
         """The GPU's fast turns and the background work (`draw_light`): its window at the left in real time, the
-        right pane's stack of the pages in play marked on it, and at the right that stack enlarged - cut from the
-        same picture, its box as the take noted it at that moment (`LightPlan.stack_at`) -, under it in words what
-        it shows (`light_stack_said`; the part's caption where it shows nothing said so), and where the background
-        work was cut, its seconds."""
+        right pane's stack of the pages in play marked on it, and at the right that stack enlarged - its plate alone
+        cut from the same picture, its box as the screen showed it at that moment (`LightPlan.stack_at`), within the
+        copy (`light_plate`), at the top of a frame of the same size through the scene (the plan's *inset_w* x
+        *inset_h*) filled with the viewer's ground beside the pane (`light_ground`), LIGHT_INSET_PAD of it round the
+        plate -, under it in words what it shows (`light_stack_said`; the part's caption where it shows nothing said
+        so), and where the background work was cut, its seconds."""
         show = part.shows[0]
         t = show.clock(u - part.from_u)
         self.light_show(c, plan, show.take, t, LIGHT_SLOT, alpha)
@@ -5389,17 +5391,22 @@ class FeatureRun:
             clip, ground = plan.windows[show.take]
             a0, a1, b0, b1 = self.light_window(ground, LIGHT_SLOT)
             k = (b0 - a0) / max(1.0, ground[2] - ground[0])
-            box = note.box
+            box = light_plate(note.box, getattr(clip, "size", None))
             mark = (a0 + (box[0] - ground[0]) * k, a1 + (box[1] - ground[1]) * k,
                     a0 + (box[2] - ground[0]) * k, a1 + (box[3] - ground[1]) * k)
             c.round_box((mark[0] - 3, mark[1] - 3, mark[2] + 3, mark[3] + 3), 4, None, O_KEY, 2.0, alpha)
-            z = plan.inset_zoom
-            slot = (LIGHT_X, LIGHT_INSET_Y, LIGHT_X + (box[2] - box[0]) * z, LIGHT_INSET_Y + (box[3] - box[1]) * z)
+            z, pad = plan.inset_zoom, LIGHT_INSET_PAD
+            frame = (LIGHT_X, LIGHT_INSET_Y, LIGHT_X + plan.inset_w, LIGHT_INSET_Y + plan.inset_h)
+            slot = (frame[0] + pad, frame[1] + pad, frame[0] + pad + (box[2] - box[0]) * z,
+                    frame[1] + pad + (box[3] - box[1]) * z)
             px = (max(1, round((slot[2] - slot[0]) * self.s)), max(1, round((slot[3] - slot[1]) * self.s)))
-            c.line((mark[2] + 3, (mark[1] + mark[3]) / 2), (slot[0] - 4, (slot[1] + slot[3]) / 2), O_KEY, 1.5,
+            c.line((mark[2] + 3, (mark[1] + mark[3]) / 2), (frame[0] - 4, (frame[1] + frame[3]) / 2), O_KEY, 1.5,
                    0.6 * alpha)
+            name = clip.where(t)[0]
+            beside = light_ground(clip.picture(name), box) if name else None
+            c.round_box(frame, 6, beside or O_BG, None, alpha=alpha)
             put(c, clip.cut(t, box, px), slot, alpha, exact=True)
-            c.round_box((slot[0] - 3, slot[1] - 3, slot[2] + 3, slot[3] + 3), 6, None, O_KEY, 2.0, alpha)
+            c.round_box((frame[0] - 3, frame[1] - 3, frame[2] + 3, frame[3] + 3), 6, None, O_KEY, 2.0, alpha)
         said = light_stack_said(note)
         y = LIGHT_INSET_Y + plan.inset_h + LIGHT_STATE_GAP
         for line in wrap(said.text if said is not None else part.caption, font(22, bold=True), width):
@@ -6266,7 +6273,12 @@ LIGHT_SLACK_S = 0.2  # turn's (and this many seconds more), and its lines letter
 LIGHT_ROLES = {LIGHT_SCENE: ("single", "fast", "fast", "front", "back", "back"), LIGHT_CPU: ("single",)}
 LIGHT_INSET_LABEL_Y = 140.0  # the GPU's scene: the inset's label, ...
 LIGHT_INSET_Y = 166.0  # ... the right pane's stack of the pages in play cut from the take's pictures, enlarged from
-LIGHT_INSET_W, LIGHT_INSET_H = 340.0, 220.0  # here (its largest noted box fitted into this, never past MAX_ZOOM),
+LIGHT_INSET_W, LIGHT_INSET_H = 340.0, 220.0  # here (its frame: its largest plate and LIGHT_INSET_PAD round it fitted
+LIGHT_INSET_PAD = 8.0  # into this, never past MAX_ZOOM; the plate at its top, the pane's ground round it and under it),
+LIGHT_EDGE_CORNER = 8  # a plate's edge looked for on the screen past its rounded corners (the copy's pixels), ...
+LIGHT_EDGE_STEP = 4  # ... a step of this many greys at the least from the ground's row to the plate's, ...
+LIGHT_EDGE_GROUND = 3  # ... the ground's row within this many of the ground beside the pane, ...
+LIGHT_ALIGN_MS = 1500.0  # ... from a note of the stack to this long after it
 LIGHT_STATE_GAP = 26.0  # ... what it shows in words this far under it, ...
 LIGHT_LATER_GAP = 14.0  # ... and where the background work is cut, its seconds, this far under those
 LIGHT_BEHIND_SHOW_S = 6.0  # the background work shown in real time from the page in front done, at the least, ...
@@ -6356,6 +6368,15 @@ class LightStack:
     more: int = 0
 
 
+def light_plate(box: Sequence[float], size: Sequence[int] | None) -> tuple[float, float, float, float]:
+    """A stack's plate *box* within the copy (*size*: none, as it is): a pane may reach past the copy's edges (the
+    window's rounded corners are left out of it), and what is not in the copy is not shown."""
+    x0, y0, x1, y1 = (float(v) for v in box)
+    if not size:
+        return x0, y0, x1, y1
+    return max(0.0, x0), max(0.0, y0), min(float(size[0]), x1), min(float(size[1]), y1)
+
+
 def light_stack_notes(take: dict[str, Any]) -> list[LightStack]:
     """A GPU take's notes of its stack (``stack``: [t, box or [], states, more] each time it changed), in time order."""
     out = []
@@ -6366,6 +6387,85 @@ def light_stack_notes(take: dict[str, Any]) -> list[LightStack]:
         out.append(LightStack(float(row[0]), box, tuple(str(s) for s in row[2] or ()),  # type: ignore[arg-type]
                               int(row[3]) if len(row) > 3 else 0))
     return sorted(out, key=lambda n: n.t)
+
+
+def light_ground(picture: Image.Image, box: Sequence[float]) -> tuple[int, int, int] | None:
+    """The colour of the viewer's ground beside the pane whose plate *box* is (the copy's pixels): the strip left of
+    its plates, between the pane and the page (`panes.GAP`), as its median (None where it is off the picture)."""
+    x0, y0, x1, y1 = (int(round(v)) for v in box)
+    a, b = max(0, x0 - 6), max(0, x0 - 2)
+    top, bottom = max(0, y0), min(picture.height, y1)
+    if b - a < 2 or bottom - top < 2:
+        return None
+    strip = np.asarray(picture.convert("RGB").crop((a, top, b, bottom))).reshape(-1, 3)
+    return tuple(int(v) for v in np.median(strip, axis=0))  # type: ignore[return-value]
+
+
+def plate_edge(picture: Image.Image, box: Sequence[float], edge: str) -> bool:
+    """Whether *picture* shows a plate's *edge* ("top" or "bottom") where *box* (the copy's pixels) puts it: across
+    the plate's straight part (past LIGHT_EDGE_CORNER at each end) the row just outside it the viewer's ground
+    (within LIGHT_EDGE_GROUND of it beside the pane, `light_ground`) and the row just inside it the plate's, apart by
+    LIGHT_EDGE_STEP at the least - each row by its median, so that a glyph across it changes nothing. A step from a
+    pane's ground to a plate's at that row and nowhere else: another layout's rows there are in a plate (no step) or
+    in the ground (no plate)."""
+    x0, y0, x1, y1 = (int(round(v)) for v in box)
+    xa, xb = max(0, x0 + LIGHT_EDGE_CORNER), min(picture.width, x1 - LIGHT_EDGE_CORNER)
+    inside, outside = (y0, y0 - 1) if edge == "top" else (y1 - 1, y1)
+    if xb - xa < 8 or not (0 <= min(inside, outside) and max(inside, outside) < picture.height):
+        return False
+    grey = picture.convert("L")
+    rows = np.asarray(grey.crop((xa, min(inside, outside), xb, max(inside, outside) + 1)), dtype=np.int16)
+    a, b = (float(np.median(rows[0])), float(np.median(rows[1])))
+    plate, ground = (b, a) if inside > outside else (a, b)
+    beside = light_ground(picture, box)
+    if beside is not None and abs(ground - float(np.mean(beside))) > LIGHT_EDGE_GROUND:
+        return False
+    return abs(plate - ground) >= LIGHT_EDGE_STEP
+
+
+def light_stack_shown(notes: Sequence[LightStack], clips: Any) -> tuple[list[LightStack], dict[str, Any]]:
+    """*notes* (`light_stack_notes`) at the moments the screen showed them: the recording notes the window's picture
+    of the pane with each copy kept, read after the copy was taken, and the see-through window draws a new picture
+    after the window made it - so a note can come before its picture on the screen. Each note whose plate moved
+    (its top or its bottom: the status above or the stack's words took another line) is moved to the first copy
+    from it on, within LIGHT_ALIGN_MS, that shows the plate's moved edges (`plate_edge`); every other note (its
+    cards' states alone, or the stack shown or gone) by the copies those lagged by at the median (none: not moved).
+    In time order still; with what was found (``lags``: copies, per note whose plate moved; ``lag``: their median,
+    the others'; ``unseen``: those whose edges were never found, left by that median)."""
+    src = getattr(clips, "src", None)
+    times = list(getattr(src, "frame_times", None) or [t for t, _ in getattr(src, "frames", [])])
+    found: dict[int, int] = {}
+    unseen = 0
+    if times:
+        before: LightStack | None = None
+        for k, note in enumerate(notes):
+            if note.box is not None and before is not None and before.box is not None and note.box != before.box:
+                moved = [e for e, i in (("top", 1), ("bottom", 3)) if note.box[i] != before.box[i]]
+                i = bisect.bisect_left(times, note.t)
+                j = i
+                while moved and j < len(times) and times[j] <= note.t + LIGHT_ALIGN_MS:
+                    picture = clips.picture(src.frames[j][1])
+                    if all(plate_edge(picture, note.box, e) for e in moved):
+                        found[k] = j - i
+                        break
+                    j += 1
+                else:
+                    unseen += bool(moved)
+            before = note
+    lags = sorted(found.values())
+    lag = lags[len(lags) // 2] if lags else 0
+    out: list[LightStack] = []
+    for k, note in enumerate(notes):
+        t = note.t
+        if times:
+            i = bisect.bisect_left(times, note.t)
+            j = i + found.get(k, lag)
+            if i < len(times) and j != i:
+                t = times[min(j, len(times) - 1)]
+        if out and t < out[-1].t:
+            t = out[-1].t
+        out.append(replace(note, t=t))
+    return out, {"lags": [found[k] for k in sorted(found)], "lag": lag, "unseen": unseen}
 
 
 def light_stack_said(note: LightStack | None) -> Said | None:
@@ -6412,8 +6512,10 @@ class LightPlan:
     scenes (`LightScene`) and their parts (`LightPart`), the beat's seconds, the line under its headline (*sub*), each
     take's figures (*figures*, `light_figures`), what the figures bear out (*claims*, `light_claims`), what the
     recordings say of the takes (*facts*: numbers only), the GPU take's stack notes (*stack*, `light_stack_notes`),
-    the inset's zoom (its largest box fitted into LIGHT_INSET_W x LIGHT_INSET_H, never past MAX_ZOOM) and its height
-    at the most, and the moment (ms) the page in front was done (*front_done*: None without the GPU's take)."""
+    at the moments the screen showed them (`light_stack_shown`), the inset's zoom (its largest plate, within the
+    copy, and LIGHT_INSET_PAD round it fitted into LIGHT_INSET_W x LIGHT_INSET_H, never past MAX_ZOOM) and its frame's
+    width and height (the same through the scene), and the moment (ms) the page in front was done (*front_done*: None
+    without the GPU's take)."""
 
     card: dict[str, Any]
     windows: dict[str, tuple[Any, tuple[float, float, float, float]]]
@@ -6428,6 +6530,7 @@ class LightPlan:
     inset_zoom: float = 1.0
     inset_h: float = 0.0
     front_done: float | None = None
+    inset_w: float = 0.0
 
     @property
     def turns(self) -> list[LightTurn]:
@@ -6776,13 +6879,14 @@ def light_plan(clips: Any, cpu: Any = None) -> LightPlan:
         part_of("cpu", show_of(LIGHT_CPU, light_turns_of(takes[LIGHT_CPU], "single")[:1]), card["columns"][-1]["name"],
                 "")
     stack: list[LightStack] = []
+    aligned: dict[str, Any] = {}
     front_done: float | None = None
     cut = shown_behind = 0.0
     if LIGHT_SCENE in given:
         take = takes[LIGHT_SCENE]
         fast = light_turns_of(take, "fast") + light_turns_of(take, "front")
         backs = light_turns_of(take, "back")
-        stack = light_stack_notes(take)
+        stack, aligned = light_stack_shown(light_stack_notes(take), clips)
         if fast and not any(note.box is not None for note in stack):
             raise SystemExit("the light recording noted no stack of the pages in play in its right pane (a take made "
                              "before 2.9.0, or its pane hidden): record it again (features-record --beat light)")
@@ -6823,17 +6927,20 @@ def light_plan(clips: Any, cpu: Any = None) -> LightPlan:
              "memory": {kind: dict(take.get("memory") or {}) for kind, take in takes.items()},
              "runs_on": {kind: dict(take.get("runs_on") or {}) for kind, take in takes.items()},
              "made_up": made_up, "card_s": LIGHT_CARD_S, "beat_s": round(seconds, 2),
-             "behind_shown_s": round(shown_behind, 2), "behind_cut_s": round(cut, 2), "stack_notes": len(stack)}
+             "behind_shown_s": round(shown_behind, 2), "behind_cut_s": round(cut, 2), "stack_notes": len(stack),
+             "stack_shown": aligned}
     windows = {kind: (recording, recording.ground()) for kind, recording in given.items()}
-    boxes = [note.box for note in stack if note.box is not None]
-    zoom, high = 1.0, 0.0
+    size = getattr(clips, "size", None)
+    boxes = [light_plate(note.box, size) for note in stack if note.box is not None]
+    zoom, high, wide = 1.0, 0.0, 0.0
     if boxes:
-        wide = max(b[2] - b[0] for b in boxes)
-        high_box = max(b[3] - b[1] for b in boxes)
-        zoom = min(MAX_ZOOM, LIGHT_INSET_W / max(1.0, wide), LIGHT_INSET_H / max(1.0, high_box))
-        high = high_box * zoom
+        w = max(b[2] - b[0] for b in boxes)
+        h = max(b[3] - b[1] for b in boxes)
+        zoom = min(MAX_ZOOM, (LIGHT_INSET_W - 2 * LIGHT_INSET_PAD) / max(1.0, w),
+                   (LIGHT_INSET_H - 2 * LIGHT_INSET_PAD) / max(1.0, h))
+        wide, high = w * zoom + 2 * LIGHT_INSET_PAD, h * zoom + 2 * LIGHT_INSET_PAD
     return LightPlan(card, windows, scenes, parts, round(seconds, 6), light_sub(made_up), figures, claims, facts,
-                     tuple(stack), zoom, high, front_done)
+                     tuple(stack), zoom, high, front_done, wide)
 
 
 class FeaturesVideo:

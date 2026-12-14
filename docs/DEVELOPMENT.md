@@ -2028,12 +2028,17 @@ rows' languages.
   (`light_claims`' front_first; else "With a graphics card: turning fast") - of the GPU's take the window at the left
   in real time from the first fast turn's new screen through the page in front done and the background work after
   it to 0.8 s after the last page passed done (`draw_light_stack`), and at the right "The right pane, enlarged": the
-  stack of the pages in play cut from the take's own pictures at the box it noted at that moment (its largest box
-  fitted into 340x220, never past `MAX_ZOOM`; outlined in the window too, a line between), so that "paused" is seen
-  turning into "working" as the page in front is done; under it in words only what the stack shows at that moment
-  (`light_stack_said`): "The page in front first: the pages passed wait" (pages passed paused and none working, the
-  page in front at work or done), "Page in front done: the pages passed follow, one at a time" (the page in front done,
-  a page passed working), "Every page passed done" (each one done); elsewhere (before a page is passed: nothing behind)
+  stack of the pages in play, its plate alone cut from the take's own pictures at its box as the screen showed it
+  (`light_stack_shown`: the take notes the window's picture of the pane with each copy, and the see-through window
+  draws it after, so a note whose plate moved is moved to the first copy showing the moved edge - `plate_edge` -, the
+  others by those copies' median; one copy in the first GPU take) and within the copy (`light_plate`), at the top of a
+  frame of one size through the scene (its largest plate and 8 px round it fitted into 340x220, never past `MAX_ZOOM`)
+  filled with the viewer's ground beside the pane (`light_ground`), outlined in the window too, a line between; so
+  that "paused" is seen turning into "working" as the page in front is done; under it in words only what the stack
+  shows at that moment (`light_stack_said`): "The page in front first: the pages passed wait" (pages passed paused and
+  none working, the page in front at work or done), "Page in front done: the pages passed follow" (the page in front
+  done, a page passed working: with the translator on the GPU two can be, one translated and the next read beside
+  it), "Every page passed done" (each one done); elsewhere (before a page is passed: nothing behind)
   the part's caption ("Turning fast: the page in front comes first"). The background work is shown in real time; only
   where the video would run past 55 s (`LIGHT_VIDEO_MOST_S`, the end card in it) it is cut, by as much as it would run
   past and never less than 1 s: shown at the least 6 s from the page in front done (`LIGHT_BEHIND_SHOW_S`), the

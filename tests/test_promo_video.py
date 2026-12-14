@@ -2519,15 +2519,20 @@ def test_the_light_beats_gpu_scene_shows_the_fast_turns_and_the_background_work_
         assert plan.stack_at(t).states == states and pv.light_stack_said(plan.stack_at(t)) is pv.SAID[key]
         words = said(u)
         assert pv.SAID[key].text in words and "comes first" not in words and "s later" not in words
-        # the inset: the take's own pixels at the box it noted at that moment, enlarged, never past MAX_ZOOM
-        box, z = plan.stack_at(t).box, plan.inset_zoom
+        # the inset: the take's own pixels of the plate alone at the box shown at that moment, enlarged, never past
+        # MAX_ZOOM, at the top of its frame, LIGHT_INSET_PAD of the viewer's ground beside the pane round it
+        box, z, pad = plan.stack_at(t).box, plan.inset_zoom, pv.LIGHT_INSET_PAD
         assert box == pv.SAMPLE_LIGHT_STACK and 1.0 < z <= pv.MAX_ZOOM
         w, h = round((box[2] - box[0]) * z), round((box[3] - box[1]) * z)
-        x0, y0 = round(pv.LIGHT_X), round(pv.LIGHT_INSET_Y)
+        assert (plan.inset_w, plan.inset_h) == pytest.approx(((box[2] - box[0]) * z + 2 * pad,
+                                                              (box[3] - box[1]) * z + 2 * pad))
+        x0, y0 = round(pv.LIGHT_X + pad), round(pv.LIGHT_INSET_Y + pad)
         image = light_run.beat_image(0, u)
-        inner = (2, 2, w - 2, h - 2)  # (inside its frame's smoothed edge)
+        inner = (2, 2, w - 2, h - 2)  # (inside the cut's resampled edge)
         assert image.crop((x0, y0, x0 + w, y0 + h)).crop(inner).tobytes() == clips.cut(
             t, box, (w, h)).convert("RGB").crop(inner).tobytes()
+        ground = pv.light_ground(clips.picture(clips.where(t)[0]), box)
+        assert ground is not None and image.getpixel((x0 - 4, y0 + h // 2)) == ground  # (the margin: its ground)
     # the turns back: lettered at once, each its caption, its stopwatch and its figures
     back = said(plan.parts[2].to_u - 0.05)
     assert pv.SAID["light_part_back"].text in back and "1.5 s" in back and pv.SAID["light_inset"].text not in back
@@ -2604,6 +2609,44 @@ def test_a_light_take_without_the_stack_is_refused_and_the_stacks_words_say_only
     assert pv.light_stack_said(note(0, None, ())) is None and pv.light_stack_said(None) is None
     assert pv.light_stack_notes({"stack": [[5, [], [], 0], [1, [1, 2, 3, 4], ["working", "waiting"], 2]]}) == [
         note(1.0, (1.0, 2.0, 3.0, 4.0), ("working", "waiting"), 2), note(5.0, None, (), 0)]
+
+
+def test_the_light_stacks_notes_are_moved_to_the_moments_the_screen_showed_them():
+    """`light_stack_shown`: a note whose plate moved takes effect at the first copy whose pixels show the moved edge
+    (`plate_edge`: the viewer's ground outside, the plate's grey inside); the notes of states alone are moved by the
+    same number of copies (their median); the inset's plate stays within the copy (`light_plate`)."""
+    ground, plate, text = (43, 43, 43), (36, 36, 36), (230, 230, 230)
+    up, down = (40.0, 30.0, 220.0, 90.0), (40.0, 50.0, 220.0, 110.0)  # (the status above took a line more: down)
+
+    def frame(box: tuple[float, ...], words: bool = True) -> Image.Image:
+        image = Image.new("RGB", (232, 160), ground)
+        d = ImageDraw.Draw(image)
+        d.rounded_rectangle((40, 4, 219, box[1] - 5), radius=5, fill=plate)  # (the status's plate above)
+        d.rounded_rectangle(tuple(int(v) - (1 if i > 1 else 0) for i, v in enumerate(box)), radius=5, fill=plate)
+        if words:
+            d.text((50, box[3] - 20), "2 paused", fill=text)
+        return image
+
+    names = ["a", "b", "c", "d", "e", "f"]
+    shows = [up, up, up, down, down, down]  # (the screen: the plate moved at the fourth copy, ...)
+    images = {n: frame(b) for n, b in zip(names, shows)}
+    src = SimpleNamespace(frames=[(100.0 * i, n) for i, n in enumerate(names)])
+    src.frame_times = [t for t, _ in src.frames]
+    clips = SimpleNamespace(src=src, picture=lambda n: images[n], size=(232, 160))
+    notes = [pv.LightStack(0.0, up, ("working", "waiting")), pv.LightStack(100.0, up, ("done", "waiting")),
+             pv.LightStack(200.0, down, ("done", "waiting")),  # (... noted with the third: a copy early)
+             pv.LightStack(400.0, down, ("done", "working"))]
+    assert pv.plate_edge(images["d"], down, "top") and not pv.plate_edge(images["c"], down, "top")
+    assert pv.plate_edge(images["c"], up, "top") and pv.plate_edge(images["d"], down, "bottom")
+    shown, facts = pv.light_stack_shown(notes, clips)
+    assert facts == {"lags": [1], "lag": 1, "unseen": 0}
+    assert [n.t for n in shown] == [100.0, 200.0, 300.0, 500.0]  # (each a copy later: the moved one by its edge)
+    assert [n.states for n in shown] == [n.states for n in notes] and shown[2].box == down
+    # never found: left by the others' median (none: not moved)
+    alone, facts = pv.light_stack_shown([notes[0], pv.LightStack(200.0, (40.0, 70.0, 220.0, 130.0), ("done",))],
+                                        clips)
+    assert facts == {"lags": [], "lag": 0, "unseen": 1} and [n.t for n in alone] == [0.0, 200.0]
+    assert pv.light_plate((1272, 247, 1460, 353), (1452, 876)) == (1272, 247, 1452, 353)  # (the copy's edge)
 
 
 def test_the_light_recorder_notes_the_stack_the_right_pane_shows():
