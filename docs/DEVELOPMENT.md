@@ -2017,6 +2017,8 @@ rows' languages.
   thread count (the program does not know one). Each column is one page turn, the same screen in both takes, not a
   median: the published screens after it are spent on the fast turns and the turns back. Then the scenes, each opened
   by a card of its own over the whole frame (`LightScene`, 1.3 s: its number in a disc and its title in large words,
+  in one line - at 50 px where it fits across 1080, else at the largest size that does, 36 at the least, measured
+  with the system's own face (`light_scene_size`): Linux's is wider than Windows', and one rule holds on both -,
   coming over what was before in 0.3 s and giving way to its window in 0.3 s, the headline gone under it, the
   window's first picture held while it goes, nothing running), numbered in the order shown (the owner's wish):
   1 "No graphics card needed" - the processor take's single turn alone at full size, in real time from the first

@@ -6254,7 +6254,8 @@ LIGHT_SCENE_FADE_S = 0.3  # ... in this long each way (the window's first pictur
 LIGHT_SCENE_BADGE = (640.0, 262.0, 34.0)  # its number in a disc: the middle, the radius
 LIGHT_SCENE_TITLE_Y = 350.0  # its title's first line (the middle), LIGHT_SCENE_STEP apart, at most two
 LIGHT_SCENE_STEP = 62.0
-LIGHT_SCENE_SIZE = 50
+LIGHT_SCENE_SIZE = 50  # its title's size where it fits in one line across LIGHT_SCENE_W, else the largest that does,
+LIGHT_SCENE_MIN_SIZE = 36  # this at the least (each system's face measures its own; below it, two lines)
 LIGHT_SCENE_W = 1080.0
 LIGHT_SLOT = (40.0, 132.0, 872.0, 664.0)  # the window (below the stand-in's title and band) fitted into this
 LIGHT_X = 904.0  # the part's caption, the stopwatch and its rows, at the right of it
@@ -6763,13 +6764,31 @@ def draw_light_card(c: Canvas, card: dict[str, Any], alpha: float = 1.0) -> None
         c.text((LIGHT_TABLE_X, LIGHT_NOTES_Y), line, 22, colour=O_DIM, alpha=alpha)
 
 
+def light_scene_size(title: str) -> int:
+    """The size a scene's *title* is drawn at (`light_scene_lines`): LIGHT_SCENE_SIZE where it fits in one line across
+    LIGHT_SCENE_W, else the largest size that does, LIGHT_SCENE_MIN_SIZE at the least. The same rule on every
+    system: their faces differ in width, and a title that fits one line on one would wrap on another."""
+    size = LIGHT_SCENE_SIZE
+    while size > LIGHT_SCENE_MIN_SIZE and text_width(title, font(size, bold=True)) > LIGHT_SCENE_W:
+        size -= 1
+    return size
+
+
+def light_scene_lines(title: str) -> tuple[int, list[str]]:
+    """A scene's *title* as its card draws it: its size (`light_scene_size`) and its lines - one, but where it does
+    not fit even at LIGHT_SCENE_MIN_SIZE (`light_problems` says so: two then)."""
+    size = light_scene_size(title)
+    return size, wrap(title, font(size, bold=True), LIGHT_SCENE_W)
+
+
 def draw_light_scene(c: Canvas, scene: LightScene, alpha: float) -> None:
     """A light scene's card over the whole frame (the headline gone under it, `FeatureRun.beat_canvas`): its number
-    in a disc, its title in large words under it, at most two lines."""
+    in a disc, its title in large words under it, in one line (`light_scene_lines`)."""
     x, y, r = LIGHT_SCENE_BADGE
     c.badge((x, y), str(scene.number), O_KEY, r, alpha)
-    for k, line in enumerate(wrap(scene.title, font(LIGHT_SCENE_SIZE, bold=True), LIGHT_SCENE_W)):
-        c.text((OPENING_SIZE[0] / 2, LIGHT_SCENE_TITLE_Y + LIGHT_SCENE_STEP * k), line, LIGHT_SCENE_SIZE, bold=True,
+    size, lines = light_scene_lines(scene.title)
+    for k, line in enumerate(lines):
+        c.text((OPENING_SIZE[0] / 2, LIGHT_SCENE_TITLE_Y + LIGHT_SCENE_STEP * k), line, size, bold=True,
                colour=O_INK, alpha=alpha, anchor="mm")
 
 
@@ -7116,10 +7135,10 @@ def light_problems() -> list[str]:
         problems.append("the light beat's window and stopwatch run into each other or past the frame")
     if 58 + text_width(SAID["light_sub"].text, font(SUB_LINE_SIZE)) > OPENING_SIZE[0] - 40:
         problems.append("light_sub is too wide for the line under the headline")
-    # the scenes' cards: each title in at most two lines across the frame, under its number
+    # the scenes' cards: each title in one line across the frame, under its number (`light_scene_lines`)
     for key in ("light_scene_cpu", "light_scene_fast", "light_scene_fast_plain"):
-        if len(wrap(SAID[key].text, font(LIGHT_SCENE_SIZE, bold=True), LIGHT_SCENE_W)) > 2:
-            problems.append(f"{key} takes more than two lines")
+        if len(light_scene_lines(SAID[key].text)[1]) > 1:
+            problems.append(f"{key} does not fit one line even at {LIGHT_SCENE_MIN_SIZE}")
     if (LIGHT_SCENE_BADGE[1] + LIGHT_SCENE_BADGE[2] + 20 > LIGHT_SCENE_TITLE_Y - LIGHT_SCENE_SIZE / 2
             or LIGHT_SCENE_TITLE_Y + LIGHT_SCENE_STEP + LIGHT_SCENE_SIZE / 2 > OPENING_SIZE[1] - 60
             or LIGHT_SCENE_W > OPENING_SIZE[0] - 120):

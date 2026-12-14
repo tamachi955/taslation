@@ -195,6 +195,35 @@ def drawn_words(monkeypatch):
     return said
 
 
+def stack_faces(monkeypatch):
+    """The faces the stack's rows are drawn with (`panes.draw_stack`'s *face*), as they are drawn."""
+    faces = []
+    draw = pn.draw_stack
+
+    def noted(image, row, top, width, dpi, scheme, face):
+        faces.append(face)
+        return draw(image, row, top, width, dpi, scheme, face)
+
+    monkeypatch.setattr(pn, "draw_stack", noted)
+    return faces
+
+
+def words_on_cards(row, face, width, dpi):
+    """The words `panes.draw_stack`'s rule puts on *row*'s cards with *face* - the face this system has, whose widths
+    are its own -, the page on show's first: each card's word whole where it fits on what shows of the card (left of
+    its mark), else without its lines, else none."""
+    quads, _more = pn.stack_layout(row.cards, row.more, width, dpi)
+    chip = pn._smaller(face, pn.scaled(pn.CHIP_PX, dpi))
+    inset, r = pn.scaled(3, dpi), pn.scaled(pn.MARK_PX, dpi) / 2
+    out = []
+    for k, (card, quad) in enumerate(zip(row.cards, quads)):
+        seen_from = quad[0][0] if k == 0 else max(quad[0][0], quads[k - 1][1][0])
+        room = int(quad[2][0] - inset - 2 * r) - inset - (seen_from + inset)
+        out.append(next((w for w in (card.word, card.word.split(" ")[0])
+                         if w and pn._text_w(chip, w) + 2 * inset <= room), ""))
+    return out
+
+
 @pytest.mark.parametrize("dpi", [96, 144, 192])
 def test_the_cards_recede_each_further_one_smaller_turned_away_and_partly_behind_the_one_before(dpi):
     width = pn.scaled(pn.INDICATORS_W, dpi)
@@ -213,7 +242,7 @@ def test_the_cards_recede_each_further_one_smaller_turned_away_and_partly_behind
 
 
 def test_the_stack_is_drawn_with_its_pictures_its_marks_its_words_and_a_plus_for_the_rest(monkeypatch):
-    said = drawn_words(monkeypatch)
+    said, faces = drawn_words(monkeypatch), stack_faces(monkeypatch)
     dpi, scheme = 144, pn.DARK
     width = pn.scaled(pn.INDICATORS_W, dpi)
     stack = (pn.Card(solid((230, 30, 30), (120, 90)), "working", "working 2/10", 2, 10, True),
@@ -236,14 +265,19 @@ def test_the_stack_is_drawn_with_its_pictures_its_marks_its_words_and_a_plus_for
     assert (np.abs(region - accent).sum(axis=2) < 30).any()  # (the ring of the page at work)
     assert (np.abs(region - done).sum(axis=2) < 30).any()  # (the tick of the page done)
     words = [w for _y, w in said]
-    assert "working 2/10" in words and f"+{more}" in words  # (its word on it, where it fits; the pages past it)
-    under = "".join(w for w in words if w not in ("working 2/10", f"+{more}")).replace(" ", "")
+    # each card's word on it by the rule, measured with the face this system has (Windows' fits "working 2/10" on the
+    # page on show, a wider one "working" alone); the furthest card first, then the pages past them, then the words
+    on_cards = [w for w in words_on_cards(row, faces[-1], width, dpi)[:len(quads)] if w]
+    assert on_cards[0] in ("working 2/10", "working")  # (the page on show's: its lines with it where they fit)
+    assert words[:len(on_cards) + 1] == [*reversed(on_cards), f"+{more}"]
+    under = "".join(words[len(on_cards) + 1:]).replace(" ", "")
     assert under == "1 done · 1 paused · 8 line(s) to go".replace(" ", "")  # (in its lines)
-    said.clear()  # (a single page's card, narrower: no room for a word beside its mark - the mark alone)
+    said.clear()  # (a single page's card, narrower: no room for its word with its lines beside its mark)
     narrow = pn.Row("", "1 paused", "stack", cards=(replace(stack[0], thumb=solid((230, 30, 30), (60, 86))),
                                                     stack[2]))
     pn.render_column([], [narrow], [], width, pn.scaled(300, dpi), "en", dpi, scheme)
-    assert [w for _y, w in said] == ["1 paused"]
+    shown = [w for w in words_on_cards(narrow, faces[-1], width, dpi) if w]
+    assert "working 2/10" not in shown and [w for _y, w in said] == [*reversed(shown), "1 paused"]
     assert picture.hit(5, y0 + 5) == ""  # (no click: the pane stays click-through there)
     # (where the stack's plate is in the pane's picture - the promotional video's recorder cuts it from there -: the
     # cards in it, the whole width, none without a stack row)

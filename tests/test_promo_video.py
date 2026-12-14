@@ -2401,7 +2401,8 @@ def test_the_light_beat_opens_on_its_card_then_each_scene_on_its_own_card(light_
     for scene in plan.scenes:
         first = next(p for p in plan.parts if p.kind == scene.kind)
         assert first.from_u == pytest.approx(scene.to_u) == pytest.approx(scene.from_u + pv.LIGHT_SCENE_S)
-        middle = said((scene.from_u + scene.to_u) / 2)  # (the card alone: no headline, no window, no stopwatch)
+        middle = said((scene.from_u + scene.to_u) / 2)  # (the card alone: no headline, no window, no stopwatch;
+        # its title in one line on every system's face, `light_scene_size`)
         assert middle == [str(scene.number), scene.title] and plan.scene_alpha((scene.from_u + scene.to_u) / 2) == 1.0
         for i in range(0, 61):  # (what was before going, then the scene's window coming: never over each other)
             u = scene.from_u + pv.LIGHT_SCENE_S * i / 60
@@ -2609,6 +2610,32 @@ def test_a_light_take_without_the_stack_is_refused_and_the_stacks_words_say_only
     assert pv.light_stack_said(note(0, None, ())) is None and pv.light_stack_said(None) is None
     assert pv.light_stack_notes({"stack": [[5, [], [], 0], [1, [1, 2, 3, 4], ["working", "waiting"], 2]]}) == [
         note(1.0, (1.0, 2.0, 3.0, 4.0), ("working", "waiting"), 2), note(5.0, None, (), 0)]
+
+
+def test_a_light_scenes_title_is_made_smaller_to_stay_in_one_line_by_one_rule_on_every_face():
+    """`light_scene_size`: LIGHT_SCENE_SIZE where the title fits one line across LIGHT_SCENE_W on this system's face,
+    else the largest size that does (never below LIGHT_SCENE_MIN_SIZE); the card draws it in one line at that size.
+    Measured with the face the system has: the rule, not a width, is what holds everywhere."""
+    def width(title, size):
+        return pv.text_width(title, pv.font(size, bold=True))
+
+    for key in ("light_scene_cpu", "light_scene_fast", "light_scene_fast_plain"):
+        title = pv.SAID[key].text
+        size, lines = pv.light_scene_lines(title)
+        assert lines == [title] and width(title, size) <= pv.LIGHT_SCENE_W
+        assert size == pv.LIGHT_SCENE_SIZE or width(title, size + 1) > pv.LIGHT_SCENE_W  # (the largest that fits)
+    long = "With a graphics card: turn the pages as fast as you like"
+    size = pv.light_scene_size(long)
+    if width(long, pv.LIGHT_SCENE_MIN_SIZE) <= pv.LIGHT_SCENE_W:  # (as on the faces of the systems tested)
+        assert pv.LIGHT_SCENE_MIN_SIZE <= size < pv.LIGHT_SCENE_SIZE and pv.light_scene_lines(long)[1] == [long]
+        assert width(long, size) <= pv.LIGHT_SCENE_W < width(long, size + 1)
+    c = pv.Canvas(pv.OPENING_SIZE, 1.0, (0.0, 0.0))
+    pv.draw_light_scene(c, pv.LightScene(2, long, 0.0, "stack"), 1.0)
+    size, lines = pv.light_scene_lines(long)
+    assert [(t[2], t[3]) for t in c.texts] == [("2", 15 * 34 / 13), *((line, size) for line in lines)]  # (its
+    # number, its title at that size: one line where the floor lets it)
+    too_long = " ".join(["graphics"] * 30)  # (no size fits it in one line: the floor, wrapped, said by light_problems)
+    assert pv.light_scene_size(too_long) == pv.LIGHT_SCENE_MIN_SIZE and len(pv.light_scene_lines(too_long)[1]) > 1
 
 
 def test_the_light_stacks_notes_are_moved_to_the_moments_the_screen_showed_them():
