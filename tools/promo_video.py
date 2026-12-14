@@ -11,15 +11,19 @@ never committed or shipped.
     python tools/promo_video.py features-record --out BACKGROUND.zip --beat background
     python tools/promo_video.py features-record --out DRAWN.zip --beat drawn [--dry]
     python tools/promo_video.py features-record --out COMPARE.zip --beat compare [--dry]
+    python tools/promo_video.py features-record --out LIGHT.zip --beat light [--turns 4] [--dry]
         every recorder also takes [--fps 12] [--standin-size 1500x900] [--standin-monitor 2] [--browser auto|chrome|
         edge] [--series 1] [--first N] [--models DIR] [--beside-a-running-one]
     python tools/promo_video.py features --out NAME.mp4 (--sample | --recording FEATURES.zip --assets ASSETS.zip
                                          --speed SPEED.zip) [--with background=BACKGROUND.zip] [--no-opening]
                                          [--stills FOLDER] [--turn-stills FOLDER] [--stills-only] [--parts a,b]
                                          [--bitrate 2.5] [--profile baseline|main|high] [--keep-recording]
-    python tools/promo_video.py features --only --with drawn=DRAWN.zip [--with compare=COMPARE.zip] --out NAME.mp4
-                                         [--stills FOLDER] [--stills-only] [--keep-recording]
+    python tools/promo_video.py features --only --with drawn=DRAWN.zip [--with compare=COMPARE.zip]
+                                         [--with light=LIGHT.zip] --out NAME.mp4 [--stills FOLDER] [--stills-only]
+                                         [--keep-recording]
                                                                                      (a beat alone, --sample too)
+    python tools/promo_video.py light-card --out CARD.png (--recording LIGHT.zip | --sample | --notes TAKE.json)
+                                                                  (the light beat's opening card alone, no window)
     python tools/promo_video.py opening --out NAME.mp4 (--sample | --assets ASSETS.zip) [--speed SPEED.zip |
                                         --no-speed] [--size 1280x720] [--fps 30] [--end-card [--news LINE]]
                                         [--stills FOLDER]
@@ -92,7 +96,16 @@ double click (its Subject row and Compare in sight), Compare pressed and its row
 ``row_subjects``, ``compare_s``: the take fails where no row of the subject COMPARE_SUBJECT holds a translation other
 than the line's own), that row clicked - its translation in the box, the Subject list set to it (``answer_taken``,
 ``subject_after``), the rows held with it marked -, the page following, Save
-(``answer_after``), then Reader mode checked, held; printed as ``compare_take``. Every wait of either take ends on its
+(``answer_after``), then Reader mode checked, held; printed as ``compare_take``. *--beat light* (`light_program`,
+Reader mode, the session's default settings; its pages by default LIGHT_SERIES from LIGHT_FIRST, the screens the
+feature run and the background beat show): *--turns* screens (4) turned by the stand-in itself, each waited for
+lettered (LIGHT_PAGE_S at the most, or the take fails with a line saying which screen), the window at rest between
+them; noted, numbers only
+(`light_meta`): per turn the stand-in's sharp frame of it, the first line and the page done as the window showed them
+(standin_e2e's turn rows) and the regions translated; the most dedicated card memory of this process and of the
+translation program it started, and the card's size, as tools/gpu_room_bench.py reads them (none without an NVIDIA
+card; never the card's name); where the window placed its work (``ran_on``); printed as ``light_take``. Every wait of
+the drawn and the compare take ends on its
 state, at the most a slow computer's (DRAWN_FIRST_S, DRAWN_WORK_S, DRAWN_FOLLOW_S: the page until it shows the
 editor's newest change, `preview_caught_up`), so that it holds on GitHub's runners, the CPU doing it all
 (.github/workflows/promo-record.yml, with *--standin-monitor 1*, *--timeout*, *--tidy-runner-desktop* and
@@ -115,11 +128,21 @@ step is taken, the region editor's part in use at the right under the steps, the
 the other; the report says what the take did and how much the word's place changed between them (``word_changed``:
 about 0 where nothing was done). The compare beat (`compare_plan`) shows the page close round the line at the left,
 the steps and the region editor's part in use at the right - its Subject row and Compare, the rows, the translation's
-box -, then the line before and after side by side (``line_changed``). *--stills* writes frames of the opening's
-parts, a frame of each beat at its fullest (of the erase beat, each state; of the drawn and the compare beat, each
-step's end) and one of the end card, *--turn-stills* the
+box -, then the line before and after side by side (``line_changed``). The light beat (`light_plan`) opens on a card
+of the take's own figures (`light_figures`, `draw_light_card`: the medians to the first line and to the page done, the
+pages lettered a minute, the most card memory with the card's size - left out on the processor, where the line under
+the headline says so) held LIGHT_CARD_S, then shows as their proof the stand-in's window in real time from each turn
+to its page done (the rests between them cut, nothing faster), a stopwatch from the turn stopping at the page done
+with the first line's and the page done's seconds under it; its length is the take's, and the report's ``light_take``
+holds its figures. *--stills* writes frames of the opening's parts, a frame of each beat at its fullest (of the erase
+beat, each state; of the drawn and the compare beat, each step's end; of the light beat, its card as
+``light_card.png`` and each screen done) and one of the end card, *--turn-stills* the
 frames where texts take their turns, *--parts* a preview of some parts; *--sample* draws made-up pictures (no window,
 no model, no manga page). The recordings are deleted once the video is written (*--keep-recording* keeps them).
+
+**light-card** draws the light beat's opening card alone into a PNG, as the video's frame shows it, from a light
+recording's notes (*--recording*), a made-up take's (*--sample*) or a take's printed ``light_take`` (*--notes*): no
+window, no model, no page; its look can be judged before a video is made.
 
 **opening** makes the opening alone (with *--end-card*, a whole video of its own). The speed in it: TASlation's
 see-through layer over the stand-in in real time while a recording of *record*'s is turned, a clock from the turn's
@@ -1842,6 +1865,34 @@ SAID: dict[str, Said] = {
     # the background beat's: each page turned back to as measured (none shown in the beat itself)
     "back_figure": Said("Turn back {k}: translation shown {s} s after the turn",
                         own="measured in the recording: from the turn back to the first picture of the page lettered"),
+    # the light beat's (`features-record --beat light`): the line under its headline as the take ran, its card of the
+    # take's own figures (each value the take's, put in by the code: `light_figures`), then its stopwatch's rows
+    "light_sub": Said("Real time on a computer with a {card} GB GPU: nothing sped up.",
+                      own="what the recording is; the card's size as the take read it"),
+    "light_sub_gpu": Said("Real time on a computer with a GPU: nothing sped up.",
+                          own="what the recording is (the card's size not read)"),
+    "light_sub_cpu": Said("Real time on the processor alone, no GPU: nothing sped up.",
+                          own="what the recording is (the program placed its work on the processor)"),
+    "light_sub_plain": Said("Real time: nothing sped up.", own="what the recording is (where its work ran not noted)"),
+    "light_first": Said("first line", own=LABEL),
+    "light_done": Said("page done", own=LABEL),
+    "light_done_two": Said("both pages done", own=LABEL),
+    "light_regions": Said("{n} lines lettered", own=LABEL + " (the regions the program translated on the screen)"),
+    "light_turn": Said("Turn {k} of {n}", own=LABEL),
+    "light_figures": Said("Measured in this take", own=LABEL),
+    "light_fig_first": Said("to the first line", own="measured in the take: the median from the turn to the first "
+                                                     "line lettered"),
+    "light_fig_page": Said("to a whole page", own="measured in the take: the median from the turn to the page done"),
+    "light_fig_page_two": Said("to both pages of a screen",
+                               own="measured in the take: the median from the turn to the screen of two pages done"),
+    "light_fig_rate": Said("pages lettered a minute",
+                           own="measured in the take: its pages over the seconds from each turn to its page done"),
+    "light_fig_card": Said("of a {card} GB card at the most, TASlation and its translator together",
+                           own="measured in the take: the most dedicated card memory TASlation's own processes (the "
+                               "program and its translator) used at once, and the card's size"),
+    "light_fig_note": Said("Medians of {turns} page turns.", own="what the figures are"),
+    "light_card_next": Said("The page turns they were measured on follow, in real time.",
+                            own="what the beat shows after its card"),
     # the feature run's
     "your_computer": Said("YOUR COMPUTER", own=LABEL),
 }
@@ -3989,10 +4040,10 @@ class Tile:
 @dataclass(frozen=True)
 class Feature:
     """A beat of the feature run: its headline, the entry of the README's Features list it follows (its bold name; None
-    where the list does not name it), how it is laid out ("not_done", "background", "erase", "drawn", "compare": drawn
-    each in a way of its own; "row", "grid": its tiles side by side, or two by two), its tiles, the line under its
-    headline (or none) and how long it takes; for a beat the run leaves out unless asked (`OPTIONAL_FEATURES`), the beat
-    it goes before."""
+    where the list does not name it), how it is laid out ("not_done", "background", "erase", "drawn", "compare",
+    "light": drawn each in a way of its own; "row", "grid": its tiles side by side, or two by two), its tiles, the line
+    under its headline (or none) and how long it takes (the light beat's: its take's, `light_plan`); for a beat the run
+    leaves out unless asked (`OPTIONAL_FEATURES`), the beat it goes before."""
 
     id: str
     headline: Said
@@ -4086,6 +4137,12 @@ COMPARE_MANUAL = ("**Compare**, beside the subject's list, has the model transla
 PICK_MANUAL = ("Click the row that fits the picture: its translation goes into the box as an answer to \"Ask again\" "
                "does, and the subject becomes the row's.")
 OPEN_MANUAL = "a double click on its box opens the region editor beside it"
+# The light beat (`features-record --beat light`): first a card of the take's own figures - the medians, the pages a
+# minute and the most card memory TASlation's own processes used (`light_figures`) -, then as their proof the
+# LIGHT_TURNS screens turned in Reader mode, each shown in real time from the turn to its page done (the waits between
+# the pages cut), a stopwatch from each turn stopping at the first line and at the page done (`light_plan`). Its length
+# is the take's, never a fixed one.
+MODEST = "**Runs on a modest computer**: an NVIDIA GPU with 6 GB of memory is enough."
 OPTIONAL_FEATURES: tuple[Feature, ...] = (
     Feature("background", Said("Background translation", follows=cites(README, "**Background translation**")),
             "Background translation", "background", seconds=5.5,
@@ -4127,6 +4184,10 @@ OPTIONAL_FEATURES: tuple[Feature, ...] = (
                    Tile("save", Said("Saved: lettered over the viewer",
                                      follows=cites(MANUAL, SAVED, "Nothing is kept until \"Save\".")))),
             before="editing"),
+    # (its line under the headline is the take's: `light_plan` puts SAID's light_sub, light_sub_gpu or light_sub_cpu
+    # in its place; its seconds are the take's too)
+    Feature("light", Said("Runs on a modest computer", follows=cites(README, MODEST)), "Runs on a modest computer",
+            "light", seconds=0.0, sub=None, before="more"),
 )
 BEHIND_PARTS = ("turning", "on_show", "behind", "back")  # the background beat's steps' parts, in the tiles' order
 DRAWN_PARTS = ("frame", "erase", "type", "effects", "save")  # the drawn beat's steps' parts, in the tiles' order
@@ -4690,6 +4751,13 @@ NOT_MARKS = (0.95, 0.25)  # the first ring comes down at this, the next ones thi
 NOT_CAMERA = Camera((0.0, 39.0, 0.0), 40.0, 1800.0, 900.0, (244.0, 408.0))  # the computer, turned to the things
 
 
+def headline(c: Canvas, f: Feature) -> None:
+    """A beat's headline and the line under it (or none), where every beat has them."""
+    c.text((56.0, 30.0), filled(f.headline.text), HEADLINE_SIZE, bold=True, colour=O_INK)
+    if f.sub is not None:
+        c.text((58.0, 88.0), f.sub.text, SUB_LINE_SIZE, colour=O_DIM)
+
+
 class FeatureRun:
     """The run's beats (*features*) at *size* (laid out at 1280x720), *fps* a second, from the feature run's recording
     (*clips*, `WindowClips`): ``len()``, `beat_image` (a beat's frame, without the credit), `frame` (with the beat
@@ -4705,10 +4773,14 @@ class FeatureRun:
         self.clips = clips
         self.extra = dict(extra or {})
         plans = dict(plans or {})
-        lacking = [f.id for f in self.features if f.layout in ("background", "drawn", "compare")
+        lacking = [f.id for f in self.features if f.layout in ("background", "drawn", "compare", "light")
                    and f.id not in self.extra]
         if lacking:
             raise SystemExit(f"the beat {', '.join(lacking)} needs its own recording (--with ID=RECORDING)")
+        # (the light beat: as long as its take's turns, the line under its headline as the take ran)
+        self.light = {f.id: light_plan(self.extra[f.id]) for f in self.features if f.layout == "light"}
+        self.features = [replace(f, seconds=self.light[f.id].seconds, sub=self.light[f.id].sub)
+                         if f.layout == "light" else f for f in self.features]
         self.behind = {f.id: plans[f.id] if f.id in plans else behind_plan(self.extra[f.id], f.seconds)
                        for f in self.features if f.layout == "background"}
         self.drawn = {f.id: drawn_plan(self.extra[f.id], f.seconds) for f in self.features if f.layout == "drawn"}
@@ -4777,9 +4849,7 @@ class FeatureRun:
         f = self.features[k]
         c = Canvas(self.size, self.s, self.off)
         getattr(self, f"draw_{f.layout}")(c, f, u)
-        c.text((56.0, 30.0), filled(f.headline.text), HEADLINE_SIZE, bold=True, colour=O_INK)
-        if f.sub is not None:
-            c.text((58.0, 88.0), f.sub.text, SUB_LINE_SIZE, colour=O_DIM)
+        headline(c, f)
         return c
 
     def turns(self, k: int) -> list[tuple[str, float]]:
@@ -4799,6 +4869,8 @@ class FeatureRun:
         if f.layout == "compare":
             parts = self.compare[f.id].parts
             return [(tile.label.text, parts[part][0]) for tile, part in zip(f.tiles, COMPARE_PARTS)]
+        if f.layout == "light":  # (no steps: its stopwatch's rows light as each turn's moments come)
+            return []
         return [(tile.label.text, tile_turn(cuts)) for tile, cuts in self.tiles[f.id]]
 
     # the drawn beats
@@ -5156,6 +5228,58 @@ class FeatureRun:
             # under each the line as the program translated it, the words that differ coloured and underlined
             for words, colour, slot in ((before, O_NO, COMPARE_HALVES[0]), (after, O_GREEN, COMPARE_HALVES[1])):
                 self.said(c, words, colour, (slot[0] + 12, COMPARE_SAID_Y[0], slot[2] - 12, COMPARE_SAID_Y[1]), split)
+
+    def light_window(self, plan: LightPlan) -> tuple[float, float, float, float]:
+        """Where the light beat's window goes: its cut fitted into LIGHT_SLOT (never larger than MAX_ZOOM), from the
+        slot's left, at its middle."""
+        box = plan.cut.box
+        x0, y0, x1, y1 = LIGHT_SLOT
+        k = min((x1 - x0) / max(1.0, box[2] - box[0]), (y1 - y0) / max(1.0, box[3] - box[1]), MAX_ZOOM)
+        w, h = (box[2] - box[0]) * k, (box[3] - box[1]) * k
+        top = y0 + ((y1 - y0) - h) / 2
+        return (x0, top, x0 + w, top + h)
+
+    def draw_light(self, c: Canvas, f: Feature, u: float) -> None:
+        """The light beat (`light_plan`): first the card of the take's own figures (`draw_light_card`), held
+        LIGHT_CARD_S, then giving way in LIGHT_CARD_OUT_S to the proof: at the left the stand-in's window with
+        TASlation's layer over it, in real time from each turn to its page done (its first picture held while it comes
+        in); at the right the stopwatch from the turn (running, then stopped at the page done, in the opening's speed's
+        style), the first line's and the page done's seconds under it as they come, the lines lettered and which turn
+        it is."""
+        plan = self.light[f.id]
+        card, alpha = plan.card_alpha(u), plan.window_alpha(u)
+        if card > 0.0:
+            draw_light_card(c, plan.figures, card)
+        if alpha > 0.0:  # the window and the stopwatch
+            place = self.light_window(plan)
+            a, b = place[:2], place[2:]
+            t = plan.cut.clock(u)
+            px = (max(1, round((b[0] - a[0]) * self.s)), max(1, round((b[1] - a[1]) * self.s)))
+            put(c, plan.cut.clip.cut(t, plan.cut.box, px), (a[0], a[1], b[0], b[1]), alpha, exact=True)
+            c.round_box((a[0] - 2, a[1] - 2, b[0] + 2, b[1] + 2), 3, None, (96, 102, 114), 2.0, alpha)
+            k, turn = plan.turn_at(u)
+            value, stopped = turn.clock(t)
+            colour = SPEED_GREEN if stopped else O_KEY
+            cx, cy = LIGHT_X, LIGHT_CLOCK_Y
+            c.round_box((cx, cy, cx + 138, cy + 74), 10, (14, 16, 20), outline=colour, width=2, alpha=0.94 * alpha)
+            c.text((cx + 16, cy + 6), f"{value:.1f} s", 34, bold=True, colour=colour, alpha=alpha)
+            c.text((cx + 16, cy + 50), SAID["speed_clock"].text, 12, colour=O_DIM, alpha=alpha)
+            firsted, done = t >= turn.first_t, t >= turn.done_t
+            rows = [(f"{turn.first_s:.1f} s" if firsted else "–", SAID["light_first"].text, O_SHOT, firsted, ""),
+                    (f"{turn.done_s:.1f} s" if done else "–",
+                     SAID["light_done_two" if turn.spread else "light_done"].text, SPEED_GREEN, done,
+                     SAID["light_regions"].text.replace("{n}", str(turn.regions)) if done else "")]
+            y = LIGHT_ROWS_Y
+            for big, label, accent, lit_now, more in rows:
+                c.text((LIGHT_X, y), big, 30, bold=True, colour=accent if lit_now else O_FAINT, alpha=alpha)
+                y += 44
+                c.text((LIGHT_X, y), label, 18, colour=O_INK if lit_now else O_FAINT, alpha=alpha)
+                y += 26
+                if more:
+                    c.text((LIGHT_X, y), more, 15, colour=O_DIM, alpha=alpha)
+                y += 22 + 24
+            c.text((LIGHT_X, y + 8), SAID["light_turn"].text.replace("{k}", str(k + 1)).replace(
+                "{n}", str(len(plan.turns))), 15, colour=O_DIM, alpha=alpha)
 
     def compare_words(self, fid: str) -> tuple[list[tuple[str, bool]], list[tuple[str, bool]]]:
         """The compare beat's line before and after as the take noted them, word by word (`changed_words`)."""
@@ -5936,6 +6060,224 @@ def compare_plan(clips: Any, seconds: float) -> DrawnPlan:
                             "lettered")
 
 
+# The light beat's composition: first a card of the take's own figures, side by side in tiles under the headline;
+# then the stand-in's window with the see-through layer over it at the left, in real time from each turn to its page
+# done (the waits between the pages cut), and at the right a stopwatch from the turn, stopping at the page done, and
+# the turn's moments under it as they come.
+LIGHT_SCENE = "light"
+LIGHT_CARD_S = 3.0  # the card alone, held this long (long enough to read) ...
+LIGHT_CARD_OUT_S = 0.5  # ... then giving way to the window in this long (its first picture held, nothing running)
+LIGHT_CARD_TITLE_Y = 200.0  # the card's title ...
+LIGHT_TILES = (72.0, 246.0, 1208.0, 452.0)  # ... its figures' tiles side by side within this ...
+LIGHT_TILE_GAP = 24.0  # ... this far apart ...
+LIGHT_CARD_NOTE_Y = 484.0  # ... and its two lines under them
+LIGHT_SLOT = (40.0, 132.0, 872.0, 664.0)  # the window (below the stand-in's title and band) fitted into this
+LIGHT_X = 904.0  # the stopwatch, at the right of it
+LIGHT_CLOCK_Y, LIGHT_ROWS_Y = 150.0, 262.0  # the stopwatch's top, its rows' top
+LIGHT_HOLD_S = 0.8  # each screen shown this long more once done (the window at rest; the next turn comes later)
+LIGHT_END_S = 0.7  # the last screen's last picture held this long more, still, before the end card comes
+
+
+@dataclass(frozen=True)
+class LightTurn:
+    """A turn of the light beat as the video shows it: where its moments begin and end in the beat (*from_u*, *to_u*:
+    seconds), the recording's moments (ms) of the turn (*zero_t*: the stand-in's sharp frame, where its stopwatch
+    starts), of the first line lettered (*first_t*) and of the page done (*done_t*: the last line), the take's seconds
+    to the two (*first_s*, *done_s*), the regions the program translated on the screen and whether it showed two
+    pages."""
+
+    from_u: float
+    to_u: float
+    zero_t: float
+    first_t: float
+    done_t: float
+    first_s: float
+    done_s: float
+    regions: int
+    spread: bool
+
+    def clock(self, t: float) -> tuple[float, bool]:
+        """The stopwatch at the recording's moment *t* (ms): its seconds since the turn, and whether it has stopped
+        (at the page done, on the take's own figure)."""
+        if t >= self.done_t:
+            return self.done_s, True
+        return max(0.0, (t - self.zero_t) / 1000.0), False
+
+
+@dataclass
+class LightPlan:
+    """The light beat from its recording (`light_plan`): the cut of the window (*cut*: every turn's moments, from
+    *turns_at* on), its turns (`LightTurn`), where its first turn begins after the card (*turns_at*) and the beat's
+    seconds, the line under its headline as the take ran (*sub*), its figures (`light_figures`) and what the
+    recording says of the take (*facts*: numbers only)."""
+
+    cut: Cut
+    turns: list[LightTurn]
+    turns_at: float
+    seconds: float
+    sub: Said
+    figures: dict[str, Any]
+    facts: dict[str, Any]
+
+    def card_alpha(self, u: float) -> float:
+        """How much of the card is on show *u* seconds into the beat: all of it for LIGHT_CARD_S, then going in the
+        first half of LIGHT_CARD_OUT_S (the window comes in the second: the two never over each other)."""
+        return 1.0 - ease(ramp(u, LIGHT_CARD_S, LIGHT_CARD_S + LIGHT_CARD_OUT_S / 2))
+
+    def window_alpha(self, u: float) -> float:
+        """How much of the window and its stopwatch is on show: none while the card is, all from the first turn on."""
+        return ease(ramp(u, LIGHT_CARD_S + LIGHT_CARD_OUT_S / 2, LIGHT_CARD_S + LIGHT_CARD_OUT_S))
+
+    def turn_at(self, u: float) -> tuple[int, LightTurn]:
+        """The turn on show *u* seconds into the beat (the last one from its end on) and its index."""
+        k = max([j for j, turn in enumerate(self.turns) if turn.from_u <= u] or [0])
+        return k, self.turns[k]
+
+
+def median(values: Sequence[float]) -> float:
+    ordered = sorted(float(v) for v in values)
+    if not ordered:
+        raise ValueError("no values")
+    mid = len(ordered) // 2
+    return ordered[mid] if len(ordered) % 2 else (ordered[mid - 1] + ordered[mid]) / 2
+
+
+def lettered_turns(take: dict[str, Any]) -> list[dict[str, Any]]:
+    """The turns of a light take's notes whose first line and page done were both noted."""
+    return [t for t in take.get("turns") or [] if t.get("first_ms") is not None and t.get("done_ms") is not None
+            and t.get("turn_t") is not None]
+
+
+def light_figures(take: dict[str, Any]) -> dict[str, Any]:
+    """The light take's figures, from its notes alone (``meta["light"]``, `light_meta`): each turn's seconds to the
+    first line and to the page done, their medians, the pages lettered a minute (every turn's pages over the seconds
+    from each turn to its page done), and - where the take ran on the GPU and read the card - the most dedicated card
+    memory TASlation's own processes used at once, in GB (one place), and the card's size in GB (whole). Nothing here
+    is a figure of the tool's own."""
+    turns = lettered_turns(take)
+    if not turns:
+        raise SystemExit("the light recording noted no screen lettered: record it again")
+    first = [float(t["first_ms"]) / 1000.0 for t in turns]
+    done = [float(t["done_ms"]) / 1000.0 for t in turns]
+    pages = sum(2 if t.get("spread") else 1 for t in turns)
+    rate = 60.0 * pages / sum(done) if sum(done) > 0 else 0.0
+    memory = take.get("memory") or {}
+    ran_on = str(take.get("ran_on") or "")
+    peak, card = memory.get("peak_mib"), memory.get("card_mib")
+    on_card = ran_on == "gpu" and bool(peak) and bool(card) and float(peak) > 0 and float(card) > 0
+    return {"turns": len(turns), "first_s": [round(v, 3) for v in first], "page_s": [round(v, 3) for v in done],
+            "first_median_s": round(median(first), 3), "page_median_s": round(median(done), 3),
+            "two_pages": all(bool(t.get("spread")) for t in turns), "pages": pages,
+            "pages_a_minute": (round(rate) if rate >= 10 else round(rate, 1)) if rate >= 1 else None,
+            "peak_gb": round(float(peak) / 1024.0, 1) if on_card else None,
+            "card_gb": int(round(float(card) / 1024.0)) if on_card else None, "ran_on": ran_on}
+
+
+def light_sub(take: dict[str, Any], figures: dict[str, Any], made_up: bool = False) -> Said:
+    """The line under the light beat's headline as the take ran: made-up frames, the processor alone, a GPU of the
+    card's size, or a GPU whose size the take did not read."""
+    if made_up:
+        return SAID["speed_sub_made_up"]
+    if figures.get("ran_on") == "cpu":
+        return SAID["light_sub_cpu"]
+    memory = take.get("memory") or {}
+    if figures.get("ran_on") == "gpu" and memory.get("card_mib"):
+        said = SAID["light_sub"]
+        return replace(said, text=said.text.replace("{card}", str(int(round(float(memory["card_mib"]) / 1024.0)))))
+    if figures.get("ran_on") == "gpu":
+        return SAID["light_sub_gpu"]
+    return SAID["light_sub_plain"]
+
+
+def shown_from(clips: Any, t: float) -> float | None:
+    """When the window's first picture at or after *t* (ms) that is not the one shown just before *t* was taken: a
+    turn's new screen on show."""
+    before = clips.src.frame_at(t - 1.0)
+    for ft, name in clips.src.frames:
+        if ft >= t and name != before:
+            return float(ft)
+    return None
+
+
+def light_plan(clips: Any) -> LightPlan:
+    """The light beat's moments in its recording *clips* (`WindowClips`; `features-record --beat light`): first the
+    card of the take's figures (LIGHT_CARD_S, then LIGHT_CARD_OUT_S giving way), then each turn in real time from the
+    window's first picture of its new screen to LIGHT_HOLD_S after its page done (the program's own moments,
+    `light_meta`), one after another, the rests between them cut, nothing shown faster; the last picture held still
+    LIGHT_END_S. The window is cut below the stand-in's title and band (`WindowClips.ground`). A recording with no
+    screen lettered makes no beat."""
+    meta = clips.src.meta
+    take = dict(meta.get(LIGHT_SCENE) or {})
+    figures = light_figures(take)
+    noted = lettered_turns(take)
+    segments: list[tuple[float, float]] = []
+    turns: list[LightTurn] = []
+    turns_at = LIGHT_CARD_S + LIGHT_CARD_OUT_S
+    u = turns_at
+    for j, t in enumerate(noted):
+        zero = float(t["turn_t"])
+        first_t, done_t = zero + float(t["first_ms"]), zero + float(t["done_ms"])
+        start = shown_from(clips, zero) or zero
+        start = min(start, first_t)  # (the first line is never cut off)
+        end = done_t + LIGHT_HOLD_S * 1000.0
+        if j + 1 < len(noted):  # (never into the next turn)
+            end = min(end, float(noted[j + 1]["turn_t"]) - 1.0)
+        show = max(0.05, (end - start) / 1000.0)
+        segments.append((start, show))
+        turns.append(LightTurn(u, u + show, zero, first_t, done_t, float(t["first_ms"]) / 1000.0,
+                               float(t["done_ms"]) / 1000.0, int(t.get("regions") or 0), bool(t.get("spread"))))
+        u += show
+    facts = {**figures, "memory": dict(take.get("memory") or {}), "runs_on": dict(take.get("runs_on") or {}),
+             "turns_asked": take.get("turns_asked"), "made_up": bool(meta.get("made_up")),
+             "card_s": LIGHT_CARD_S, "beat_s": round(u + LIGHT_END_S, 2)}
+    return LightPlan(Cut(clips, clips.ground(), forward(segments), pointer=False, delay=turns_at), turns, turns_at,
+                     round(u + LIGHT_END_S, 6), light_sub(take, figures, bool(meta.get("made_up"))), figures, facts)
+
+
+def light_rows(figures: dict[str, Any]) -> list[tuple[str, str, tuple[int, int, int]]]:
+    """The light beat's figures as it shows them: (the value, what it is, its colour) - the median to the first line,
+    to the page done, the pages a minute where there is a figure, the card's memory where the take ran on the GPU and
+    read it."""
+    rows = [(f"{figures['first_median_s']:.1f} s", SAID["light_fig_first"].text, O_SHOT),
+            (f"{figures['page_median_s']:.1f} s",
+             SAID["light_fig_page_two" if figures.get("two_pages") else "light_fig_page"].text, SPEED_GREEN)]
+    if figures.get("pages_a_minute"):
+        rows.append((f"{figures['pages_a_minute']:g}", SAID["light_fig_rate"].text, O_INK))
+    if figures.get("peak_gb") is not None and figures.get("card_gb"):
+        rows.append((f"{figures['peak_gb']:.1f} GB", SAID["light_fig_card"].text.replace("{card}",
+                                                                                         str(figures["card_gb"])),
+                     O_KEY))
+    return rows
+
+
+LIGHT_VALUE_SIZE, LIGHT_LABEL_SIZE, LIGHT_LABEL_LINE = 54, 20, 28  # a tile's value, the words under it
+
+
+def light_tiles(n: int) -> list[tuple[float, float, float, float]]:
+    """Where the card's *n* tiles go: side by side across LIGHT_TILES, LIGHT_TILE_GAP apart."""
+    x0, y0, x1, y1 = LIGHT_TILES
+    w = (x1 - x0 - LIGHT_TILE_GAP * (n - 1)) / max(1, n)
+    return [(x0 + k * (w + LIGHT_TILE_GAP), y0, x0 + k * (w + LIGHT_TILE_GAP) + w, y1) for k in range(n)]
+
+
+def draw_light_card(c: Canvas, figures: dict[str, Any], alpha: float = 1.0) -> None:
+    """The light beat's opening card: its title, the take's figures (`light_rows`) each in a tile of its own - the
+    value large in its colour, what it is under it -, then what they are (the medians of how many turns) and that
+    the turns they were measured on follow. Every value is the take's (`light_figures`)."""
+    c.text((LIGHT_TILES[0], LIGHT_CARD_TITLE_Y), SAID["light_figures"].text, 22, bold=True, colour=O_DIM, alpha=alpha)
+    rows = light_rows(figures)
+    for (big, what, colour), (x0, y0, x1, y1) in zip(rows, light_tiles(len(rows))):
+        c.round_box((x0, y0, x1, y1), 12, (14, 16, 20), outline=colour, width=2.0, alpha=0.94 * alpha)
+        c.text((x0 + 22, y0 + 24), big, LIGHT_VALUE_SIZE, bold=True, colour=colour, alpha=alpha)
+        y = y0 + 24 + LIGHT_VALUE_SIZE + 24
+        for line in wrap(what, font(LIGHT_LABEL_SIZE), x1 - x0 - 44):
+            c.text((x0 + 22, y), line, LIGHT_LABEL_SIZE, colour=O_INK, alpha=alpha)
+            y += LIGHT_LABEL_LINE
+    note = SAID["light_fig_note"].text.replace("{turns}", str(figures["turns"]))
+    c.text((LIGHT_TILES[0], LIGHT_CARD_NOTE_Y), note, 18, colour=O_DIM, alpha=alpha)
+    c.text((LIGHT_TILES[0], LIGHT_CARD_NOTE_Y + 36), SAID["light_card_next"].text, 20, colour=O_INK, alpha=alpha)
+
+
 class FeaturesVideo:
     """The whole video: the opening (or none), the feature run, the end card (FEATURES_END_S, the `SAID` lines *rows*,
     with *version* in place of ``{version}``): ``len()``, `frame`, `frames`; every frame that shows a page with the
@@ -6077,6 +6419,8 @@ def features_problems() -> list[str]:
             if COMPARE_CHANGED_AT + 1.0 > split_at or COMPARE_CHANGE_H < 2 * 1.3 * COMPARE_CHANGE_SIZES[-1] + 8:
                 problems.append(f"{f.id}'s words that changed are not shown a second before the line before and "
                                 f"after, or do not fit their band")
+        if f.layout == "light":
+            problems += light_problems()
         if 56 + text_width(filled(f.headline.text), font(HEADLINE_SIZE, bold=True)) > OPENING_SIZE[0] - 40:
             problems.append(f"{f.id}'s headline is too wide")
         if f.sub is not None and 58 + text_width(f.sub.text, font(SUB_LINE_SIZE)) > OPENING_SIZE[0] - 40:
@@ -6095,6 +6439,45 @@ def features_problems() -> list[str]:
                     problems.append(f"{tile.kind} has no icon")
                 if len(wrap(tile.label.text, font(23, bold=True), NOT_LABEL_W)) > 2:
                     problems.append(f"{tile.label.text!r} takes more than two lines")
+    return problems
+
+
+def light_problems() -> list[str]:
+    """Every text of the light beat that would not fit where it goes, with the widest values a take can give (none, as
+    it should be)."""
+    problems = []
+    width = OPENING_SIZE[0] - LIGHT_X - 36
+    if LIGHT_SLOT[2] + 24 > LIGHT_X or LIGHT_X + 138 > OPENING_SIZE[0] - 36:
+        problems.append("the light beat's window and stopwatch run into each other or past the frame")
+    for key in ("light_sub", "light_sub_gpu", "light_sub_cpu", "light_sub_plain"):
+        if 58 + text_width(SAID[key].text.replace("{card}", "24"), font(SUB_LINE_SIZE)) > OPENING_SIZE[0] - 40:
+            problems.append(f"{key} is too wide for the line under the headline")
+    for key in ("light_first", "light_done", "light_done_two"):
+        if text_width(SAID[key].text, font(18)) > width:
+            problems.append(f"{key} is too wide for the stopwatch's rows")
+    if text_width(SAID["light_regions"].text.replace("{n}", "88"), font(15)) > width:
+        problems.append("light_regions is too wide for the stopwatch's rows")
+    y = LIGHT_ROWS_Y + 2 * (44 + 26 + 22 + 24) + 8 + 20  # (the two rows, then "Turn k of N")
+    if y > LIGHT_SLOT[3]:
+        problems.append("the light beat's stopwatch rows run past the window's foot")
+    # the card, with the widest values a take can give, four tiles (a GPU's) and three (the processor's)
+    widest = {"first_median_s": 88.8, "page_median_s": 888.8, "two_pages": True, "pages_a_minute": 888,
+              "peak_gb": 88.8, "card_gb": 88, "turns": 8}
+    for figures in (widest, {**widest, "peak_gb": None, "card_gb": None}):
+        rows = light_rows(figures)
+        for (big, what, _colour), (x0, y0, x1, y1) in zip(rows, light_tiles(len(rows))):
+            lines = wrap(what, font(LIGHT_LABEL_SIZE), x1 - x0 - 44)
+            if text_width(big, font(LIGHT_VALUE_SIZE, bold=True)) > x1 - x0 - 44:
+                problems.append(f"{big!r} is too wide for its tile")
+            if y0 + 24 + LIGHT_VALUE_SIZE + 24 + LIGHT_LABEL_LINE * len(lines) > y1 - 12:
+                problems.append(f"{what!r} runs past its tile's foot")
+    for key, size in (("light_fig_note", 18), ("light_card_next", 20)):
+        if LIGHT_TILES[0] + text_width(SAID[key].text.replace("{turns}", "8"), font(size)) > OPENING_SIZE[0] - 40:
+            problems.append(f"{key} is too wide for the card")
+    if LIGHT_CARD_TITLE_Y < 88.0 + SUB_LINE_SIZE + 24 or LIGHT_TILES[1] < LIGHT_CARD_TITLE_Y + 34:
+        problems.append("the light card's title runs into the line under the headline or into its tiles")
+    if LIGHT_CARD_NOTE_Y < LIGHT_TILES[3] + 16 or LIGHT_CARD_NOTE_Y + 36 + 28 > LIGHT_SLOT[3]:
+        problems.append("the light card's lines run into its tiles or past the window's foot")
     return problems
 
 
@@ -6133,6 +6516,12 @@ def features_stills(video: FeaturesVideo, folder: Path) -> list[str]:
                            else (video.run.compare[f.id], COMPARE_PARTS))
             at = [int(round(plan.parts[part][1] * video.fps)) - 1 for part in steps]
             names = [f"beat_{k + 1}_{f.id}_{part}.png" for part in steps] + [f"beat_{k + 1}_{f.id}.png"]
+        elif f.layout == "light":  # (its card, as `light-card` draws it, at its middle; each screen done, its
+            # stopwatch stopped, just before the next turn; then its end)
+            turns = video.run.light[f.id].turns
+            at = [int(round(LIGHT_CARD_S / 2 * video.fps))] + [int(round(turn.to_u * video.fps)) - 1 for turn in turns]
+            names = ([LIGHT_CARD_STILL] + [f"beat_{k + 1}_{f.id}_turn{j + 1}.png" for j in range(len(turns))]
+                     + [f"beat_{k + 1}_{f.id}.png"])
         else:
             at, names = [], [f"beat_{k + 1}_{f.id}.png"]
         at.append(video.run.lengths[k] - int(round(0.2 * video.fps)))
@@ -6146,6 +6535,54 @@ def features_stills(video: FeaturesVideo, folder: Path) -> list[str]:
 
 
 TURN_STILL_AT = (0.35, 0.7)  # a layer's work shown part of the way: this far through it
+LIGHT_CARD_STILL = "light_card.png"  # the light beat's card among the stills (`features_stills`)
+
+
+def light_card_image(take: dict[str, Any], made_up: bool = False,
+                     size: tuple[int, int] = OPENING_SIZE) -> Image.Image:
+    """The light beat's opening card alone, as the video's frame shows it (its headline, the line under it as the take
+    ran, `draw_light_card`, the dataset's credit), from a light take's notes *take* (``meta["light"]``) alone: no
+    recording's picture, no window."""
+    figures = light_figures(take)
+    beat = next(f for f in OPTIONAL_FEATURES if f.layout == "light")
+    w, h = int(size[0]), int(size[1])
+    s = min(w / OPENING_SIZE[0], h / OPENING_SIZE[1])
+    off = ((w - OPENING_SIZE[0] * s) / 2, (h - OPENING_SIZE[1] * s) / 2)
+    c = Canvas((w, h), s, off)
+    draw_light_card(c, figures, 1.0)
+    headline(c, replace(beat, sub=light_sub(take, figures, made_up)))
+    return with_credit(c.image(), s, off)
+
+
+def light_card_command(args: argparse.Namespace) -> dict[str, Any]:
+    """`light-card`: the light beat's card alone into *args.out* (a PNG), from a light recording's notes, a made-up
+    take's (`sample_light_source`) or a take's printed ``light_take`` (a JSON file: ``{"light_take": {...}}`` as
+    features-record prints it, or the take itself); its figures."""
+    out = check_video_path(args.out)
+    if out.suffix.lower() != ".png":
+        raise SystemExit("the card is a PNG: --out NAME.png")
+    if sum(bool(x) for x in (args.recording, args.sample, args.notes)) != 1:
+        raise SystemExit("one of --recording LIGHT.zip, --sample or --notes TAKE.json")
+    made_up = False
+    if args.sample:
+        clips = sample_light_source()
+        try:
+            take, made_up = dict(clips.src.meta[LIGHT_SCENE]), True
+        finally:
+            clips.close()
+    elif args.recording:
+        src = intro_tool().ZipSource(check_scratch_path(args.recording))
+        try:
+            take, made_up = dict(src.meta.get(LIGHT_SCENE) or {}), bool(src.meta.get("made_up"))
+        finally:
+            getattr(src, "close", lambda: None)()
+    else:
+        got = json.loads(Path(args.notes).read_text(encoding="utf-8"))
+        take = dict(got.get(f"{LIGHT_SCENE}_take", got) if isinstance(got, dict) else {})
+        made_up = bool(take.get("made_up"))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    light_card_image(take, made_up).save(out)
+    return {"card": str(out), "figures": light_figures(take), "made_up": made_up}
 
 
 def turn_stills(video: FeaturesVideo, folder: Path) -> list[str]:
@@ -6250,8 +6687,9 @@ def features_command(args: argparse.Namespace) -> dict[str, Any]:
         elif erase:
             report["erase_cut"] = [round(v, 1) for v in run.erase.box]  # type: ignore[union-attr]
             report["erase_from"] = "opening" if cut_from is assets else "erase-from"
-        for beat, plan in [*run.drawn.items(), *run.compare.items()]:  # (what the recording says of the take: the
-            report[f"{beat}_take"] = plan.facts  # notes of `drawn_program`, `compare_program`)
+        for beat, plan in [*run.drawn.items(), *run.compare.items(), *run.light.items()]:  # (what the recording
+            report[f"{beat}_take"] = plan.facts  # says of the take: the notes of `drawn_program`, `compare_program`,
+            # `light_program` - for the light beat its figures as the video shows them, `light_figures`)
         if stills is not None:
             report["stills"] = features_stills(video, stills)
         if turn_folder is not None:
@@ -6808,9 +7246,82 @@ def sample_compare_source() -> WindowClips:
     return WindowClips(iv.MemorySource(meta, images))
 
 
+SAMPLE_LIGHT = (  # the made-up light recording's turns: ms from the turn to the first line and to the page done,
+    # and the regions the made-up program translated on the screen
+    (650.0, 4600.0, 14), (720.0, 5200.0, 17), (700.0, 4800.0, 12), (810.0, 5300.0, 16))
+SAMPLE_LIGHT_MEMORY = {"card_mib": 6144, "peak_mib": 3170, "python_mib": 1580, "engine_mib": 1650, "samples": 24,
+                       "engines": 1}  # ... and what it says of the card (made up)
+SAMPLE_LIGHT_SIZE = (900, 540)
+SAMPLE_LIGHT_REST = 1500.0  # the made-up window at rest this long after each page done
+
+
+def sample_light_source(memory: dict[str, Any] | None = None, ran_on: str = "gpu") -> WindowClips:
+    """A made-up recording of the light beat's (a drawn window of two pages, the lines lettered one after another from
+    each turn's first line to its page done, marked MADE-UP FRAMES; a picture every 100 ms; no window, no model, no
+    manga page); *memory*, *ran_on*: what its notes say of the card and of where its work ran."""
+    iv = intro_tool()
+    w, h = SAMPLE_LIGHT_SIZE
+    top = 20
+    page = (60.0, 40.0, 840.0, 520.0)
+    images: dict[str, Image.Image] = {}
+
+    def window(turn: int, lettered: int, regions: int) -> str:
+        name = f"frames/l{turn}_{lettered}.png"
+        if name not in images:
+            image = Image.new("RGB", (w, h), (32, 32, 32))
+            d = ImageDraw.Draw(image)
+            d.rectangle((0, 0, w, top), fill=(54, 56, 62))  # (the stand-in's title and band)
+            shade = (226, 222, 214) if turn % 2 else (206, 214, 226)
+            mid = (page[0] + page[2]) / 2
+            d.rectangle((page[0], page[1], mid - 4, page[3]), fill=shade)
+            d.rectangle((mid + 4, page[1], page[2], page[3]), fill=shade)
+            for j in range(regions):
+                x = page[0] + 30 + (j % 4) * 180
+                y = page[1] + 24 + (j // 4) * 80
+                d.rounded_rectangle((x, y, x + 140, y + 52), radius=8,
+                                    fill=(250, 250, 250) if j < lettered else (180, 180, 186))
+                if j < lettered:
+                    d.rectangle((x + 16, y + 20, x + 124, y + 30), fill=(40, 40, 46))
+            d.text((page[0] + 16, page[3] - 16), f"MADE-UP FRAMES {turn}", fill=(90, 90, 96), font=font(15, bold=True),
+                   anchor="ld")
+            images[name] = image
+        return name
+
+    t0 = 1_700_000_000_000.0
+    beats: dict[str, float] = {}
+    frames: list[list[Any]] = []
+    turns: list[dict[str, Any]] = []
+    step, t = 100.0, t0
+    frames.append([t, window(0, 99, 12)])  # (the start's screen, lettered)
+    t += 1000.0
+    for k, (first, done, regions) in enumerate(SAMPLE_LIGHT, start=1):
+        zero = t + 30.0  # (the stand-in's sharp frame: between two pictures)
+        beats[f"turn_{k}"] = zero - 20.0
+        turns.append({"k": k, "turn_t": zero, "first_ms": first, "done_ms": done, "first_t": zero + first,
+                      "done_t": zero + done, "regions": regions, "spread": 1, "screen": [2 + 2 * k, 1]})
+        end = zero + done + SAMPLE_LIGHT_REST
+        while t < end:
+            t += step
+            u = t - zero
+            lettered = (0 if u < first else regions if u >= done
+                        else 1 + int((regions - 1) * (u - first) / (done - first)))
+            frames.append([t, window(k, lettered, regions)])
+        beats[f"done_{k}"] = zero + done + 120.0
+    meta: dict[str, Any] = {
+        "intro_format": iv.FORMAT, "made_up": True, "client": [w, h], "crop_top": top, "page": list(page),
+        "scenes": [{"id": LIGHT_SCENE, "t0": t0, "t1": t + step, "failed": ""}],
+        "beats": {LIGHT_SCENE: beats}, "pointer": [], "frames": frames, "panes": [], "foot": [], "regions": [],
+        "cuts": [],
+        LIGHT_SCENE: {"made_up": 1, "turns_asked": len(SAMPLE_LIGHT), "turns": turns,
+                      "memory": dict(SAMPLE_LIGHT_MEMORY if memory is None else memory),
+                      "runs_on": {"readers": ran_on, "translator": ran_on}, "ran_on": ran_on}}
+    return WindowClips(iv.MemorySource(meta, images))
+
+
 def sample_beat_source(beat: str) -> WindowClips:
     """A made-up recording of the optional beat *beat* (`features --sample --with ID`)."""
-    makers = {"background": sample_behind_source, "drawn": sample_drawn_source, "compare": sample_compare_source}
+    makers = {"background": sample_behind_source, "drawn": sample_drawn_source, "compare": sample_compare_source,
+              LIGHT_SCENE: sample_light_source}
     if beat not in makers:
         raise SystemExit(f"no made-up recording of the beat {beat} (there are: {', '.join(makers)})")
     return makers[beat]()
@@ -8886,12 +9397,263 @@ def compare_program(notes: Notes) -> Callable[[Any, Any], Iterator[Any]]:
     return beat_program(notes, COMPARE_SCENE, act_compare)
 
 
+# The light beat's take (`features-record --beat light`): Reader mode, the session's default settings (as a reader's
+# and as the README's figures were measured), the stand-in sharp from the start (no wait of the viewer's in the
+# figures). Its pages: series 1, the one the published videos show (the README credits it), from page 2 at the
+# stand-in's size (1500x900: screens of two pages, paired from --first, the first of a pair on the right), so that
+# the four screens turned to are 4-5, 6-7, 8-9 and 10-11 - the screens the other beats' recordings of that series
+# show: the feature run's (its default --first, 4) and the three the background beat turns past (6-7 and 8-9 for
+# 0.9 s, 10-11 translated) - and no other; the start's screen 2-3 is translated before the take and never shown (each
+# turn is shown from its new screen's first picture).
+LIGHT_SERIES, LIGHT_FIRST = 1, 2  # --series and --first of the light beat when they are not given
+LIGHT_TURNS = 4  # the screens it turns (--turns)
+LIGHT_MOST_TURNS = 8
+LIGHT_PAGE_S = DRAWN_WORK_S  # a screen not lettered within this long fails the take (a slow computer's processor)
+LIGHT_REST_S = SPEED_REST_S  # the window at rest before each turn and after the last page
+LIGHT_STEPS = (  # what the take does, in its order (`features-record --beat light --dry` lists it)
+    ("first_page", "the stand-in's first screen translated (the models loaded), Reader mode, the window at rest"),
+    ("watch", "the card's size read (NVIDIA's driver library) and Windows' per-process card memory sampled every "
+              "second, as tools/gpu_room_bench.py reads them; with no NVIDIA card nothing is read and the video shows "
+              "no card memory"),
+    ("turns", "each screen turned by the stand-in itself (its hold let go), then waited for lettered (LIGHT_PAGE_S at "
+              "the most, else the take fails), its regions translated counted, the window at rest LIGHT_REST_S"),
+    ("placement", "where the program placed its work: the OCR readers' placement and the translator's "
+                  "(`ui.seethrough._readers_at`, `ui.trouble.engine_compute`)"),
+    ("notes", "per turn the stand-in's sharp frame of the turn, the first line and the page done as the window showed "
+              "them (standin_e2e's turn rows) and the regions; the most card memory of this process and of the "
+              "translation program it started (dedicated, MiB) and the card's size; numbers only"),
+)
+
+
+def light_turns(args: argparse.Namespace) -> int:
+    """The light take's screens turned: --turns, else LIGHT_TURNS."""
+    turns = getattr(args, "turns", None)
+    turns = LIGHT_TURNS if turns is None else int(turns)
+    if not 1 <= turns <= LIGHT_MOST_TURNS:
+        raise SystemExit(f"--turns is 1 to {LIGHT_MOST_TURNS} screens")
+    return turns
+
+
+def light_screens(first: int, turns: int, size: str) -> tuple[list[int], list[list[int]]]:
+    """The screen the stand-in opens on and those the light take turns to: pairs of pages from *first* where the
+    window is wider than high (the stand-in's own rule), else single pages."""
+    per = 2 if back_at(size) == 2 else 1
+    return ([first + j for j in range(per)],
+            [[first + per * k + j for j in range(per)] for k in range(1, turns + 1)])
+
+
+def light_dry(args: argparse.Namespace) -> dict[str, Any]:
+    """What `features-record --beat light` would do, without a window: the pages, the take's steps and the video's
+    moments - for a look before a recording."""
+    series, first = recorder_page(args)
+    turns = light_turns(args)
+    start, screens = light_screens(first, turns, args.standin_size)
+    return {"beat": LIGHT_SCENE, "series": series, "first": first, "standin_size": args.standin_size,
+            "start_screen": start, "screens": screens, "turns": turns, "mode": "Reader mode", "settings": [],
+            "first_page_limit_s": DRAWN_FIRST_S, "page_limit_s": LIGHT_PAGE_S, "rest_s": LIGHT_REST_S,
+            "steps": [{"step": s, "does": what} for s, what in LIGHT_STEPS],
+            "video": [{"moment": "card", "seconds": LIGHT_CARD_S, "then": f"giving way in {LIGHT_CARD_OUT_S:g} s",
+                       "shows": "the take's figures, from its notes (light-card draws it alone)"}]
+                     + [{"moment": f"turn {k}", "pages": screen, "from": "the first picture of its new screen",
+                         "to": f"its page done + {LIGHT_HOLD_S:g} s", "speed": "real time"}
+                        for k, screen in enumerate(screens, start=1)]
+                     + [{"moment": "end", "seconds": LIGHT_END_S, "shows": "the last screen's last picture, still"}],
+            "beat_s": "the take's: the card's seconds + its turns' + the end's", "end_card_s": FEATURES_END_S}
+
+
+def placement_of(app: Any) -> dict[str, str]:
+    """Where the window placed its work (its own state, as its placement lines say): the OCR readers ("gpu", "cpu"; ""
+    not yet placed) and the translator ("gpu", "cpu"; "" not known)."""
+    out = {"readers": "", "translator": ""}
+    with contextlib.suppress(Exception):
+        from taslation.ui.seethrough import _readers_at
+
+        out["readers"] = _readers_at(app)
+    with contextlib.suppress(Exception):
+        from taslation.ui.trouble import engine_compute
+
+        out["translator"] = engine_compute(getattr(app, "settings", None))
+    return out
+
+
+def ran_on_of(placed: dict[str, str]) -> str:
+    """"gpu" where any of the work was placed on the GPU, "cpu" where it all was on the processor, "" not known."""
+    values = {str(v or "") for v in placed.values()}
+    return "gpu" if "gpu" in values else "cpu" if "cpu" in values else ""
+
+
+def light_watch() -> tuple[int, Any] | None:
+    """The card's size (MiB) and Windows' per-process card memory sampled from now on, as tools/gpu_room_bench.py
+    reads them (NVIDIA's driver library, `gpu_room_bench.Card`; the counters, `gpu_room_bench.ProcessWatch`); None
+    where no NVIDIA card can be read (the processor's take: no card memory). The card's name is never read."""
+    import gpu_room_bench as grb
+
+    try:
+        card = grb.Card()
+    except (OSError, AttributeError):  # (no NVIDIA driver library, or no Windows)
+        return None
+    try:
+        total = int(card.memory()[0])
+    finally:
+        card.close()
+    try:
+        return total, grb.ProcessWatch()
+    except OSError:
+        return total, None
+
+
+def own_engines() -> set[int]:
+    """The translation programs this process started (their numbers): the processes named as the engine in its tree."""
+    import gpu_room_bench as grb
+    import standin_viewer as sv
+
+    table = sv.process_names()
+    tree = sv.process_tree(os.getpid(), [(pid, parent) for pid, parent, _name in table])
+    return {pid for pid, _parent, name in table if pid in tree and Path(name).stem.lower() == grb.ENGINE_NAME}
+
+
+def light_memory(samples: Sequence[tuple[float, dict[int, tuple[str, int, int]]]], python: int, engines: Iterable[int],
+                 start_s: float, end_s: float, card_mib: int | None) -> dict[str, Any]:
+    """The most dedicated card memory (MiB) TASlation's own processes used at once while the take turned its pages:
+    of the samples (`gpu_room_bench.parse_counter_lines`: wall s, {process: (name, dedicated, shared MiB)}) from
+    *start_s* to *end_s*, the sum of *python*'s (this process: the readers, the layout model, the inpainting) and the
+    *engines*' (the translation program it started); the most of each alone too, how many samples there were, and the
+    card's size. None where nothing was read."""
+    engines = set(int(p) for p in engines)
+    rows = [s for t, s in samples if start_s <= t <= end_s]
+    out: dict[str, Any] = {"card_mib": None if card_mib is None else int(card_mib), "peak_mib": None,
+                           "python_mib": None, "engine_mib": None, "samples": len(rows), "engines": len(engines)}
+    if card_mib is None or not rows:
+        return out
+    mine = [(s.get(python, ("", 0, 0))[1], sum(s[p][1] for p in engines if p in s)) for s in rows]
+    peak = max(a + b for a, b in mine)
+    if peak <= 0:
+        return out
+    out.update(peak_mib=int(peak), python_mib=int(max(a for a, _b in mine)), engine_mib=int(max(b for _a, b in mine)))
+    return out
+
+
+def light_program(notes: Notes, holder: dict[str, Any], turns: int = LIGHT_TURNS
+                  ) -> Callable[[Any, Any], Iterator[Any]]:
+    """The light beat's take (`LIGHT_STEPS`), Reader mode, the stand-in sharp from the start: the first screen
+    translated and the window at rest, the card's memory watched (`light_watch`), then *turns* turns, each let go by
+    the scene and its screen waited for lettered (LIGHT_PAGE_S at the most: a screen not lettered by then fails the
+    take, and says which), the window at rest before each and after the last; its regions translated counted once it
+    is done (its result's, memory only), the translation programs this process started looked up, and where the
+    window placed its work noted. `light_meta` times the turns."""
+
+    def program(director: Any, run: Any) -> Iterator[Any]:
+        stage = Stage(director, run, notes)
+        iv = stage.iv
+        holder["director"] = director
+        yield from stage.first_page(DRAWN_FIRST_S)
+        yield 2.0
+        run.crop_top = iv.crop_of(director)
+        run.on.set()
+        take = notes.extra.setdefault(LIGHT_SCENE, {})
+        counts: list[int] = []
+        take.update(turns_asked=turns, regions=counts)
+        holder["engines"] = set()
+        holder["watch"] = light_watch()
+        run.begin(LIGHT_SCENE)
+        try:
+            with contextlib.suppress(Exception):
+                holder["engines"] |= own_engines()
+            yield LIGHT_REST_S
+            for k in range(1, turns + 1):
+                first = iv.final_set(stage.over())
+                before = first.serial if first is not None else None
+                prior = getattr(stage.app, "last_result", None)
+                since = len(director.events)
+                notes.beat(LIGHT_SCENE, f"turn_{k}")
+                iv.release_hold(director, k)
+                yield from stage.wait(lambda: any(e.get("ev") == "draw" and e.get("why") == "next"
+                                                  for e in director.events[since:]), 10.0,
+                                      f"the stand-in's turn {k} of {turns}")
+                yield from stage.wait(lambda: iv.page_done(director, stage.over(), before), LIGHT_PAGE_S,
+                                      f"screen {k} of {turns} lettered within {LIGHT_PAGE_S:g} s")
+                yield from stage.wait(lambda: getattr(stage.app, "last_result", None) is not prior, 10.0,
+                                      f"screen {k}'s result in the window")
+                counts.append(len(stage.regions()))
+                notes.beat(LIGHT_SCENE, f"done_{k}")
+                with contextlib.suppress(Exception):
+                    holder["engines"] |= own_engines()
+                yield LIGHT_REST_S
+        finally:
+            take["runs_on"] = placement_of(stage.app)
+        run.end(LIGHT_SCENE)
+        run.on.clear()
+        yield 0.2
+
+    return program
+
+
+def light_meta(notes: Notes, holder: dict[str, Any]) -> dict[str, Any]:
+    """The light take's notes for the recording (``meta["light"]``, numbers only): per turn the stand-in's sharp frame
+    of the turn (``turn_t``, on this process's clock), the ms from it to the first line lettered and to the page done
+    as the window showed them (standin_e2e's turn rows, `standin_e2e.turn_rows`: the window's own display records,
+    not pixels; ``first_ms``, ``done_ms``, and the moments ``first_t``, ``done_t``), the regions translated, whether
+    the screen showed two pages; the card memory (`light_memory`, from the first turn to a second after the last page
+    done; the sampler stopped here); where the window placed its work (``runs_on``) and so where the take ran
+    (``ran_on``: "gpu", "cpu"). Kept in *holder* too (``light``) for the recorder's printout."""
+    import standin_e2e as e2e
+
+    take = dict(notes.extra.get(LIGHT_SCENE) or {})
+    counts = list(take.get("regions") or [])
+    placed = dict(take.get("runs_on") or {})
+    out: dict[str, Any] = {"turns_asked": take.get("turns_asked"), "turns": [], "runs_on": placed,
+                           "ran_on": ran_on_of(placed)}
+    director = holder.get("director")
+    if director is not None:
+        events = list(director.events)
+        lat = [e["recv"] - e["t"] for e in events]
+        offset = min(lat) if lat else 0.0
+        end = now_ms()
+        turns = [t for t in e2e.turns_of(events, offset, end) if t.get("why") == "next"]
+        for k, (turn, row) in enumerate(zip(turns, e2e.turn_rows(turns, director.notes, end))):
+            sharp = turn["sharp_t"] if turn["sharp_t"] is not None else turn["soft_t"]
+            first, done = row.get("first_lettered_ms"), row.get("finished_ms")
+            spread = int(bool(turn["screen"][1]))
+            out["turns"].append({"k": k + 1, "turn_t": round(float(sharp), 1), "first_ms": first, "done_ms": done,
+                                 "first_t": None if first is None else round(float(sharp) + float(first), 1),
+                                 "done_t": None if done is None else round(float(sharp) + float(done), 1),
+                                 "regions": counts[k] if k < len(counts) else 0, "spread": spread,
+                                 "screen": [int(turn["screen"][0]), spread]})
+    watch = holder.pop("watch", None)
+    samples: list[Any] = []
+    if watch is not None and watch[1] is not None:
+        samples = watch[1].samples()
+        watch[1].close()
+    beats = notes.beats.get(LIGHT_SCENE, {})
+    dones = [float(v) for name, v in beats.items() if name.startswith("done_")]
+    start = beats.get("turn_1")
+    if watch is None or start is None or not dones:
+        out["memory"] = light_memory([], os.getpid(), (), 0.0, 0.0, None if watch is None else watch[0])
+    else:
+        out["memory"] = light_memory(samples, os.getpid(), holder.get("engines") or (), float(start) / 1000.0,
+                                     max(dones) / 1000.0 + 1.0, watch[0])
+    holder["light"] = out
+    return {LIGHT_SCENE: out}
+
+
+def light_take(out: dict[str, Any] | None) -> dict[str, Any]:
+    """What the light take did, printed by the recorder (numbers only): per turn its seconds, regions and screen, the
+    card memory, the placement, and the figures the video will show (`light_figures`) where a screen was lettered."""
+    out = dict(out or {})
+    shown = {"turns": [{k: t.get(k) for k in ("k", "first_ms", "done_ms", "regions", "screen")}
+                       for t in out.get("turns") or []],
+             "memory": out.get("memory"), "runs_on": out.get("runs_on"), "ran_on": out.get("ran_on")}
+    if lettered_turns(out):
+        shown["figures"] = light_figures(out)
+    return shown
+
+
 def recorder_page(args: argparse.Namespace) -> tuple[int, int]:
     """The sample's series and first page a recorder opens: --series and --first where given, else the drawn beat's
-    own (DRAWN_SERIES, DRAWN_FIRST) or the compare beat's (COMPARE_SERIES, COMPARE_FIRST) for it, else series 1 from
-    the intro tool's first page."""
-    own = {DRAWN_SCENE: (DRAWN_SERIES, DRAWN_FIRST), COMPARE_SCENE: (COMPARE_SERIES, COMPARE_FIRST)}.get(
-        getattr(args, "beat", ""), (1, int(intro_tool().FIRST_PAGE)))
+    own (DRAWN_SERIES, DRAWN_FIRST), the compare beat's (COMPARE_SERIES, COMPARE_FIRST) or the light beat's
+    (LIGHT_SERIES, LIGHT_FIRST) for it, else series 1 from the intro tool's first page."""
+    own = {DRAWN_SCENE: (DRAWN_SERIES, DRAWN_FIRST), COMPARE_SCENE: (COMPARE_SERIES, COMPARE_FIRST),
+           LIGHT_SCENE: (LIGHT_SERIES, LIGHT_FIRST)}.get(getattr(args, "beat", ""), (1, int(intro_tool().FIRST_PAGE)))
     series = getattr(args, "series", None)
     first = getattr(args, "first", None)
     return (int(series) if series is not None else own[0], int(first) if first is not None else own[1])
@@ -8981,20 +9743,44 @@ def opening_record(args: argparse.Namespace) -> int:
 def features_record(args: argparse.Namespace) -> int:
     """`features-record`: the feature run's recording (`feature_program`, editing), or with ``--beat background`` the
     background beat's (`behind_program`, Reader mode), or with ``--beat drawn`` the drawn beat's (`drawn_program`,
-    editing), or with ``--beat compare`` the compare beat's (`compare_program`, editing; with ``--dry`` what either of
-    the last two would do, printed, and no window), into *args.out*."""
+    editing), or with ``--beat compare`` the compare beat's (`compare_program`, editing), or with ``--beat light`` the
+    light beat's (`light_program`, Reader mode, ``--turns`` screens; what it did printed, ``light_take``, and on a
+    failure one line that says why), into *args.out*; with ``--dry`` what the drawn, the compare or the light take
+    would do, printed, and no window."""
     iv = intro_tool()
     if getattr(args, "back", False):
         raise SystemExit("--back is the opening's and the speed's (one turn back to --first's page)")
-    if args.beat not in ("", "background", DRAWN_SCENE, COMPARE_SCENE):
-        raise SystemExit(f"no beat {args.beat} to record (there are: background, {DRAWN_SCENE}, {COMPARE_SCENE})")
+    if args.beat not in ("", "background", DRAWN_SCENE, COMPARE_SCENE, LIGHT_SCENE):
+        raise SystemExit(f"no beat {args.beat} to record (there are: background, {DRAWN_SCENE}, {COMPARE_SCENE}, "
+                         f"{LIGHT_SCENE})")
+    if getattr(args, "turns", None) is not None and args.beat != LIGHT_SCENE:
+        raise SystemExit("--turns is the light beat's (--beat light)")
     if getattr(args, "dry", False):
-        if args.beat not in (DRAWN_SCENE, COMPARE_SCENE):
-            raise SystemExit("--dry lists the drawn or the compare beat's take (--beat drawn | compare)")
-        print(json.dumps(drawn_dry(args) if args.beat == DRAWN_SCENE else compare_dry(args), indent=1))
+        dry = {DRAWN_SCENE: drawn_dry, COMPARE_SCENE: compare_dry, LIGHT_SCENE: light_dry}.get(args.beat)
+        if dry is None:
+            raise SystemExit("--dry lists the drawn, the compare or the light beat's take (--beat drawn | compare | "
+                             "light)")
+        print(json.dumps(dry(args), indent=1))
         return 0
     out = check_scratch_path(args.out)
     notes = Notes()
+    holder: dict[str, Any] = {}
+    if args.beat == LIGHT_SCENE:
+        turns = light_turns(args)
+        plan = iv.RecordPlan(light_program(notes, holder, turns), (LIGHT_SCENE,), script=turn_script(turns),
+                             editing=False, chooser=False,
+                             title="the promotional video's light beat (tools/promo_video.py)",
+                             meta=lambda: {**notes.meta(), **light_meta(notes, holder)})
+        try:
+            code = iv.record(record_args(out, args, args.fps), plan)
+        finally:
+            watch = holder.pop("watch", None)  # (the sampler stopped, whatever became of the run)
+            if watch is not None and watch[1] is not None:
+                watch[1].close()
+        print(json.dumps({f"{LIGHT_SCENE}_take": light_take(holder.get("light"))}, indent=1))
+        if code != 0:
+            print(f"the light take failed: {plan.report.get('failed') or 'see the report above'}", file=sys.stderr)
+        return code
     if args.beat == "background":
         plan = iv.RecordPlan(behind_program(notes), (BEHIND_SCENE,), script=BEHIND_SCRIPT, editing=False,
                              chooser=False, title="the promotional video's background beat (tools/promo_video.py)",
@@ -9050,10 +9836,10 @@ def recorder_options(p: argparse.ArgumentParser, fps: float = RECORD_FPS) -> Non
     p.add_argument("--browser", default="auto", choices=("auto", "chrome", "edge"))
     p.add_argument("--series", type=int, default=None,
                    help=f"the sample dataset's series, by its place in the sorted list (default 1; the drawn beat's "
-                        f"{DRAWN_SERIES}, the compare beat's {COMPARE_SERIES})")
+                        f"{DRAWN_SERIES}, the compare beat's {COMPARE_SERIES}, the light beat's {LIGHT_SERIES})")
     p.add_argument("--first", type=int, default=None,
                    help=f"its first page, from 1 (default {iv.FIRST_PAGE}; the drawn beat's {DRAWN_FIRST}, the compare "
-                        f"beat's {COMPARE_FIRST})")
+                        f"beat's {COMPARE_FIRST}, the light beat's {LIGHT_FIRST})")
     p.add_argument("--models", default="", help="the models folder (default: TASLATION_MODELS_DIR)")
     p.add_argument("--back", action="store_true",
                    help="the stand-in opens on the screen after --first's (a book opened where it was left) and the "
@@ -9108,12 +9894,14 @@ def parse(argv: Sequence[str] | None = None) -> argparse.Namespace:
     op_rec.add_argument("--out", type=Path, required=True, help="the assets file (a .zip in a scratch folder)")
     recorder_options(op_rec)
     fe_rec = sub.add_parser("features-record",
-                            help="record the feature run's scenes (or --beat background | drawn | compare)")
+                            help="record the feature run's scenes (or --beat background | drawn | compare | light)")
     fe_rec.add_argument("--out", type=Path, required=True, help="the recording (a .zip in a scratch folder)")
-    fe_rec.add_argument("--beat", default="", help="background | drawn | compare: that beat's own recording")
+    fe_rec.add_argument("--beat", default="", help="background | drawn | compare | light: that beat's own recording")
     fe_rec.add_argument("--dry", action="store_true",
-                        help="with --beat drawn or compare: its page, word or line, steps and the video's moments "
-                             "printed, no window")
+                        help="with --beat drawn, compare or light: its pages, word or line, steps and the video's "
+                             "moments printed, no window")
+    fe_rec.add_argument("--turns", type=int, default=None,
+                        help=f"with --beat light: the screens turned (default {LIGHT_TURNS})")
     recorder_options(fe_rec)
     op = sub.add_parser("opening", help="the opening alone (a video's first part, or a whole video with --end-card)")
     op.add_argument("--out", type=Path, required=True)
@@ -9136,7 +9924,7 @@ def parse(argv: Sequence[str] | None = None) -> argparse.Namespace:
                          "page, whose lettering on the drawing shows the erase; with --assets)")
     fe.add_argument("--with", dest="with_beats", action="append", default=[], metavar="ID=RECORDING",
                     help="an optional beat with its own recording (background=REC.zip, drawn=REC.zip, "
-                         "compare=REC.zip)")
+                         "compare=REC.zip, light=REC.zip)")
     fe.add_argument("--only", action="store_true",
                     help="the beats --with names alone, each with its headline, then the end card (no opening, no "
                          "feature run: no --recording)")
@@ -9150,6 +9938,12 @@ def parse(argv: Sequence[str] | None = None) -> argparse.Namespace:
     fe.add_argument("--bitrate", type=float, default=FEATURES_BITRATE / 1e6, help="Mbit/s")
     fe.add_argument("--profile", default="baseline", choices=("baseline", "main", "high"))
     fe.add_argument("--keep-recording", action="store_true")
+    card = sub.add_parser("light-card", help="the light beat's opening card alone, as a PNG (no window)")
+    card.add_argument("--out", type=Path, required=True, help="the card (NAME.png, where git ignores it or outside)")
+    card.add_argument("--recording", type=Path, default=None, help="a light recording (features-record --beat light)")
+    card.add_argument("--sample", action="store_true", help="a made-up take's notes")
+    card.add_argument("--notes", type=Path, default=None, metavar="TAKE.json",
+                      help="a take's light_take as features-record printed it")
     ren = sub.add_parser("render", help="recordings side by side, with a stopwatch (the comparison video)")
     ren.add_argument("recordings", type=Path, nargs="+")
     ren.add_argument("--out", type=Path, required=True)
@@ -9179,6 +9973,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         report = opening_command(args)
     elif args.command == "features":
         report = features_command(args)
+    elif args.command == "light-card":
+        report = light_card_command(args)
     elif args.command == "render":
         recs = [Recording(p) for p in args.recordings]
         try:
