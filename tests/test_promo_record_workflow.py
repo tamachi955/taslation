@@ -213,7 +213,8 @@ def test_its_pictures_are_kept_one_day_and_nothing_else_is_kept():
     for words in ("public sample pages", "CC BY-NC 4.0", "ONE DAY", "gh run download RUN-ID -n promo-drawn",
                   "-n promo-compare", "-n promo-light-cpu", "promo-compare-failed", "promo-light-cpu-failed",
                   "--beat compare", "--beat light-cpu", "its card with that column alone (no card memory read, "
-                  "none shown) and its turn in real time", "--beat light), recorded on a computer with a GPU",
+                  "none shown) and its turn in real time, after its scene's card",
+                  "--beat light), recorded on a computer with a GPU",
                   "never in a cache",
                   "tools/runner_evidence.py"):
         assert words in " ".join(header.replace("#", " ").split()), words
