@@ -1,9 +1,10 @@
 """The right pane's stack of the pages in play (`panes.draw_stack`, `ui.seethrough.stack_row`, `ui.side_model`): a
 page's small picture (`frames.page_thumb`), what the backlog tells of its pages (their order of work, their pictures,
 their lines done), the states the stack shows over a made-up run of turns (the page on show working, the pages behind
-paused; then those behind one at a time; then done, and the stack gone), its drawing, its words in every window
-language, and the rule of the pictures: made from the capture the program holds, in memory only, never in a saved
-file or a log. No window: the window's part is a model and a picture."""
+paused; then those behind in their order, translated one at a time, the next read beside one where it is; then done,
+and the stack gone), its drawing, its words in every window language, and the rule of the pictures: made from the
+capture the program holds, in memory only, never in a saved file or a log. No window: the window's part is a model
+and a picture."""
 from __future__ import annotations
 
 import logging
@@ -91,7 +92,7 @@ def cards(app):
     return [(c.state, c.word, c.front, c.provisional) for c in row.cards], row.text, row.more
 
 
-def test_the_stack_shows_the_page_in_front_at_work_then_the_pages_behind_one_at_a_time_then_goes(english):
+def test_the_stack_shows_the_page_in_front_at_work_then_the_pages_behind_in_their_order_then_goes(english):
     clock = Clock()
     app = window(clock)
     for seq in (1, 2, 3, 4):  # (four screens turned: 1-3 caught behind the reader, 4 on show)
@@ -112,6 +113,10 @@ def test_the_stack_shows_the_page_in_front_at_work_then_the_pages_behind_one_at_
                           "3 paused · 24 line(s) to go", 0)
     row = seethrough.stack_row(app, app._side.model)
     assert [c.thumb.rgb[:3] for c in row.cards[1:]] == [bytes((40, 0, 0)), bytes((80, 0, 0)), bytes((120, 0, 0))]
+    # its lines all lettered, the page not finished yet (its last request closing, its finished page set): the count
+    # is of the lines translated, and the word says what is left
+    app._fill = filling(10, 10)
+    assert cards(app)[0][0] == ("working", "finishing", True, False)
     # the page in front done: the first behind begins, the others still paused
     app._fill = filling(10, 10, final=True)
     told(app, "page_stage", seq=4, fingerprint="", stage="read", state="done")
@@ -121,7 +126,14 @@ def test_the_stack_shows_the_page_in_front_at_work_then_the_pages_behind_one_at_
     told(app, "page_progress", seq=1, done=3, total=8)
     assert cards(app)[0][:2] == [("done", "done", True, False), ("working", "working 3/8", False, False)]
     assert cards(app)[1] == "1 working · 2 paused · 24 line(s) to go"
-    # the first done: it stays in the stack, the next at work - one at a time
+    # (with the translator on the GPU the next page is read while it is translated: two at work, the truth)
+    told(app, "page_stage", seq=2, fingerprint="", stage="read", state="working")
+    assert [c[0] for c in cards(app)[0]] == ["done", "working", "working", "waiting"]
+    assert cards(app)[1] == "2 working · 1 paused · 24 line(s) to go"
+    told(app, "page_stage", seq=2, fingerprint="", stage="read", state="done")
+    told(app, "page_progress", seq=1, done=8, total=8)  # (every line in, its step not over)
+    assert cards(app)[0][1] == ("working", "finishing", False, False)
+    # the first done: it stays in the stack, the next at work, translated one at a time
     told(app, "page_stage", seq=1, fingerprint="", stage="translate", state="done")
     told(app, "backlog", pages=2, lines=16, paused=False, dropped=0, queue=[2, 3], sight=[3])
     told(app, "page_stage", seq=2, fingerprint="", stage="translate", state="working")
@@ -130,6 +142,7 @@ def test_the_stack_shows_the_page_in_front_at_work_then_the_pages_behind_one_at_
     # all done: the stack stays a moment, every page ticked, then goes - and the pictures with it
     for seq in (2, 3):
         told(app, "page_stage", seq=seq, fingerprint="", stage="translate", state="done")
+    assert cards(app)[1] == "3 done"  # (no lines to go said of pages all finished, whatever the totals say yet)
     told(app, "backlog", pages=0, lines=0, paused=False, dropped=0, queue=[], sight=[])
     assert [c[0] for c in cards(app)[0]] == ["done"] * 4 and cards(app)[1] == "3 done"
     clock.t += LINGER_S
@@ -269,6 +282,12 @@ def test_the_backlog_tells_its_order_of_work_the_pages_pictures_and_their_lines_
     assert all(a[0] <= b_[0] <= b_[1] for a, b_ in zip(progress, progress[1:]))  # (only up, never past its lines)
     assert progress[-1][0] == progress[-1][1]  # (each line done)
     assert [d["queue"] for k, d in posted if k == "backlog"][-1] == []
+    # (its totals told as its translation is over, right after it - not at its step's end, which may go on warming
+    # the cut of its pairs: the pane would say the finished page's lines to go meanwhile)
+    kinds = [(k, d.get("stage"), d.get("state")) for k, d in posted if d.get("seq") in (1, None)]
+    done = kinds.index(("page_stage", "translate", "done"))
+    assert kinds[done + 1] == ("backlog", None, None)
+    assert [(d["pages"], d["lines"]) for k, d in posted if k == "backlog"][-1] == (0, 0)
 
 
 # ------------------------------------------------------------------ the rule of the pictures: memory only
@@ -316,7 +335,8 @@ def test_a_pages_small_picture_reaches_no_saved_file_and_no_log(settings, sample
 
 # ------------------------------------------------------------------ its words in every window language
 def test_the_stacks_words_are_in_every_window_language_with_their_numbers():
-    keys = [*seethrough.STACK_WORDS.values(), *seethrough.STACK_COUNTS.values(), seethrough.STACK_LINES]
+    keys = [*seethrough.STACK_WORDS.values(), *seethrough.STACK_COUNTS.values(), seethrough.STACK_LINES,
+            seethrough.STACK_FINISHING]
     for code, catalog in i18n.CATALOGS.items():
         if code == "en":
             continue

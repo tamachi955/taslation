@@ -1384,6 +1384,7 @@ PROGRESS = "This page: {done} of {total} lines"
 # the stack of the pages in play (`stack_row`): a card's word by its state, and the row's words - the pages behind by
 # their states in the cards' order (finished, at work, to come), and their lines to go - joined by STACK_JOIN
 STACK_WORDS = {"working": "working", "waiting": "paused", "done": "done", "failed": "not done"}
+STACK_FINISHING = "finishing"  # a card at work whose lines are all translated: the page is being completed
 STACK_COUNTS = {"done": "{n} done", "failed": "{n} not done", "working": "{n} working", "waiting": "{n} paused"}
 STACK_LINES = "{n} line(s) to go"
 STACK_JOIN = " · "
@@ -1473,9 +1474,10 @@ def right_rows(app: Any) -> tuple[list[pn.Row], list[pn.Row]]:
 def stack_row(app: Any, model: Any) -> pn.Row | None:
     """The right pane's stack of the pages in play (`pn.draw_stack`), while pages are behind the reader (and
     `side_model.LINGER_S` after the last of them is done; None otherwise): the page on show in front - working with
-    its lines lettered of its lines while it fills in (`_fill`), else as its screen's mark says -, then the pages
-    behind in the backlog's order of work (`side_model.SideModel.stack`), each with its picture; its words the pages
-    behind by their states and their lines to go, in the window's words."""
+    its lines lettered of its lines while it fills in (`_fill`; each is lettered as its translation comes), else as
+    its screen's mark says -, then the pages behind in the backlog's order of work (`side_model.SideModel.stack`),
+    each with its picture and its lines translated (`_card_word`); its words the pages behind by their states and,
+    while one of them is still to do, their lines to go, in the window's words."""
     from .side import state as side_state
 
     st_ = side_state(app)
@@ -1501,13 +1503,18 @@ def stack_row(app: Any, model: Any) -> pn.Row | None:
         tally[page.state] = tally.get(page.state, 0) + 1
     tally["waiting"] += more  # (the pages past those shown are still to come)
     words = [_(STACK_COUNTS[s]).format(n=n) for s, n in tally.items() if n]
-    if model.backlog.lines:
+    if model.backlog.lines and (tally["working"] or tally["waiting"]):  # (none said of pages all finished)
         words.append(_(STACK_LINES).format(n=model.backlog.lines))
     return pn.Row("", STACK_JOIN.join(words), "stack", cards=tuple(cards), more=more)
 
 
 def _card_word(state: str, done: int, total: int) -> str:
-    """A card's word in the window's words ("working 3/12": its lines where they are known)."""
+    """A card's word in the window's words: a page at work with its lines translated of its lines, where they are
+    known ("working 3/12"; the page on show's are lettered as they come), "finishing" once they all are and the page
+    is still being completed (the page on show's last request closing and its finished page set; a page behind's
+    step ending), else its state's word."""
+    if state == "working" and total and done >= total:
+        return _(STACK_FINISHING)
     word = _(STACK_WORDS.get(state, "paused"))
     return f"{word} {done}/{total}" if state == "working" and total else word
 

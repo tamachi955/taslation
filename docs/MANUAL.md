@@ -151,9 +151,9 @@ TASlation writes the clipboard only when you press a Copy button. A line of the 
 While you read, TASlation goes on reading and translating the pages you have turned past.
 This work runs at a lower priority than the programs you use, so that turning a page, and the page you are on, come first.
 While pages turned past are still to do, the right pane shows the pages in play as a stack of small pictures: the page on show in front, then the pages behind you in the order they are worked, each further one smaller and dimmer (four at the most, "+N" for the rest).
-Each carries a mark: a ring that fills as its lines are done (working), two bars on a grey picture (paused: waiting while the page on show is worked, or while the work is paused), a tick (done), "!" (not done: it is asked for again when you open it).
-A page turned past only briefly (taken on sight, below) has a dashed edge. The page on show is worked first; once it is done, the pages behind follow one at a time.
-Under the stack, the pages behind are counted by their marks, with their lines still to go ("1 working · 2 paused · 34 line(s) to go"). When the last of them is done, the stack stays a moment, then goes.
+Each carries a mark: a ring that fills as its lines are translated (working; where it fits, its word says how many of its lines, "working 3/12", and "finishing" once they all are and the page is being completed), two bars on a grey picture (paused: waiting while the page on show is worked, or while the work is paused), a tick (done), "!" (not done: it is asked for again when you open it).
+A page turned past only briefly (taken on sight, below) has a dashed edge. The page on show is worked first; once it is done, the pages behind follow in that order, translated one at a time. With the translator on the GPU, the page after the one being translated is read meanwhile, so two pages behind can show the ring at once.
+Under the stack, the pages behind are counted by their marks, with their lines still to go while one of them is still to do ("1 working · 2 paused · 34 line(s) to go"). When the last of them is done, the stack stays a moment, then goes.
 The small pictures are made from the pictures TASlation already holds of those pages, kept in memory only while the pages are in the stack, and never saved.
 The right pane also says how many pages were turned too fast to be taken; turn back to such a page in the viewer and it is read like any other.
 Back on a page done behind you, its lettering shows as soon as the viewer shows it.

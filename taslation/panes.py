@@ -575,9 +575,10 @@ Quad = tuple[tuple[int, int], tuple[int, int], tuple[int, int], tuple[int, int]]
 @dataclass(frozen=True)
 class Card:
     """A page of the stack: its picture (None: none yet - a plain card of *aspect*), its *state* (`STATES`), its
-    *word* (in the window's language, with its lines done where they are known: "working 3/12"; "" none), its lines
-    done of its lines (*done*, *total*: 0 of 0 not known), whether it is the page on show (*front*) and whether it was
-    caught on sight (*provisional*: a dashed edge)."""
+    *word* (in the window's language, with its lines done where they are known: "working 3/12", "finishing" once they
+    all are and the page is being completed; "" none), its lines done of its lines (*done*, *total*: 0 of 0 not
+    known), whether it is the page on show (*front*) and whether it was caught on sight (*provisional*: a dashed
+    edge)."""
 
     thumb: Thumb | None
     state: str

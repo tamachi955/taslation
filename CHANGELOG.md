@@ -7,13 +7,15 @@ What changed for someone who uses TASlation, newest first. The version is under 
 
 - The right pane shows the pages in play as a stack of small pictures while pages turned past are still to do: the
   page on show in front, the pages behind you after it in the order they are worked, each further one smaller and
-  dimmer (four at the most, "+N" for the rest). Each has a mark: a ring that fills as its lines are done (working),
-  two bars on a grey picture (paused: waiting while the page on show is worked), a tick (done) or "!" (not done). A
-  page caught only briefly has a dashed edge. The page on show is worked first; once it is done, the pages behind
-  follow one at a time, and the stack shows it as it happens. Under the stack, the pages behind are counted by their
-  marks with their lines still to go, where the pane said "Working on the others: N page(s), M line(s) to go."
-  before. When the last of them is done, the stack stays a moment, then goes; with nothing behind, the pane is as
-  before.
+  dimmer (four at the most, "+N" for the rest). Each has a mark: a ring that fills as its lines are translated
+  (working, "working 3/12" where it fits, "finishing" once they all are and the page is being completed), two bars
+  on a grey picture (paused: waiting while the page on show is worked), a tick (done) or "!" (not done). A page caught
+  only briefly has a dashed edge. The page on show is worked first; once it is done, the pages behind follow in that
+  order, translated one at a time (with the translator on the GPU the next one is read meanwhile, so two can show the
+  ring at once), and the stack shows it as it happens. Under the stack, the pages behind are counted by their marks
+  with their lines still to go while one of them is still to do, where the pane said "Working on the others: N
+  page(s), M line(s) to go." before. When the last of them is done, the stack stays a moment, then goes; with nothing
+  behind, the pane is as before.
 - The small pictures are made from the pictures TASlation already holds of those pages (at most 128 x 96 pixels,
   under a millisecond for a 1920 x 1080 window), kept in memory only while the pages are in the stack, and never
   saved, logged or exported.

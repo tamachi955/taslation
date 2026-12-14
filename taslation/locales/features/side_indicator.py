@@ -14,6 +14,12 @@ TEXTS: dict[str, dict[str, str]] = {
         "nl": "bezig", "pl": "w toku", "ru": "в работе", "tr": "işleniyor", "id": "dikerjakan", "vi": "đang xử lý",
         "zh": "处理中", "zh-tw": "處理中", "ko": "처리 중", "th": "กำลังทำ",
     },
+    "finishing": {
+        "ja": "仕上げ中", "es": "finalizando", "pt": "finalizando", "fr": "finalisation", "de": "wird abgeschlossen",
+        "it": "in chiusura", "nl": "afronden", "pl": "kończenie", "ru": "завершение", "tr": "tamamlanıyor",
+        "id": "menyelesaikan", "vi": "đang hoàn tất", "zh": "收尾中", "zh-tw": "收尾中", "ko": "마무리 중",
+        "th": "กำลังเก็บงาน",
+    },
     "paused": {
         "ja": "一時停止", "es": "en pausa", "pt": "em pausa", "fr": "en pause", "de": "pausiert", "it": "in pausa",
         "nl": "gepauzeerd", "pl": "wstrzymane", "ru": "на паузе", "tr": "duraklatıldı", "id": "dijeda",

@@ -2871,7 +2871,7 @@ class Backlog:
     def _finish(self, entry: Entry, stage: str, state: str) -> None:
         """*entry*'s work over (*stage* told *state*): it leaves the backlog, its read kept for the page's next
         showing (`keep_done`) - but a page caught on sight whose translation is over, which waits with what it holds
-        apart for its check at that showing (`_unchecked`; its frame let go)."""
+        apart for its check at that showing (`_unchecked`; its frame let go) -, and the totals are told at once."""
         with self._lock:
             if entry in self.entries:
                 self.entries.remove(entry)
@@ -2887,6 +2887,8 @@ class Backlog:
                     self.keep_done(entry)  # (its read, for the page's next showing)
                 entry.let_go()
         self.tell(entry.screen, stage, state)
+        self.totals()  # (its lines no longer to go from now: a step goes on after it - the cut warmed, a read ahead
+        # taken up -, and the pane said the finished page's lines meanwhile)
 
     # ------------------------------------------------------------------ what a turn waited for
     def wait_stats(self) -> dict[str, float]:
