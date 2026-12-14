@@ -20,7 +20,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from standins import BLUE, GREEN, RED, _close, _halves, _until
+from standins import BLUE, GREEN, RED, _close, _halves, _until, quiet_count
 from test_macos_desktop import canvas_in, mac_standin  # noqa: F401 (mac_standin: the fixture)
 
 from taslation import capture
@@ -36,6 +36,23 @@ def test_a_frame_s_bytes_are_read_where_the_buffer_holds_them():
     assert view[1, 2].tolist() == [10, 20, 30, 255]
     rows[0, 0] = 99
     assert view[0, 0, 0] == 99
+
+
+def test_none_newer_than_the_newest_is_asked_where_no_frame_came_in_between():
+    """`standins.quiet_count` (the stand-ins' tests of the capture cut from the newest frame): a frame that comes
+    between the count read and the question - ci/linux-66, macOS: a stand-in just shown drew again after its stream's
+    first frame - is no fault of the answer, which is asked again; an answer True with no frame come is one."""
+    counts = iter([1, 2, 2, 2])  # (the first question: a frame came during it, its answer True; the second: none)
+    asked: list[int] = []
+
+    def fresh(seq: int) -> bool:
+        asked.append(seq)
+        return seq < 2
+
+    assert quiet_count(lambda: next(counts), fresh) == 2 and asked == [1, 2]
+    with pytest.raises(AssertionError):  # (a frame said newer than the newest where none came)
+        quiet_count(lambda: 3, lambda seq: True)
+    assert quiet_count(iter(range(100)).__next__, lambda seq: False, 0.0) is None  # (a frame every time: no moment)
 
 
 def test_only_a_frame_with_a_picture_is_taken():
@@ -413,11 +430,12 @@ def test_the_capture_is_cut_from_the_newest_frame(mac_standin):
     frame = desktop.captured_frame(hwnd)
     assert frame is not None and desktop.captured_frame(hwnd + 1) is None
     assert np.array_equal(np.asarray(desktop.frame_image(hwnd, frame)), np.asarray(image))
-    assert not desktop.fresh_frame(hwnd, stream.count(hwnd))  # (none newer than the newest)
+    quiet = quiet_count(lambda: stream.count(hwnd), lambda seq: desktop.fresh_frame(hwnd, seq))
+    assert quiet is not None and quiet >= frame.seq  # (none newer than the newest, where none came in between)
     mac_standin.send("recolour")
-    assert _until(lambda: desktop.fresh_frame(hwnd, frame.seq))
+    assert _until(lambda: desktop.fresh_frame(hwnd, quiet))
     assert _until(lambda: _close(_halves(canvas_in(desktop.capture_window(hwnd), hwnd, mac_standin.facts))[0], GREEN))
-    assert desktop.captured_frame(hwnd).seq > frame.seq
+    assert desktop.captured_frame(hwnd).seq > quiet
 
 
 def test_a_resized_stand_in_gives_frames_of_its_new_size(mac_standin, capsys):

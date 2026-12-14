@@ -17,7 +17,7 @@ import tkinter as tk
 import numpy as np
 import pytest
 from conftest import needs_x
-from standins import BLUE, GREEN, RED, _close, _colour, _halves, _until
+from standins import BLUE, GREEN, RED, _close, _colour, _halves, _until, quiet_count
 from test_x11_desktop import standin  # noqa: F401 (the fixture)
 
 from taslation import capture
@@ -156,11 +156,12 @@ def test_the_capture_is_cut_from_the_newest_frame(standin):
     frame = desktop.captured_frame(canvas)
     assert frame is not None and desktop.captured_frame(canvas + 1) is None
     assert np.array_equal(np.asarray(desktop.frame_image(canvas, frame)), np.asarray(image))
-    assert not desktop.fresh_frame(canvas, stream.count(canvas))  # (none newer than the newest)
+    quiet = quiet_count(lambda: stream.count(canvas), lambda seq: desktop.fresh_frame(canvas, seq))
+    assert quiet is not None and quiet >= frame.seq  # (none newer than the newest, where none came in between)
     standin.send("recolour")
-    assert _until(lambda: desktop.fresh_frame(canvas, frame.seq))
+    assert _until(lambda: desktop.fresh_frame(canvas, quiet))
     assert _close(_halves(desktop.capture_window(canvas))[0], GREEN)
-    assert desktop.captured_frame(canvas).seq > frame.seq
+    assert desktop.captured_frame(canvas).seq > quiet
 
 
 @needs_x
