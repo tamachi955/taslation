@@ -114,8 +114,8 @@ def test_a_picture_is_drawn_again_in_srgb_pixel_for_pixel(monkeypatch):
 
 
 def test_a_window_the_lone_question_leaves_out_is_looked_for_among_all_of_them(monkeypatch):
-    """A window asked alone that the window server does not list so (off the screen: what it answers is not promised)
-    is looked for in the list of all windows before it is taken for gone."""
+    """A window asked alone that the window server does not list so, or lists off the screen (what it answers then is
+    not promised), is looked for in the list of all windows: taken from there, else as listed alone, else gone."""
     away = _window(18, (200, 200, 400, 300), pid=507, owner="Books", name="Minimised", onscreen=False)
     asked: list[tuple[int, int]] = []
 
@@ -127,9 +127,22 @@ def test_a_window_the_lone_question_leaves_out_is_looked_for_among_all_of_them(m
     assert quartz.window(18) == away and asked == [(quartz.INCLUDING, 18), (quartz.ALL, quartz.NULL_WINDOW)]
     asked.clear()
     assert quartz.window(99) is None and len(asked) == 2  # (gone: in neither)
-    monkeypatch.setattr(quartz, "window_list", lambda option, relative=0: asked.append((option, relative)) or [away])
+    shown = _window(18, (200, 200, 400, 300), pid=507, owner="A viewer", name="Shown")
+    monkeypatch.setattr(quartz, "window_list", lambda option, relative=0: asked.append((option, relative)) or [shown])
     asked.clear()
-    assert quartz.window(18) == away and asked == [(quartz.INCLUDING, 18)]  # (listed alone: one question)
+    assert quartz.window(18) == shown and asked == [(quartz.INCLUDING, 18)]  # (listed alone, on the screen: asked once)
+    # (listed alone off the screen: that answer is not promised - ci/linux-65, a pane not shown yet at the level 0 with
+    # bounds of 0 x 0 -, so the longer list's entry is taken; the lone one where the longer list has none)
+    blank = _window(18, (0, 0, 0, 0), pid=507, owner="A viewer", name="Minimised", onscreen=False)
+    lists = {quartz.INCLUDING: [blank], quartz.ALL: [_window(11), away]}
+    monkeypatch.setattr(quartz, "window_list", lambda option, relative=0: asked.append((option, relative)) or
+                        lists[option])
+    asked.clear()
+    assert quartz.window(18) == away and asked == [(quartz.INCLUDING, 18), (quartz.ALL, quartz.NULL_WINDOW)]
+    lists[quartz.ALL] = [_window(11)]
+    assert quartz.window(18) == blank
+    lists[quartz.ALL] = None
+    assert quartz.window(18) == blank  # (the longer list not given: the lone answer)
     monkeypatch.setattr(quartz, "window_list", lambda option, relative=0: None)
     assert quartz.window(18) is None  # (no window server)
 

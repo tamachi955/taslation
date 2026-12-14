@@ -173,6 +173,22 @@ def drawn_holds(bgra: np.ndarray, alpha: bool, box: Box) -> bool:
                 or (right < w and (a[:, right] >= ALPHA_OPAQUE).any()))
 
 
+def cut_by_edge(before: Box, now: Box, size: tuple[int, int]) -> bool:
+    """Whether the drawn box *now* of a window frame of *size* (width, height) is the box *before* of a frame of the
+    same size cut by the frame's edge (`stream._Session._cut`): no larger either way, and against an edge of the frame
+    on a side where *before* was not, smaller across that side (narrower against the left or right edge, lower
+    against the top or bottom). A box that shrinks away from the edges (a window made smaller), or reaches an edge
+    while it grows the other way (maximised, full screen, snapped to a half of the screen), is not."""
+    width, height = size
+    wide, high = before[2] - before[0], before[3] - before[1]
+    now_wide, now_high = now[2] - now[0], now[3] - now[1]
+    if now_wide > wide or now_high > high:
+        return False
+    sides = ((now[0] <= 0 < before[0], now_wide < wide), (now[1] <= 0 < before[1], now_high < high),
+             (now[2] >= width > before[2], now_wide < wide), (now[3] >= height > before[3], now_high < high))
+    return any(reached and smaller for reached, smaller in sides)
+
+
 # ------------------------------------------------------------------ small helpers of the pictures
 def _grey(bgr: np.ndarray) -> np.ndarray:
     bgr = np.asarray(bgr, np.float32)

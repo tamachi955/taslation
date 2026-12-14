@@ -344,6 +344,41 @@ def test_a_pipeline_is_made_anew_when_asked_the_session_and_its_newest_frame_goi
     assert not stream.renew(WINDOW)  # (none running)
 
 
+def drawn(box: tuple[int, int, int, int], value: int) -> np.ndarray:
+    """A frame of an output-sized stream with an alpha: the window's pixels *value* opaque in *box*, the rest clear."""
+    frame = np.zeros((480, 640, 4), np.uint8)
+    left, top, right, bottom = box
+    frame[top:bottom, left:right] = (value, value, value, 255)
+    return frame
+
+
+def test_a_window_frame_drawn_cut_by_the_frame_s_edge_is_held_and_the_stream_made_anew(share, caplog):
+    """A frame whose drawn part is the last one's cut by the frame's edge (ci/linux-63 and -65: GNOME's first frame of
+    an X11 client's still window after a move) is not handed on - neither the newest nor counted -: the pipeline is
+    made anew (counted as CUT, with frames), `latest` waits for its first frame, which is handed on whatever it is, so
+    that a cut is never waited out. A window made smaller, maximised or back is handed on as it comes."""
+    caplog.set_level(logging.INFO, logger=stream.LOG.name)
+    whole = (14, 12, 414, 312)
+    FakePipeline.frames = [drawn(whole, 10)]
+    assert stream.latest(WINDOW, timeout=2.0) is not None
+    session, cut = stream._session, stream.renewals(stream.CUT, had_frames=True)
+    FakePipeline.frames.append(drawn((0, 0, 380, 285), 10))  # (its top left cut: drawn at the frame's corner)
+    assert wait(lambda: len(FakePipeline.made) == 2)
+    assert wait(lambda: stream.renewals(stream.CUT, had_frames=True) == cut + 1)
+    assert stream.count(WINDOW) == 1 and int(stream.peek(WINDOW).bgra[20, 20, 0]) == 10  # (held: the whole one stays)
+    assert session.cuts == 1 and stream._session is session and FakePipeline.made[0].closed
+    assert any("cut by the frame's edge" in r.getMessage() for r in caplog.records)
+    threading.Timer(0.2, lambda: FakePipeline.frames.append(drawn((0, 0, 380, 285), 20))).start()
+    newest = stream.latest(WINDOW, timeout=2.0)  # (waited for: the new pipeline's first frame, handed on as it is)
+    assert newest is not None and newest.seq == 2 and int(newest.bgra[5, 5, 0]) == 20 and session.cuts == 1
+    FakePipeline.frames.append(drawn((0, 0, 400, 300), 30))  # (grown again from the cut: handed on)
+    assert wait(lambda: stream.count(WINDOW) == 3)
+    for box, value in (((0, 0, 300, 200), 40), ((0, 0, 640, 460), 50), ((4, 4, 500, 400), 60)):
+        FakePipeline.frames.append(drawn(box, value))  # (smaller away from the edges, maximised, back: as they come)
+        assert wait(lambda: int(stream.peek(WINDOW).bgra[100, 100, 0]) == value), box
+    assert session.cuts == 1 and len(FakePipeline.made) == 2 and stream.renewals(stream.CUT) == cut + 1
+
+
 def test_each_pipeline_after_the_shares_first_gets_a_connection_of_its_own(share):
     own_read, own_write = os.pipe()
     FakeSource.fd = own_read

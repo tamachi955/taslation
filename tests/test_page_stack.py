@@ -410,9 +410,21 @@ def test_the_column_is_drawn_with_its_pictures_its_marks_and_its_words_always(mo
     assert [w for _y, w in said] == ["working", "done", "paused"]  # (each page's word always; no words of the row's)
     assert picture.scroll is None and not dict(picture.hits)  # (it fits: nothing of it takes a click)
     said.clear()  # (over the picture's foot where only that fits them: a strip of the plate under the word)
-    low = pn.render_column([], [row], [], width, pn.scaled(330, dpi), "en", dpi, scheme)
-    shown = pn.fit_column(row, width, dpi, face, low.stack[3] - low.stack[1])
-    assert shown.states_at == "over" and shown.view_h == 0  # (three spreads in 330 px at 150 %: under, they would not)
+    # (the room taken from the column's own heights with this system's face, not a height of one face's: the least
+    # room the three spreads fit in at the floor with their states over their feet, where under them they would not -
+    # ci/linux-65: 330 px at 150 % left Linux's and macOS's faces room enough for "under")
+    floor = min(pn.page_box(width, dpi)[2], pn.scaled(pn.FLOOR_H, dpi))
+    ends = {at: pn.stack_layout(pages, width, dpi, face, floor, at)[1] for at in pn.STATES_AT}
+    widest = max(pn._text_w(face, w) for w in (*row.alike, *(card.word for card in pages)) if w)
+    beside = pn.stack_layout(pages, width, dpi, face, floor, "beside")[0]
+    assert ends["over"] < ends["under"] and min(place.room for place in beside) < widest  # (beside: too narrow)
+    room = ends["over"] + pn.scaled(pn.STACK_PAD, dpi)
+    probe = pn.render_column([], [row], [], width, pn.scaled(330, dpi), "en", dpi, scheme)
+    low = pn.render_column([], [row], [], width, room + pn.scaled(330, dpi) - (probe.stack[3] - probe.stack[1]), "en",
+                           dpi, scheme)
+    assert low.stack[3] - low.stack[1] == room
+    shown = pn.fit_column(row, width, dpi, face, room)
+    assert shown.states_at == "over" and shown.view_h == 0  # (three spreads at the floor: under, they would not fit)
     places = pn.stack_layout(shown.cards, width, dpi, face, shown.page_h, "over")[0]
     x0, y0, x1, y1 = places[1].picture
     strip = low.bgra[low.stack[1] + y1 - 2, x0 + 2:x1 - 2][:, [2, 1, 0]].astype(int)

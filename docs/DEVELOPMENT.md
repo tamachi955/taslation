@@ -2977,16 +2977,32 @@ third under way:
      `ui.jobs.JobsMixin.translate_now` - the left pane's row, its key, the taskbar button's menu): where a compositor
      sends a running stream no frame of a turned page, the new pipeline's first frame is the page on show, read and
      lettered; and the KWin leg asks for it where its output sends none. `stream.renewals` counts them by why (no first
-     frame, no alpha, asked) and by whether the pipeline had taken a frame: the stream makes none with frames anew by
-     itself (the KWin leg checks it; ci/linux-53 had counted there the pipeline the test made anew, which took no frame
-     for 10 s and was made anew by the rule). A pipeline made anew when asked that has taken no frame
-     `stream.ASKED_FIRST_FRAME_S` (1 s) after it was made is made anew once more at once, the one after it given
-     `FIRST_FRAME_S` again: on ci/linux-56 GNOME's app leg had the pipeline Translate asked for take a buffer without
-     memory from its source (the plugin's own "GStreamer-CRITICAL ... gst_buffer_peek_memory" assertion, also on
-     ci/linux-55's KWin leg) and no frame for 10 s, so that Translate read the frame before it, while a pipeline made
-     anew takes its first frame 0.1 to 0.3 s after it is made (the KWin leg the same round, four times): the second
-     pipeline's first frame comes within the 2 s Translate's capture waits. Every pipeline after the share's first gets
-     a PipeWire connection of its own (`portal.ScreenCast.remote`: OpenPipeWireRemote asked again on the same session).
+     frame, no alpha, asked, a frame cut) and by whether the pipeline had taken a frame: the stream makes none with
+     frames anew by itself but for a frame cut by its edge (the KWin leg checks it; ci/linux-53 had counted there the
+     pipeline the test made anew, which took no frame for 10 s and was made anew by the rule). A pipeline made anew when
+     asked that has taken no frame `stream.ASKED_FIRST_FRAME_S` (1 s) after it was made is made anew once more at once,
+     the one after it given `FIRST_FRAME_S` again: on ci/linux-56 GNOME's app leg had the pipeline Translate asked for
+     take a buffer without memory from its source (the plugin's own "GStreamer-CRITICAL ... gst_buffer_peek_memory"
+     assertion, also on ci/linux-55's KWin leg) and no frame for 10 s, so that Translate read the frame before it, while
+     a pipeline made anew takes its first frame 0.1 to 0.3 s after it is made (the KWin leg the same round, four times):
+     the second pipeline's first frame comes within the 2 s Translate's capture waits. Every pipeline after the share's
+     first gets a PipeWire connection of its own (`portal.ScreenCast.remote`: OpenPipeWireRemote asked again on the same
+     session).
+   * **A window frame drawn cut by the frame's edge** (`stream._Session._cut`, `place.cut_by_edge`): on ci/linux-63 and
+     -65 GNOME's first window frame after an X11 client's still 900 x 737 window under XWayland was moved by 120 x 50
+     had its drawn part 794 x 699, at the frame's top left where it had been at (14, 12) - the window drawn 106 x 38
+     beyond the frame's corner -, and the still window sent no other in 12 s: the page would have been read without its
+     top left, and the window's place was found for that part alone, where the screen shows it (its share and lead 1.0);
+     ci/linux-59, -60 and -64 had the first frame after the same move whole. A frame with an alpha whose drawn box is
+     the last frame's handed on of the same size cut so - no larger either way, against an edge of the frame where the
+     last one's was not and smaller across it - is not handed on: the pipeline is made anew as for Translate (counted by
+     `stream.renewals` as cut, its first frame waited for by `latest`), the last frame handed on staying the newest
+     meanwhile, so that the place is looked for with the window whole; a pipeline's first frame is handed on whatever it
+     is, so that a cut is never waited out. A box that shrinks away from the frame's edges, grows, or reaches an edge
+     while it grows the other way (maximised, full screen, snapped to a half) is no cut. The XWayland leg says the cuts
+     held and the pipelines made anew for them, and checks the place found again by the compositor's shift where the
+     frame in use is whole, else (a cut again in the new pipeline's first frame) that the cut was held and the place is
+     that of the frame in use's drawn part, where the screen shows it.
    * **Scaled outputs**: a frame of an output at a scale other than 1 is read at the logical size (`desktop.logical`,
      once per frame), the size TASlation's windows have under XWayland; the surfaces are placed at the factor 1.
    * **The sharing's states** each give one line (`desktop.state_message`: asking in the dialog, stopped, not shared,
@@ -3438,8 +3454,11 @@ it, all of it at its display's backing scale, and both in sRGB: CGWindowListCrea
 the screen's in `capture_screen_rect`, which only Windows' own fallback calls) come in the display's colour space and
 are drawn again into a bitmap of sRGB's (`quartz.srgb_pixels`), so that a capture's colours do not depend on its way
 (on a Display P3 display sRGB's (250, 50, 50) is about (230, 71, 62)). A window is asked of the window server alone
-first and, where that lists nothing, looked for among all of its windows (`quartz.window`), lest one off the screen
-be taken for gone. The stream is ScreenCaptureKit's of the window alone
+first and, where that lists nothing or lists it off the screen, looked for among all of its windows (`quartz.window`),
+lest one off the screen be taken for gone or taken as the lone answer has it - that answer is not promised for a
+window off the screen, and on ci/linux-65 it gave the layer's pane not shown yet the level 0 and bounds of 0 x 0
+where AppKit had given it 4 (the layer's test reads AppKit's levels at the start, the window server's once each
+window shows). The stream is ScreenCaptureKit's of the window alone
 (`SCContentFilter(desktopIndependentWindow:)`), made to the window's points times its scale in 32-bit BGRA, sRGB,
 without the cursor or the shadow, at most one frame in `update_ms` (`minimumFrameInterval`): Windows' contract
 (`wgc.Frame`, the counts, changes, arrivals and listeners), with what differs said in the module - ScreenCaptureKit

@@ -26,6 +26,19 @@ the very bytes of the one before is `Frame.same`, the counts, the arrivals, the 
   within the wait of Translate's capture (a pipeline's source may take a first buffer without memory and no frame
   after it: measured). Each pipeline after the share's first is given a PipeWire connection of its own where the
   source makes one (`portal.ScreenCast.remote`); `renewals` counts them by why.
+* A window frame drawn CUT by the frame's edge is not handed on (`_Session._cut`, `place.cut_by_edge`: with an alpha,
+  its drawn part smaller than that of the last frame handed on of the same size and against an edge of the frame on a
+  side where that one's was not): the pipeline is made anew as Translate makes it (`renew`: its first frame waited for
+  by `latest`), the last frame handed on staying the newest meanwhile; a pipeline's first frame is handed on whatever it
+  is - the compositor's picture of the window to a new consumer -, so that a cut is never waited out. Measured
+  (ci/linux-63 and -65, one compositor of the runner's, an X11 client's window under XWayland, still, moved by 120 x
+  50): the first frame after the move had the window's drawn part 794 x 699 of its 900 x 737, at the frame's top left
+  where it had been at (14, 12), and the still window sent no other in 12 s, so that the page would have been read
+  without its top left and the window's place found for that part alone; ci/linux-59, -60 and -64 had the first frame
+  after the same move whole. A drawn part that shrinks away from the frame's edges (a window made smaller), grows, or
+  reaches an edge while it grows the other way (maximised, full screen, snapped to a half of the screen) is no cut. A
+  frame of the same drawn box as the last handed on is looked at by its edges alone (`place.drawn_holds`), the box found
+  anew only where they changed.
 * What ends sharing - the person stopping it in the desktop's own way, the window gone (the portal's Session.Closed) -
   ends the session and leaves the state STOPPED; the person declining the dialog leaves DECLINED; a portal without a
   window source, or none, REFUSED (`sharing`). In those states no session is started and no dialog shown again until
@@ -71,7 +84,7 @@ from ..frames import (  # noqa: F401 - the names the window's part asks of the s
     remove_listener,
     same_bytes,
 )
-from . import gst, portal, screen
+from . import gst, place, portal, screen
 
 LOG = logging.getLogger(__name__)
 
@@ -105,8 +118,8 @@ ASKED_FIRST_FRAME_S = 1.0
 FORMAT_FILE = "wayland-frames.txt"  # the format of the last share's frames, its name alone (`kept_format`)
 RENEW = "renew"  # (`_Session._follow`: the pipeline is to be made anew)
 # why a pipeline was made anew (`renewals`): no first frame FIRST_FRAME_S after it was made, the alpha it asked for not
-# sent, or asked (`renew`) - nothing else makes one anew
-NO_FIRST_FRAME, NO_ALPHA, ASKED = "no first frame", "no alpha", "asked"
+# sent, asked (`renew`), or a window frame drawn cut by the frame's edge (`_Session._cut`) - nothing else makes one anew
+NO_FIRST_FRAME, NO_ALPHA, ASKED, CUT = "no first frame", "no alpha", "asked", "a frame cut by its edge"
 
 _update_ms = MIN_UPDATE_MS  # the least time between two frames of a session (`set_update_ms`)
 
@@ -233,9 +246,9 @@ def renew(hwnd: int = SHARED_WINDOW) -> bool:
 
 
 def renewals(why: str | None = None, had_frames: bool | None = None) -> int:
-    """How many pipelines were made anew on a share in this process: for *why* (NO_FIRST_FRAME, NO_ALPHA, ASKED) or for
-    every why; of those that had taken a frame (*had_frames* True: by the rules, only one asked for), of those that had
-    taken none (False), or of all (None)."""
+    """How many pipelines were made anew on a share in this process: for *why* (NO_FIRST_FRAME, NO_ALPHA, ASKED, CUT)
+    or for every why; of those that had taken a frame (*had_frames* True: by the rules, only one asked for or made for
+    a cut), of those that had taken none (False), or of all (None)."""
     with _share_lock:
         return sum(n for (made_why, had), n in _renewals.items()
                    if (why is None or made_why == why) and (had_frames is None or had == had_frames))
@@ -317,8 +330,10 @@ class _Session(onesession.Session):
     def __init__(self, hwnd: int, seq: int = 0):
         self._poke = threading.Event()  # (what makes the thread look at once: `again`, `wake`, `close`)
         self._now = False  # (a frame asked for now: `again`)
-        self._renew = False  # (the pipeline to be made anew now: `renew`)
+        self._renew = ""  # (the pipeline to be made anew now, and why: ASKED by `renew`, CUT by `_cut`)
         self._renewed = (NO_FIRST_FRAME, False)  # (why the last pipeline was made anew, whether it had a frame)
+        self._whole: tuple[tuple[int, int], place.Box] | None = None  # (the last frame handed on: its size, drawn box)
+        self.cuts = 0  # (the window frames held as drawn cut by the frame's edge: `_cut`)
         super().__init__(hwnd, None, seq)
         self._thread.name = "wayland-stream"
 
@@ -386,12 +401,14 @@ class _Session(onesession.Session):
             if not told:  # (the format before the frame: `source_format` holds it when the frame is judged)
                 told = True
                 _note_format(getattr(pipeline, "source_format", lambda: "")() or "")
+            if self._cut(bgra, first=last_at is None):
+                return  # (held: the pipeline made anew, the last frame handed on still the newest)
             screen.window_frame(bgra)  # (before it is handed on: a frame of another size loses the place first)
             self._arrived(bgra)
 
         while not self._stop.is_set():
             if self._renew:
-                self._renew, self._renewed = False, (ASKED, last_at is not None)
+                self._renewed, self._renew = (self._renew, last_at is not None), ""
                 return RENEW
             if self._now:
                 self._now, taken_at = False, float("-inf")
@@ -418,7 +435,7 @@ class _Session(onesession.Session):
                 return RENEW
             if why:
                 return why
-            first_s = ASKED_FIRST_FRAME_S if self._renewed[0] == ASKED else FIRST_FRAME_S  # (why this one was made)
+            first_s = ASKED_FIRST_FRAME_S if self._renewed[0] in (ASKED, CUT) else FIRST_FRAME_S  # (why it was made)
             if last_at is None and now - made_at >= first_s:
                 self._renewed = (NO_FIRST_FRAME, False)
                 return RENEW
@@ -428,10 +445,36 @@ class _Session(onesession.Session):
         """The thread made to look at once (a new update interval, a frame asked for, Stop)."""
         self._poke.set()
 
-    def renew(self) -> None:
-        """The pipeline made anew at the thread's next look (the module's `renew`)."""
-        self._renew = True
+    def renew(self, why: str = ASKED) -> None:
+        """The pipeline made anew at the thread's next look (the module's `renew`; `_cut`)."""
+        self._renew = why
         self.wake()
+
+    def _cut(self, bgra: Any, first: bool) -> bool:
+        """(the session's thread, a frame as it comes) Whether the window frame *bgra* is held as drawn cut by the
+        frame's edge (see the module: `place.cut_by_edge` against the last frame handed on of the same size, frames
+        with an alpha alone): the pipeline made anew then, its first frame waited for by `latest` (`again`, as
+        Translate's `renew`). A pipeline's *first* frame is handed on whatever it is: the compositor's own picture of
+        the window to a new consumer."""
+        if not carries_alpha(_format) or getattr(bgra, "ndim", 0) != 3 or bgra.shape[2] < 4:
+            self._whole = None
+            return False
+        size = (int(bgra.shape[1]), int(bgra.shape[0]))
+        whole = self._whole
+        if whole is not None and whole[0] == size and place.drawn_holds(bgra, True, whole[1]):
+            return False  # (the drawn box of before: whole as that frame was)
+        box = place.drawn_box(bgra, True)
+        if box is None:
+            return False  # (nothing of the window drawn: handed on, the place's tracker says so)
+        if not first and whole is not None and whole[0] == size and place.cut_by_edge(whole[1], box, size):
+            self.cuts += 1
+            LOG.info("a window frame drawn cut by the frame's edge (its drawn part %s where the last frame's was %s, "
+                     "in %d x %d): held, the stream made anew", box, whole[1], *size)
+            self.again()
+            self.renew(CUT)
+            return True
+        self._whole = (size, box)
+        return False
 
     def again(self) -> None:
         """The next frame taken as soon as it comes, whatever the update interval (`restart`); `latest` waits for it

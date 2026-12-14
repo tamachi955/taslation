@@ -28,8 +28,9 @@ What changed for someone who uses TASlation, newest first. The version is under 
   whole minutes from 10 minutes on, worked out at most once a second and changed only by most of a step; until five
   lines have been timed only the pages are given ("Left: 6 pages"), and "Left: none" with nothing to do.
 - The column scrolls with a scrollbar at its right: the wheel over the column scrolls it (the viewer does not get
-  that wheel, so no page turns for it), the thumb can be dragged and a click on the track moves by the column's
-  height less a page; nothing takes the keys from the viewer. While you scroll, pages coming above do not move what
+  that wheel, so no page turns for it), the thumb can be dragged (on Windows a drag let go away from the pane ends
+  as the pointer comes back over it) and a click on the track moves by the column's height less a page; nothing
+  takes the keys from the viewer. While you scroll, pages coming above do not move what
   you look at and a turn does not take the list away; 8 seconds after you last scrolled, or at a turn 1.5 seconds or
   more after that, it is back at its top. Only the pages in view are drawn: the whole pane in about 8 ms at 100 %,
   15 ms at 150 % and 22 ms at 200 % with 60 pages. On macOS the pane takes the wheel once the system has told
@@ -58,6 +59,13 @@ What changed for someone who uses TASlation, newest first. The version is under 
   kept in memory only for the sitting (until another book, another viewer window, or the end of the program): about
   20 MB for every 100 pages, every page of the sitting keeping its own. They are never saved, logged or exported; a
   page translated in an earlier sitting has none and is counted only in "This book: N pages translated".
+- Under Wayland (experimental): a frame of the shared window drawn cut by the frame's edge - seen on GNOME as the
+  first frame after an X11 program's window was moved, the window's top left missing, with no other frame while the
+  window stood still - is not read: TASlation asks the stream anew, as Translate does, and reads its first frame,
+  so that a page is not read without a part of it and the window's place is found for the whole window.
+- On macOS a window off the screen (minimised, on another Space, never shown yet) is taken from the window server's
+  list of all windows, where its answer about that window alone is not promised (it once gave TASlation's own pane,
+  not shown yet, a size of 0 x 0).
 - docs/INSTALL lists what the install check verified on GitHub's hosted Linux and macOS machines on 2026-12-14, and
   what ran on GNOME under Wayland.
 

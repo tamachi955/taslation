@@ -96,6 +96,25 @@ def test_the_drawn_part_is_the_box_of_the_opaque_pixels_with_an_alpha_else_the_w
     assert place.drawn_holds(window, False, (0, 0, 900, 700)) and not place.drawn_holds(window, False, box)
 
 
+def test_a_drawn_part_cut_by_the_frame_s_edge_is_told_from_a_window_made_smaller_maximised_or_snapped():
+    """`cut_by_edge` (`stream._Session._cut`): the drawn box of a frame of the same size no larger either way, against
+    an edge of the frame where the one before was not, and smaller across it - ci/linux-63 and -65's frame after the
+    move, GNOME, an X11 client's 900 x 737 window under XWayland; not a window made smaller, maximised, full screen,
+    snapped to a half, back from full screen or maximised."""
+    size, before = (1280, 1024), (14, 12, 914, 749)
+    assert place.cut_by_edge(before, (0, 0, 794, 699), size)  # (the frame after the move: its top left cut)
+    assert place.cut_by_edge(before, (0, 12, 794, 749), size)  # (its left alone)
+    assert place.cut_by_edge((400, 300, 1200, 900), (500, 300, 1280, 900), size)  # (the right edge)
+    assert place.cut_by_edge((400, 300, 1200, 900), (400, 450, 1200, 1024), size)  # (the bottom edge)
+    assert not place.cut_by_edge(before, (14, 12, 700, 600), size)  # (made smaller: away from the edges)
+    assert not place.cut_by_edge(before, (0, 0, 1280, 992), size)  # (maximised: it grows)
+    assert not place.cut_by_edge(before, (0, 0, 1280, 1024), size)  # (full screen)
+    assert not place.cut_by_edge(before, (0, 0, 640, 1024), size)  # (snapped to the left half: higher)
+    assert not place.cut_by_edge((0, 0, 1280, 1024), (4, 4, 948, 785), size)  # (back from full screen)
+    assert not place.cut_by_edge((0, 0, 1280, 992), (0, 0, 640, 992), size)  # (from maximised to the left half)
+    assert not place.cut_by_edge(before, before, size)  # (the same box)
+
+
 # ------------------------------------------------------------------ the masked match
 def test_a_window_on_the_screen_is_found_exactly_whatever_its_stream_s_kind():
     window = pattern(*WIN, seed=3)

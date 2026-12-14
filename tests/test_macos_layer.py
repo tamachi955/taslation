@@ -699,6 +699,7 @@ def facts():
            "own": sorted(over.own_windows()), "scale": layer.space_scale(), "shown": over.shown(),
            "why": over.why_not_shown(), "pointer": point, "front_pid": quartz.front_pid(), "windows": {},
            "pane_shown": {side: over.pane_shown(side) for side in layer.PANES}, "errors": over.counts["errors"],
+           "levels": {name: int(panel.level()) for name, panel in over._panels.items()},
            "hit": None if hit_at[0] is None else quartz.window_number_at(*hit_at[0])}
     with over._ui_lock:
         wants = {name: dict(want) for name, want in over._wants.items()}
@@ -867,9 +868,15 @@ def test_a_page_s_patch_shows_over_the_page_it_was_made_for_letting_every_press_
     first = see.child.first
     own = set(first["own"])
     assert len(own) == 3 and first["hwnd"] in own and all(n > 0 for n in own)
-    for number in own:  # (the window server's own windows of the layer, at their levels; none of the list's)
+    # (the levels AppKit gives the windows as they are made; the window server's own word on a window's level is
+    # read once it is on the screen - its answer for one never shown is not promised: ci/linux-65 had a pane not shown
+    # yet at the level 0 with bounds of 0 x 0, the runs before at 4 -, here for the lettering, below for the panes)
+    assert first["levels"] == {"lettering": layer.LETTERING_LEVEL, "left": layer.PANE_LEVEL,
+                               "right": layer.PANE_LEVEL}
+    for number in own:  # (the window server's own windows of the layer; none of the list's)
         w = quartz.window(number)
-        assert w is not None and w.pid == see.child.proc.pid and w.layer == (3 if number == first["hwnd"] else 4)
+        assert w is not None and w.pid == see.child.proc.pid
+        assert not w.onscreen or w.layer == (layer.LETTERING_LEVEL if number == first["hwnd"] else layer.PANE_LEVEL)
         assert not desktop.counts_over(w, False, own_pid=see.child.proc.pid)
     assert not any(w.hwnd in own for w in desktop.list_windows(True))
     box = _patch_box(see)
@@ -884,6 +891,8 @@ def test_a_page_s_patch_shows_over_the_page_it_was_made_for_letting_every_press_
     assert _close(_on_screen(see, beside), RED)  # (clear elsewhere: the viewer shows)
     lettering = found["windows"]["lettering"]
     assert lettering["shown"] and lettering["ignore"] is True and lettering["takes"] == 0  # (Reader mode)
+    shown = quartz.window(first["hwnd"])  # (on the screen now: the window server's word on its level)
+    assert shown is not None and shown.onscreen and shown.layer == layer.LETTERING_LEVEL, shown
     assert _hit(see, (box[0] + box[2]) / 2, (box[1] + box[3]) / 2) not in own  # (a press there: the viewer's)
     with capsys.disabled():
         print(f"\n::notice title=The layer's child::process {found['pid']}, the application in front "
@@ -919,6 +928,9 @@ def test_the_panes_lie_beside_the_page_taking_the_pointer_on_their_plates_alone(
     plate = (left[0], left[1], left[2], left[1] + 20)
     assert _until(lambda: _close(_on_screen(see, plate), (40, 40, 40))), _on_screen(see, plate)
     assert found["windows"]["left"]["takes"] == 2 and found["windows"]["right"]["takes"] == 1
+    for side in layer.PANES:  # (on the screen now: the window server's word on their level, over the lettering's)
+        pane = quartz.window(found["panes"][side])
+        assert pane is not None and pane.onscreen and pane.layer == layer.PANE_LEVEL, (side, pane)
     assert _until(lambda: found.update(see.child.send("facts")) or _consistent(found)), found
     if may_send_mac_keys():  # (the pointer onto the left pane's plate, then between its plates)
         was = quartz.pointer()

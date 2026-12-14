@@ -360,20 +360,25 @@ def window_list(option: int, relative: int = NULL_WINDOW) -> list[Window] | None
 
 def window(number: int) -> Window | None:
     """The window *number*, on the screen or not; None where it is gone (or the window server cannot be asked).
-    Asked alone first (`INCLUDING`: one entry); where that lists nothing, in the list of every window (`ALL`: off the
-    screen too, minimised, on another Space, its program hidden), lest a window the first way does not list while it is
-    off the screen be taken for one that is gone - Apple documents `INCLUDING` with the options of the windows on the
-    screen, and its answer for a window off it is not promised. A gone window costs the longer list, once a look."""
+    Asked alone first (`INCLUDING`: one entry), its answer taken where the window is on the screen; else in the list
+    of every window (`ALL`: off the screen too, minimised, on another Space, its program hidden) - Apple documents
+    `INCLUDING` with the options of the windows on the screen, and its answer for a window off it is not promised:
+    lest a window it does not list be taken for one that is gone, and lest its entry for one off the screen be taken
+    as the window's (ci/linux-65: a side pane of the see-through layer not shown yet, at the level 4 AppKit gave it,
+    came as one at the level 0 with bounds of 0 x 0 at 0, 0; the runs before had it at 4). That entry is kept where
+    the longer list has none. A window off the screen or gone costs the longer list, once a look."""
     if not 0 < int(number) <= 0xFFFFFFFF:  # (a CGWindowID is 32 bits: Tk's own ids of its widgets are no window's)
         return None
+    alone: Window | None = None
     for option in (INCLUDING, ALL):
         found = window_list(option, int(number) if option == INCLUDING else NULL_WINDOW)
         if found is None:
-            return None
+            return alone
         hit = next((w for w in found if w.number == int(number)), None)
-        if hit is not None:
+        if hit is not None and (option == ALL or hit.onscreen):
             return hit
-    return None
+        alone = alone or hit
+    return alone
 
 
 # ------------------------------------------------------------------ pixels

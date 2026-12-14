@@ -681,6 +681,20 @@ def near_rect(a: Any, b: Any, within: int = 2) -> bool:
     return a is not None and b is not None and all(abs(int(p) - int(q)) <= within for p, q in zip(a, b))
 
 
+def box_size(box: Any) -> tuple[int, int]:
+    return int(box[2]) - int(box[0]), int(box[3]) - int(box[1])
+
+
+def inside_rect(a: Any, b: Any, within: int = 0) -> bool:
+    """Whether the box *a* lies inside *b*, give or take *within* px."""
+    return (int(a[0]) >= int(b[0]) - within and int(a[1]) >= int(b[1]) - within and int(a[2]) <= int(b[2]) + within
+            and int(a[3]) <= int(b[3]) + within)
+
+
+def near_size(a: tuple[int, int], b: tuple[int, int], within: int = 1) -> bool:
+    return abs(a[0] - b[0]) <= within and abs(a[1] - b[1]) <= within
+
+
 def kwin_script(probe: Any, code: str) -> None:
     """A KWin script run once (its scripting interface, as the probe's `kwin_windows` runs one)."""
     import wayland_probe as wp
@@ -1087,7 +1101,10 @@ def test_stage_2_a_viewer_under_xwayland_in_a_wayland_session(session, no_pixels
     what the program's window list holds (the shared window alone - X11's desktop is not asked of the viewer in a
     Wayland session), and the viewer shared as a window with its screen as a native one is (its window stream by the
     compositor's own interface, test-only): a normal window found, lettered where the layer puts it, moved once and
-    found again by the same offset the compositor moved it."""
+    found again by the same offset the compositor moved it - or, where the compositor's frame after the move was drawn
+    cut by its edge (ci/linux-63 and -65), that frame held and the stream made anew (`stream._Session._cut`), and the
+    place found that of the frame in use: by the shift where it is whole, else its drawn part where the screen shows
+    it."""
     from taslation import capture
     from taslation.capture.wayland import desktop, screen, shell, stream
     from taslation.capture.x11 import desktop as x11desktop
@@ -1159,6 +1176,7 @@ def test_stage_2_a_viewer_under_xwayland_in_a_wayland_session(session, no_pixels
         old, old_crop, corner = found.rect, found.crop, (int(win["x"]), int(win["y"]))
         target = (corner[0] + 120, corner[1] + 50)
         marks = len(tracker.transitions)
+        cuts = (stream.renewals(stream.CUT), getattr(stream._session, "cuts", 0))
         moved_at = time.monotonic()
         answer = move_window(session, XNATIVE_TITLE, *target)
         win_moved, way = moved_from(session, XNATIVE_TITLE, corner), "the compositor's interface"
@@ -1177,18 +1195,27 @@ def test_stage_2_a_viewer_under_xwayland_in_a_wayland_session(session, no_pixels
         expected = (old[0] + shift[0], old[1] + shift[1], old[2] + shift[0], old[3] + shift[1])
         moved = until(lambda: (lambda p: p if p is not None and near_rect(p.rect, expected, 1) else None)(
             tracker.place()), FOUND_WAIT_S)
-        # (ci/linux-63: found again 0.10 s after the move, its share and lead 1.0, but at (226, 120, 1020, 819): the
-        # window frame that came just after the move had a drawn part of 794 x 699 - its top left clear -, and the
-        # still window sent no other in 12 s; ci/linux-59 and -60 had their first frame after the move 0.55 s after
-        # it, whole. The drawn part in the window frame before and after says whether the stream drew it in part)
+        # (ci/linux-63 and -65: the window frame that came just after the move had a drawn part of 794 x 699 of the
+        # window's 900 x 737, at the frame's top left where it had been at (14, 12), and the still window sent no
+        # other in 12 s - found for that part alone at (226, 120, 1020, 819), its share and lead 1.0; ci/linux-59, -60
+        # and -64 had their first frame after the move whole. Such a frame is held and the stream made anew now)
         now = tracker.place()
+        held = (stream.renewals(stream.CUT) - cuts[0], getattr(stream._session, "cuts", 0) - cuts[1])
         fact("XWayland viewer moved: the compositor's shift / frame rect after / the place before / the place found "
-             "after / after / the states / the drawn part in the window frame before, after (its size)",
+             "after / after / the states / the drawn part in the window frame before, after (its size) / the frames "
+             "held as cut by the frame's edge, the pipelines made anew for them",
              f"{shift} / {frame_rect(win_moved)} / {old} / {moved.rect if moved else tracker.facts()} / "
              f"{time.monotonic() - moved_at:.2f} s / "
              f"{[(round(t - moved_at, 3), s) for t, s in list(tracker.transitions)[marks:]]} / "
-             f"{old_crop}, {now.crop if now else None} ({now.frame_size if now else None})")
-        checks["moved"] = moved is not None and shift != (0, 0)
+             f"{old_crop}, {now.crop if now else None} ({now.frame_size if now else None}) / {held[1]}, {held[0]}")
+        whole = now is not None and box_size(now.crop) == box_size(old_crop)
+        # (what the program must do: the place by the shift with the window frame in use whole; with one cut again -
+        # the new pipeline's first frame, handed on whatever it is -, the cut held first and the place that frame's
+        # drawn part where the screen shows it, inside the window's moved place and of the drawn part's size)
+        part_found = now is not None and inside_rect(now.rect, expected, 1) and \
+            near_size(box_size(now.rect), box_size(now.crop), 1)
+        held_and_found = held[0] >= 1 and part_found
+        checks["moved"] = shift != (0, 0) and (moved is not None if whole or now is None else held_and_found)
         assert checks["listed"][1] is False, "the X11 viewer is listed by itself in a Wayland session"
         assert checks["found"], "the X11 viewer's place is not inside its frame rect"
         assert checks["lettered"] == (3, 4), lettered

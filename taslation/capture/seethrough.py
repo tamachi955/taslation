@@ -153,7 +153,7 @@ WM_RBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEWHEEL = 0x0205, 0x0207, 0x02
 WM_XBUTTONDOWN, WM_XBUTTONUP, WM_MOUSEHWHEEL = 0x020B, 0x020C, 0x020E
 SWALLOWED = frozenset({WM_RBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEWHEEL, WM_MOUSEHWHEEL})
 SIDE_BUTTONS = frozenset({WM_XBUTTONDOWN, WM_XBUTTONUP})  # (answered TRUE: no WM_APPCOMMAND - Back, Forward - made)
-HTCLIENT, MK_SHIFT, WM_APP = 1, 0x0004, 0x8000
+HTCLIENT, MK_LBUTTON, MK_SHIFT, WM_APP = 1, 0x0001, 0x0004, 0x8000
 QS_ALLINPUT, MWMO_INPUTAVAILABLE = 0x04FF, 0x0004
 VK_LBUTTON, VK_RBUTTON, SM_SWAPBUTTON = 0x01, 0x02, 23
 CURSOR_IDS = {"move": 32649, "drag": 32646, "nw": 32642, "se": 32642, "ne": 32643, "sw": 32643, "add": 32515,
@@ -613,7 +613,12 @@ def _pane_proc(hwnd, message, wparam, lparam):  # type: ignore[no-untyped-def]
             scroll("down", *_xy(lparam))
         return 0
     if message == WM_MOUSEMOVE and scroll is not None and int(hwnd or 0) in _pane_downs:
-        scroll("move", *_xy(lparam))
+        if int(wparam) & MK_LBUTTON:  # (the button still held: the thumb dragged)
+            scroll("move", *_xy(lparam))
+        else:  # (let go away from the pane - no capture, so no release came here -: the drag ends, no click)
+            _pane_downs.pop(int(hwnd or 0), None)
+            scroll("up", *_xy(lparam))
+        return 0
     if message == WM_LBUTTONUP:
         pressed = _pane_downs.pop(int(hwnd or 0), None)
         if scroll is not None:

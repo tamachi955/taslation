@@ -220,11 +220,17 @@ def test_windows_right_pane_takes_the_wheel_the_press_the_drag_and_the_release_a
     monkeypatch.setitem(cs._pane_wakes, 4343, lambda why: None)
     monkeypatch.setitem(cs._pane_clicks, 4343, lambda x, y: got.append(("click", x, y, 0)))
     assert cs._pane_proc(4343, cs.WM_MOUSEWHEEL, (-120 & 0xFFFF) << 16, _lp(1350, 250)) == 0  # (never passed on)
-    assert cs._pane_proc(4343, cs.WM_LBUTTONDOWN, 1, _lp(190, 120)) == 0
-    cs._pane_proc(4343, cs.WM_MOUSEMOVE, 1, _lp(190, 200))
+    assert cs._pane_proc(4343, cs.WM_LBUTTONDOWN, cs.MK_LBUTTON, _lp(190, 120)) == 0
+    assert cs._pane_proc(4343, cs.WM_MOUSEMOVE, cs.MK_LBUTTON, _lp(190, 200)) == 0  # (the drag: answered here)
     assert cs._pane_proc(4343, cs.WM_LBUTTONUP, 0, _lp(190, 210)) == 0
     assert got == [("wheel", 1350, 250, -120), ("down", 190, 120, 0), ("move", 190, 200, 0), ("up", 190, 210, 0),
                    ("click", 190, 210, 0)]
+    # (the button let go away from the pane - no capture: no release here -, the pointer back over it unpressed: the
+    # drag ends there, with no click and no move after it)
+    got.clear()
+    assert cs._pane_proc(4343, cs.WM_LBUTTONDOWN, cs.MK_LBUTTON, _lp(190, 120)) == 0
+    assert cs._pane_proc(4343, cs.WM_MOUSEMOVE, 0, _lp(150, 300)) == 0
+    assert 4343 not in cs._pane_downs and got == [("down", 190, 120, 0), ("up", 150, 300, 0)]
 
 
 def test_a_port_s_pane_event_gives_the_wheel_over_the_column_and_the_first_button_to_the_scroll():

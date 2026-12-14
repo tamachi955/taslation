@@ -604,9 +604,11 @@ def test_the_page_summary_reads_as_the_review_asked(flow):
     result.fingerprints, result.error, result.cache_misses = ["a" * 16], "", 1
     result.regions = [SimpleNamespace(flags=("short",), status="translated", translated_text="Hi")]
     assert "worth a look" in flow._summary(result)
-    assert flow.role_var.get() == "reader" and "worth a look" not in flow._page_line(result)  # the Translator role's business
+    # (in either role since 2.9.0: Review > Check translations (page)... opens in Reader mode too, as the right pane's
+    # plate of the lines worth a look does)
+    assert flow.role_var.get() == "reader" and "worth a look: Review > Check" in flow._page_line(result)
     flow.role_var.set("translator")
-    assert "worth a look" in flow._page_line(result)
+    assert flow._page_line(result) == flow._summary(result)
     flow.role_var.set("reader")
 
 
