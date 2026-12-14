@@ -27,7 +27,7 @@ THUMB_W, THUMB_H = 360, 260  # a page's small picture for the right pane's colum
 class Thumb:
     """A page's small picture for the right pane's column of the pages in play (`panes.Card`): RGB bytes, *w* x *h*.
     Made from the capture the program already holds of the page (`page_thumb`), held in memory only, by the window's
-    model of the pages while the page is in play (`ui.side_model`); never written, logged or cached."""
+    model of the pages for the sitting (`ui.side_model`); never written, logged or cached."""
 
     w: int
     h: int

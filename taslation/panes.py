@@ -40,20 +40,22 @@ ground, and their pictures (`ui.seethrough` fills them, `capture.seethrough` sho
   (`colours`: light on a dark ground, dark on a light one). The hit boxes of the controls come with it, in the
   picture's pixels.
 * The right pane by its rule (`render_column`): a column as high as the band (`column_height`). What changes - the
-  bubble's block, whole, then the status rows - grows from the column's top down; what lasts - the foot: how much of
-  the page is done, the mode, where the translator runs, the viewer, the target language and the book - stands at
-  its bottom, each row at its place whatever the rows say (a row's height is that of the longest text it may say:
+  state, the pages left, the column of the pages, the status rows, the plates that open what they name (kind
+  "open") - grows from the column's top down; what lasts - the foot: how much of the page is done, the mode, where
+  the translator runs, the viewer, the book's pages translated, the target language and the book - stands at its
+  bottom, each row at its place whatever the rows say (a row's height is that of the longest text it may say:
   `Row.alike`; one with nothing to say keeps its room). The changing rows that do not fit above the foot are left
   out, in the order the caller gives (the oldest and least urgent first, the warnings last); the foot's spare rows
-  go only where the column is short, by its height alone. Among the changing rows, while pages are behind the
-  reader, the column of the pages in play (a row of kind "stack": `Card`s drawn one under another by `draw_stack`,
-  its words under them; see its section): it takes the room the other rows leave, a page less at a time where they
-  leave less than it asks (`fewer`; "+N" for those past it), before any other row is left out.
+  go only where the column is short, by its height alone. Among the changing rows, while a page of the book is
+  known, the column of the pages of this sitting (a row of kind "stack": `Card`s drawn one under another by
+  `draw_stack`; see its section): it takes the room the other rows leave and scrolls where its pages do not fit
+  (`fit_column`, `Scroll`), before any other row is left out.
 
 Every pixel size here is at 96 DPI and goes with the viewer's (`seethrough.scaled`)."""
 
 from __future__ import annotations
 
+import bisect
 import sys
 from dataclasses import dataclass, replace
 from functools import lru_cache
@@ -77,6 +79,7 @@ ROW_GAP = 4  # px of nothing between two rows (the viewer's ground: its clicks a
 FONT_PX = 13  # the rows' text
 TOGGLE_PX = 11  # a toggle's box
 LIST_MARK_PX = 14  # the room of a list's arrowhead at its plate's right end
+OPEN_EDGE_PX = 1  # an "open" row's edge in the accent's colour (a button of the indicators' pane: `Row.kind`)
 MIN_W, MAX_W = 120, 240  # a pane's width, whatever its rows ask
 INDICATORS_W = 200  # the right pane's width (its ground less the gaps when that is less)
 RADIUS = 5  # the plates' corners
@@ -150,7 +153,9 @@ class Row:
     """A row of a pane: *name* what a click on it does ("" for none), *text* its words; *kind* "button" (drawn pressed
     when *on* - its plate in the accent colour: what it began is under way), "toggle" (a box ticked when *on*), "list"
     (a button that opens a list - the target languages, or a group's menu: File, Edit, ... -, its plate ending in a
-    small arrowhead that says so: `LIST_MARK_PX`; a long text is cut with an ellipsis) or "text" (words only); a row not
+    small arrowhead that says so: `LIST_MARK_PX`; a long text is cut with an ellipsis), "open" (a button of the
+    indicators' pane that opens what it names - the page's lines worth a look, the new names -: a list's arrowhead and
+    an edge in the accent's colour, so that it reads as one among the words) or "text" (words only); a row not
     *enabled* is drawn dim and takes no click; a *warn* row's words are orange (the page that could not be
     translated). *square*: the name of a button at the row's right end, a square plate of the row's height with a
     glyph (`GLYPHS`) and no words ("" for none), dim and taking no click when not *square_enabled*. *lang*: the
@@ -168,11 +173,13 @@ class Row:
     more than FOOT_SHARE of the column. A control row's *alike* are the other words it may say (Translate's Stop):
     the room the pane needs for it is the most any of them asks (`width_for`), so that the pane is cut or hidden
     alike whichever it says. A row of kind "stack" (the right pane's) draws its *cards* - the pages in play, the
-    page on show first - as a column, one under another, with "+N" for *more* (`draw_stack`), and its *text* under
-    them as a text row's, in STACK_LINES lines at the most; it takes no click. Its *alike* are the words its pages may
+    page on show first - as a column, one under another, as many as the room holds (`draw_stack`); its *text* is not
+    drawn, and it takes no click. Its *alike* are the words its pages may
     say (the widest decides where their states may go), its *page_h* and *states_at* how `fit_column` fitted it to the
     pane's room (its pictures' height, 0: as large as the plate lets them; its states "under", "beside" or "over"
-    them)."""
+    them), its *view_h* whether it scrolls (the px its plate shows of its pages, a scrollbar at its right; 0: all its
+    pages in view) and *at* where its pages in view begin (the page there, by its index in *cards*, and the px of it
+    above the view; `Scroll`)."""
 
     name: str
     text: str
@@ -189,9 +196,10 @@ class Row:
     whole: str = ""
     middle: tuple[str, ...] = ()
     cards: tuple["Card", ...] = ()
-    more: int = 0
     page_h: int = 0
     states_at: str = "under"
+    view_h: int = 0
+    at: tuple[int, int] = (0, 0)
 
 
 @dataclass(frozen=True)
@@ -225,13 +233,15 @@ class Picture:
     row's room, whether it says anything now or not); *cuts*: (its plate's box, its whole words) of each row whose
     words are not all on show - a control's cut with an ellipsis to its plate, a text row's cut at its last line, one
     its caller shortened (`Row.whole`) - (a tip says them: `ui.seethrough.tip_tick`); *stack*: the plate of the
-    pages in play where the column shows them (a row of kind "stack"), else None."""
+    pages in play where the column shows them (a row of kind "stack"), else None; *scroll*: where that column scrolls,
+    how (`Scroll`), else None."""
 
     bgra: np.ndarray
     hits: tuple[tuple[str, Box], ...]
     foot: tuple[Box, ...] = ()
     cuts: tuple[tuple[Box, str], ...] = ()
     stack: Box | None = None
+    scroll: "Scroll | None" = None
 
     def cut_at(self, x: int, y: int) -> tuple[Box, str] | None:
         """The row cut at (*x*, *y*) of the picture: (its plate's box, its whole words); None for none."""
@@ -371,7 +381,9 @@ def covers(language: str, text: str) -> bool:
 
 
 # ------------------------------------------------------------------ sizes
+@lru_cache(maxsize=8192)
 def _text_w(face: Any, text: str) -> int:
+    """*text*'s width at *face* (kept: the same rows are measured again at each redraw, a scroll of the column's)."""
     return int(np.ceil(face.getlength(text))) if text else 0
 
 
@@ -413,14 +425,14 @@ def width_for(rows: list[Row], language: str, dpi: float, room: int | None = Non
     square = row_height(face, dpi) + scaled(ROW_GAP, dpi)  # (a row's square button and the gap before it)
     for row in rows:
         row_face = font(row.lang, scaled(FONT_PX, dpi)) if row.lang else face
-        extra = _lead(row, dpi) + (scaled(LIST_MARK_PX, dpi) if row.kind == "list" else 0) + \
+        extra = _lead(row, dpi) + (scaled(LIST_MARK_PX, dpi) if row.kind in ("list", "open") else 0) + \
             (square if row.square else 0)
         width = _text_w(row_face, row.text) + extra + pads
         widest = max(widest, width)
         if row.kind in ("text", "stack"):
             continue
         whole = max([width] + [_text_w(row_face, text) + extra + pads for text in row.alike])
-        if row.kind == "list":  # (a long name before the mark is cut: "Portuguese (Bra...")
+        if row.kind in ("list", "open"):  # (a long name before the mark is cut: "Portuguese (Bra...")
             need = max(need, min(whole, extra + pads + scaled(LIST_LEAST, dpi)))
         else:
             need = max(need, whole)
@@ -453,7 +465,7 @@ def wrapped(face: Any, text: str, width: int, most: int = TEXT_LINES) -> tuple[l
     lines: list[str] = []
     for paragraph in text.splitlines() or [""]:
         line = ""
-        for piece in _pieces(paragraph):
+        for piece in fitted_pieces(face, paragraph, width):
             trial = line + piece
             if line and _text_w(face, trial.rstrip()) > width:
                 lines.append(line.rstrip())
@@ -486,12 +498,25 @@ def cut(face: Any, text: str, width: int) -> str:
     return text.rstrip() + "..."
 
 
+def fitted_pieces(face: Any, text: str, width: int) -> list[str]:
+    """*text*'s pieces (`_pieces`) as `wrapped` lays them in lines *width* px wide at *face*: what no-break spaces join
+    kept as one where it fits a line, else at its spaces as any words (a time left never broken at a character)."""
+    out: list[str] = []
+    for piece in _pieces(text):
+        if "\u00a0" in piece and _text_w(face, piece.rstrip()) > width:
+            out.extend(_pieces(piece.replace("\u00a0", " ")))
+        else:
+            out.append(piece)
+    return out
+
+
 def _pieces(text: str) -> list[str]:
     """*text* as the pieces a line may break after: words with their space, or single characters where a script
     writes no spaces - what may not begin a line (a closing bracket, a stop, a small kana, the long vowel mark) kept
     with the piece before it, what may not end one (an opening bracket) with the piece after it, as the window's own
     lines are broken (`ui.wrap.NO_LINE_START`, `NO_LINE_END`): "（ページ）。" never leaves "）。" at a line's start. A number
-    stays with the unit written after its space in such a script ("（4 秒）" is one piece)."""
+    stays with the unit written after its space in such a script ("（4 秒）" is one piece), and what no-break spaces join
+    is one piece in any script ("約 3 分 10 秒" so written: the time left, `ui.seethrough.time_left`)."""
     out: list[str] = []
     word = ""
     for ch in text:
@@ -507,8 +532,14 @@ def _pieces(text: str) -> list[str]:
             word += ch
     if word:
         out.append(word)
+    glued: list[str] = []
+    for piece in out:  # (pieces a no-break space joins: one)
+        if glued and (glued[-1].endswith("\u00a0") or piece.startswith("\u00a0")):
+            glued[-1] += piece
+        else:
+            glued.append(piece)
     kept: list[str] = []
-    for piece in out:
+    for piece in glued:
         if kept and not kept[-1].endswith(" ") and (piece[:1] in NO_LINE_START or kept[-1][-1:] in NO_LINE_END):
             kept[-1] += piece
         elif kept and kept[-1][-2:-1].isdigit() and kept[-1].endswith(" ") and ord(piece[:1] or " ") >= 0x0E00:
@@ -552,28 +583,33 @@ def glyph(name: str, size: int, ink: tuple[int, int, int], dpi: float) -> Image.
     return mark
 
 
-# ------------------------------------------------------------------ the column of the pages in play (the right pane)
-# The right pane's row of the pages in play (`Row.cards`, kind "stack"): a column of their pictures, one under another,
-# each whole - the page on show at the top, then the pages behind the reader in the backlog's order of work -, with
-# its state: a mark (`Card.state`: working - a ring filled as far as its lines are -, waiting - two bars, the picture a
-# little greyer and dimmer -, done - a tick -, failed - an exclamation mark) and its word, always ("working 3/12",
-# "finishing", "paused", "done", "not done"); the page at work framed in the accent's colour, a page caught on sight
-# with a dashed edge; "+N" for the pages behind past those the pane's room holds at the right of the row's words under
-# them. The pictures are as wide as the plate lets them (at most PAGE_MOST_H of that width high: a spread whole, a
-# single page as high and narrower) while every page in play fits; where they do not, all of them smaller alike, down
-# to FLOOR_H high (the 1.0.x series' cells: a single page 58 x 80, a spread about 116 x 80), before any page goes into
-# "+N" (`fit_column`: the pages behind finished first, then from the end, `fewer`). Each page's state is under its
-# picture; where that does not let every page fit but the state beside the picture (its right, the picture at the
-# left) would, and the widest word the column can say fits there whole, beside it; else, where that would, over the
-# picture's foot on a strip of the plate (`Row.states_at`, by the room and the widest word: `Row.alike`).
+# ------------------------------------------------------------------ the column of the pages (the right pane)
+# The right pane's row of the pages of this sitting (`Row.cards`, kind "stack"): a column of their pictures, one under
+# another, each whole - the page on show at the top, then the pages still to do in the backlog's order of work, then the
+# others, the most recent first -, with its state: a mark (`Card.state`: working - a ring filled as far as its lines are
+# -, waiting - two bars, the picture a little greyer and dimmer -, done - a tick -, failed - an exclamation mark) and
+# its word, always ("working 3/12", "finishing", "paused", "done", "not done"); the page at work framed in the accent's
+# colour, a page caught on sight with a dashed edge. The pictures are as wide as the plate lets them (at most
+# PAGE_MOST_H of that width high: a spread whole, a single page as high and narrower) while every page given fits; where
+# they do not, all of them smaller alike, down to FLOOR_H high (the 1.0.x series' cells: a single page 58 x 80, a spread
+# about 116 x 80); where they do not fit even so, the column scrolls (`fit_column`, `scrolled`: a scrollbar at the
+# plate's right, `Scroll`; only the pages in its view are drawn) - no page is left out. Each page's state is under its
+# picture; where that does not let every page fit but the state beside the picture (its right, the picture at the left)
+# would, and the widest word the column can say fits there whole, beside it; else, where that would, over the picture's
+# foot on a strip of the plate (`Row.states_at`, by the room and the widest word: `Row.alike`).
 STATES = ("working", "waiting", "done", "failed")
 CARD_ASPECT = 0.7  # a page whose picture has not come yet: a page's shape
 PAGE_MOST_H = 0.66  # a page's picture at most this much of the column's width high (a spread of two pages whole)
 FLOOR_H = 80  # px: the pictures made smaller to fit no lower than this (the 1.0.x series' cell, a single page 58 x 80)
 STATES_AT = ("under", "beside", "over")  # where a page's state goes, the first that lets the most pages fit
-STACK_MOST = 16  # the pages behind the window hands the pane at the most (it shows as many as its room holds)
-STACK_PAD = 5  # px of plate above the first page and under the row's words
-STACK_LINES = 2  # the row's words in at most so many lines
+STACK_PAD = 5  # px of plate above the first page and under the last
+SCROLL_W = 6  # px: the scrollbar of a column whose pages do not all fit at FLOOR_H (at the plate's right, in its PAD)
+SCROLL_GAP = 4  # px between the pages and the scrollbar
+THUMB_LEAST = 18  # px: the scrollbar's thumb no shorter than this
+SCROLL_TRACK_ALPHA = 90  # the scrollbar's track: the dim colour this opaque (the thumb: the text's colour, opaque)
+SCROLL_GRIP = 6  # px left of the scrollbar that a press takes for it too (a thin bar is hard to hit)
+# the hit names of a column that scrolls (`Picture.hits`): its thumb, its track, its plate (the wheel over it)
+SCROLL_THUMB, SCROLL_TRACK, COLUMN = "scroll_thumb", "scroll_track", "column"
 PAGE_GAP = 4  # px between a page's state and the next page's picture
 WORD_GAP = 2  # px between a page's picture and its state's line, and between its mark and its word
 MARK_PX = 15  # a page's mark: a disc before its word
@@ -603,13 +639,15 @@ class Card:
 
 @dataclass(frozen=True)
 class PagePlace:
-    """Where a page of the column goes, from the row's top: its picture's box, its mark's middle, its word's top left
-    and the room its word has."""
+    """Where a page of the column goes, from the row's top: its picture's box, its mark's middle, its word's top left,
+    the room its word has and its slot's top and end (from its picture's edge, or its state's, to the next's)."""
 
     picture: tuple[int, int, int, int]
     mark: tuple[float, float]
     word: tuple[int, int]
     room: int
+    top: int = 0
+    end: int = 0
 
 
 def _picture_size(card: Card, width: int, most_h: float | None = None) -> tuple[int, int]:
@@ -633,14 +671,13 @@ def page_box(width: int, dpi: float, page_h: int = 0) -> tuple[int, int, int]:
     return min(inner, max(1, round(high / PAGE_MOST_H))), high, full
 
 
-def stack_layout(cards: tuple[Card, ...], more: int, width: int, dpi: float, face: Any, page_h: int = 0,
-                 states_at: str = "under") -> tuple[list[PagePlace], int | None, int]:
+def stack_layout(cards: tuple[Card, ...], width: int, dpi: float, face: Any, page_h: int = 0,
+                 states_at: str = "under") -> tuple[list[PagePlace], int]:
     """Where *cards* go on a column row *width* px wide (the row's top at 0), the page on show first, each picture in
     the box `page_box` gives (*page_h*), PAGE_GAP between the pages: its state (the mark, then the word, in *face*)
     *states_at* - "under" the picture (the picture in the middle of the plate), "beside" it (the picture at the left,
     its state at its right, in the middle of its height) or "over" its foot (the picture in the middle, its state on a
-    strip at its bottom). The words' line under the pages and where "+N" goes on it (None: no page past them, *more*
-    0, its x from the left otherwise), and where the pages end."""
+    strip at its bottom). Where the pages end."""
     pad = scaled(PAD, dpi)
     frame = scaled(FRAME_PX, dpi)
     bw, bh, _full = page_box(width, dpi, page_h)
@@ -673,76 +710,63 @@ def stack_layout(cards: tuple[Card, ...], more: int, width: int, dpi: float, fac
                 mark_x = x0 + r  # (under the picture's left edge)
                 end = round(line + line_h)
         word = (round(mark_x + r + gap), round(line + (line_h - (ascent + descent)) / 2))
-        places.append(PagePlace(box, (mark_x, line + line_h / 2), word, max(0, width - pad - word[0])))
+        places.append(PagePlace(box, (mark_x, line + line_h / 2), word, max(0, width - pad - word[0]), y, end))
         y = end
-    plus = None
-    if more > 0:
-        plus = width - pad - _text_w(face, f"+{more}")
-    return places, plus, y
-
-
-def stack_words(row: Row, width: int, dpi: float, face: Any) -> tuple[list[str], bool]:
-    """A column row's words in its lines (STACK_LINES at the most; whether they were cut), wrapped short of "+N" at
-    their right where pages are past those shown."""
-    pad = scaled(PAD, dpi)
-    room = width - 2 * pad - ((_text_w(face, f"+{row.more}") + scaled(GAP, dpi)) if row.more > 0 else 0)
-    return wrapped(face, row.text, room, STACK_LINES) if row.text else ([], False)
+    return places, y
 
 
 def stack_height(row: Row, width: int, dpi: float, face: Any) -> int:
-    """The px a column row takes: its pages (`stack_layout`), its words' line(s) WORD_GAP under them (one for "+N"
-    alone), and STACK_PAD under those."""
-    _places, _plus, end = stack_layout(row.cards, row.more, width, dpi, face, row.page_h, row.states_at)
-    return end + _words_px(row, width, dpi, face) + scaled(STACK_PAD, dpi)
-
-
-def _words_px(row: Row, width: int, dpi: float, face: Any) -> int:
-    """The px a column row's words take under its pages (`stack_height`)."""
-    ascent, descent = face.getmetrics()
-    lines = max(len(stack_words(row, width, dpi, face)[0]), 1 if row.more > 0 else 0)
-    return scaled(WORD_GAP, dpi) + lines * (ascent + descent) if lines else 0
+    """The px a column row takes: its pages (`stack_layout`) and STACK_PAD under them; one that scrolls, its
+    plate's (`Row.view_h`)."""
+    if row.view_h > 0:
+        return row.view_h
+    _places, end = stack_layout(row.cards, width, dpi, face, row.page_h, row.states_at)
+    return end + scaled(STACK_PAD, dpi)
 
 
 def fewer(row: Row) -> Row | None:
-    """*row*'s column with one page less, for a pane whose room does not hold them all: the oldest page behind that is
-    finished (done or not done) first, else the last one (counted in "+N"); None where only the page on show is left."""
-    cards = list(row.cards)
-    if len(cards) <= 1:
+    """*row*'s column with its last page left out, for a pane whose room does not hold them all (the window orders
+    them so that the last is the one that matters least: the page finished longest ago); None where only the page on
+    show is left."""
+    if len(row.cards) <= 1:
         return None
-    finished = [k for k, card in enumerate(cards) if k > 0 and card.state in ("done", "failed")]
-    if finished:
-        del cards[finished[0]]
-        return replace(row, cards=tuple(cards))
-    return replace(row, cards=tuple(cards[:-1]), more=row.more + 1)
+    return replace(row, cards=row.cards[:-1])
 
 
-def fit_column(row: Row, width: int, dpi: float, face: Any, room: int) -> Row:
+def pages_w(row: Row, width: int, dpi: float) -> int:
+    """The px of a column row *width* px wide its pages are laid out in: the whole, less the scrollbar's room where it
+    scrolls (`Row.view_h`)."""
+    return width - (scaled(SCROLL_W + SCROLL_GAP, dpi) if row.view_h > 0 else 0)
+
+
+def fit_column(row: Row, width: int, dpi: float, face: Any, room: int, scrolls: bool = True) -> Row:
     """*row*'s column as it fits *room* px: every page in play with its pictures as large as they may be (`page_box`)
     and its states under them where that fits; else the pictures smaller alike, as large as fits, down to FLOOR_H,
     the states where the first of STATES_AT lets every page fit (beside only where the widest word the column can say
-    - its pages' and *row*'s `alike` - fits there whole); else a page less (`fewer`) and so again, down to the page on
-    show alone (at FLOOR_H, its state under it, where nothing fits)."""
+    - its pages' and *row*'s `alike` - fits there whole). Where they do not fit even so, the column SCROLLS (*scrolls*;
+    `Row.view_h`: its plate *room* px high, a scrollbar at its right): its pictures FLOOR_H high, the states where
+    their pages take the least height (beside, over or under, in STATES_AT's order where they take the same, beside
+    only where the widest word fits there whole). Without *scrolls*, a page less instead (`fewer`) and so again, down
+    to the page on show alone; so too where the room does not hold one page at FLOOR_H (its state under it). The room
+    below its pages is STACK_PAD."""
     _bw, _bh, full = page_box(width, dpi)
     floor = min(full, scaled(FLOOR_H, dpi))
     widest = max([_text_w(face, w) for w in (*row.alike, *(card.word for card in row.cards)) if w] or [0])
 
     def fits(candidate: Row, high: int, at: str) -> bool:
-        places, _plus, end = stack_layout(candidate.cards, candidate.more, width, dpi, face,
-                                          0 if high >= full else high, at)
+        places, end = stack_layout(candidate.cards, width, dpi, face, 0 if high >= full else high, at)
         if at != "under" and any(place.room < widest for place in places):
             return False
         return end + under <= room
 
     candidate = row
     step = floor + 2 * scaled(FRAME_PX, dpi) + scaled(PAGE_GAP, dpi)  # (a page at the least: its state over it)
-    words: dict[int, int] = {}  # (the words' room by the digits of "+N" at their right: the same widths)
+    under = scaled(STACK_PAD, dpi)
     while True:
-        key = len(str(candidate.more)) if candidate.more > 0 else 0
-        if key not in words:
-            words[key] = _words_px(candidate, width, dpi, face) + scaled(STACK_PAD, dpi)
-        under = words[key]
         most = (room - under - scaled(STACK_PAD, dpi) + scaled(PAGE_GAP, dpi)) // max(1, step)
-        if len(candidate.cards) > max(1, most):  # (more pages than could fit in any way: a page less at once)
+        if len(candidate.cards) > max(1, most):  # (more pages than could fit in any way: scrolled, or a page less)
+            if scrolls and most >= 1:
+                return scrolled(candidate, width, dpi, face, room, floor, widest)
             smaller = fewer(candidate)
             if smaller is not None:
                 candidate = smaller
@@ -757,11 +781,91 @@ def fit_column(row: Row, width: int, dpi: float, face: Any, room: int) -> Row:
                     low = mid
                 else:
                     high = mid - 1
-            return replace(candidate, page_h=0 if low >= full else low, states_at=at)
+            return replace(candidate, page_h=0 if low >= full else low, states_at=at, view_h=0)
+        if scrolls and most >= 1 and len(candidate.cards) > 1:
+            return scrolled(candidate, width, dpi, face, room, floor, widest)
         smaller = fewer(candidate)
         if smaller is None:
-            return replace(candidate, page_h=floor, states_at="under")
+            return replace(candidate, page_h=floor, states_at="under", view_h=0)
         candidate = smaller
+
+
+def scrolled(row: Row, width: int, dpi: float, face: Any, room: int, floor: int, widest: int) -> Row:
+    """(`fit_column`) *row* as a column that scrolls in a plate *room* px high: its pictures *floor* px high in the
+    width the scrollbar leaves (`pages_w`), their states where their pages take the least height (beside only where
+    *widest* fits there whole)."""
+    inner = width - scaled(SCROLL_W + SCROLL_GAP, dpi)
+    best: tuple[int, int, str] | None = None
+    for k, at in enumerate(STATES_AT):
+        places, end = stack_layout(row.cards[:2], inner, dpi, face, floor, at)  # (each page as high as the next)
+        if at != "under" and any(place.room < widest for place in places):
+            continue
+        if best is None or (end, k) < best[:2]:
+            best = (end, k, at)
+    return replace(row, page_h=floor, states_at=best[2] if best is not None else "under", view_h=max(1, room))
+
+
+@dataclass(frozen=True)
+class Scroll:
+    """A column that scrolls, as drawn (`Picture.scroll`; `ui.side_model.ColumnScroll` keeps where the reader put
+    it): *offset* the px of its pages above the view, *content* their whole height, *view* the box of the picture
+    they are seen in, *track* the scrollbar's box, *thumb* its thumb's, *tops* each page's top in the pages' height
+    (its slot: from the previous page's end, in the order of `Row.cards`) and *step* the px a notch of the wheel moves
+    them (a page's slot)."""
+
+    offset: int
+    content: int
+    view: Box
+    track: Box
+    thumb: Box
+    tops: tuple[int, ...]
+    step: int
+
+    @property
+    def most(self) -> int:
+        """The largest *offset*: the last page's end at the view's foot."""
+        return max(0, self.content - (self.view[3] - self.view[1]))
+
+    def offset_at(self, index: int, within: int) -> int:
+        """The offset that puts the page *index* (`Row.at`) *within* px above the view's top, kept in reach."""
+        top = self.tops[index] if 0 <= index < len(self.tops) else 0
+        return max(0, min(self.most, top + within))
+
+    def at(self, offset: int) -> tuple[int, int]:
+        """`Row.at` for *offset*: the last page whose slot begins at it or above, and the px of it above the view."""
+        offset = max(0, min(self.most, int(offset)))
+        index = max(0, bisect.bisect_right(self.tops, offset) - 1)
+        return index, offset - (self.tops[index] if self.tops else 0)
+
+    def thumb_to(self, top: int) -> int:
+        """The offset that puts the thumb's top at *top* (the picture's px)."""
+        room = (self.track[3] - self.track[1]) - (self.thumb[3] - self.thumb[1])
+        if room <= 0:
+            return 0
+        share = (top - self.track[1]) / room
+        return max(0, min(self.most, round(share * self.most)))
+
+
+def scroll_of(row: Row, top: int, height: int, width: int, dpi: float, face: Any) -> Scroll:
+    """The scroll of the column *row* (`Row.view_h` > 0) whose plate is *height* px high from *top* of a picture
+    *width* px wide: its pages laid out (`stack_layout`) in the width the scrollbar leaves, the view STACK_PAD inside
+    the plate at its top and foot, the scrollbar at the plate's right in its PAD, its thumb as long as the share of the
+    pages in view (THUMB_LEAST at the least) and where the share above it says, the offset from `Row.at`."""
+    pad = scaled(STACK_PAD, dpi)
+    places, end = stack_layout(row.cards, pages_w(row, width, dpi), dpi, face, row.page_h, row.states_at)
+    tops = tuple(place.top - pad for place in places)  # (the pages' height from the first's top)
+    view = (0, top + pad, width, top + height - pad)
+    seen = max(1, view[3] - view[1])
+    content = max(end - pad, seen)
+    step = (tops[1] - tops[0]) if len(tops) > 1 else seen
+    right = width - scaled(PAD, dpi) // 2
+    track = (right - scaled(SCROLL_W, dpi), view[1], right, view[3])
+    long = max(scaled(THUMB_LEAST, dpi), round((track[3] - track[1]) * min(1.0, seen / max(1, content))))
+    scroll = Scroll(0, content, view, track, track, tops, max(1, step))
+    offset = scroll.offset_at(*row.at)
+    room = (track[3] - track[1]) - long
+    thumb_top = track[1] + (round(room * offset / scroll.most) if scroll.most else 0)
+    return replace(scroll, offset=offset, thumb=(track[0], thumb_top, track[2], thumb_top + long))
 
 
 @lru_cache(maxsize=64)
@@ -828,23 +932,45 @@ def _mark(draw: Any, card: Card, centre: tuple[float, float], dpi: float, scheme
             draw.rectangle((x, cy - r * 0.45, x + bar, cy + r * 0.45), fill=(*scheme.plate, 255))
 
 
-def draw_stack(image: Image.Image, row: Row, top: int, width: int, dpi: float, scheme: Colours, face: Any) -> int:
+def _put(image: Image.Image, picture: Image.Image, at: tuple[int, int]) -> None:
+    """*picture* composited on *image* at *at*, what lies outside *image* left out (PIL takes no place above or left
+    of it)."""
+    x, y = at
+    left, top = max(0, -x), max(0, -y)
+    right = min(picture.width, image.width - x)
+    bottom = min(picture.height, image.height - y)
+    if right > left and bottom > top:
+        image.alpha_composite(picture, (x + left, y + top), (left, top, right, bottom))
+
+
+def draw_stack(image: Image.Image, row: Row, top: int, width: int, dpi: float, scheme: Colours, face: Any,
+               scroll: Scroll | None = None) -> int:
     """*row*'s pages (`stack_layout`, as `fit_column` fitted them) on *image* from *top* down, the page on show first:
     each picture whole, edged - the page at work in the accent's colour FRAME_PX wide, the others thin in the dim
     colour, in dashes for a page caught on sight -, its mark and its word (the word cut with an ellipsis only where the
-    plate is too narrow for it; over the picture's foot on a strip of the plate); "+N" at the right of the words' line
-    under the pages. Where the pages end, from *top*."""
-    places, plus, end = stack_layout(row.cards, row.more, width, dpi, face, row.page_h, row.states_at)
-    draw = ImageDraw.Draw(image)
+    plate is too narrow for it; over the picture's foot on a strip of the plate). Where the column scrolls (*scroll*,
+    `scroll_of`), only the pages in its view, *scroll.offset* px of them above it, cut at the view's edges, and the
+    scrollbar: its track and its thumb. Where the pages end, from *top* (the view's foot where it scrolls)."""
+    places, end = stack_layout(row.cards, pages_w(row, width, dpi), dpi, face, row.page_h, row.states_at)
+    target, shift = image, top
+    shown = range(len(places))
+    if scroll is not None:  # (drawn on a layer of the view's size: what lies beyond it is cut)
+        view_h = scroll.view[3] - scroll.view[1]
+        target = Image.new("RGBA", (width, max(1, view_h)), (0, 0, 0, 0))
+        shift = -scaled(STACK_PAD, dpi) - scroll.offset
+        first = max(0, bisect.bisect_right(scroll.tops, scroll.offset) - 1)
+        last = bisect.bisect_left(scroll.tops, scroll.offset + view_h)
+        shown = range(first, min(len(places), last))
+    draw = ImageDraw.Draw(target)
     thin, frame = max(1, scaled(1, dpi)), scaled(FRAME_PX, dpi)
     gap = scaled(WORD_GAP, dpi)
     ascent, descent = face.getmetrics()
     line_h = max(scaled(MARK_PX, dpi), ascent + descent)
-    for card, place in zip(row.cards, places):
+    for k in shown:
+        card, place = row.cards[k], places[k]
         x0, y0, x1, y1 = place.picture
-        y0, y1 = y0 + top, y1 + top
-        image.alpha_composite(_card_picture(card.thumb, (x1 - x0, y1 - y0), card.state == "waiting", scheme.plate),
-                              (x0, y0))
+        y0, y1 = y0 + shift, y1 + shift
+        _put(target, _card_picture(card.thumb, (x1 - x0, y1 - y0), card.state == "waiting", scheme.plate), (x0, y0))
         working = card.state == "working"
         w = frame if working else thin
         ink = (*(scheme.accent if working else scheme.dim), 255)
@@ -857,16 +983,25 @@ def draw_stack(image: Image.Image, row: Row, top: int, width: int, dpi: float, s
             draw.rectangle((x0 - w, y0 - w, x1 - 1 + w, y1 - 1 + w), outline=ink, width=w)
         word = cut(face, card.word, place.room) if card.word else ""
         if row.states_at == "over":  # (a strip of the plate at the picture's foot, as long as its state)
-            reach = min(width - scaled(PAD, dpi), max(x1, place.word[0] + _text_w(face, word) + gap))
-            line = round(place.mark[1] - line_h / 2) + top
+            reach = min(pages_w(row, width, dpi) - scaled(PAD, dpi), max(x1, place.word[0] + _text_w(face, word) + gap))
+            line = round(place.mark[1] - line_h / 2) + shift
             draw.rectangle((x0, line, reach - 1, y1 - 1), fill=(*scheme.plate, 255))
-        _mark(draw, card, (place.mark[0], place.mark[1] + top), dpi, scheme)
+        _mark(draw, card, (place.mark[0], place.mark[1] + shift), dpi, scheme)
         if word:
-            draw.text((place.word[0], place.word[1] + top), word, font=face,
+            draw.text((place.word[0], place.word[1] + shift), word, font=face,
                       fill=(*(scheme.dim if card.state == "waiting" else scheme.text), 255))
-    if plus is not None:
-        draw.text((plus, top + end + gap), f"+{row.more}", font=face, fill=(*scheme.dim, 255))
-    return top + end
+    if scroll is None:
+        return top + end
+    image.alpha_composite(target, (0, scroll.view[1]))
+    draw = ImageDraw.Draw(image)
+    radius = max(1, scaled(SCROLL_W, dpi) // 2)
+    draw.rounded_rectangle(_inclusive(scroll.track), radius=radius, fill=(*scheme.dim, SCROLL_TRACK_ALPHA))
+    draw.rounded_rectangle(_inclusive(scroll.thumb), radius=radius, fill=(*scheme.text, 255))
+    return scroll.view[3]
+
+
+def _inclusive(box: Box) -> tuple[int, int, int, int]:
+    return box[0], box[1], box[2] - 1, max(box[1], box[3] - 1)
 
 
 # a row, its font, its lines, its plate's height, whether a text row's words take more lines than it has (cut at its
@@ -883,9 +1018,8 @@ def _measure(rows: list[Row], width: int, language: str, dpi: float) -> list[Pla
     for row in rows:
         face = font(row.lang, scaled(FONT_PX, dpi)) if row.lang else pane_face
         cut_off = False
-        if row.kind == "stack":  # (its pages, then its words as a text row's)
-            lines, cut_off = stack_words(row, width, dpi, face)
-            plates.append((row, face, lines, stack_height(row, width, dpi, face), cut_off))
+        if row.kind == "stack":  # (its pages alone)
+            plates.append((row, face, [], stack_height(row, width, dpi, face), False))
             continue
         if row.kind == "text":
             room, most = width - 2 * pad - _lead(row, dpi), row.lines or TEXT_LINES
@@ -937,13 +1071,13 @@ def column_height(size: tuple[int, int], band: tuple[int, int], dpi: float) -> i
 
 def render_column(top: list[Row], changing: list[Row], foot: list[Row], width: int, height: int, language: str,
                   dpi: float, scheme: Colours, drop: tuple[int, ...] = ()) -> Picture | None:
-    """The right pane as a column *height* px high (`column_height`; the band's height less its gaps): *top* (the
-    bubble's block, whole) and the *changing* rows under it, from the column's top down, and the *foot* rows at its
-    bottom, where they stay whatever the rest says (each keeps its height: `Row.alike`; its *spare* ones are left out
-    where the foot would take more than FOOT_SHARE of the column - by the column's height alone, so they come and go
-    with the viewer's size only). The changing rows that do not fit above the foot are left out in the order *drop*
-    gives (indices of *changing*; those it does not name after it, the last first), the others keeping their order.
-    With no foot the picture is as high as its rows. None when the foot and the block alone do not fit."""
+    """The right pane as a column *height* px high (`column_height`; the band's height less its gaps): *top* (rows drawn
+    whole first; none in the window today) and the *changing* rows under it, from the column's top down, and the *foot*
+    rows at its bottom, where they stay whatever the rest says (each keeps its height: `Row.alike`; its *spare* ones are
+    left out where the foot would take more than FOOT_SHARE of the column - by the column's height alone, so they come
+    and go with the viewer's size only). The changing rows that do not fit above the foot are left out in the order
+    *drop* gives (indices of *changing*; those it does not name after it, the last first), the others keeping their
+    order. With no foot the picture is as high as its rows. None when the foot and the block alone do not fit."""
     gap = scaled(ROW_GAP, dpi)
     feet = _measure(foot, width, language, dpi)
     if feet and _stacked(feet, gap) > height * FOOT_SHARE:
@@ -974,20 +1108,24 @@ def render_column(top: list[Row], changing: list[Row], foot: list[Row], width: i
     image = Image.new("RGBA", (width, max(1, total)), (0, 0, 0, 0))
     hits: list[tuple[str, Box]] = []
     cuts: list[tuple[Box, str]] = []
-    above = _draw(image, upper, 0, width, dpi, scheme, hits, cuts)
+    scrolls: list[Scroll] = []
+    above = _draw(image, upper, 0, width, dpi, scheme, hits, cuts, scrolls)
     boxes = _draw(image, feet, total - _stacked(feet, gap), width, dpi, scheme, hits, cuts)
     stack = next((box for plate, box in zip(upper, above) if plate[0].kind == "stack"), None)
-    return replace(_picture_of(image, hits, tuple(boxes), cuts), stack=stack)
+    return replace(_picture_of(image, hits, tuple(boxes), cuts), stack=stack, scroll=scrolls[0] if scrolls else None)
 
 
 def _draw(image: Image.Image, plates: list[Plate], y: int, width: int, dpi: float, scheme: Colours,
-          hits: list[tuple[str, Box]], cuts: list[tuple[Box, str]] | None = None) -> list[Box]:
+          hits: list[tuple[str, Box]], cuts: list[tuple[Box, str]] | None = None,
+          scrolls: list[Scroll] | None = None) -> list[Box]:
     """*plates* drawn on *image* one under the other from *y* down, ROW_GAP apart; the controls' hit boxes added to
     *hits*. A text row of no words keeps its room with nothing drawn; a control row's words are cut with an ellipsis
     to its plate (`cut`; whole where they fit, as they do wherever the width is what `width_for` asks for them whole).
     Each row whose words are not all on show - a control's cut so, a text row's cut at its last line (`_measure`), one
     its caller shortened (`Row.whole`) - is added to *cuts* with its whole words (*whole*, else *text*): every place
-    a pane cuts words comes here. Each plate's box (its room), in order."""
+    a pane cuts words comes here. A column that scrolls adds its thumb's, its track's and its plate's boxes to *hits*
+    (SCROLL_THUMB, SCROLL_TRACK, COLUMN: the first that holds a point is its) and its `Scroll` to *scrolls*. Each
+    plate's box (its room), in order."""
     draw = ImageDraw.Draw(image)
     pad, gap = scaled(PAD, dpi), scaled(ROW_GAP, dpi)
     radius = scaled(RADIUS, dpi)
@@ -997,14 +1135,16 @@ def _draw(image: Image.Image, plates: list[Plate], y: int, width: int, dpi: floa
         if row.kind == "text" and not row.text:
             y += h + gap
             continue
-        if row.kind == "stack":  # (its plate, its pages, its words under them; no click)
+        if row.kind == "stack":  # (its plate and its pages; where it scrolls, its scrollbar and the wheel over it)
             draw.rounded_rectangle((0, y, width - 1, y + h - 1), radius=radius, fill=(*scheme.plate, ALPHA))
-            under = draw_stack(image, row, y, width, dpi, scheme, face) + scaled(WORD_GAP, dpi)
-            ascent, descent = face.getmetrics()
-            for i, line in enumerate(lines):
-                draw.text((pad, under + i * (ascent + descent)), line, font=face, fill=(*scheme.text, 255))
-            if cuts is not None and cut_off:
-                cuts.append(((0, y, width, y + h), row.text))
+            scroll = scroll_of(row, y, h, width, dpi, face) if row.view_h > 0 else None
+            draw_stack(image, row, y, width, dpi, scheme, face, scroll)
+            if scroll is not None:
+                grip = scaled(SCROLL_GRIP, dpi)  # (the thumb and the track taken a little wider than drawn)
+                hits.extend([(SCROLL_THUMB, (scroll.thumb[0] - grip, scroll.thumb[1], width, scroll.thumb[3])),
+                             (SCROLL_TRACK, (scroll.track[0] - grip, y, width, y + h)), (COLUMN, (0, y, width, y + h))])
+                if scrolls is not None:
+                    scrolls.append(scroll)
             y += h + gap
             continue
         ascent, descent = face.getmetrics()
@@ -1012,7 +1152,9 @@ def _draw(image: Image.Image, plates: list[Plate], y: int, width: int, dpi: floa
         plate_w = width - (h + gap if row.square else 0)  # (a square button takes the row's right end)
         pressed = row.kind == "button" and row.on  # (a button pressed: the accent's plate, the words in the plate's)
         draw.rounded_rectangle((0, y, plate_w - 1, y + h - 1), radius=radius,
-                               fill=(*(scheme.accent if pressed else scheme.plate), ALPHA))
+                               fill=(*(scheme.accent if pressed else scheme.plate), ALPHA),
+                               outline=(*scheme.accent, 255) if row.kind == "open" and row.enabled else None,
+                               width=max(1, scaled(OPEN_EDGE_PX, dpi)))
         if row.square:
             draw.rounded_rectangle((width - h, y, width - 1, y + h - 1), radius=radius, fill=(*scheme.plate, ALPHA))
             mark = glyph(row.square, h, scheme.text if row.square_enabled else scheme.dim, dpi)
@@ -1034,12 +1176,13 @@ def _draw(image: Image.Image, plates: list[Plate], y: int, width: int, dpi: floa
             else:
                 draw.rectangle(box, outline=(*ink, 255), width=max(1, scaled(1, dpi)))
             x += _lead(row, dpi)
-        if row.kind == "list":  # (its words from the left, cut before the mark; the arrowhead at the plate's end)
+        if row.kind in ("list", "open"):  # (its words from the left, cut before the mark; the arrowhead at its end)
             mark = scaled(LIST_MARK_PX, dpi)
             mid = y + h // 2
             half = max(2, scaled(4, dpi))
             right = plate_w - pad
-            draw.polygon([(right - half, mid - half), (right - half, mid + half), (right, mid)], fill=(*ink, 255))
+            head = scheme.accent if row.kind == "open" and row.enabled else ink
+            draw.polygon([(right - half, mid - half), (right - half, mid + half), (right, mid)], fill=(*head, 255))
             lines = [cut(face, row.text, plate_w - 2 * pad - mark)]
         elif row.kind != "text":  # (a button's, a toggle's: cut after the box, before the plate's end)
             lines = [cut(face, row.text, plate_w - pad - x)]
@@ -1048,7 +1191,7 @@ def _draw(image: Image.Image, plates: list[Plate], y: int, width: int, dpi: floa
             cuts.append(((0, y, plate_w, y + h), row.whole or row.text))
         for i, line in enumerate(lines):
             draw.text((x, top + i * line_h), line, font=face, fill=(*ink, 255))
-        if row.kind in ("button", "toggle", "list") and row.enabled and row.name:
+        if row.kind in ("button", "toggle", "list", "open") and row.enabled and row.name:
             hits.append((row.name, (0, y, plate_w, y + h)))
         y += h + gap
     return boxes

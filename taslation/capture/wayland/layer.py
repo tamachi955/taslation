@@ -116,8 +116,8 @@ class SeeThrough(_x11layer.SeeThrough):
                 made[name] = self._overlay(name, title)
             if not made["lettering"].composited():
                 raise xlib.XUnavailable("no compositing manager runs (a window's clear pixels would show black)")
-            for name in ("lettering", *_x11layer.PANES):
-                if not made[name].listen(moves=name == "lettering"):
+            for name in ("lettering", *_x11layer.PANES):  # (the moves: a drag on the lettering, of the scrollbar)
+                if not made[name].listen(moves=name in ("lettering", "right")):
                     LOG.info("the %s surface hears no pointer yet (the seat has none): it is asked again as one "
                              "comes", name)
         except BaseException:

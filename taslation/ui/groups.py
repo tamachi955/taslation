@@ -8,7 +8,10 @@ a cascade of the menu TASlation's taskbar button opens while the left pane has n
   Download model, Show viewer, Close - their lines are in the right pane), Viewer..., Set the reading area by
   hand... (`SET_AREA`), Series and Volume..., Book settings..., Translation bookshelf... (`BOOKSHELF`), Copy a report
   and its two entries for the regions chosen (`report.menu_entries`), Quit.
-* Edit: Undo, Redo, Copy region, Paste region, Drop the chosen regions, Ignore this area on all pages of this book,
+* Edit: Undo, Redo, Copy the Japanese, Copy the translation and Ask again of the bubble last under the pointer (or
+  the region in the editor: `seethrough.bubble_target`), each named by its line's first characters
+  (`seethrough.bubble_line`; greyed while there is none), Copy region, Paste region, Drop the chosen regions, Ignore
+  this area on all pages of this book,
   Add a place to translate (`see_edit.ADD_AREA`: the one entry that adds a region - ticked while one is to be added,
   editing or in Reader mode, as its key on the page), Reading order (Finish order while the order is clicked) and Cancel
   the reading order, Place in reading order..., Skip page, Use these areas for the series, Find and replace....
@@ -16,9 +19,11 @@ a cascade of the menu TASlation's taskbar button opens while the left pane has n
   Lettering settings... (the Settings dialog's part on the lettering: `dialogs.settings`, `PART_LETTERING`).
 * View: Show translation and Indicators (switches: the left pane's Show translation, the right pane shown or not),
   Language (TASlation's own, a cascade), Appearance... (the Settings dialog's part on the dialogs and the panes).
-* Review: Check translations (page)..., Check translations (whole book)..., Corrected translations..., Series
-  dictionary... (the series sheet), Check name spellings... (`REVIEW_ENTRIES`, `SERIES_DICTIONARY`,
-  `NAME_SPELLINGS`: the owner's names; each dialog is titled as its entry).
+* Review: Check translations (page)... (in Reader mode too, as the right pane's plate of the lines worth a look),
+  Check translations (whole book)..., Corrected translations..., Series dictionary... (the series sheet), Check name
+  spellings..., New names... (the right pane's plate of the names new to the series sheet: greyed while none waits)
+  (`REVIEW_ENTRIES`, `SERIES_DICTIONARY`, `NAME_SPELLINGS`, `NEW_NAMES`: the owner's names; each dialog is titled as
+  its entry).
 * Tools: System... (the Settings dialog's System page), Shortcut keys... (`dialogs.shortcut_keys`), Open settings
   file, and in a source checkout alone the cascade Developer measuring (`measure.menu_entries`).
 * Help: How to use..., Legal notice..., Check for updates..., About TASlation.
@@ -63,7 +68,12 @@ SET_AREA, BOOKSHELF = "Set the reading area by hand...", "Translation bookshelf.
 REVIEW_ENTRIES: tuple[tuple[str, str], ...] = (
     ("Check translations (page)...", "open_review"), ("Check translations (whole book)...", "open_lines_to_review"),
     ("Corrected translations...", "open_corrections"))
-SERIES_DICTIONARY, NAME_SPELLINGS = "Series dictionary...", "Check name spellings..."
+SERIES_DICTIONARY, NAME_SPELLINGS, NEW_NAMES = "Series dictionary...", "Check name spellings...", "New names..."
+# Edit's entries of the bubble last under the pointer, named by its line's first characters (without them while the
+# line is not known: a page from the cache keeps no Japanese, read as the entry is chosen)
+COPY_JAPANESE_OF = "Copy the Japanese: \u201c{line}\u201d"
+COPY_TRANSLATION_OF = "Copy the translation: \u201c{line}\u201d"
+ASK_AGAIN, ASK_AGAIN_OF = "Ask again", "Ask again: \u201c{line}\u201d"
 SHORTCUT_KEYS = "Shortcut keys..."
 
 
@@ -220,7 +230,7 @@ def file_entries(app: Any, menu: Any, facts: Facts) -> None:
 
 
 def edit_entries(app: Any, menu: Any, facts: Facts) -> None:
-    from . import see_edit
+    from . import see_edit, seethrough
     from .book_areas import IGNORE_EVERYWHERE, USE_FOR_SERIES
 
     editing, chosen = facts.editing, bool(facts.chosen)
@@ -229,6 +239,19 @@ def edit_entries(app: Any, menu: Any, facts: Facts) -> None:
                      **keyed(app, "page_undo"))
     menu.add_command(label=_("Redo"), command=lambda: app.redo_edit(), state=state(editing),
                      **keyed(app, "page_redo"))
+    menu.add_separator()
+    # (the bubble last under the pointer: what the right pane's three buttons did, in Reader mode too; no dialog)
+    line = seethrough.bubble_line(app)
+    found, source, translation = line if line is not None else (None, "", "")
+    readable = found is not None and found[0] is not None  # (its Japanese read: from the page, or from the cache)
+    menu.add_command(label=_(COPY_JAPANESE_OF).format(line=source) if source else _(seethrough.COPY_JAPANESE),
+                     command=lambda: seethrough.copy_source(app), state=state(readable))
+    menu.add_command(label=_(COPY_TRANSLATION_OF).format(line=translation) if translation
+                     else _(seethrough.COPY_TRANSLATION), command=lambda: seethrough.copy_translation(app),
+                     state=state(bool(translation)))
+    menu.add_command(label=_(ASK_AGAIN_OF).format(line=translation) if translation else _(ASK_AGAIN),
+                     command=lambda: seethrough.ask_again_bubble(app),
+                     state=state(found is not None and seethrough.bubble_again_enabled(app, found)))
     menu.add_separator()
     menu.add_command(label=_("Copy region"), command=lambda: app.copy_region(), state=state(chosen))
     menu.add_command(label=_("Paste region"), command=lambda: app.paste_region(),
@@ -297,13 +320,20 @@ def view_entries(app: Any, menu: Any, facts: Facts) -> None:
 
 
 def review_entries(app: Any, menu: Any, facts: Facts) -> None:
-    for text, step in REVIEW_ENTRIES:
+    from . import new_names
+
+    for text, step in REVIEW_ENTRIES:  # (the page's list in Reader mode too: the right pane's plate opens it there)
         menu.add_command(label=_(text), command=asking(app, lambda s=step: getattr(app, s)()),
-                         state=state(facts.editing))
+                         state=state(facts.editing or step == "open_review"))
     menu.add_separator()
     menu.add_command(label=_(SERIES_DICTIONARY), command=asking(app, lambda: app.open_glossary()),
                      state=state(facts.editing))
     menu.add_command(label=_(NAME_SPELLINGS), command=asking(app, lambda: app.review_names()))
+    try:
+        waiting = bool(new_names.waiting(app))
+    except Exception:  # noqa: BLE001 - (a window as the tests make it: none waits)
+        waiting = False
+    menu.add_command(label=_(NEW_NAMES), command=asking(app, lambda: new_names.open_offer(app)), state=state(waiting))
 
 
 def tools_entries(app: Any, menu: Any, facts: Facts) -> None:

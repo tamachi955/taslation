@@ -1324,8 +1324,8 @@ class WorldApp:
         return self.world.entry
 
     @property
-    def _see_right_used(self):
-        return "bubble" if self.world.bare is not None else "right"
+    def _see_bubble(self):  # (the bubble last under the pointer, which Edit's first three entries name)
+        return self.world.bare
 
 
 def scenes_world(monkeypatch, tmp_path, world):
@@ -1391,8 +1391,7 @@ def test_the_foot_is_the_columns_on_show():
     app, over = WorldApp(world), WorldOver(world)
     right = World.RIGHT
     assert iv.foot_box(app, over) == (right[0], right[1] + 480, right[0] + 250, right[1] + 540)
-    world.bare = 0  # (a bubble's block in the right pane: its column's foot)
-    app._see_pane_memo["right"] = (2, None, None)
+    world.bare = 0  # (a bubble under the pointer: the right pane as it was - it shows no bubble since 2.9.0)
     assert iv.foot_box(app, over) == (right[0], right[1] + 480, right[0] + 250, right[1] + 540)
     assert iv.foot_box(None, over) is None and iv.foot_box(app, None) is None
     over.pane_shown = lambda side: None

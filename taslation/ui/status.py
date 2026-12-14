@@ -148,7 +148,7 @@ class StatusMixin:
     @staticmethod
     def _summary(result: PageResult, review: bool = True) -> str:
         """A finished page's line in the window's language: `pipeline.summary` (the bubbles from the cache or
-        translated, the regions to review - with *review*: the Translator role has the Review tool -, what went wrong),
+        translated, the regions to review - with *review* -, what went wrong),
         rendered with the message catalog; last, how many of its lines are still without a translation, which F5 asks
         for again (`pipeline.summary` says only what was done)."""
         head = page_summary(result)
@@ -160,8 +160,9 @@ class StatusMixin:
         return JOINER.join(lines)
 
     def _page_line(self, result: PageResult) -> str:
-        """`_summary` for the role chosen: the regions to review are the Translator role's business."""
-        return self._summary(result, self.role_var.get() == "translator")
+        """`_summary` with the regions to review, in either role: Review > Check translations (page)... lists them in
+        Reader mode too (the right pane's plate of the lines worth a look opens it there)."""
+        return self._summary(result)
 
     def _normal_status(self) -> None:
         """The status line of the normal window: the page on show, else the viewer, else ready."""

@@ -66,6 +66,7 @@ CONFIGURE_S = 2.0  # how long `show` waits for the compositor's configure of a n
 # `presses`' and `key_events`' kinds, X's (ButtonPress, ButtonRelease, MotionNotify, KeyPress, KeyRelease), and X's
 # buttons for evdev's (BTN_LEFT, BTN_RIGHT, BTN_MIDDLE): what the layer reads of the X11 overlay
 PRESS, RELEASE, MOVE, KEY_PRESS, KEY_RELEASE = 4, 5, 6, 2, 3
+AXIS_NOTCH = 10.0  # a notch of the wheel in wl_pointer.axis's units (the compositors' step for one)
 X_BUTTONS = {0x110: 1, 0x111: 3, 0x112: 2}
 # the X cursor font's shapes (X11/cursorfont.h) the layer asks for -> cursor-shape-v1's: left_ptr default, hand2
 # pointer, xterm text, fleur move, watch wait, crosshair, and the four corners' resizes
@@ -156,6 +157,7 @@ class LayerOverlay:
         self._buttons: list[tuple[int, int, int, int, int]] = []
         self._keys: list[tuple[int, int, int, int]] = []
         self._held = 0  # the buttons held, as X's state has them (Button1Mask and on)
+        self._axis = 0.0  # the wheel's turn not yet a notch (`_pointer_event`: axis)
         self._mods = 0  # the modifiers (wl_keyboard.modifiers: depressed, latched and locked, X's masks)
         self._at = (0, 0)  # the pointer's last place on the surface, in its logical units
         self._moves = self._listening = False
@@ -250,6 +252,15 @@ class LayerOverlay:
             code, state = args.u32(), args.u32()
             kind, button, before, self._held = button_event(code, state == 1, self._held)
             self._buttons.append((kind, *self._pixel(*self._at), button, before | self._mods))
+        elif opcode == 4:  # axis(time, axis, value): the wheel, told as X11 tells it - a press of button 4 (up) or 5
+            args.u32()  # (down) for each AXIS_NOTCH of its turn
+            axis, value = args.u32(), args.fixed()
+            if axis == 0:  # (vertical_scroll; positive: down)
+                self._axis += value
+                while abs(self._axis) >= AXIS_NOTCH:
+                    down = self._axis > 0
+                    self._axis -= AXIS_NOTCH if down else -AXIS_NOTCH
+                    self._buttons.append((PRESS, *self._pixel(*self._at), 5 if down else 4, self._held | self._mods))
         del self._buttons[:-256]  # (no one taking them: the newest kept)
 
     def _keyboard_event(self, opcode: int, args: Args) -> None:

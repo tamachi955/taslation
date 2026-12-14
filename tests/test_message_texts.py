@@ -28,7 +28,7 @@ BUTTONS = {
                                          "ollama.connection_failed", "ollama.bad_json", "ollama.reported_error",
                                          "ollama.broke_off", "ollama.bad_answer", "ollama.not_answering")},
     "pipeline.no_content": ("File", "Set the reading area by hand..."),
-    "pipeline.to_review": ("Reader mode", "Review", "Check translations (page)..."),
+    "pipeline.to_review": ("Review", "Check translations (page)..."),
     **{code: ("File", "Translation bookshelf...", "Export translations...")
        for code in ("store.not_here", "store.set_aside")},
 }
@@ -213,17 +213,17 @@ def test_messages_name_the_buttons_as_the_window_does():
                     assert label in cat[code], f"{lang} {system} {code}: the window calls it {label!r}: {cat[code]!r}"
 
 
-def test_the_lines_worth_a_look_say_what_to_open_first_and_reader_mode_after_it():
-    """The status line's sentence on the lines worth a look names the menu and the entry that list them before the
-    rest (the right pane gives it a row of its own: `ui.seethrough.review_apart`), Reader mode last."""
+def test_the_lines_worth_a_look_say_what_to_open_and_nothing_of_reader_mode():
+    """The status line's sentence on the lines worth a look names the menu and the entry that list them after their
+    count, and no mode: the entry lists them in Reader mode too (the right pane's plate opens it there)."""
     from taslation import i18n
 
     for lang in ALL:
         window = i18n.CATALOGS.get(lang, {})
         text = catalog(lang)["pipeline.to_review"]
-        menu, entry, reader = (window.get(key) or key for key in BUTTONS["pipeline.to_review"][1:] + ("Reader mode",))
-        assert text.index(menu) < text.index(entry) < text.index(reader), (lang, text)
-        assert text.index("{review") < text.index(menu), (lang, text)
+        menu, entry, reader = (window.get(key) or key for key in (*BUTTONS["pipeline.to_review"], "Reader mode"))
+        assert text.index("{review") < text.index(menu) < text.index(entry), (lang, text)
+        assert reader not in text, (lang, text)
 
 
 def test_every_window_language_has_a_catalog():
@@ -269,7 +269,7 @@ def test_japanese_reads_as_the_review_asked():
     page = dict(cached=1, new=0, review=0, error="")
     assert render(Message("pipeline.from_cache", bubbles=6, seconds=0.1, **page), ja) == "6 行を以前の翻訳から表示しました。"
     assert render(Message("pipeline.translated", bubbles=6, seconds=2.1, **{**page, "review": 2}), ja) == (
-        "6 行を翻訳しました（2 秒）。" + JOINER + "確認するとよいものが 2 件: 「レビュー」>「訳文確認（ページ）...」（読者モードはオフに）。")
+        "6 行を翻訳しました（2 秒）。" + JOINER + "確認するとよいものが 2 件: 「レビュー」>「訳文確認（ページ）...」。")
     assert ja["translator.model_missing"].startswith("この言語の翻訳モデル")
 
 

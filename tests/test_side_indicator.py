@@ -24,7 +24,8 @@ from taslation.ui.jobs import JobsMixin
 from taslation.ui.live import LiveViewMixin
 from taslation.ui.progress import Filling
 from taslation.ui.side import SideMixin
-from taslation.ui.side_model import LINGER_S, SideModel
+from taslation.ui import side_model
+from taslation.ui.side_model import SideModel
 
 
 # ------------------------------------------------------------------ the marks
@@ -62,32 +63,38 @@ def test_marks_come_from_the_stage_events_in_any_order():
     assert model.screens[11].mark == "done"
 
 
-def test_a_pages_small_picture_is_held_while_it_is_in_play_and_let_go_as_it_leaves():
+def test_every_page_of_the_sitting_keeps_its_small_picture_until_the_book_or_the_viewer_changes(caplog):
+    import logging
+
+    from taslation.frames import Thumb
+
     model = SideModel()
     assert model.update(3, fingerprint(3), "read", "working")  # a screen not seen before
     assert not model.update(3, fingerprint(3), "read", "done")
     assert set(vars(model.screens[3])) == {"seq", "fingerprint", "stages", "thumb", "progress"}
     assert model.screens[3].thumb is None  # (none told: none held)
-    assert not model.set_thumb(3, "picture")  # (neither on show nor behind the reader: let go at once)
+    assert not model.set_thumb(9, "picture")  # (a screen not known: let go at once)
+    assert model.set_thumb(3, "picture 3") and model.screens[3].thumb == "picture 3"
     model.show(3)
-    assert model.set_thumb(3, "picture 3") and model.screens[3].thumb == "picture 3"  # (the page on show)
-    model.update(4, fingerprint(4), "read", "working")
-    model.show(4)
-    assert model.screens[3].thumb is None  # (turned past and not caught: not in play)
-    model.set_backlog(1, 5, False, 0, 10.0, queue=(3,))
-    assert model.set_thumb(3, "picture 3") and model.set_thumb(4, "picture 4")  # (behind the reader; on show)
-    model.update(3, "", "translate", "done")
-    model.set_backlog(0, 0, False, 0, 11.0, queue=())
-    assert model.screens[3].thumb == "picture 3"  # (done, in the stack a while)
-    assert [p.state for p in model.stack(12.0)[0]] == ["done"]
-    assert model.stack(11.0 + LINGER_S)[0] == [] and model.screens[3].thumb is None  # (the stack gone: let go)
-    assert model.screens[4].thumb == "picture 4"  # (the page on show's: in play)
-    model.update(5, fingerprint(5), "read", "working")
-    model.show(5)
-    assert model.screens[4].thumb is None
-    model.set_thumb(5, "picture 5")
-    model.clear()  # (another book, another viewer window)
-    assert not model.screens
+    for seq in range(4, 9):
+        model.update(seq, fingerprint(seq), "read", "working")
+        model.show(seq)
+        assert model.set_thumb(seq, f"picture {seq}")
+    assert model.column() == [8, 7, 6, 5, 4, 3]  # (the page on show, then those the reader was on, newest first)
+    assert all(model.screens[s].thumb == f"picture {s}" for s in range(3, 9))  # (no page's let go: none is capped)
+    model.set_backlog(1, 5, False, 0, 10.0, queue=(3,))  # (3 still to do behind the reader: up the column)
+    assert model.column() == [8, 3, 7, 6, 5, 4]
+    model.clear()  # (another book, another viewer window: all of them go)
+    assert not model.screens and model.column() == []
+    caplog.set_level(logging.DEBUG, logger=side_model.__name__)
+    picture = Thumb(360, 260, bytes(360 * 260 * 3))  # (the largest a page's picture is: some 274 KiB)
+    for seq in range(1, 2 * side_model.THUMBS_LOGGED + 1):
+        model.update(seq, fingerprint(seq), "read", "done")
+        model.set_thumb(seq, picture)
+        model.set_thumb(seq, picture)  # (a picture told again: not one more)
+    said = [r.getMessage() for r in caplog.records if r.name == side_model.__name__]
+    assert said == ["the column's pictures: 100 held, 26.8 MiB", "the column's pictures: 200 held, 53.6 MiB"]
+    assert all("\\x" not in line for line in said)  # (what they hold, never their bytes)
 
 
 def test_another_book_numbered_from_one_again_is_told_by_its_fingerprint():
@@ -217,14 +224,15 @@ def test_the_engines_events_reach_the_model_through_the_windows_own_handler(wind
     assert len(model) == 12 and model.on_show == 12 and model.counts()["missed"] == 2
     assert (model.backlog.pages, model.backlog.dropped) == (3, 2)
     lines = pane_lines(w)
-    assert "18 line(s) to go" in lines  # (the column of the pages in play: its words, the lines still to go)
+    assert "Left: 4 pages" in lines  # (at work or waiting: the page on show, 7, 8 and 9; no time before a measure)
     stack = next(row for row in seethrough.right_rows(w)[0] if row.kind == "stack")
-    assert [(c.front, c.state) for c in stack.cards] == [(True, "working"), (False, "working"), (False, "waiting"),
-                                                         (False, "waiting")]
-    assert [c.word for c in stack.cards[2:]] == ["paused", "paused"]  # (each page's state said on its own row)
+    assert [(c.front, c.state) for c in stack.cards] == [
+        (True, "working"), (False, "working"), (False, "waiting"), (False, "waiting"),  # (on show; then still to do)
+        (False, "failed"), (False, "failed"), *[(False, "done")] * 6]  # (every other page, newest first)
+    assert [c.word for c in stack.cards[2:6]] == ["paused", "paused", "not done", "not done"]
     assert "2 turned too fast to catch: turn back to them in the viewer to have them read." in lines
     w.post("backlog", {"pages": 0, "lines": 0, "paused": False, "dropped": True, "reading": True})  # dropped
-    assert len(model) == 0 and not any("too fast" in line or "to go" in line for line in pane_lines(w))
+    assert len(model) == 0 and not any("too fast" in line for line in pane_lines(w)) and "Left: none" in pane_lines(w)
 
 
 # ------------------------------------------------------------------ the Reader's status slot

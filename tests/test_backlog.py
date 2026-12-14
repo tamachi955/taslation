@@ -93,7 +93,8 @@ def _confirmed(open_for=0.0, soft=False) -> PageGate:
 
 def _job(p: Pipeline, backlog: Backlog, image, gate, hwnd=7, tracking=None):
     """A page job of normal reading as the window's worker runs it (`ui.jobs._job_translate`): `process` within
-    `page_on_show(gate)`, tracked (by *tracking*: else a `Tracking` of its own); turned away from, or done."""
+    `page_on_show(gate)`, tracked (by *tracking*: else a `Tracking` of its own; its page's picture made as its first
+    line goes to the window, `Tracking.lettered`, and `Tracking.over` at its end); turned away from, or done."""
     cancel = threading.Event()
     tracking = tracking or Tracking(backlog, p, image, gate, hwnd)
     work = None
@@ -110,9 +111,11 @@ def _job(p: Pipeline, backlog: Backlog, image, gate, hwnd=7, tracking=None):
     try:
         with p.page_on_show(gate) as work:  # (no gate: a page the window took as settled, as the window's job has it)
             tracking.attach(work)
-            result = p.process(image, cancel=cancel, events=lambda kind, data: None)  # (a page fill: lines handed over)
+            result = p.process(image, cancel=cancel, events=lambda kind, data: (  # (a page fill: lines handed over)
+                tracking.lettered() if kind == "translated" and not tracking.made else None))
     except Cancelled:
         tracking.cancelled(keeps_answered(cancel), work, at=getattr(cancel, "turned_at", None))
+        tracking.over()
         return tracking, work, None
     finally:
         looking.set()
@@ -121,6 +124,7 @@ def _job(p: Pipeline, backlog: Backlog, image, gate, hwnd=7, tracking=None):
     if work is not None and work.waits:
         work.settle(cancel)
     tracking.finished(result)
+    tracking.over()
     return tracking, work, result
 
 
@@ -830,7 +834,7 @@ def test_another_book_a_run_and_another_viewer_window_drop_it_stop_auto_and_a_re
     window = _window(b, p)
     assert b.entries
     pause_backlog(window, "stop")
-    assert b.step(p) == "" and b.paused == {"stop"} and posted[-1][1]["paused"] is True
+    assert b.step(p) == "" and b.paused == {"stop"} and [d for k, d in posted if k == "backlog"][-1]["paused"] is True
     tracking_for(window, sample_page, None)  # (the next page job: the reader reads on)
     assert not b.paused
     window.auto_var = SimpleNamespace(get=lambda: False)
@@ -1931,3 +1935,24 @@ def test_a_measuring_session_keeps_each_step_behind_the_reader_apart_from_the_pa
         assert kept.size == sample_page.size
     pages = [n for n in names if n.endswith(".json") and devmeasure.BEHIND not in n and n.startswith("p")]
     assert len(pages) == 1  # (the page job's own: a page on show)
+
+
+def test_every_page_turned_past_gets_its_picture_the_oldest_at_once_when_too_many_wait():
+    """(`Backlog.defer_picture`, `pictures_due`) A page turned past has its small picture made later - its frame held
+    meanwhile -, PICTURES_DEFERRED at the most waiting: one more, and the oldest is made at once, never dropped; the
+    same screen deferred again waits once."""
+    made = []
+    b = Backlog(lambda kind, **data: None)
+    b.picture = lambda screen, image, units: made.append(screen.sight)
+    screens = [Screen(k, f"print-{k}", 0.7) for k in range(1, 8)]
+    for screen in screens[:backlog_mod.PICTURES_DEFERRED]:
+        b.defer_picture(screen, "frame", ["unit"])
+    b.defer_picture(screens[0], "frame", ["unit"])  # (again: once)
+    assert made == [] and len(b.deferred) == backlog_mod.PICTURES_DEFERRED
+    b.defer_picture(screens[5], "frame", ["unit"])
+    b.defer_picture(screens[6], "frame", ["unit"])
+    assert made == [2, 3] and [d[0].sight for d in b.deferred] == [4, 1, 6, 7]  # (the oldest made at once)
+    b.defer_picture(screens[4], None, ["unit"])  # (no frame, or nothing read on it: none to make)
+    b.defer_picture(screens[4], "frame", [])
+    b.pictures_due()
+    assert made == [2, 3, 4, 1, 6, 7] and b.deferred == []

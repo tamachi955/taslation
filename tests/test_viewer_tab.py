@@ -230,7 +230,8 @@ def frame(level: int) -> Image.Image:
 
 def right_lines(app) -> list[str]:
     state = {**vars(app), "selected": None, "status_var": SimpleNamespace(get=lambda: "")}
-    return [r.text for r in ui.right_rows(SimpleNamespace(**state))[0]]
+    rows = ui.right_rows(SimpleNamespace(**state))[0]
+    return [r.text for r in rows if r.name not in (ui.STATE_ROW, ui.LEFT_ROW)]  # (those two always there: 2.9.0)
 
 
 def test_on_trial_a_tab_that_looks_like_a_viewer_s_is_followed_as_the_chosen_one(pick):
@@ -566,7 +567,7 @@ def test_the_right_pane_says_in_one_line_that_another_tab_shows():
     def rows(**state):
         status = state.pop("status", "")
         app = SimpleNamespace(status_var=SimpleNamespace(get=lambda: status), selected=None, **state)
-        return [r.text for r in ui.right_rows(app)[0]]
+        return [r.text for r in ui.right_rows(app)[0] if r.name not in (ui.STATE_ROW, ui.LEFT_ROW)]
 
     assert TAB_AWAY not in rows()
     said = rows(_tab_away=True, status=TAB_WAITING, _status_key=TAB_WAITING)

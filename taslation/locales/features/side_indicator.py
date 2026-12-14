@@ -8,7 +8,7 @@ Machine-translated; no native review."""
 
 TEXTS: dict[str, dict[str, str]] = {
     # ----------------------------------------------------------------- the column of the pages in play (the right pane)
-    # a page's word by its state ("done" is the page strip's), and the row's words: the lines to go
+    # a page's word by its state ("done" is the page strip's)
     "working": {
         "ja": "処理中", "es": "en curso", "pt": "em andamento", "fr": "en cours", "de": "in Arbeit", "it": "in corso",
         "nl": "bezig", "pl": "w toku", "ru": "в работе", "tr": "işleniyor", "id": "dikerjakan", "vi": "đang xử lý",
@@ -29,12 +29,6 @@ TEXTS: dict[str, dict[str, str]] = {
         "ja": "未完了", "es": "sin terminar", "pt": "não concluído", "fr": "non terminé", "de": "nicht fertig",
         "it": "non finito", "nl": "niet klaar", "pl": "niegotowe", "ru": "не готово", "tr": "bitmedi",
         "id": "belum selesai", "vi": "chưa xong", "zh": "未完成", "zh-tw": "未完成", "ko": "미완료", "th": "ยังไม่เสร็จ",
-    },
-    "{n} line(s) to go": {
-        "ja": "残り {n} 行", "es": "quedan {n} línea(s)", "pt": "faltam {n} linha(s)", "fr": "encore {n} ligne(s)",
-        "de": "noch {n} Zeile(n)", "it": "restano {n} riga/e", "nl": "nog {n} regel(s)",
-        "pl": "zostało wierszy: {n}", "ru": "осталось строк: {n}", "tr": "{n} satır kaldı", "id": "tinggal {n} baris",
-        "vi": "còn {n} dòng", "zh": "还剩 {n} 行", "zh-tw": "還剩 {n} 行", "ko": "{n}줄 남음", "th": "เหลือ {n} บรรทัด",
     },
     "{n} turned too fast to catch: turn back to them in the viewer to have them read.": {
         "ja": "{n} ページはめくるのが速すぎて取り込めませんでした。ビューアでそのページに戻ると読み取ります。",

@@ -9,13 +9,15 @@ from `JobsMixin._handle_event` to the ``_on_reading_<kind>`` handlers here):
   order of work (*queue*; *sight* those caught on sight); *dropped* the screens that went by too fast, not caught or
   done since, or True: the backlog was dropped (another book, another viewer window) - everything goes, and the
   screens are numbered from 1 again;
-* ``page_thumb`` {seq, thumb} - a screen's small picture (`frames.Thumb`), held while the screen is in play;
+* ``page_thumb`` {seq, thumb} - a screen's small picture (`frames.Thumb`), held for the sitting (until the book or
+  the viewer window changes);
 * ``page_progress`` {seq, done, total} - the lines done of a screen translated behind the reader.
 
-The right pane's lines (`seethrough.right_rows`) read the model's counts, its backlog and its stack of the pages in
-play (`side_model.SideModel.stack`), and the Reader's status slot (`status_slot`). The window's other parts reach all this through the few functions here (`before`, `after`,
-`clear`), which do nothing before `_build_side` made it. Memory only; no page is ever shown from memory, and nothing
-goes to the viewer."""
+The right pane's lines (`seethrough.right_rows`) read the model's counts, its backlog, its column of the pages of this
+sitting (`side_model.SideModel.stack`), the time left (`side_model.SideModel.tally`: the events' moments, as the window
+handles them, are what the pace is measured from) and the Reader's status slot (`status_slot`). The window's other parts
+reach all this through the few functions here (`before`, `after`, `clear`), which do nothing before `_build_side` made
+it. Memory only; no page is ever shown from memory, and nothing goes to the viewer."""
 
 from __future__ import annotations
 
@@ -59,14 +61,14 @@ def on_stage(window: Any, data: dict[str, Any]) -> None:
     model = st.model
     if model.renumbered(data.get("seq"), data.get("fingerprint", ""), _within(window)):
         clear(window)  # (the engine numbers another book's screens from 1 again)
-    model.update(data.get("seq"), data.get("fingerprint", ""), data.get("stage"), data.get("state"))
+    model.update(data.get("seq"), data.get("fingerprint", ""), data.get("stage"), data.get("state"), st.now())
 
 
 def on_show(window: Any, data: dict[str, Any]) -> None:
     """``page_on_show``: the screen on show (None: a screen not told yet, or none of the book's)."""
     st = state(window)
     if st is not None:
-        st.model.show(data.get("seq"))
+        st.model.show(data.get("seq"), st.now())
 
 
 def on_backlog(window: Any, data: dict[str, Any]) -> None:
@@ -83,7 +85,7 @@ def on_backlog(window: Any, data: dict[str, Any]) -> None:
 
 
 def on_thumb(window: Any, data: dict[str, Any]) -> None:
-    """``page_thumb``: a screen's small picture, held while it is in play (else let go at once)."""
+    """``page_thumb``: a screen's small picture, held for the sitting (a screen not known: let go at once)."""
     st = state(window)
     if st is not None:
         st.model.set_thumb(data.get("seq"), data.get("thumb"))
@@ -93,7 +95,7 @@ def on_progress(window: Any, data: dict[str, Any]) -> None:
     """``page_progress``: the lines done of a screen translated behind the reader."""
     st = state(window)
     if st is not None:
-        st.model.set_progress(data.get("seq"), data.get("done"), data.get("total"))
+        st.model.set_progress(data.get("seq"), data.get("done"), data.get("total"), st.now())
 
 
 def before(window: Any, kind: str, data: dict[str, Any]) -> Any:

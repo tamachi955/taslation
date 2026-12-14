@@ -43,7 +43,7 @@ TEMPLATES: dict[str, str] = {
     "pipeline.cancelled": "iptal edildi",
     "pipeline.from_cache": "Önceki çevirilerden gösterilen satır: {bubbles}.",
     "pipeline.translated": "Çevrilen satır: {bubbles} ({seconds:.0f} sn).",
-    "pipeline.to_review": "Bakmaya değer ({review}): Gözden geçir > Çevirileri denetle (sayfa)... (Okuyucu modu kapalı).",
+    "pipeline.to_review": "Bakmaya değer ({review}): Gözden geçir > Çevirileri denetle (sayfa)...",
     "pipeline.page_error": "{error}",
     "pipeline.no_content": "Görüntüleyicide sayfa bulunamadı. Kitabın açık olduğunu denetleyin veya Dosya > Okuma alanını elle ayarla... seçeneğini kullanın.",
     "ollama.unreachable": "TASlation çeviri programına ulaşamadı. Biraz sonra Çevir'e basın; kendiliğinden başlar.",

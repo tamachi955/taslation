@@ -291,9 +291,9 @@ def test_words_without_spaces_are_broken_anywhere_and_cut_after_the_last_line():
 
 
 # ------------------------------------------------------------------ the right pane by its rule
-def foot(progress="", mode="Editing: turn pages with the keys", viewer="Viewer: Book"):
+def foot(progress="", mode="Editing: keys turn pages", viewer="Viewer: Book"):
     return [pn.Row("", progress, "text", lines=2, alike=("This page: 888 of 888 lines",)),
-            pn.Row("", mode, "text", lines=2, alike=("Editing: turn pages with the keys", "Reader mode")),
+            pn.Row("", mode, "text", lines=2, alike=("Editing: keys turn pages", "Reader mode")),
             pn.Row("", "Translator: on the GPU", "text", lines=2,
                    alike=("Translator: not loaded yet", "Translator: on the processor; OCR: on the GPU")),
             pn.Row("", viewer, "text", lines=1),
@@ -350,10 +350,11 @@ def test_the_right_pane_s_foot_says_the_mode_the_translator_s_place_the_viewer_t
 
     app = fake_app(tmp_path, book_var=Var("Sample"))
     assert [r.text for r in ui.foot_rows(app)] == ["", "Translator: not loaded yet", "Viewer: none chosen",
+                                                   "This book: no page translated yet",
                                                    "English · Sample"]  # (TASlation's window shown: no mode)
     app._see_hidden, app.role_var, app._compute_where = True, Var("translator"), "gpu"
     rows = ui.foot_rows(app)
-    assert [r.text for r in rows][1:3] == ["Editing: turn pages with the keys", "Translator: on the GPU"]
+    assert [r.text for r in rows][1:3] == ["Editing: keys turn pages", "Translator: on the GPU"]
     assert rows[-1].spare and not any(r.spare for r in rows[:-1]) and all(r.alike for r in rows[:3])
     app.role_var.set("reader")
     assert ui.foot_rows(app)[1].text == "Reader mode"
@@ -369,8 +370,12 @@ def test_the_right_pane_s_foot_says_the_mode_the_translator_s_place_the_viewer_t
     app.book_var = Var("A book whose name goes on and on " * 4 + "Volume 9")
     rows = ui.foot_rows(app)
     fits = pn.fits_line("en", 96)
-    assert rows[3].text == "Viewer: Viewer window" and "…" in rows[4].text and rows[4].text.endswith("9")
-    assert fits(rows[4].text) and rows[4].text.startswith("English · A book")
+    assert rows[3].text == "Viewer: Viewer window" and "…" in rows[5].text and rows[5].text.endswith("9")
+    assert fits(rows[5].text) and rows[5].text.startswith("English · A book")
+    app.pipeline.cache = SimpleNamespace(pages=[object()])  # (the book's pages in the cache: this sitting's and before)
+    assert ui.foot_rows(app)[4].text == "This book: 1 page translated" and ui.foot_rows(app)[4].lines == 1
+    app.pipeline.cache.pages = [object()] * 23
+    assert ui.foot_rows(app)[4].text == "This book: 23 pages translated"
 
 
 def test_the_oldest_and_least_urgent_changing_rows_are_left_out_first_the_warnings_last(monkeypatch):
@@ -759,7 +764,7 @@ def test_the_right_pane_shows_the_window_s_words_as_they_are(tmp_path):
     line = "Stopped: this page was not translated, and nothing of it was kept. Translate translates it again."
     app = fake_app(tmp_path, status_var=Var(line))
     assert line in [r.text for r in ui.right_rows(app)[0]]
-    shown = "Read 4 bubbles - 3 worth a look (with Reader mode off, Review > Check translations (page)...)."
+    shown = "The suggested font \"Sample Hand\" is not installed - Review > Check translations (page)... names it."
     app.status_var = Var(shown)
     assert shown in [r.text for r in ui.right_rows(app)[0]]
     assert not hasattr(pn, "without_keys") and not hasattr(pn, "pane_words")

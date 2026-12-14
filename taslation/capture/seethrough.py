@@ -578,6 +578,9 @@ WAKES = frozenset({WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_MBUTTONDOWN, WM_XBUTTONDOW
 
 
 _pane_clicks: dict[int, Any] = {}  # a left pane's window -> what takes its clicks: (x, y) in its own pixels
+# the right pane's window -> what takes a press, a move and a release of the first button on it and a tick of the wheel
+# (`SeeThrough._scrolled`, `wheel_at`): its column's scrollbar and wheel
+_pane_scrolls: dict[int, Any] = {}
 _pane_wakes: dict[int, Any] = {}  # a side pane's window -> what makes the viewer the foreground window at a press on it
 # (`SeeThrough._wake_viewer`)
 # a side pane's window -> when the left button was pressed on it (`_pane_proc`): a release is a click only after a
@@ -587,23 +590,37 @@ _pane_downs: dict[int, float] = {}
 PRESS_STALE_S = 0.25  # a press on a pane is forgotten once the button is up, the pointer off the pane, so long after
 
 
+def _xy(lparam: Any) -> tuple[int, int]:
+    """A mouse message's point (its *lparam*: two signed 16-bit words)."""
+    return ctypes.c_short(int(lparam) & 0xFFFF).value, ctypes.c_short((int(lparam) >> 16) & 0xFFFF).value
+
+
 def _pane_proc(hwnd, message, wparam, lparam):  # type: ignore[no-untyped-def]
     if message == WM_MOUSEACTIVATE:
         return MA_NOACTIVATE  # (a click is taken, the window never activated: the viewer keeps the keyboard)
+    scroll = _pane_scrolls.get(int(hwnd or 0))  # (the right pane's: its column's scrollbar and wheel)
     if message in WAKES:  # (another program in front: the viewer made the foreground window first, `wakes_viewer`)
         wake = _pane_wakes.get(int(hwnd or 0))
         if wake is not None:
             wake("pane")
-        if message in (WM_MOUSEWHEEL, WM_MOUSEHWHEEL):
+        if message in (WM_MOUSEWHEEL, WM_MOUSEHWHEEL):  # (taken here, never passed on: the viewer never gets it)
+            if message == WM_MOUSEWHEEL and scroll is not None:  # (its point is on the screen, not in the window)
+                scroll("wheel", *_xy(lparam), ctypes.c_short((int(wparam) >> 16) & 0xFFFF).value)
             return 0
     if message == WM_LBUTTONDOWN:
         _pane_downs[int(hwnd or 0)] = time.monotonic()
+        if scroll is not None:
+            scroll("down", *_xy(lparam))
         return 0
+    if message == WM_MOUSEMOVE and scroll is not None and int(hwnd or 0) in _pane_downs:
+        scroll("move", *_xy(lparam))
     if message == WM_LBUTTONUP:
         pressed = _pane_downs.pop(int(hwnd or 0), None)
+        if scroll is not None:
+            scroll("up", *_xy(lparam))
         take = _pane_clicks.get(int(hwnd or 0))
         if take is not None and pressed is not None:
-            take(ctypes.c_short(int(lparam) & 0xFFFF).value, ctypes.c_short((int(lparam) >> 16) & 0xFFFF).value)
+            take(*_xy(lparam))
         return 0
     return _user32.DefWindowProcW(hwnd, message, wparam, lparam)
 
@@ -1056,6 +1073,9 @@ class SeeThrough:
         self._pane_serial = 0
         self._pane_shown: dict[str, tuple[int, tuple[int, int], tuple[int, int]] | None] = {s: None for s in PANES}
         self._clicks: deque[tuple[str, int, int, float]] = deque(maxlen=CLICKS_KEPT)
+        # the reader's scrolls of the right pane's column (`take_scrolls`): (kind, x, y in the pane's picture, the
+        # wheel's delta, when)
+        self._scrolls: deque[tuple[str, int, int, int, float]] = deque(maxlen=CLICKS_KEPT)
         # (`PaneWatch`: records only) since when and why each side pane is hidden; when the viewer followed was chosen
         # (`follow`) and the one the window thread last took for chosen; why the Tk thread asks for no pane
         # (`set_pane_why`); the handles of the windows over the viewer, one for each of `_covers`
@@ -1311,8 +1331,8 @@ class SeeThrough:
     def set_panes(self, left: tuple[Any, ...] | None, right: tuple[Any, ...] | None) -> None:
         """The side panes as they are to be: each (its picture - premultiplied BGRA (H, W, 4), not changed after -,
         its box in the viewer's client pixels[, the boxes of its plates that take a click, in its picture's pixels:
-        the right one takes clicks there alone]) or None (hidden). The same picture handed again is not drawn
-        again."""
+        the right one takes clicks there alone[, the box of its column where that scrolls: the wheel over it is the
+        pane's, `wheel_at`]]) or None (hidden). The same picture handed again is not drawn again."""
         with self._lock:
             changed = False
             for side, want in (("left", left), ("right", right)):
@@ -1322,12 +1342,13 @@ class SeeThrough:
                 else:
                     bgra, box = want[0], want[1]
                     plates = tuple(tuple(int(v) for v in b) for b in want[2]) if len(want) > 2 else ()
+                    wheel = tuple(int(v) for v in want[3]) if len(want) > 3 and want[3] is not None else None
                     if old is not None and old[1] is bgra:
                         serial = old[0]
                     else:
                         self._pane_serial += 1
                         serial = self._pane_serial
-                    new = (serial, bgra, tuple(int(v) for v in box), plates)
+                    new = (serial, bgra, tuple(int(v) for v in box), plates, wheel)
                 if (None if old is None else (old[0], old[2])) != (None if new is None else (new[0], new[2])):
                     self._pane_want[side] = new  # type: ignore[assignment]
                     changed = True
@@ -1342,6 +1363,51 @@ class SeeThrough:
         (COVER_S at the latest). It changes nothing of what shows, and starts no look."""
         with self._lock:
             self._pane_why = {"left": str(left or ""), "right": str(right or "")}
+
+    def take_scrolls(self) -> list[tuple[str, int, int, int, float]]:
+        """The reader's scrolls of the right pane's column since the last call, the oldest first: (kind - "down",
+        "move" or "up" of the first button, "wheel" -, x, y in the pane's picture, the wheel's delta: a notch 120,
+        away from the reader positive; when)."""
+        out = []
+        while self._scrolls:
+            try:
+                out.append(self._scrolls.popleft())
+            except IndexError:
+                break
+        return out
+
+    def _scrolled(self, kind: str, x: int, y: int, delta: int = 0) -> None:
+        """(the window's thread, or the input hooks': `wheel_at`) A press, a move or a release of the first button on
+        the right pane, or a tick of the wheel over its column, kept for the Tk thread (`take_scrolls`); a move after
+        a move replaces it."""
+        item = (kind, int(x), int(y), int(delta), time.monotonic())
+        if kind == "move" and self._scrolls and self._scrolls[-1][0] == "move":
+            try:
+                self._scrolls[-1] = item
+                return
+            except IndexError:  # (taken meanwhile)
+                pass
+        self._scrolls.append(item)
+
+    def wheel_at(self, x: int, y: int, delta: int) -> bool:
+        """(any thread: the input hooks' at each tick of the wheel, the window's thread) Whether a tick of the wheel
+        at (*x*, *y*) on the screen is the right pane's - the pointer over its column while that scrolls (the box the
+        Tk thread named with the picture on show, `set_panes`) -; kept for the Tk thread then (`_scrolled`). Reads
+        two entries the window's thread replaces whole: nothing waits."""
+        shown = self._pane_shown.get("right")
+        return shown is not None and self.wheel_in_pane(int(x) - shown[1][0], int(y) - shown[1][1], delta)
+
+    def wheel_in_pane(self, x: int, y: int, delta: int) -> bool:
+        """`wheel_at` for (*x*, *y*) in the right pane's picture on show (the ports' layers: their windows' own
+        events, `layerpointer.pane_event`)."""
+        want, shown = self._pane_want.get("right"), self._pane_shown.get("right")
+        if want is None or shown is None or shown[0] != want[0] or len(want) < 5 or want[4] is None:
+            return False
+        box = want[4]
+        if not (box[0] <= x < box[2] and box[1] <= y < box[3]):
+            return False
+        self._scrolled("wheel", x, y, delta)
+        return True
 
     def take_clicks(self) -> list[tuple[str, int, int, float]]:
         """The clicks on the side panes since the last call: (side, x, y in the pane's picture, when), the oldest
@@ -1646,6 +1712,15 @@ class SeeThrough:
         self._note("woke", why=why, ok=int(bool(ok)))
         return True
 
+    def _pane_scroll(self, kind: str, x: int, y: int, delta: int = 0) -> None:
+        """(the window's thread: the right pane's window procedure) A press, a move or a release of the first button
+        at (*x*, *y*) of the pane, or a tick of the wheel at (*x*, *y*) on the screen (`wheel_at`: over its column
+        alone; elsewhere it reaches nothing), kept for the Tk thread."""
+        if kind == "wheel":
+            self.wheel_at(x, y, delta)
+        else:
+            self._scrolled(kind, x, y)
+
     def _clicked(self, side: str, x: int, y: int) -> None:
         """(the window thread, from a side pane's window procedure) a click on the pane, kept for the Tk thread."""
         self._clicks.append((side, int(x), int(y), time.monotonic()))
@@ -1666,6 +1741,8 @@ class SeeThrough:
                     self.panes[side] = pane
                     _pane_clicks[pane] = lambda x, y, s=side: self._clicked(s, x, y)
                     _pane_wakes[pane] = self._wake_viewer
+                    if side == "right":
+                        _pane_scrolls[pane] = self._pane_scroll
         self._ready.set()
         if not self.hwnd:
             return

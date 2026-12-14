@@ -21,7 +21,11 @@ the viewer is not the foreground window then.
 
 The callback never holds anything back and never changes anything: every event goes on to the next hook unchanged
 (``CallNextHookEx``, at once, whatever happened before it), nothing is swallowed and nothing is sent again - the viewer
-gets the key and the wheel as it always did, TASlation only sees them first. It never blocks and never raises: a key
+gets the key and the wheel as it always did, TASlation only sees them first. The one exception: a tick of the wheel
+with the pointer over the right pane's column while that scrolls (`Hooks.wheel_claim`, the see-through layer's
+`wheel_at`: a look at two entries and a box) is the pane's - it scrolls the column, is no turn, and goes to no window,
+so that the viewer never turns a page for it whatever window Windows would give the wheel (with "scroll inactive
+windows" off, the one with the keyboard: the viewer). It never blocks and never raises: a key
 that is no turn key costs a dictionary look-up and a return (nothing of which key it was is kept anywhere), a turn
 key the window in front (two calls of user32) and, for a turn, a lock of the capture's taken for a few attribute reads;
 a move of the mouse - every other message of the mouse - one look-up in a set of the messages it takes (`MOUSE_SEEN`)
@@ -108,6 +112,13 @@ def root_of(hwnd: int) -> int:
     return int(_user32().GetAncestor(hwnd, GA_ROOT) or hwnd)
 
 
+def wheel_taken(claim: Callable[[int, int, int], bool] | None, message: int, x: int, y: int, delta: int) -> bool:
+    """(the hooks' thread) Whether the mouse's *message* at (*x*, *y*) on the screen is a tick of the wheel the right
+    pane's column takes (*claim*: `Hooks.wheel_claim`): the hook then ends it there - no turn, and no window gets it.
+    The horizontal wheel and every other message go on as ever."""
+    return message == WM_MOUSEWHEEL and claim is not None and bool(claim(x, y, delta))
+
+
 def _modifiers_held(user32: Any, flags: int = 0) -> bool:  # pragma: no cover - Windows' key state
     """Whether Ctrl, Alt (the key's own flag) or a Windows key is held."""
     if flags & LLKHF_ALTDOWN:
@@ -130,6 +141,9 @@ class Hooks:
         self.viewer_root = viewer_root or (lambda: 0)
         self.turns = turns
         self.recorder: Any = None
+        # (x, y on the screen, the wheel's delta) -> whether the tick is the right pane's and was taken (then it goes
+        # no further); None: none is
+        self.wheel_claim: Callable[[int, int, int], bool] | None = None
         self.hooked = False
         self.installs = 0  # how many times they were installed
         self.notices = 0  # the foreground's changes and refreshes looked at
@@ -239,6 +253,8 @@ class Hooks:
                     under = int(user32.GetAncestor(user32.WindowFromPoint(m.pt), GA_ROOT) or 0)
                     wheel = wparam in (WM_MOUSEWHEEL, WM_MOUSEHWHEEL)
                     delta = ctypes.c_short((m.mouseData >> 16) & 0xFFFF).value if wheel else 0
+                    if wheel_taken(self.wheel_claim, wparam, m.pt.x, m.pt.y, delta):
+                        return 1  # (the right pane's column took it: no turn, and no window gets it)
                     turns = self.turns
                     root = self.viewer_root() if turns is not None else 0
                     if turns is not None and wheel:

@@ -47,30 +47,33 @@ where no window lies over it - and the viewer the keys alone.
   `see_menu.group_at_pane`; the indicators' switch is in View, Add a place to translate in Edit, the Settings dialog's
   parts in Format, View and Tools, Quit in File) -,
   RIGHT the indicators, a column as high as the steady band (`panes.render_column`) by one rule: what changes
-  above, what lasts below (`right_rows`). From the top: the bubble last under the pointer (`bubble_rows`: Copy the
-  Japanese, Copy the translation and Ask again, then its Japanese and its translation; kept once the pointer has
-  left it, so that the pointer can go to the pane, until another bubble is under it or the viewer shows another
-  page: `bubble_tick`; Ask again asks the translator for that line alone, with no question first: `ask_bubble`),
-  then the changing lines - the setup banner's, the offline guard's, what the status slot says, the status line,
-  the backlog and the pages that went by too fast (the indicator's own lines), and the offer of the names the
-  translations brought that the series sheet lacks (`new_names.offer_row`: a plate a click opens their dialog
-  with) -, cut before the foot where the band
-  is short: the oldest and least urgent first, the warnings last (`_drop_order`). At the bottom the foot, whose rows
-  keep their places whatever the rest says (each of one height: `panes.Row.alike`): how far the page filling in is
-  (lines lettered of the lines read; its room kept while none fills in), the mode (editing or Reader mode), where
+  above, what lasts below (`right_rows`); the left pane is for doing, the right one for seeing what goes on. From
+  the top: the setup banner's lines, the offline guard's and those of another tab where there are some; the STATE
+  (`state_row`: translating this page, translating the pages turned past, waiting for a page turn, stopped) and the
+  pages LEFT with the time they still take (`left_row`, `side_model.SideModel.tally`), each in a room that never
+  changes; the COLUMN of every page of this sitting, the page on show first (`stack_row`: each page's picture and its
+  state; it takes the room the other rows leave and scrolls where its pages do not fit - a scrollbar, the wheel over
+  it, its thumb dragged, its track clicked: `scroll_input`, `side_model.ColumnScroll`); under it what the state does
+  not say (the status slot, the status line less the page's routine - `status_rest` -, the pages that went by too
+  fast) and the two plates a click opens what they name with, each only while it has something to open (`act_rows`:
+  the page's lines worth a look - Review > Check translations (page)..., in Reader mode too -, the names new to the
+  series sheet - their dialog). Those that do not fit above the foot are left out, the oldest and least urgent
+  first, the warnings, the state, the time left and the column last (`_drop_order`). At the bottom the foot, whose
+  rows keep their places whatever the rest says (each of one height: `panes.Row.alike`): how far the page filling in
+  is (lines lettered of the lines read; its room kept while none fills in), the mode (editing or Reader mode), where
   the translator runs (the readers too where they run elsewhere), the viewer followed (its title shortened in the
-  middle), and the target language with the book where the band has room (`foot_rows`) - the window's words as they
-  are: they name the panes' controls and the menus' entries, no key. The right pane takes a click on the block's
-  plates and the names' offer alone; with the indicators switched off they go with them. `panes_tick` (every
+  middle), the pages of the book translated (`book_pages`: the cache's, this sitting's and earlier ones'), and the
+  target language with the book where the band has room (`foot_rows`) - the window's words as they are: they name
+  the panes' controls and the menus' entries, no key. The bubble last under the pointer has no rows of its own: Edit
+  names it by its line's first characters in its three entries (Copy the Japanese, Copy the translation, Ask again:
+  `bubble_line`, `bubble_tick`). The right pane takes a click on its two plates and, while the column scrolls, on
+  the column; everything else goes to the viewer; with the indicators switched off it goes. `panes_tick` (every
   TICK_MS) acts on the clicks on the panes and draws a pane again only when what it says changed. Where the ground
-  beside the page is
-  narrower than a pane's rows ask, the pane is as wide as the ground (`panes.width_for`'s *cut*): the left one's
-  words cut with an ellipsis, the right one's wrapped narrower (its bubble's block only with its buttons whole). Any
-  row whose words are not all on show - cut so, a text row cut at its last line, the viewer's title shortened - has
-  its whole words in a tip beside the pane once the pointer rests on it (`tip_tick`); the status line's sentence on
-  the lines worth a look has a row of its own, whole (`review_apart`). A pane that would
-  come near the page even so hides (`panes.place`); the right one leaves the bubble's block out where it does not
-  fit with the foot. The left one hidden so a while with a page on show brings a note, once a session, of Open the
+  beside the page is narrower than a pane's rows ask, the pane is as wide as the ground (`panes.width_for`'s *cut*):
+  the left one's words cut with an ellipsis, the right one's wrapped narrower. Any row whose words are not all on
+  show - cut so, a text row cut at its last line, the viewer's title shortened - has its whole words in a tip beside
+  the pane once the pointer rests on it (`tip_tick`). A pane that would come near the page even so hides
+  (`panes.place`). The left one hidden so a while with a page on show brings a note, once a session, of Open the
   menu's key; the right one hidden so a while sends the setup's lines to their dialog, as with the indicators off
   (`room_tick`) - neither dialog keeps a pane hidden: each goes once its pane is back and keeps clear of the other
   one's place (`fallbacks_tick`).
@@ -151,10 +154,11 @@ from ..messages import JOINER
 from ..render.lettering import strip_marks
 from ..systemtexts import for_system
 from . import groups
-from .constants import PICK_AGAIN, PICK_NO_PAGE, TAB_AWAY, TAB_WAITING
+from .constants import PICK_AGAIN, PICK_NO_PAGE, READY, TAB_AWAY, TAB_WAITING
 
 log = logging.getLogger(__name__)
-# what the bubble's block says (the window's own words: its popup's buttons and lines, the region editor's)
+# what Edit's entries of the bubble last under the pointer say (the window's own words: its popup's, the region
+# editor's)
 COPY_JAPANESE, COPY_TRANSLATION = "Copy the Japanese", "Copy the translation"
 JAPANESE_COPIED = "The bubble's Japanese is on the clipboard."
 TRANSLATION_COPIED = "The bubble's translation is on the clipboard."
@@ -1111,10 +1115,9 @@ def start(app: Any) -> bool:
     app._see_kinds = {}  # a dialog's window -> its kind (`_remember_kind`)
     app._see_no_peek = 0  # the handle left out of the taskbar's peek (`keep_hidden`)
     app._see_patcher = None  # the patch thread (`Patcher`)
-    app._see_bubble = None  # (its page's key, its patch's box, chosen when, last on show when): the bubble the right
-    # pane shows (`bubble_tick`)
-    app._see_reads = {}  # id of a region from the cache -> (its Japanese's reading: "asked", "" done, or why not, when)
-    app._see_right_used = "right"  # the right pane's picture handed over: "bubble" (with the bubble's block) or not
+    app._see_bubble = None  # (its page's key, its patch's box, chosen when, last on show when): the bubble last under
+    # the pointer, Edit's three entries name (`bubble_tick`)
+    app._see_right_used = "right"  # the memo of the right pane's picture handed over (`report` says it)
     over = window.SeeThrough.start()
     if over is None:
         could_not_start(app)
@@ -1374,7 +1377,7 @@ def left_rows(app: Any) -> list[pn.Row]:
             *(pn.Row(groups.row_name(name), _(label), "list") for name, label in groups.GROUPS)]
 
 
-MODE_EDITING = "Editing: turn pages with the keys"  # (the right pane's foot; Reader mode: `see_edit.READER_MODE`)
+MODE_EDITING = "Editing: keys turn pages"  # (the right pane's foot; Reader mode: `see_edit.READER_MODE`)
 TRANSLATOR_AT = {"gpu": "Translator: on the GPU", "cpu": "Translator: on the processor"}
 TRANSLATOR_NOT_YET = "Translator: not loaded yet"
 TRANSLATOR_READERS_AT = {("gpu", "cpu"): "Translator: on the GPU; OCR: on the processor",
@@ -1385,30 +1388,54 @@ PROGRESS = "This page: {done} of {total} lines"
 # their lines to go, which no page's word says
 STACK_WORDS = {"working": "working", "waiting": "paused", "done": "done", "failed": "not done"}
 STACK_FINISHING = "finishing"  # a page at work whose lines are all translated: the page is being completed
-STACK_LINES = "{n} line(s) to go"
-FOOT_LINES = 2  # a row of the right pane's foot is wrapped into at most so many lines
+FOOT_LINES = 2  # a row of the right pane's foot (and the state and the time left) is wrapped into at most so many lines
+# the right pane's state (`state_word`), always its first row (STATE_ROW), each in a room as high as the longest
+STATE_THIS = "Translating this page"
+STATE_BEHIND = "Translating pages turned past"
+STATE_WAITING = "Waiting for a page turn"
+STATE_AUTO_OFF = "Stopped: Auto-translate is off"
+STATE_STOPPED = "Stopped"
+STATES_SAID = (STATE_THIS, STATE_BEHIND, STATE_WAITING, STATE_AUTO_OFF, STATE_STOPPED)
+# the pages left and the time they still take (`left_row`, LEFT_ROW: always the second row), the time as `time_left`
+LEFT_NONE = "Left: none"
+LEFT_ONE, LEFT_PAGES = "Left: 1 page", "Left: {n} pages"
+LEFT_ONE_TIME, LEFT_PAGES_TIME = "Left: 1 page ({time})", "Left: {n} pages ({time})"
+TIME_S, TIME_M, TIME_MS = "about {s} s", "about {m} min", "about {m} min {s} s"
+# the plate of the page's lines worth a look (`act_rows`, REVIEW_ROW: a click opens Review > Check translations (page))
+REVIEW_ONE, REVIEW_LINES = "Worth a look: 1 line", "Worth a look: {n} lines"
+# the foot's row of the book's pages translated (the cache's: `foot_rows`), always there
+BOOK_NONE, BOOK_ONE, BOOK_PAGES = ("This book: no page translated yet", "This book: 1 page translated",
+                                   "This book: {n} pages translated")
+MISSED = "{n} turned too fast to catch: turn back to them in the viewer to have them read."
+STATE_ROW, LEFT_ROW, REVIEW_ROW = "state", "left", "review"  # (the rows' names; a text row's is no control)
+KEPT_ROWS = (STATE_ROW, LEFT_ROW)  # (left out last of the changing rows, with the column: `_drop_order`)
+QUIET_STATUS = frozenset({READY, "Viewer: {title}"})  # (the status line's routine: the foot and the state say it)
+ROUTINE_HEADS = ("pipeline.translated", "pipeline.from_cache")  # (a page's head sentence the log alone has)
 READERS_NOT_PLACED = "not_asked"  # (`ocr.place.NOT_ASKED`: the readers' place not judged yet)
 
 
 def right_rows(app: Any) -> tuple[list[pn.Row], list[pn.Row]]:
-    """The right pane's words: (the changing rows, the foot's rows). The changing ones, each only when it has
-    something to say, grow down from the pane's top (under the bubble's block): the setup banner's lines (the setup's
-    problems and notices, what keeps TASlation from reading the viewer: `StatusMixin._show_banner`; what their
-    buttons do is in File, `see_menu.banner_actions`) and the offline guard's warning, which TASlation's window would
-    show; while the viewer's window shows another tab, a line that says so (`viewers.ViewerMixin._tab_seen`; the
-    status line's waiting line left out then; a browser window picked whose tab gave no page yet: how to have the tab
-    in front read, `PICK_AGAIN`), and while a browser window picked shows no page with text under its tab, one that
-    says so and how to choose the window again (`viewers.ViewerMixin._pick_wait`); the status slot (`status_slot`: what the page cannot show itself), the
-    status line - the page's lines worth a look and where to open them in a row of its own under it, whole
-    (`review_apart`) -, the indicator's lines on the pages behind (the backlog, those that went by too fast:
-    `side_model`), and the offer of the names new to the series sheet (`new_names.offer_row`: a plate, the one row
-    here a click acts on - it opens their dialog, `_new_names`); those that do not fit above the
-    foot are left out, the oldest and least urgent first, the warnings last (`_drop_order`). The foot's rows
-    (`foot_rows`) stay at the pane's bottom, where they are whatever the rest says: the line of the page filling in
-    (its room kept while none is), the mode, where the translator runs (and the readers where they run elsewhere),
-    the viewer followed, the target language and the book where there is room. In the window's words as they are
-    (they name the panes' controls and the menus' entries, no key). The reader's notes on a page (`_show_notes`, the
-    window's strip under the page) are left out."""
+    """The right pane's words: (the changing rows, the foot's rows). The changing ones grow down from the pane's top:
+    the setup banner's lines (the setup's problems and notices, what keeps TASlation from reading the viewer:
+    `StatusMixin._show_banner`; what their buttons do is in File, `see_menu.banner_actions`) and the offline guard's
+    warning, which TASlation's window would show; while the viewer's window shows another tab, a line that says so
+    (`viewers.ViewerMixin._tab_seen`; a browser window picked whose tab gave no page yet: how to have the tab in front
+    read, `PICK_AGAIN`), and while a browser window picked shows no page with text under its tab, one that says so and
+    how to choose the window again (`viewers.ViewerMixin._pick_wait`); then, always, the STATE (`state_row`: working
+    on this page, on the pages turned past, waiting for a turn, stopped) and the pages LEFT with the time they still
+    take (`left_row`), each in a room that does not change with what it says; the COLUMN of the pages of this sitting
+    (`stack_row`, while a page of the book is on show or behind: it takes the room the other rows leave, and scrolls
+    where they do not all fit); under it what the state does not say - the status slot (`status_slot`: what the page
+    cannot show itself), what the status line says besides the page's routine (`status_rest`: a fault, a notice; the
+    page's seconds and lines go to the log alone), the pages that went by too fast - and the plates a click acts on,
+    each only while it has something to open (`act_rows`: the page's lines worth a look, the names new to the series
+    sheet); those that do not fit above the foot are left out, the oldest first, the warnings, the state, the time
+    left and the column last (`_drop_order`). The foot's rows (`foot_rows`) stay at the pane's bottom: the line of the
+    page filling in (its room kept while none is), the mode, where the translator runs (and the readers where they run
+    elsewhere), the viewer followed, the pages of the book translated (the cache's, always), the target language and
+    the book where there is room. In the window's words as they are (they name the panes' controls and the menus'
+    entries, no key). The reader's notes on a page (`_show_notes`, the window's strip under the page) are left
+    out."""
     from . import status_slot
     from .banner import PROBLEM_COLOURS
 
@@ -1427,36 +1454,175 @@ def right_rows(app: Any) -> tuple[list[pn.Row], list[pn.Row]]:
             rows.append(pn.Row("", _(PICK_AGAIN), "text"))
     elif getattr(app, "_pick_nothing", False):  # (a window picked shows no page with text: `_pick_wait`)
         rows.append(pn.Row("", _(PICK_NO_PAGE), "text"))
-    status = str(_get(getattr(app, "status_var", None), "") or "").strip()
-    if away and getattr(app, "_status_key", None) == TAB_WAITING:
-        status = ""  # (the status line's waiting line says it again, at more length: once)
     side = getattr(app, "_side", None)
+    model = getattr(side, "model", None)
+    rows.append(state_row(app, model))
+    rows.append(left_row(app, model))
+    if model is not None:
+        try:
+            stack = stack_row(app, model)
+            if stack is not None:
+                rows.append(stack)
+        except Exception:  # noqa: BLE001 - the column left out
+            log.debug("see-through mode: the column left out", exc_info=True)
     shown = getattr(getattr(side, "slot", None), "shown", None)
     want = shown[0] if shown else None
     slot = status_slot.slot_text(want[0]).strip() if want else ""
     if slot:
         rows.append(pn.Row("", slot, "text", warn=bool(want and want[1])))
     foot = foot_rows(app)
-    status, review = review_apart(app, status)
+    status = status_rest(app)
     if status and any(status == row.text for row in (*rows, *foot)):
         status = ""  # (the status line saying a banner's line or a foot's again: once)
     if status:
         rows.append(pn.Row("", status, "text"))
-    if review:  # (its own row, whole whatever the pane's width: what to open, `review_apart`)
-        rows.append(pn.Row("", review, "text", lines=pn.ALL_LINES))
-    model = getattr(side, "model", None)
     if model is not None:
         try:
-            counts = model.counts()
-            backlog = model.backlog
-            stack = stack_row(app, model)
-            if stack is not None:
-                rows.append(stack)
-            missed = max(counts["missed"], backlog.dropped)
+            missed = max(model.counts()["missed"], model.backlog.dropped)
             if missed:
-                rows.append(pn.Row("", _("{n} turned too fast to catch: turn back to them in the viewer to have them read.").format(n=missed), "text"))
-        except Exception:  # noqa: BLE001 - the indicator's lines left out
+                rows.append(pn.Row("", _(MISSED).format(n=missed), "text"))
+        except Exception:  # noqa: BLE001 - the line left out
             pass
+    rows.extend(act_rows(app))
+    return rows, foot
+
+
+def state_row(app: Any, model: Any) -> pn.Row:
+    """The right pane's first row, always there: what TASlation is doing (`state_word`), in a room as high as the
+    longest of its words takes, so that nothing under it moves as it changes."""
+    return pn.Row(STATE_ROW, _(state_word(app, model)), "text", lines=FOOT_LINES,
+                  alike=tuple(_(word) for word in STATES_SAID))
+
+
+def state_word(app: Any, model: Any) -> str:
+    """What TASlation is doing, in one of STATES_SAID (the window's language's key): translating the page on show
+    (a page job at work, or the page filling in), the pages turned past (a page behind at work), stopped (Stop
+    pressed while pages were still to do: the work behind paused; or Auto-translate off), else waiting for a turn."""
+    fill = getattr(app, "_fill", None)
+    if getattr(app, "busy", False) or (fill is not None and fill.final is None):
+        return STATE_THIS
+    if model is not None and model.working():
+        return STATE_BEHIND
+    if model is not None and model.backlog.paused and model.backlog.pages:
+        return STATE_STOPPED
+    if not _get(getattr(app, "auto_var", None), True):
+        return STATE_AUTO_OFF
+    return STATE_WAITING
+
+
+def left_row(app: Any, model: Any) -> pn.Row:
+    """The right pane's second row, always there: the pages still to do this sitting and the time they still take
+    ("Left: 6 pages (about 3 min 10 s)"; `side_model.SideModel.tally`), the pages alone before the time is measured,
+    "Left: none" with nothing to do - in a room as high as its longest form takes, so that the column under it never
+    moves."""
+    widest = _(LEFT_PAGES_TIME).format(n=888, time=time_left(3555))
+    if model is None:
+        return pn.Row(LEFT_ROW, _(LEFT_NONE), "text", lines=FOOT_LINES, alike=(widest,))
+    where = str(getattr(app, "_compute_where", "") or "")
+    model.pace_at(where)  # (another placement of the translator: measured anew)
+    from .side import state as side_state
+
+    st_ = side_state(app)
+    now = st_.now() if st_ is not None else time.monotonic()
+    fill = getattr(app, "_fill", None)
+    front = None
+    if fill is not None and fill.final is None:
+        total = sum(1 for s in fill.states if s != "skipped")
+        front = (fill.filled, total)
+        model.front_lines(id(getattr(fill, "frame", fill)), fill.filled, total, now)
+    elif getattr(app, "busy", False) and model.on_show is not None:
+        front = (0, 0)  # (the page on show read: its lines not known yet)
+    tally = model.tally(now, front)
+    n = tally.to_do + (1 if front is not None and not model.front_counted() else 0)
+    if n <= 0:
+        text = _(LEFT_NONE)
+    elif tally.left is None:
+        text = _(LEFT_ONE if n == 1 else LEFT_PAGES).format(n=n)
+    else:
+        text = _(LEFT_ONE_TIME if n == 1 else LEFT_PAGES_TIME).format(n=n, time=time_left(tally.left))
+    return pn.Row(LEFT_ROW, text, "text", lines=FOOT_LINES, alike=(widest, _(LEFT_NONE)))
+
+
+def book_pages(app: Any) -> str:
+    """The foot's row of the book's pages translated into the target language: the pages its cache keeps (this
+    sitting's and every earlier one's; a page of an earlier sitting has no picture in the column - nothing of a
+    page's picture is kept anywhere - and is counted here alone); none while no book is named (nothing is kept)."""
+    cache = getattr(getattr(app, "pipeline", None), "cache", None)
+    try:
+        n = len(cache.pages) if cache is not None else 0
+    except Exception:  # noqa: BLE001 - (a cache as the tests make it)
+        n = 0
+    return _(BOOK_NONE) if n <= 0 else _(BOOK_ONE) if n == 1 else _(BOOK_PAGES).format(n=n)
+
+
+def time_left(seconds: int) -> str:
+    """*seconds* (`side_model.rounded`: 5 s steps, whole minutes from ten on) as the pane says them: "about 40 s",
+    "about 3 min 10 s", "about 12 min" - in one piece (no-break spaces: a row wraps before it, never inside it)."""
+    seconds = max(0, int(seconds))
+    minutes, rest = divmod(seconds, 60)
+    if not minutes:
+        said = _(TIME_S).format(s=rest)
+    else:
+        said = _(TIME_M).format(m=minutes) if not rest else _(TIME_MS).format(m=minutes, s=rest)
+    return said.replace(" ", "\u00a0")
+
+
+def status_rest(app: Any) -> str:
+    """What the status line says that the right pane's state does not (`state_row`): nothing of the page's routine -
+    a page job's progress (but the translator slow to answer), "Ready", the viewer's name (the foot says it), the
+    page's head sentence (its lines translated and the seconds they took, or from earlier translations: the log has
+    it, `jobs`), its lines worth a look (a plate of their own, `act_rows`) - and the rest as it is: what went wrong, a
+    font missing, lines not translated yet, a notice of the window's."""
+    status = str(_get(getattr(app, "status_var", None), "") or "").strip()
+    key = getattr(app, "_status_key", None)
+    if not status or key in QUIET_STATUS or (getattr(app, "_tab_away", False) and key == TAB_WAITING):
+        return ""
+    page = getattr(app, "_status_page", None)
+    if page is not None and page is getattr(app, "_job_frame", None) and key is None:
+        from .progress import slow_line
+
+        return status if status == slow_line() else ""  # (a page job's progress: the state says it)
+    result = getattr(app, "last_result", None)
+    if key is None and page is not None and result is not None and page is result.original:
+        return page_rest(app, result)
+    return status
+
+
+def page_rest(app: Any, result: Any) -> str:
+    """The page's line (`StatusMixin._summary`) less its head sentence when that says the page was done - its lines
+    translated and the seconds they took, or shown from earlier translations - and less its lines worth a look:
+    what went wrong on it, lines still without a translation, a suggested font missing."""
+    try:
+        from ..pipeline import summary
+        from .progress import rendered
+
+        from .status import _alone
+
+        head = summary(result)
+        said = [rendered(s) for s in head.sentences()[1:] if s.code != "pipeline.to_review"]
+        if head.code not in ROUTINE_HEADS:
+            said.insert(0, rendered(_alone(head)))
+        waiting = sum(1 for r in result.regions if r.status == "untranslated")
+        if waiting and result.fingerprints:
+            said.append(_("{n} line(s) not translated yet: press Translate.").format(n=waiting))
+        note = getattr(app, "_font_note", None)
+        font = note().strip(" -") if callable(note) else ""
+        if font:
+            said.append(font)
+        return JOINER.join(s for s in said if s)
+    except Exception:  # noqa: BLE001 - (a page as the tests make it: nothing more said)
+        return ""
+
+
+def act_rows(app: Any) -> list[pn.Row]:
+    """The plates of the right pane a click acts on (kind "open": they read as buttons), each only while it has
+    something to open: the lines of the page on show worth a look ("Worth a look: 2 lines": Review > Check
+    translations (page)..., `_open_review`) and the names new to the series sheet (`new_names.offer_row`: their
+    dialog, `_new_names`). Two plates, each opening what it names, in Reader mode as while editing."""
+    rows: list[pn.Row] = []
+    review = review_count(app)
+    if review:
+        rows.append(pn.Row(REVIEW_ROW, _(REVIEW_ONE if review == 1 else REVIEW_LINES).format(n=review), "open"))
     from . import new_names
 
     try:  # (a name the translations brought that the series sheet lacks: a plate a click opens its dialog with)
@@ -1465,42 +1631,64 @@ def right_rows(app: Any) -> tuple[list[pn.Row], list[pn.Row]]:
         log.debug("see-through mode: the offer of new names left out", exc_info=True)
         offer = None
     if offer is not None:
-        rows.append(offer)
-    return rows, foot
+        rows.append(replace(offer, kind="open"))
+    return rows
+
+
+def review_count(app: Any) -> int:
+    """The lines of the page on show worth a look (flagged as they were translated: what Review > Check translations
+    (page)... lists, `review_rows`); 0 while another page is on show or none was translated."""
+    result = getattr(app, "last_result", None)
+    on_show = getattr(app, "_result_on_show", None)
+    if result is None or (callable(on_show) and not on_show()):
+        return 0
+    try:
+        return sum(1 for r in result.regions if getattr(r, "flags", None))
+    except Exception:  # noqa: BLE001 - (a page as the tests make it)
+        return 0
 
 
 def stack_row(app: Any, model: Any) -> pn.Row | None:
-    """The right pane's column of the pages in play (`pn.draw_stack`), while pages are behind the reader (and
-    `side_model.LINGER_S` after the last of them is done; None otherwise): the page on show at the top - working with
-    its lines lettered of its lines while it fills in (`_fill`; each is lettered as its translation comes), else as
-    its screen's mark says -, then the pages behind in the backlog's order of work (`side_model.SideModel.stack`, at
-    the most `pn.STACK_MOST`: the pane shows as many as its room holds), each with its picture and its lines
-    translated (`_card_word`); its words, while a page behind is still to do, their lines to go, in the window's
-    words (what each page's word does not say)."""
+    """The right pane's column of the pages of this sitting (`pn.draw_stack`; None while no page of the book is
+    known): the page on show at the top - working while it fills in (its ring filled by quarters of its lines
+    lettered: `_front_ring`; each is lettered as its translation comes), else as its screen's mark says -, then the
+    pages behind it (`side_model.SideModel.stack`: those still to do in the backlog's order of work, then the others,
+    the most recent first), each with its picture and its lines translated (`_card_word`); scrolled where the reader
+    scrolled it (`side_model.ColumnScroll`)."""
     from .side import state as side_state
 
+    behind = model.stack()
+    front_screen = model.screens.get(model.on_show) if model.on_show is not None else None
+    if not behind and front_screen is None:
+        return None
     st_ = side_state(app)
     now = st_.now() if st_ is not None else time.monotonic()
-    behind, more = model.stack(now, pn.STACK_MOST)
-    if not behind:
-        return None
     fill = getattr(app, "_fill", None)
-    front_screen = model.screens.get(model.on_show) if model.on_show is not None else None
     done = total = 0
     if fill is not None and fill.final is None and any(s != "skipped" for s in fill.states):
-        state, done, total = "working", fill.filled, sum(1 for s in fill.states if s != "skipped")
+        state = "working"
+        done, total = _front_ring(fill.filled, sum(1 for s in fill.states if s != "skipped"))
     elif front_screen is not None:
         state = {"working": "working", "waiting": "working", "failed": "failed"}.get(front_screen.mark, "done")
     else:
         state = "working" if getattr(app, "busy", False) else "done"
-    cards = [pn.Card(getattr(front_screen, "thumb", None), state, _card_word(state, done, total), done, total, True)]
+    word = _(STACK_FINISHING) if state == "working" and total and done >= total else _card_word(state, 0, 0)
+    cards = [pn.Card(getattr(front_screen, "thumb", None), state, word, done, total, True)]
     for page in behind:
         cards.append(pn.Card(page.thumb, page.state, _card_word(page.state, page.done, page.total), page.done,
                              page.total, False, page.provisional))
-    to_do = more or any(page.state in ("working", "waiting") for page in behind)
-    words = _(STACK_LINES).format(n=model.backlog.lines) if model.backlog.lines and to_do else ""
-    return pn.Row("", words, "stack", cards=tuple(cards), more=more,  # (none said of pages all finished)
-                  alike=stack_words_alike(max([card.total for card in cards] or [0])))
+    seqs = [model.on_show if front_screen is not None else -1, *(page.seq for page in behind)]
+    app._see_column_seqs = seqs  # (the column's screens in its order, for a scroll of the reader's: `scroll_input`)
+    return pn.Row("", "", "stack", cards=tuple(cards), at=model.scroll.at(seqs, now),
+                  alike=stack_words_alike(max([card.total for card in cards[1:]] or [0])))
+
+
+def _front_ring(done: int, total: int) -> tuple[int, int]:
+    """The page on show's lines lettered as its ring shows them: in quarters (a quarter lettered: one of four), so
+    that the pane is drawn again at a quarter's step, not at each line; all of them: four of four."""
+    if total <= 0:
+        return 0, 0
+    return (4 if done >= total else min(3, 4 * max(0, done) // total)), 4
 
 
 def stack_words_alike(total: int) -> tuple[str, ...]:
@@ -1521,29 +1709,6 @@ def _card_word(state: str, done: int, total: int) -> str:
         return _(STACK_FINISHING)
     word = _(STACK_WORDS.get(state, "paused"))
     return f"{word} {done}/{total}" if state == "working" and total else word
-
-
-def review_apart(app: Any, status: str) -> tuple[str, str]:
-    """The status line *status* and its sentence on the lines of the page worth a look (`pipeline.to_review`: how
-    many, and the Review menu's entry that lists them - a follow-up of the page's line, `StatusMixin._summary`), apart:
-    (the status without it, it), or (*status*, "") where it says none. In the right pane the sentence has a row of its
-    own, wrapped into as many lines as it takes (`pn.ALL_LINES`): joined to the page's line, the pane's four lines
-    cut it before the entry's name, and the reader was left asking which entry. It is found as the window renders it
-    for the page last read (`pipeline.summary` of ``last_result``, in the window's language)."""
-    result = getattr(app, "last_result", None)
-    if JOINER not in status or result is None:
-        return status, ""
-    try:
-        from ..pipeline import summary
-        from .progress import rendered
-
-        said = [rendered(s) for s in summary(result).sentences() if s.code == "pipeline.to_review"]
-    except Exception:  # noqa: BLE001 - (a page as the tests make it: the line as it is)
-        return status, ""
-    for sentence in said:
-        if sentence and JOINER + sentence in status:
-            return status.replace(JOINER + sentence, "", 1).strip(), sentence
-    return status, ""
 
 
 def _readers_at(app: Any) -> str:
@@ -1569,8 +1734,9 @@ def foot_rows(app: Any) -> list[pn.Row]:
     (`pn.Row.alike`): the line of the page filling in ("This page: 3 of 8 lines"; its room kept, empty, while no page
     fills in), the mode (TASlation's own window hidden: editing or Reader mode), where the translator runs - and the
     readers, where they run elsewhere - ("not loaded yet" until the engine serves the model), the viewer followed (its
-    title shortened in the middle to one line) or none, then - a spare row, left out where the band is short - the
-    target language and the book's name (shortened in the middle)."""
+    title shortened in the middle to one line) or none, the pages of the book translated into the target language
+    (`book_pages`: the cache's, this sitting's and the earlier ones'), then - a spare row, left out where the band is
+    short - the target language and the book's name (shortened in the middle)."""
     from . import see_edit
 
     dpi = int(getattr(app, "_see_dpi", st.BASE_DPI))
@@ -1607,6 +1773,7 @@ def foot_rows(app: Any) -> list[pn.Row]:
                            middle=(head, whole, tail)))
     else:
         rows.append(pn.Row("", _(NO_VIEWER), "text", lines=1))
+    rows.append(pn.Row("", book_pages(app), "text", lines=1))
     language = _language_shown(app)
     book = str(_get(getattr(app, "book_var", None), "") or "").strip()
     text = whole = language
@@ -1620,7 +1787,8 @@ def foot_rows(app: Any) -> list[pn.Row]:
 
 def _drop_order(app: Any, rows: list[pn.Row]) -> tuple[int, ...]:
     """The order the changing rows of the right pane are left out in where they do not fit above its foot: the
-    oldest first (since when each text has been shown: ``_see_row_seen``, by its words), the warnings last."""
+    oldest first (since when each text has been shown: ``_see_row_seen``, by its words), the warnings last, and after
+    them the state, the time left and the column (KEPT_ROWS)."""
     now = time.monotonic()
     seen: dict[str, float] = app.__dict__.setdefault("_see_row_seen", {})
     texts = {row.text for row in rows}
@@ -1628,7 +1796,8 @@ def _drop_order(app: Any, rows: list[pn.Row]) -> tuple[int, ...]:
         del seen[text]
     for text in texts:
         seen.setdefault(text, now)
-    return tuple(sorted(range(len(rows)), key=lambda i: (rows[i].warn, seen[rows[i].text], -i)))
+    return tuple(sorted(range(len(rows)), key=lambda i: (rows[i].kind == "stack" or rows[i].name in KEPT_ROWS,
+                                                         rows[i].warn, seen[rows[i].text], -i)))
 
 
 def _picture(app: Any, side: str, rows: list[pn.Row], room: int, language: str, dpi: int,
@@ -1638,7 +1807,7 @@ def _picture(app: Any, side: str, rows: list[pn.Row], room: int, language: str, 
     lets it (MAX_W at the most), whatever it says: only its height changes with its words."""
     if not rows:
         return None
-    width = pn.width_for(rows, language, dpi, room, fill=side in ("right", "bubble"), cut=True)
+    width = pn.width_for(rows, language, dpi, room, fill=side == "right", cut=True)
     if width is None:
         return None
     key = (tuple(rows), width, language, dpi, scheme)
@@ -1705,14 +1874,13 @@ def panes_tick(app: Any) -> None:
     (`_clear_of_page`). While a browser window picked shows no page of a book in its tab and no page on a flat
     ground (a page of text, a blank tab: `viewers.ViewerMixin._pick_nothing`) they stand in the viewer's window all
     the same (`_pick_ground`), the right one saying so - nothing else would. The right one is a column as high as
-    the band (`pn.column_height`): the bubble's block and the changing rows from its top down, its foot at the
-    bottom, the foot's rows where they stay (`right_rows`); the bubble's block only where it fits with the foot, else
-    the indicators alone; its plates' boxes go with it (the window lets it take a click there alone). A ground
+    the band (`pn.column_height`): the changing rows from its top down, its foot at the bottom, the foot's rows where
+    they stay (`right_rows`); its plates' boxes go with it (the window lets it take a click there alone: the two that
+    open what they name, and the column while it scrolls - whose box goes too, for the wheel over it). A ground
     narrower than a pane's rows ask whole still takes the pane, as wide as the ground (`pn.width_for`'s *cut*: the
-    left one's words cut with an ellipsis; the right one's words wrapped narrower, its block only with its buttons
-    whole; a tip with the whole words over any row not all on show, `tip_tick`) - by the same widest page, so a pane
-    cut stays as
-    it is while the reader turns pages; a pane that has had no room even so for a while brings a note or a dialog
+    left one's words cut with an ellipsis; the right one's words wrapped narrower; a tip with the whole words over any
+    row not all on show, `tip_tick`) - by the same widest page, so a pane cut stays as it is while the reader turns
+    pages; a pane that has had no room even so for a while brings a note or a dialog
     (`room_tick`)."""
     over = getattr(app, "_see_through", None)
     if over is None:
@@ -1722,6 +1890,7 @@ def panes_tick(app: Any) -> None:
         pane_click(app, side, x, y)
         if not on(app):
             return  # (File > Quit chosen in a group's menu: the window has gone)
+    scroll_input(app, over)
     bubble_tick(app, over)
     rest_tick(app)
     ground = getattr(app, "_see_ground", None)
@@ -1769,17 +1938,11 @@ def panes_tick(app: Any) -> None:
     left = _picture(app, "left", rows, room_left, language, dpi, scheme)
     left_size = left.size if left else None
     drop = _drop_order(app, changing)
-    block = bubble_rows(app) if indicators_on(app) else []
     height = pn.column_height(size, band, dpi)
-    used = "bubble"
-    right = _column(app, used, block, changing, foot, drop, room_right, height, language, dpi, scheme) if block else None
+    used = "right"
+    right = _column(app, used, [], changing, foot, drop, room_right, height, language, dpi, scheme)
     box_left, box_right = pn.place(size, wide, band, left_size, right.size if right else None, dpi, columns,
                                    before=before)
-    if right is None or box_right is None:  # (no bubble, or no room for its block: the indicators alone)
-        used = "right"
-        right = _column(app, used, [], changing, foot, drop, room_right, height, language, dpi, scheme)
-        box_left, box_right = pn.place(size, wide, band, left_size, right.size if right else None, dpi, columns,
-                                       before=before)
     if not made_up:
         app._see_pane_places = (key, pn.seen_after(reach, seen), pn.edges((box_left, box_right), before))
     placed = (box_left, box_right)
@@ -1788,8 +1951,7 @@ def panes_tick(app: Any) -> None:
     app._see_right_used = used
     origin = over.client_origin() if callable(getattr(over, "client_origin", None)) else None
     box_left, box_right = pane_on_screen(box_left, origin), pane_on_screen(box_right, origin)
-    for side, picture, box in (("left", left, box_left), ("right", right if used == "right" else None, box_right),
-                               ("bubble", right if used == "bubble" else None, box_right)):
+    for side, picture, box in (("left", left, box_left), ("right", right, box_right)):
         memo = app._see_pane_memo.get(side)
         if memo is not None:
             app._see_pane_memo[side] = (memo[0], memo[1], box if picture is not None else None)
@@ -1797,7 +1959,8 @@ def panes_tick(app: Any) -> None:
                  for k, (side, picture) in enumerate((("left", left), ("right", right))))
     _tell_why(over, *whys)
     over.set_panes((left.bgra, box_left) if left is not None and box_left is not None else None,
-                   (right.bgra, box_right, tuple(b for _name, b in right.hits))
+                   (right.bgra, box_right, tuple(b for _name, b in right.hits),
+                    next((b for name, b in right.hits if name == pn.COLUMN), None))
                    if right is not None and box_right is not None else None)
     app._see_pane_screen = tuple(  # (the places the panes are asked at on the screen: `pane_place`)
         None if box is None or picture is None or origin is None
@@ -1805,6 +1968,43 @@ def panes_tick(app: Any) -> None:
         for box, picture in ((box_left, left), (box_right, right)))
     room_tick(app, whys, not made_up and settled is not None and settled[0] is not None)
     tip_tick(app, over)
+
+
+def scroll_input(app: Any, over: Any) -> None:
+    """The reader's scrolls of the right pane's column since the last tick (`SeeThrough.take_scrolls`), on the column
+    as last drawn (its picture's `pn.Scroll` and hits): the wheel over it, a press on its thumb and the drag after it,
+    a press on its track (`side_model.ColumnScroll`); the pane is drawn again at the tick that follows them (the
+    column's `Row.at` changed). Nothing while the column does not scroll."""
+    take = getattr(over, "take_scrolls", None)
+    events = take() if callable(take) else []
+    model = getattr(getattr(app, "_side", None), "model", None)
+    if not events or model is None:
+        return
+    memo = app._see_pane_memo.get("right")
+    picture = memo[1] if memo is not None else None
+    scroll = getattr(picture, "scroll", None)
+    from .side import state as side_state
+
+    st_ = side_state(app)
+    now = st_.now() if st_ is not None else time.monotonic()
+    seqs = list(getattr(app, "_see_column_seqs", ()) or ())
+    for kind, x, y, delta, _t in events:
+        if kind == "up":
+            model.scroll.release(now)
+            continue
+        if scroll is None:
+            continue
+        if kind == "wheel":
+            model.scroll.wheel(scroll, seqs, delta, now)
+        elif kind == "down":
+            name = picture.hit(x, y)
+            if name == pn.SCROLL_THUMB:
+                model.scroll.press_thumb(scroll, y, now)
+            elif name == pn.SCROLL_TRACK:
+                model.scroll.press_track(scroll, seqs, y, now)
+        elif kind == "move":
+            model.scroll.drag(scroll, seqs, y, now)
+        scroll = replace(scroll, offset=scroll.offset_at(*model.scroll.at(seqs, now)))  # (the next one from there)
 
 
 def _pane_why(app: Any, side: str, picture: Any, placed: Any, cleared: Any, final: Any) -> str:
@@ -2127,25 +2327,21 @@ def _again(app: Any) -> None:
     app.retranslate_page()
 
 
-# ------------------------------------------------------------------ the bubble last under the pointer (the right pane)
-BUBBLE_GONE_S = 0.6  # the bubble's block goes once the viewer has shown another page (or none of its patches) so long
-READ_AFTER_S = 0.3  # a bubble from the cache shown so long has its Japanese read (once; in memory only)
-NOT_READ_AGAIN_S = 5.0  # ... and once more so long after the reading model was not there yet
-BUBBLE_LINES = 5  # the bubble's Japanese and its translation are wrapped into at most so many lines each
-BUBBLE_STATES = ("translated", "untranslated")  # the regions a bubble's block may show (one with a translation, one
-# read and left without one)
-# the target languages (`constants.LANGUAGES`) whose script the panes' fonts set (`panes.FONTS`; others: Segoe UI) ...
+# ------------------------------------------------------------------ the bubble last under the pointer (Edit's entries)
+BUBBLE_GONE_S = 0.6  # the bubble is forgotten once the viewer has shown another page (or none of its patches) so long
+EXCERPT_CHARS = 12  # the Edit menu's entries for the bubble name it by so many of its first characters
+BUBBLE_STATES = ("translated", "untranslated")  # the regions a bubble may be (one with a translation, one read and
+# left without one)
+# the target languages (`constants.LANGUAGES`) whose script the panes' fonts set (`panes.FONTS`; others: Segoe UI)
 TARGET_FONTS = {"Chinese (Simplified)": "zh", "Chinese (Traditional)": "zh-tw", "Korean": "ko", "Thai": "th"}
-# ... and those the panes cannot set as they are written (right to left, or shaped): their translation is not shown in
-# the block (it is on the page; Copy the translation copies it all the same)
-NOT_PLAIN = frozenset({"Arabic", "Hebrew", "Hindi", "Bengali"})
 
 
 def bubble_tick(app: Any, over: Any) -> None:
-    """The bubble the right pane shows (``_see_bubble``): the patch left out under the pointer
-    (`SeeThrough.hovered`) once one is, kept after the pointer has left it - so that the pointer can go to the pane -
-    until another one is, or until the viewer has shown another page (or none of the page's patches: a turn, a jump)
-    for BUBBLE_GONE_S (`SeeThrough.look_key`); none while the lettering is switched off."""
+    """The bubble last under the pointer (``_see_bubble``), which Edit's three entries act on (`bubble_line`): the patch
+    left out under the pointer (`SeeThrough.hovered`) once one is, kept after the pointer has left it - so that the
+    pointer can go to the left pane's Edit - until another one is, or until the viewer has shown another page (or none
+    of the page's patches: a turn, a jump) for BUBBLE_GONE_S (`SeeThrough.look_key`); none while the lettering is
+    switched off."""
     if not over.on:
         app._see_bubble = None
         return
@@ -2177,7 +2373,7 @@ def _meets(a: tuple[int, ...], b: tuple[int, ...]) -> int:
 
 
 def bubble_target(app: Any) -> tuple[Any, Any] | None:
-    """What the bubble the right pane shows (``_see_bubble``) is: (the last translated page, its region the patch's
+    """What the bubble last under the pointer (``_see_bubble``) is: (the last translated page, its region the patch's
     box meets most) while that page's frame is the patch's; (None, the index of the box of the page filling in) while
     the page filling in is; None otherwise."""
     held = getattr(app, "_see_bubble", None)
@@ -2195,45 +2391,6 @@ def bubble_target(app: Any) -> tuple[Any, Any] | None:
         best = max(lettered, key=lambda i: _meets(tuple(fill.boxes[i]), box), default=None)
         return (None, best) if best is not None and _meets(tuple(fill.boxes[best]), box) > 0 else None
     return None
-
-
-def bubble_japanese(app: Any, found: tuple[Any, Any]) -> tuple[str, str]:
-    """(the Japanese of the bubble *found* (`bubble_target`), what its row says while there is none). A region of a
-    page from the cache has none (the cache keeps no Japanese): it is read from its crop of the capture in memory
-    (`BubbleTextMixin._japanese_of`, as Copy the Japanese of the window does) once the bubble has been shown
-    READ_AFTER_S, and kept with the region in memory only. A box of the page filling in has none yet."""
-    result, region = found
-    if result is None:
-        return "", ""
-    text = str(getattr(region, "source_text", "") or "").strip()
-    if text:
-        return text, ""
-    reads: dict[int, tuple[str, float]] = app.__dict__.setdefault("_see_reads", {})
-    state = reads.get(id(region))
-    now = time.monotonic()
-    if state is not None and state[0] == "no-ocr" and now - state[1] > NOT_READ_AGAIN_S:
-        state = None
-    held = getattr(app, "_see_bubble", None)
-    read = getattr(app, "_japanese_of", None)
-    if state is None:
-        if read is None or held is None or now - held[2] < READ_AFTER_S:
-            return "", ""
-        if len(reads) > 256:
-            reads.clear()
-        key = id(region)
-        reads[key] = ("asked", now)
-
-        def done(got: str, error: str) -> None:
-            reads[key] = ("" if got else (error or "none"), time.monotonic())
-
-        read(result, region, done)
-        state = reads[key]
-        text = str(getattr(region, "source_text", "") or "").strip()
-        if text:
-            return text, ""
-    if state[0] == "asked":
-        return "", _(READING)
-    return "", _(NOT_READ.get(state[0], NOT_READ["none"])) if state[0] else ""
 
 
 def bubble_translation(app: Any, found: tuple[Any, Any]) -> str:
@@ -2255,44 +2412,59 @@ def bubble_again_enabled(app: Any, found: tuple[Any, Any]) -> bool:
             and getattr(app, "pipeline", None) is not None and again_enabled(app))
 
 
-def bubble_rows(app: Any) -> list[pn.Row]:
-    """The bubble's block at the top of the right pane, while there is a bubble to show (`bubble_target`): Copy the
-    Japanese, Copy the translation and Ask again - the plates first, where they stay whatever the bubble says -, then
-    its Japanese and its translation, each wrapped into BUBBLE_LINES lines at the most (the last cut with an
-    ellipsis) and set in its own script's font. Its words are in memory only, and the clipboard takes them only on
-    a click."""
+def bubble_line(app: Any) -> tuple[Any, str, str] | None:
+    """The bubble last under the pointer (`bubble_target`; the region in the editor while one is open) as the Edit
+    menu's three entries for it name it: (it, the first characters of its Japanese - "" where that is not known yet:
+    a page from the cache keeps none, `copy_source` reads it -, of its translation); None for none."""
     found = bubble_target(app)
     if found is None:
-        return []
-    source, note = bubble_japanese(app, found)
-    translation = bubble_translation(app, found)
-    target = str(_get(getattr(app, "lang_var", None), "") or "")
-    rows = [pn.Row("bubble_source", _(COPY_JAPANESE), enabled=bool(source)),
-            pn.Row("bubble_translation", _(COPY_TRANSLATION), enabled=bool(translation)),
-            pn.Row("bubble_again", _("Ask again"), enabled=bubble_again_enabled(app, found))]
-    if source or note:
-        rows.append(pn.Row("", source or note, "text", lang="ja" if source else "", lines=BUBBLE_LINES))
-    if translation and target not in NOT_PLAIN:
-        rows.append(pn.Row("", translation, "text", lang=TARGET_FONTS.get(target, "en"), lines=BUBBLE_LINES))
-    return rows
+        return None
+    source = str(getattr(found[1], "source_text", "") or "").strip() if found[0] is not None else ""
+    return found, excerpt(source), excerpt(bubble_translation(app, found))
 
 
-def _copy_source(app: Any) -> None:
+def excerpt(text: str) -> str:
+    """*text*'s first EXCERPT_CHARS characters on one line, an ellipsis after them where it goes on."""
+    flat = " ".join(str(text or "").split())
+    return flat if len(flat) <= EXCERPT_CHARS else flat[:EXCERPT_CHARS].rstrip() + "…"
+
+
+def copy_source(app: Any) -> None:
+    """Edit > Copy the Japanese: the Japanese of the bubble last under the pointer on the clipboard - read first from
+    its crop of the capture where the page came from the cache (`BubbleTextMixin._japanese_of`, in memory only; the
+    clipboard takes it once it is read)."""
     found = bubble_target(app)
-    text = bubble_japanese(app, found)[0] if found is not None else ""
+    if found is None or found[0] is None:
+        return
+    text = str(getattr(found[1], "source_text", "") or "").strip()
     if text:
         app._to_clipboard(text, JAPANESE_COPIED)
+        return
+    read = getattr(app, "_japanese_of", None)
+    if read is None:
+        return
+
+    def done(got: str, error: str) -> None:
+        if got:
+            app._to_clipboard(got, JAPANESE_COPIED)
+        else:
+            app.say(NOT_READ.get(error, NOT_READ["none"]))
+
+    app.say(READING)
+    read(found[0], found[1], done)
 
 
-def _copy_translation(app: Any) -> None:
+def copy_translation(app: Any) -> None:
+    """Edit > Copy the translation: the translation of the bubble last under the pointer on the clipboard."""
     found = bubble_target(app)
     text = bubble_translation(app, found) if found is not None else ""
     if text:
         app._to_clipboard(text, TRANSLATION_COPIED)
 
 
-def _ask_bubble(app: Any) -> None:
-    """The bubble's Ask again: its line asked of the translator anew (`ask_bubble`), with no question first."""
+def ask_again_bubble(app: Any) -> None:
+    """Edit > Ask again: the line of the bubble last under the pointer asked of the translator anew (`ask_bubble`),
+    with no question first."""
     found = bubble_target(app)
     if found is not None and bubble_again_enabled(app, found):
         ask_bubble(app, found[0], found[1])
@@ -2342,6 +2514,14 @@ def ask_bubble(app: Any, result: Any, region: Any) -> bool:
     return True
 
 
+def _open_review(app: Any) -> None:
+    """The right pane's plate of the page's lines worth a look: Review > Check translations (page)... for the page on
+    show (`TranslatorMixin.open_review`: each line opens the region editor), which the reader asked for: it takes the
+    keys (`asked`). In Reader mode as while editing: nothing of the list or the editor asks for the mode."""
+    asked(app)
+    app.open_review()
+
+
 def _new_names(app: Any) -> None:
     """The right pane's row of the names new to the series sheet: their dialog (`new_names.open_offer`), which the
     reader asked for: it takes the keys (`asked`)."""
@@ -2382,9 +2562,7 @@ PANE_ACTIONS: dict[str, Any] = {
     "lettering": toggle,
     "edit": lambda app: _edit(app),  # (Reader mode: the Reader role, or editing on the overlay, `see_edit`)
     **{groups.row_name(name): _group(name) for name in groups.NAMES},  # (File ... Help: the group's menu)
-    "bubble_source": _copy_source,  # (the right pane: the bubble last under the pointer)
-    "bubble_translation": _copy_translation,
-    "bubble_again": _ask_bubble,
+    REVIEW_ROW: lambda app: _open_review(app),  # (the right pane: the page's lines worth a look, `act_rows`)
     "new_names": _new_names,  # (the right pane: the names new to the series sheet, `new_names.offer_row`)
 }
 

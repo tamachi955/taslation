@@ -89,11 +89,18 @@ They take their colours from that ground (light on a dark ground, dark on a ligh
   "Auto-translate" (checked: each page you turn is translated); the target language (a click lists every language at the right side of the pane, and a click on one takes it at once; a click elsewhere, or Esc, closes the list with no change);
   "Show translation" (checked: the translation over the page; unchecked: the page as the viewer has it); "Reader mode" (checked: the mouse is the viewer's; unchecked: editing);
   then the seven groups of the menus: "File", "Edit", "Format", "View", "Review", "Tools" and "Help" (below). A click on a control never takes the keyboard from the viewer, and in Reader mode a click between the rows goes to the viewer.
-* **The right pane** (while "View > Indicators" is on) shows, at its top, the bubble last under the pointer (see "The bubble under the pointer"); under it what changes: the lines of the setup
-  (what is missing and how to fix it), the status line, the pages in play as a column of small pictures (see "Pages you turn past"), and a name the translations brought that the series dictionary does not have yet ("New name: ..."; see "Series dictionary..." under "Editing: correcting the page"). Its foot keeps its rows in their places whatever the rest says:
-  how far the page on show is, the mode ("Editing: turn pages with the keys" or "Reader mode"), where the translator runs (on the GPU or the processor; and the OCR, where it runs elsewhere),
-  the viewer followed ("Viewer: <title>", a long title shortened in the middle), and, where there is room, the target language with the book's name. What does not fit above the foot is left out,
-  the oldest lines first and the warnings last. In Reader mode, clicks on it go to the viewer, except on the bubble's three buttons and the "New name" row. With "View > Indicators" off (or "Indicators at the right of the viewer" in "View > Appearance...", `see_through_indicators`; the choice is kept for the next starts),
+* **The right pane** (while "View > Indicators" is on) is for seeing what goes on, as the left one is for doing. From its top: the lines of the setup (what is missing and how to fix it) while there are some;
+  then, always, the state ("Translating this page", "Translating pages turned past", "Waiting for a page turn", "Stopped: Auto-translate is off" or "Stopped") and the pages left with the time they still take
+  ("Left: 6 pages (about 3 min 10 s)", see "Pages you turn past"), each in a room that does not change with what it says, so that nothing under them moves;
+  then the pages of this sitting as a column of small pictures (see "Pages you turn past"); under it what the state does not say (a fault, a notice, a suggested font missing, lines not translated yet, the pages turned too fast to be taken);
+  and two plates that read as buttons, each only while it has something to open: "Worth a look: 2 lines" opens "Review > Check translations (page)..." for the page on show,
+  and "New name: ..." ("New names: 3" for several) opens the dialog of the names the translations brought that the series dictionary does not have yet (see "Series dictionary..." under "Editing: correcting the page").
+  A page's own line (its lines translated and the seconds they took) goes to the log only. Its foot keeps its rows in their places whatever the rest says:
+  how far the page on show is, the mode ("Editing: keys turn pages" or "Reader mode"), where the translator runs (on the GPU or the processor; and the OCR, where it runs elsewhere),
+  the viewer followed ("Viewer: <title>", a long title shortened in the middle), the pages of the book translated ("This book: 23 pages translated": the pages the translation cache keeps for this book and target language, from this sitting and earlier ones),
+  and, where there is room, the target language with the book's name. What does not fit above the foot is left out, the oldest lines first, and the warnings, the state, the pages left and the column last.
+  The right pane takes a click on its two plates only, and the pointer and the wheel over the column while it scrolls; everything else on it goes to the viewer, in Reader mode as while editing.
+  With "View > Indicators" off (or "Indicators at the right of the viewer" in "View > Appearance...", `see_through_indicators`; the choice is kept for the next starts),
   the right pane is not shown, and the lines of the setup come in a small dialog of their own while there is something to say.
 * **The menus**: a click on a group's row opens its menu at the right edge of the pane, level with the row; a click on an entry acts, and a click elsewhere, or Esc, closes the menu with nothing done.
   Every entry is always in its place: an entry that acts only while editing ("Reader mode" unchecked), on the regions chosen or on something copied is greyed until it can act, never hidden.
@@ -103,21 +110,22 @@ They take their colours from that ground (light on a dark ground, dark on a ligh
   * "File": "Viewer..." (another window as the viewer, see "How to use"), "Set the reading area by hand...", "Series and Volume...", "Book settings..." (while editing), "Translation bookshelf...",
     "Copy a report", "Copy a report of the chosen regions" and "Copy a report with this region's text" (see "Reporting a problem"), and "Quit".
     While the setup has something TASlation can fix for you ("Start translator again", "Download model", "Show viewer"), those buttons come first in "File".
-  * "Edit" (see "Editing: correcting the page"): "Undo", "Redo", "Copy region", "Paste region", "Drop the chosen regions", "Ignore this area on all pages of this book",
+  * "Edit" (see "Editing: correcting the page"): "Undo", "Redo", "Copy the Japanese", "Copy the translation" and "Ask again" (the bubble last under the pointer, see "The bubble under the pointer"),
+    "Copy region", "Paste region", "Drop the chosen regions", "Ignore this area on all pages of this book",
     "Add a place to translate" (checked while a text area is to be added; in Reader mode too), "Reading order" ("Finish order" while the order is being clicked), "Cancel the reading order",
     "Place in reading order...", "Skip page", "Use these areas for the series" and "Find and replace...".
   * "Format": "Set kind...", "Set text size...", "Copy format", "Paste format", "Paste format on every region of this kind..." and "Lettering settings..." (see "Settings").
   * "View": "Show translation" (the left pane's switch), "Indicators" (the right pane shown or not), "Language" (TASlation's own language, see "TASlation's language") and "Appearance..." (see "Settings").
-  * "Review": "Check translations (page)...", "Check translations (whole book)...", "Corrected translations...", "Series dictionary..." (these four while editing)
-    and "Check name spellings...". The Series dictionary is the series sheet (see "Editing: correcting the page").
+  * "Review": "Check translations (page)..." (in Reader mode too), "Check translations (whole book)...", "Corrected translations...", "Series dictionary..." (these three while editing),
+    "Check name spellings..." and "New names..." (while names the translations brought wait for the series dictionary). The Series dictionary is the series sheet (see "Editing: correcting the page").
   * "Tools": "System..." (see "Settings"), "Shortcut keys..." (see "Keys") and "Open settings file" (and, in a source checkout only, "Developer measuring").
   * "Help": "How to use...", "Legal notice...", "Check for updates..." and "About TASlation".
 
 A pane needs room beside the page: one that would come near the page, or that the viewer's ground is too short for, hides rather than cover the page.
 Where the room is narrower than a pane's rows ask, the pane gets narrower, down to a least: in the left pane a row's words are cut with "..." (their first two characters at least; the square button, a switch's box and a list's arrowhead stay whole),
-in the right pane the lines wrap onto more lines, a row cut with "..." after its last line where it needs more (the status line, a setup line, the bubble's Japanese or its translation), the viewer's title and the book's name shortened in the middle.
+in the right pane the lines wrap onto more lines, a row cut with "..." after its last line where it needs more (the status line, a setup line), the viewer's title and the book's name shortened in the middle.
 Resting the pointer on any row whose words are not all on show, in either pane, shows its whole words beside the pane, clear of both panes; it takes no keys, and it works in Reader mode too.
-While editing, after a page the right pane says how many of its lines are worth a look and where to open them ("Review > Check translations (page)..."), in a row of its own under the status line; that row is always whole.
+After a page with lines worth a look, the right pane's plate says how many ("Worth a look: 2 lines"), in Reader mode as while editing; a click on it opens "Review > Check translations (page)..." for that page, where each line opens the region editor. The plate is always whole.
 Beside a two-page spread on a whole screen the panes show whole on 1920 x 1080 at 100 % and 125 %, on 2560 x 1440 and on 3840 x 2160; narrower on 1920 x 1080 at 150 %, on 1366 x 768 (the left one, in some languages), on 1920 x 1200 and on 2560 x 1600 at 150 %.
 On 2880 x 1800 at 200 % the left one hides in some languages, and on 2560 x 1600 at 200 % both hide (in a narrow window, or beside a wide page, there may be no room either).
 When the left pane has had no room for a few seconds while a page is on show, a note says once a session which key opens the menu ("Open the menu", see "Keys"; Ctrl+F2 unless you changed it); it goes by itself once the pane is back.
@@ -137,25 +145,42 @@ Rest the pointer on a bubble, and after a moment (`hover_delay_ms`, 450 millisec
 its lettering gives way to the original lettering in its place. The lettering comes back once the pointer leaves the bubble.
 The pointer is only read: the viewer keeps the keyboard, and in Reader mode a click there goes to the viewer as ever (while editing, the bubble's box gets a stronger outline and its lettering gives way to the original in the same way; a click selects it, a double click opens the region editor).
 
-With "View > Indicators" on, the right pane shows that bubble at its top: "Copy the Japanese", "Copy the translation" and "Ask again", then its Japanese and its translation
-(up to five lines each). It stays after the pointer has left the bubble, so that the pointer can go to the pane, until another bubble is under the pointer or the viewer shows another page.
+The bubble last under the pointer is what the first three entries of "Edit" act on, each naming it by the first characters of its line
+("Copy the Japanese: “おい、待てよ！ 置いてい…”", "Copy the translation: “Hey, wait! D…”" and "Ask again: “Hey, wait! D…”": twelve characters, then "…" where the line goes on).
+It stays the bubble they act on after the pointer has left it, so that the pointer can go to the left pane's "Edit", until another bubble is under the pointer or the viewer shows another page;
+while there is none, the three entries are greyed. They work in Reader mode as while editing; with the region editor open, they act on the region open in it.
 "Ask again" asks the translator for that bubble's line alone, anew, and letters the answer (as the model's answer, not as your correction).
-The translation of a target language written from right to left or shaped (Arabic, Hebrew, Hindi, Bengali) is not shown in the pane; "Copy the translation" copies it all the same.
 
-For a page read in this session the Japanese is in memory. A page shown from the cache has none (the cache keeps no Japanese), so once its bubble has been in the pane for a moment
-(0.3 seconds), the bubble's part of the capture in memory is read again. The Japanese read is kept in memory with the page only, never written to disk or to a log.
-TASlation writes the clipboard only when you press a Copy button. A line of the book you copied stays on the clipboard until you copy something else, and other programs can read it there.
+For a page read in this session the Japanese is in memory. A page shown from the cache has none (the cache keeps no Japanese): "Copy the Japanese" then names no characters of it,
+and when you choose it, the bubble's part of the capture in memory is read again first. The Japanese read is kept in memory with the page only, never written to disk or to a log.
+TASlation writes the clipboard only when you choose a Copy entry. A line of the book you copied stays on the clipboard until you copy something else, and other programs can read it there.
 
 ### Pages you turn past
 
 While you read, TASlation goes on reading and translating the pages you have turned past.
 This work runs at a lower priority than the programs you use, so that turning a page, and the page you are on, come first.
-While pages turned past are still to do, the right pane shows the pages in play as a column of small pictures: the page on show at the top, then the pages behind you one under another in the order they are worked. None covers another, and each is whole.
-Each picture's state has a mark and a word: a ring that fills as its lines are translated with "working 3/12" (its lines translated; "finishing" once they all are and the page is being completed), two bars with "paused" (waiting while the page on show is worked, or while the work is paused; the picture a little greyer and dimmer), a tick with "done", "!" with "not done" (it is asked for again when you open it). The page being worked has a coloured frame.
-While every page in play fits, the pictures are as wide as the pane and their states are under them. When they do not, all the pictures first get smaller alike, down to 80 pixels high (a single page; a spread about 116 pixels wide). Where that lets one more page fit, a smaller picture has its state at its right (the picture at the left) or on a strip at its foot. Where the states go depends on the pane's room and the longest word the column can show, so they do not move as the counts change. The pages that still do not fit are counted as "+N" at the right of the line under the column, and the pages behind that are done leave the column first. In a pane 650 pixels high (about what a browser gives on a 1920 x 1080 screen) the column shows the page on show and three pages behind.
+The right pane shows the pages of this sitting as a column of small pictures, each whole, one under another: the page on show at the top, then the pages still to do in the order they are worked,
+then the others, the most recent first. Every page read in this sitting stays in it with its state; a page shown from the cache counts as translated.
+A page's picture is made after its first bubble is lettered, so that it never holds that bubble up.
+Each picture's state has a mark and a word: a ring that fills as its lines are translated with "working 3/12" (its lines translated; "finishing" once they all are and the page is being completed),
+two bars with "paused" (waiting while the page on show is worked, or while the work is paused; the picture a little greyer and dimmer), a tick with "done", "!" with "not done" (it is asked for again when you open it).
+The page on show's ring fills by quarters and its word has no count: the foot says its lines ("This page: 3 of 7 lines"). The page being worked has a coloured frame.
+While every page fits, the pictures are as wide as the pane and their states are under them. When they do not, all the pictures first get smaller alike, down to 80 pixels high (a single page; a spread about 116 pixels wide);
+where that lets one more page show, a smaller picture has its state at its right (the picture at the left) or on a strip at its foot. Where the states go depends on the pane's room and the longest word the column can show, so they do not move as the counts change.
+Where the pages still do not all fit, the column scrolls: a scrollbar stands at its right, and the wheel over the column scrolls it (no page turns for that wheel: the viewer does not get it).
+Drag the scrollbar's thumb, or click its track above or below the thumb to move by the column's height less a page. Scrolling takes no keys from the viewer.
+While you scroll, the pages coming or going above do not move what you look at, and a turn does not take the list away; 8 seconds after you last scrolled, or at a turn 1.5 seconds or more after that, the column is back at its top.
+Only the pages in view are drawn. In a pane 650 pixels high (about what a browser gives on a 1920 x 1080 screen) the page on show and two pages more are whole, the others a scroll away.
+On macOS the pane takes the wheel once the system has told TASlation that the pointer is over the column, a moment after it comes there; a turn of the wheel before that still reaches the viewer.
 A page turned past only briefly (taken on sight, below) has a dashed edge. The page on show is worked first; once it is done, the pages behind follow in that order, translated one at a time. With the translator on the GPU, the page after the one being translated is read meanwhile, so two pages behind can show the ring at once.
-Under the column, the lines still to go are given while a page behind is still to do ("34 line(s) to go"). When the last of them is done, the column stays a moment, then goes.
-The small pictures are made from the pictures TASlation already holds of those pages, kept in memory only while the pages are in the column, and never saved.
+
+Under the state, the right pane says how many pages are still to do and, once this sitting has measured it, the time they still take: "Left: 6 pages (about 3 min 10 s)" -
+the page on show while it is translated, and the pages turned past waiting or at work. The time is worked out from this sitting alone: the seconds a line has taken to translate here, the seconds a page took to read
+and the lines a page had, each the middle value of the newest; on another computer, with the translator moved between the GPU and the processor, or with another book, it is measured anew.
+It is given in steps of 5 seconds, and in whole minutes from 10 minutes on; it is worked out at most once a second and changes only by most of a step, so it does not jump about.
+Until five lines have been timed only the pages are given ("Left: 6 pages"), no estimate rather than a wrong one; with nothing to do, "Left: none". The time holds where you turn no further: a page you turn to comes first and adds its own.
+The small pictures are made from the pictures TASlation already holds of those pages, kept in memory only for the sitting (until another book, another viewer window, or the end of the program) and never saved: about 20 MB for every 100 pages.
+A page translated in an earlier sitting has no picture (nothing of a page's picture is kept anywhere); it is counted only in the foot's "This book: N pages translated".
 The right pane also says how many pages were turned too fast to be taken; turn back to such a page in the viewer and it is read like any other.
 Back on a page done behind you, its lettering shows as soon as the viewer shows it.
 A page you turn before its picture has stayed the same for 0.8 seconds is taken all the same when the viewer held it still for a twentieth of a second (a picture the turn's animation only passes through is not), unless it was on show for less than about a sixth of a second.
@@ -336,7 +361,7 @@ starts editing, or in Reader mode with "Start in Reader mode" in "View > Appeara
 a moment after its name is, the lettering takes no clicks and shows no boxes. While editing, every region of the page on show
 is outlined over the viewer in its colour, with its number in the reading order on a small plate of that colour (green: translated, orange: not translated, blue: a region you marked yourself,
 red: translated but flagged for review). A translated region whose lettering is not on the screen at the moment (the picture on show is not quite the page that was read,
-for example) is outlined with a dashed line in its colour. A region is outlined once it has been read: while a page is being read nothing is outlined, and on a page drawn from the cache the regions the cache holds no translation for are outlined after the page has been read again (orange, or not at all when they are no text). The right pane's foot says "Editing: turn pages with the keys" or "Reader mode".
+for example) is outlined with a dashed line in its colour. A region is outlined once it has been read: while a page is being read nothing is outlined, and on a page drawn from the cache the regions the cache holds no translation for are outlined after the page has been read again (orange, or not at all when they are no text). The right pane's foot says "Editing: keys turn pages" or "Reader mode".
 
 * **The viewer takes the keys only**: while editing, the mouse over the viewer's window is TASlation's, and the keys stay the viewer's (TASlation's keys on the page excepted, "Keys": Insert, "Adding a text area", and Delete while a region is selected, "The mouse on the boxes", below).
   Turn the pages with the keys; to use the mouse in the viewer (its buttons, its page slider, the wheel), check "Reader mode". The wheel reaches nothing while editing,
@@ -358,7 +383,7 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
   or takes it out; dragging one of the selected regions moves them all together (the whole group stops when one of them reaches the edge of the page).
   Delete drops the selected regions ("Undo" brings them back). TASlation takes Delete only while a region is selected and the viewer is the window in front,
   and lets it go as soon as nothing is selected: at all other times Delete is the viewer's (with the region editor open, the editor's).
-  The box under the pointer gets a stronger outline and the right pane shows its words; after the same delay as in Reader mode its lettering gives way to the original
+  The box under the pointer gets a stronger outline, and "Edit" names it in its first three entries; after the same delay as in Reader mode its lettering gives way to the original
   (not while you drag it, nor for the region open in the editor). A click on the empty ground clears the selection.
 * **The number plates**: a click on a box's number opens a small field over it to type the region's place in the reading order (1 to the number of regions on show).
   Enter takes it: the regions are numbered anew, and the lines whose earlier lines changed (from the first place that changed on) are translated again, your own corrections kept;
@@ -1021,7 +1046,7 @@ intel_gpu = "auto"           # EXPERIMENTAL, with PyTorch's build for an Intel G
 amd_gpu = "auto"             # EXPERIMENTAL, with AMD's build of PyTorch for an AMD GPU only: "auto" reads pages on it; "off" on the processor
 font_path = ""               # auto: the series sheet's font where installed, then models/fonts per script, then system fonts
 reuse_lines = true           # a short line translated before in the book or its series gets that translation again
-see_through_indicators = true  # the right pane: the bubble under the pointer, how far the page is, the status line
+see_through_indicators = true  # the right pane: the state, the pages left, the column of the pages, how far the page is
 hover_delay_ms = 450         # the wait before a bubble under the pointer gives way to the original (0-3000; 0: at once)
 role = "translator"          # at the start: "translator" (editing) or "reader" (Reader mode); a book keeps its own choice ("Start in Reader mode")
 add_area_key = true          # the key of Add a place to translate (Insert at first) adds a text area while the viewer is in front (taken only then); false: that key stays the viewer's

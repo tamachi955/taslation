@@ -692,11 +692,11 @@ def editor_place(app: Any, region: Any) -> Callable[[int, int], tuple[int, int]]
 
 
 def pane_boxes(app: Any, origin: tuple[int, int]) -> list[tuple[int, int, int, int]]:
-    """The side panes' screen boxes as last handed to the see-through window (`seethrough.panes_tick`: the left one,
-    and the right one as the indicators or the bubble's block), the viewer's client area at *origin*; hidden ones none."""
+    """The side panes' screen boxes as last handed to the see-through window (`seethrough.panes_tick`: the left one
+    and the right one), the viewer's client area at *origin*; hidden ones none."""
     memo = getattr(app, "_see_pane_memo", None) or {}
     out = []
-    for side in ("left", "right", "bubble"):
+    for side in ("left", "right"):
         entry = memo.get(side)
         box = entry[2] if entry else None
         if box is not None:

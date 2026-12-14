@@ -31,8 +31,14 @@ TOPICS: tuple[tuple[str, tuple[str, ...]], ...] = (  # (heading, its paragraphs)
     )),
     ("The side panes", (
         "Left of the page: Translate (Stop while a page is being translated), Auto-translate, your language, Show translation, Reader mode, then File, Edit, Format, View, Review, Tools and Help: a click on one of these opens its menu beside it.",
-        "Right of the page, while View > Indicators is on: the bubble last under the pointer, its Japanese and its translation, with Copy the Japanese, Copy the translation and Ask again, then what TASlation is doing. At the bottom, in places that do not move: how much of the page is done, the mode, where the translator runs, the viewer followed, and your language with the book's name.",
-        "Rest the pointer on a bubble to see the original lettering in its place. TASlation puts nothing on the clipboard by itself: only Copy the Japanese and Copy the translation do.",
+        ("Right of the page, while View > Indicators is on: what TASlation is doing, the pages left with the time "
+         "they take, and the pages of this sitting as small pictures with their states (the wheel over them scrolls "
+         "them); under them, a click on a plate opens what it names (the lines worth a look, new names). At the "
+         "bottom, in places that do not move: how much of the page is done, the mode, where the translator runs, "
+         "the viewer followed, the pages of the book translated, and your language with the book's name."),
+        ("Rest the pointer on a bubble to see the original lettering in its place; Edit then names that bubble in "
+         "Copy the Japanese, Copy the translation and Ask again. TASlation puts nothing on the clipboard by itself: "
+         "only those two Copy entries do."),
         "The panes lie on the viewer's ground beside the page, and a pane hides where it would come near the page. TASlation's taskbar button then opens a menu with the left pane's controls and the seven menus from File to Help.",
     )),
     ("Editing", (

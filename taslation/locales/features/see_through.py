@@ -66,17 +66,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "vi": "Bộ dịch: trên bộ xử lý", "zh": "翻译：在处理器上", "zh-tw": "翻譯：在處理器上", "ko": "번역기: 프로세서",
         "th": "ตัวแปล: บนโปรเซสเซอร์",
     },
-    # the right pane's foot: the mode (Reader mode: `see_edit`'s), where the translator and the OCR run, the viewer
-    "Editing: turn pages with the keys": {
-        "ja": "編集中: ページはキーでめくる", "es": "Edición: pasa las páginas con las teclas",
-        "pt": "Edição: vire as páginas com as teclas", "fr": "Modification : tournez les pages avec les touches",
-        "de": "Bearbeiten: mit den Tasten umblättern", "it": "Modifica: gira le pagine con i tasti",
-        "nl": "Bewerken: sla om met de toetsen", "pl": "Edycja: przewracaj strony klawiszami",
-        "ru": "Правка: листайте клавишами", "tr": "Düzenleme: sayfaları tuşlarla çevirin",
-        "id": "Penyuntingan: balik halaman dengan tombol", "vi": "Sửa: lật trang bằng phím",
-        "zh": "编辑中：用按键翻页", "zh-tw": "編輯中：用按鍵翻頁", "ko": "편집 중: 키로 페이지 넘기기",
-        "th": "กำลังแก้ไข: พลิกหน้าด้วยปุ่มกด",
-    },
+    # the right pane's foot: where the translator and the OCR run, the viewer (its mode: `right_pane`)
     "Translator: not loaded yet": {
         "ja": "翻訳: まだ読み込んでいません", "es": "Traductor: aún no cargado", "pt": "Tradutor: ainda não carregado",
         "fr": "Traducteur : pas encore chargé", "de": "Übersetzer: noch nicht geladen",

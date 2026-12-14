@@ -24,7 +24,7 @@ the scenes of `SCENES` from that run's loop:
 6. ``language``: a click on the left pane's language lists every language beside the pane, and the list is ended
    with no change (`EndMenu`, as Windows ends a menu; an Esc posted to the list's own window should it stay up);
 7. ``original``: it rests on a bubble the hover delay and HOVER_REST_S more - the original in its place, the
-   bubble's block in the right pane - and goes on to that block;
+   bubble the one the Edit menu names - and holds there;
 8. ``edit``: Reader mode unchecked; a click on a box (selected, its corner handles), a double click (the region
    editor beside it, closed again), the box dragged and dragged back, a click on its number plate (the place entry)
    given up by a click on the page's empty ground.
@@ -232,13 +232,13 @@ SCENES: tuple[Scene, ...] = (
           follows=cites(MANUAL, "TASlation's controls and indicators lie in two panes on the viewer's ground beside "
                                 "the page, at the left and right edges of the capture area",
                         "**The left pane** holds the controls",
-                        "**The right pane** (while \"View > Indicators\" is on) shows, at its top, the bubble last "
-                        "under the pointer")),
+                        "**The right pane** (while \"View > Indicators\" is on) is for seeing what goes on, as the "
+                        "left one is for doing")),
     Scene("foot", "The right pane's foot",
           "The foot of the right pane keeps its rows in their places: how far the page on show is, the mode, where "
           "the translator runs and the viewer followed.", 4.0, present=panes_present,
           follows=cites(MANUAL, "Its foot keeps its rows in their places whatever the rest says: how far the page on "
-                                "show is, the mode (\"Editing: turn pages with the keys\" or \"Reader mode\"), where "
+                                "show is, the mode (\"Editing: keys turn pages\" or \"Reader mode\"), where "
                                 "the translator runs",
                         "the viewer followed (\"Viewer: <title>\", a long title shortened in the middle)")),
     Scene("language", "Your language",
@@ -249,14 +249,14 @@ SCENES: tuple[Scene, ...] = (
                                 "and a click on one takes it at once; a click elsewhere, or Esc, closes the list with "
                                 "no change)")),
     Scene("original", "The original under the pointer",
-          "Rest the pointer on a bubble: its lettering gives way to the original lettering in its place, and the right "
-          "pane shows that bubble's Japanese and its translation.", 7.0, present=panes_present,
+          "Rest the pointer on a bubble: its lettering gives way to the original lettering in its place, and the Edit "
+          "menu names that bubble by its line's first characters, to copy its Japanese or its translation or to ask "
+          "again.", 7.0, present=panes_present,
           follows=cites(MANUAL, "Rest the pointer on a bubble, and after a moment (`hover_delay_ms`, 450 milliseconds "
                                 "by default; \"Delay under the pointer\" in \"View > Appearance...\", 0 to 3000, 0 at "
                                 "once) its lettering gives way to the original lettering in its place.",
-                        "With \"View > Indicators\" on, the right pane shows that bubble at its top: \"Copy the "
-                        "Japanese\", \"Copy the translation\" and \"Ask again\", then its Japanese and its translation "
-                        "(up to five lines each).")),
+                        "The bubble last under the pointer is what the first three entries of \"Edit\" act on, each "
+                        "naming it by the first characters of its line")),
     Scene("edit", "Editing",
           "Uncheck Reader mode to edit. A click on a box selects it, with its corner handles; a double click opens "
           "the region editor beside it. Drag a box to move it; a click on its number opens a field for its place in "
@@ -1042,8 +1042,8 @@ def pane_point(app: Any, over: Any, side: str, name: str) -> tuple[tuple[int, in
 
 
 def foot_box(app: Any, over: Any) -> Box | None:
-    """The right pane's foot on the screen (its rows' boxes together, `panes.Picture.foot`, of the column shown: the
-    indicators', or the one with a bubble's block), or None."""
+    """The right pane's foot on the screen (its rows' boxes together, `panes.Picture.foot`, of the column shown), or
+    None."""
     if app is None or over is None:
         return None
     memo = (getattr(app, "_see_pane_memo", None) or {}).get(str(getattr(app, "_see_right_used", "right") or "right"))
@@ -1471,7 +1471,7 @@ def scenes_program(director: Any, run: Run) -> Iterator[Any]:
     yield 1.0
     run.end("language")
 
-    # the original under the pointer, the bubble's block in the right pane
+    # the original under the pointer (the bubble the Edit menu's first three entries then name)
     run.begin("original")
     o = over()
     picked = biggest_patch(o, [b for b in (o.pane_shown("left"), o.pane_shown("right")) if b is not None])
@@ -1481,11 +1481,8 @@ def scenes_program(director: Any, run: Run) -> Iterator[Any]:
     yield from glide(run, spot, 0.9)
     yield float(getattr(o, "_hover_delay", 0.0) or 0.0) + HOVER_REST_S  # (resting past the hover delay)
     yield (lambda: (lambda s: s is not None and s[0] == serial and index not in s[1])(over().shown())
-           and getattr(app, "_see_right_used", "") == "bubble", 4.0, "the original under the pointer")
-    yield 2.0
-    right = over().pane_shown("right") or right
-    yield from glide(run, ((right[0] + right[2]) // 2, right[1] + min(60, (right[3] - right[1]) // 4)), 0.8)
-    yield 1.6
+           and getattr(app, "_see_bubble", None) is not None, 4.0, "the original under the pointer")
+    yield 4.4  # (the original held: since 2.9.0 the right pane shows no bubble of its own)
     run.end("original")
 
     # editing: a click selects a box, a double click opens the region editor, a drag moves it, its number plate

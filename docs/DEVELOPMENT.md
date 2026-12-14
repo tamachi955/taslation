@@ -1387,8 +1387,8 @@ rows' languages.
   scratch state as the viewer chosen before, so that the chooser comes over it with it preselected. It acts eight
   scenes - the viewer chooser answered through its own object, Reader mode checked, a page the stand-in turns by its
   own script filling in, the side panes, the right pane's foot, the list of languages opened and closed with no
-  change, the pointer resting on a bubble past the hover delay (the original in its place, the bubble's block in the
-  right pane), Reader mode unchecked with a box clicked (selected), double-clicked (the region editor, closed again),
+  change, the pointer resting on a bubble past the hover delay (the original in its place; the Edit menu names it),
+  Reader mode unchecked with a box clicked (selected), double-clicked (the region editor, closed again),
   dragged and dragged back and its number plate clicked (the place entry, given up) - with a pointer of its own (the
   see-through window is told where it is: the real pointer never moves) and clicks and drags posted to TASlation's own
   windows only; nothing is sent to the stand-in or to any other window. The stand-in goes on monitor 2
@@ -1711,7 +1711,7 @@ rows' languages.
   them): on a region of the page on show, whether the window takes the mouse, which window `WindowFromPoint` gives
   on the box, beside every box and at the client area's bottom corner (the see-through window each time) and just
   above the client area (the stand-in's frame), the pointer on it (outlined; after the hover delay its patches give
-  way to the original, the others stay; the right pane holds the bubble's block), a click (`select`: the ms until the
+  way to the original, the others stay; the window knows the bubble the Edit menu's first three entries name), a click (`select`: the ms until the
   region is chosen, in the window and in the marks, and no editor comes), a double click - two clicks posted at once,
   past the system's double-click time after the first - (the ms until the region editor is on the screen, beside the
   box or over it, on the box's monitor,
@@ -1791,8 +1791,9 @@ rows' languages.
   tool's for the whole run (`capture.seethrough.cursor_pos` put in its place: none, so the real pointer, wherever it
   rests, changes nothing; the tool never moves it); some 14 s in, it is put on a patch shown and off it again five
   times (`hover`: the ms until the patch is gone - once the pointer has rested `hover_delay_ms` on it, `delay_ms` -
-  and until it is back, the other patches staying, the ms until the right pane holds the bubble's block, and whether
-  the block stays once the pointer has left the patch) and then at the edge of a patch with no other one near that
+  and until it is back, the other patches staying, the ms until the window knows the bubble the Edit menu's entries
+  name (``bubble_block_ms``, the name of 2.8.x's measure, when the right pane showed the bubble), and whether it stays
+  known once the pointer has left the patch) and then at the edge of a patch with no other one near that
   side (4 px off hides it, 10 px off keeps it hidden, 12 px off shows it again, 5 px off keeps it shown, 4 px off
   hides it again, at 100 %; each point held 0.3 s and the delay). `--see-pane-shot` keeps one copy of the
   stand-in's place on the screen the first time both panes show with a spread whose page is done and the copy shows
@@ -2006,11 +2007,12 @@ rows' languages.
   screens, its settings and environment, the video's moments and the right pane the stand-in's size gives
   (`light_pane`, estimated from the 2.9.0 takes at 1500x900 - the pane 188 x 573 px, the spread 1076 x 758 px in the
   copy -: the window's height goes to the spread's, the spread's width with it, the pane gets what is left beside it,
-  up to 200 px, and the steady band's share of the height; then the column as the product fits it there, with the
-  status and the foot's rows as the window gives them), and opens nothing. A taller stand-in alone narrows the pane:
-  1500x1000 leaves it about 117 px wide, "too narrow"; the GPU take is recorded at `--standin-size 1720x1000` (a pane
-  200 x 646 px: the page on show and three pages behind), the processor's at 1500x900 (each take is fitted into the
-  window's slot on its own; the two windows' shapes after the stand-in's bars are 1.85 and 1.84).
+  up to 200 px, and the steady band's share of the height; then the column of six pages as the product fits it there,
+  with the state, the pages left and the foot's rows as the window gives them), and opens nothing. A taller stand-in
+  alone narrows the pane: 1500x1000 leaves it about 117 px wide, "too narrow"; the GPU take is recorded at
+  `--standin-size 1720x1000` (a pane 200 x 646 px: the page on show and two more whole, the column scrolling for the
+  rest), the processor's at 1500x900 (each take is fitted into the window's slot on its own; the two windows' shapes
+  after the stand-in's bars are 1.85 and 1.84).
   `features --only --with light=LIGHT.zip --with light-cpu=LIGHT-CPU.zip --out promo/NAME.mp4` makes the beat alone with
   its headline ("Lightweight", the line under it "Real time. Nothing sped up.") and the end card (one beat for both
   takes; either may be left out). It opens on a card of the takes' own figures, held 3 s (`LIGHT_CARD_S`; the owner's

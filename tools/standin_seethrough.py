@@ -1808,8 +1808,9 @@ class SeeWatch:
         """(a thread of its own, from HOVER_AFTER_S on) The pointer on a patch and off it again, HOVER_ROUNDS times,
         as the see-through window reads it (this tool's `fake_point`: the real pointer is never moved): how long until
         the patch is gone (the hover delay, ``hover_delay_ms``, and the look after it) and until it is back, whether the
-        others stay, how long until the right pane holds the bubble's block and whether it is still there once the
-        pointer has left the patch; then at the edge of a patch with no other one
+        others stay, how long until the window knows the bubble Edit's entries name (``_see_bubble``; the right pane
+        showed it before 2.9.0: the measure keeps its name, ``bubble_block_ms``) and whether it is still known once
+        the pointer has left the patch; then at the edge of a patch with no other one
         near that side (HOVER_IN_PX off hides it, HOVER_OUT_PX off keeps it hidden, farther shows it again, a px farther
         than HOVER_IN_PX keeps it shown; each point held 0.3 s and the hover delay). Each round takes the page shown
         then (two patches or
@@ -1887,8 +1888,8 @@ class SeeWatch:
                     self.fake_point = centre
                     gone = wait(lambda: now() is None or index not in now())
                     during = now()
-                    block = wait(lambda: getattr(self.app, "_see_right_used", "") == "bubble", 1.0)  # (the right pane
-                    # with the bubble's block: Tk's next tick)
+                    block = wait(lambda: getattr(self.app, "_see_bubble", None) is not None, 1.0)  # (the bubble
+                    # Edit's entries name known: Tk's next tick)
                     time.sleep(0.25)
                     self.fake_point = None
                     back = wait(lambda: now() is None or index in now())
@@ -1897,7 +1898,7 @@ class SeeWatch:
                         continue
                     rounds.append({"gone_ms": gone, "back_ms": back, "others_stayed": all(i in during for i in rest),
                                    "bubble_block_ms": block,
-                                   "bubble_kept": getattr(self.app, "_see_right_used", "") == "bubble"})
+                                   "bubble_kept": getattr(self.app, "_see_bubble", None) is not None})
                     time.sleep(0.25)
                     continue
                 dpi = getattr(over, "_dpi", st.BASE_DPI)
@@ -1973,8 +1974,8 @@ class SeeWatch:
         the window takes the mouse (no WS_EX_TRANSPARENT), which window `WindowFromPoint` gives on the box, beside
         every box and on the ground at the client area's corner (the overlay: it takes the mouse over the whole client
         area) and just above the client area (the stand-in's own frame); the pointer on it (after the hover delay
-        its patches give way to the original, the others stay, the box outlined, and the right pane holds the
-        bubble's block); a click: how long until the region is chosen (its handles), and no editor comes; a double
+        its patches give way to the original, the others stay, the box outlined, and the window knows the bubble
+        Edit's entries name); a click: how long until the region is chosen (its handles), and no editor comes; a double
         click (two clicks posted at once, past the system's double-click time after the first): how long until the
         region editor is on the screen, whether it lies over the box, on a monitor, the box's own, whether it took the
         foreground (it takes the keys) and the region it holds (the page done: its set handed over as final); a
@@ -2066,7 +2067,7 @@ class SeeWatch:
         out["hit_ground"] = who_at(*corner) if corner is not None else None  # (the client area's bottom corner)
         out["hit_above"] = who_at(cx0 + cw // 2, cy0 - 3) if cy0 >= 3 else None  # (the stand-in's frame, its title)
         # the pointer on the box: after the hover delay its patches give way to the original (the others stay), the
-        # box outlined, the bubble's block
+        # box outlined, the bubble the one the Edit menu names (`_see_bubble`)
         first = over.shown()
         before = tuple(first[1]) if first is not None else ()
         own = next((s for s in list(over._store.sets) if first is not None and s.serial == first[0]), None)
@@ -2081,7 +2082,7 @@ class SeeWatch:
                         "original_shown": (not on_box & set(during[1]) and set(before) - on_box <= set(during[1]))
                         if same else "another set meanwhile",
                         "outlined": state is not None and len(state) > 4 and state[4][1] == index,
-                        "bubble_block_ms": wait(lambda: getattr(self.app, "_see_right_used", "") == "bubble", 1.0)}
+                        "bubble_block_ms": wait(lambda: getattr(self.app, "_see_bubble", None) is not None, 1.0)}
 
         def chosen() -> bool:
             region = getattr(self.app, "_chosen_region", None)

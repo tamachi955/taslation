@@ -292,12 +292,14 @@ def test_a_failed_save_is_said(settings, sample_page, sample_page2, monkeypatch)
     own = [kind for kind, data in w.posted if not data.get("reading")]
     assert own[-3:] == ["result", "status", "translate_done"]
     # (beside them, normal reading's: the page told as it goes, `backlog.Tracking` - its small picture for the right
-    # pane's stack as it is on show, its end after the result)
+    # pane's column once its first line is on its way to the window, its end after the result)
     reading = [(kind, data.get("stage"), data.get("state")) for kind, data in w.posted if data.get("reading")]
-    assert reading == [("page_stage", "read", "working"), ("page_on_show", None, None), ("page_thumb", None, None),
+    assert reading == [("page_stage", "read", "working"), ("page_on_show", None, None),
                        ("page_stage", "read", "done"), ("page_stage", "translate", "working"),
-                       ("page_stage", "translate", "done")]
-    assert w.kinds().index("result") < w.kinds().index("page_stage", w.kinds().index("result"))  # (done: after it)
+                       ("page_thumb", None, None), ("page_stage", "translate", "done")]
+    kinds = w.kinds()
+    assert kinds.index("result") < kinds.index("page_stage", kinds.index("result"))  # (done: after it)
+    assert kinds.index("translated") < kinds.index("page_thumb")  # (the first line first, then the picture)
     # closing the window: one more try, and a warning when it fails too
     warned: list[str] = []
     monkeypatch.setattr(caches, "tell", lambda _parent, text, **_k: warned.append(text))

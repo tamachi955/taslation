@@ -16,8 +16,12 @@ itself.
 * A click on a pane is a press of the first button on it and its release within it, read as they come (`_wait`,
   `_pump`): the server gives the pane every event of a press until its release (an automatic grab), so a
   press let go elsewhere is seen and is no click, and a press that began on the viewer never comes to the pane. The
-  wheel and the other buttons on a pane do nothing. What a press, a release or a move on a pane or on the page does
-  is the code macOS's layer shares (`capture.layerpointer`), X11's events put in its form (`_pane_event`,
+  right pane's column, while it scrolls, is one of its plates: its scrollbar takes the first button's press, its
+  moves and its release, and the wheel over it - the server's buttons 4 and 5, a press each notch; Wayland's axis put
+  in that form, `wayland.shell` - scrolls it and never reaches the viewer (the pane's window is the one under the
+  pointer there; X11 has no hook of the wheel such as Windows' `turnkeys.wheel_taken`, and needs none). The wheel
+  anywhere else on a pane and the other buttons do nothing. What a press, a release or a move on a pane or on the
+  page does is the code macOS's layer shares (`capture.layerpointer`), X11's events put in its form (`_pane_event`,
   `_edit_event`: `KINDS`, the buttons by their own numbers, Shift from the event's state).
 * Over the viewer: the windows are raised over the viewer's window when a look finds one of them under it (a window
   manager raises the window the person clicks over every other window, override-redirect ones too) - not over every
@@ -254,8 +258,8 @@ class SeeThrough(_windows.SeeThrough):
                 made[name] = self._overlay(name, title)
             if not made["lettering"].composited():
                 raise xlib.XUnavailable("no compositing manager runs (a window's clear pixels would show black)")
-            for name in ("lettering", *PANES):  # (the lettering's moves too: a drag while editing)
-                if not made[name].listen(moves=name == "lettering"):
+            for name in ("lettering", *PANES):  # (the lettering's moves too: a drag while editing; the right pane's:
+                if not made[name].listen(moves=name in ("lettering", "right")):  # a drag of its scrollbar's thumb)
                     raise xlib.XUnavailable("the presses on the see-through windows cannot be read")
         except BaseException:
             for overlay in made.values():

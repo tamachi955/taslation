@@ -5,26 +5,59 @@ What changed for someone who uses TASlation, newest first. The version is under 
 
 ## 2.9.0 - 2026-12-14
 
-- The right pane shows the pages in play as a column of small pictures while pages turned past are still to do: the
-  page on show at the top, the pages behind you one under another in the order they are worked, none covering another,
-  each whole. Each picture's state has a mark and a word: a ring that fills as its lines are translated with "working
-  3/12" ("finishing" once they all are and the page is being completed), two bars with "paused" (waiting while the
-  page on show is worked; the picture a little greyer and dimmer), a tick with "done", "!" with "not done". The page
-  being worked has a coloured frame, a page caught only briefly a dashed edge. While every page in play fits, the
-  pictures are as wide as the pane (a spread about 170 pixels wide at 100 %) with their states under them; when they
-  do not, all of them get smaller alike, down to 80 pixels high (a spread about 116 pixels wide), their states at
-  their right or on a strip at their foot where that lets one more page fit (decided by the room and the longest word
-  the column can show, so that nothing moves as the counts change), and only then are pages counted as "+N" at the
-  right of the line under the column, the pages behind that are done leaving first. In a pane 650 pixels high (a
-  browser on a 1920 x 1080 screen) the column shows the page on show and three pages behind. The page on show is
-  worked first; once it is done, the pages behind follow in that order, translated one at a time (with the translator
-  on the GPU the next one is read meanwhile, so two can show the ring at once), and the column shows it as it happens.
-  Under the column, the lines still to go are given while a page behind is still to do, where the pane said "Working
-  on the others: N page(s), M line(s) to go." before. When the last of them is done, the column stays a moment, then
-  goes; with nothing behind, the pane is as before.
+- The right pane is rebuilt around what goes on, as the left one is for doing. At its top, always, the state
+  ("Translating this page", "Translating pages turned past", "Waiting for a page turn", "Stopped: Auto-translate is
+  off" or "Stopped") and the pages left with the time they still take ("Left: 6 pages (about 3 min 10 s)"), each in
+  a room that does not change with what it says. Under them the pages of this sitting as a column of small pictures,
+  each whole, one under another: the page on show at the top, then the pages still to do in the order they are
+  worked, then the others, the most recent first; every page read in this sitting stays in it, with its state (a page
+  shown from the cache counts as translated). Each picture's state has a mark and a word: a ring that fills as its
+  lines are translated with "working 3/12" ("finishing" once they all are and the page is being completed; the page
+  on show's ring fills by quarters, with no count), two bars with "paused" (the picture a little greyer and dimmer),
+  a tick with "done", "!" with "not done". The page being worked has a coloured frame, a page caught only briefly a
+  dashed edge. While every page fits, the pictures are as wide as the pane (a spread about 170 pixels wide at 100 %)
+  with their states under them; when they do not, all of them get smaller alike, down to 80 pixels high (a spread
+  about 116 pixels wide), their states at their right or on a strip at their foot where that lets one more page show;
+  where they still do not fit, the column scrolls. In a pane 650 pixels high (a browser on a 1920 x 1080 screen) the
+  page on show and two pages more are whole, the others a scroll away. The page on show is worked first; once it is
+  done, the pages behind follow in that order, translated one at a time (with the translator on the GPU the next one
+  is read meanwhile, so two can show the ring at once).
+- The time left is worked out from this sitting alone: the seconds a line has taken to translate here, a page's
+  reading and a page's lines, each the middle value of the newest, measured anew on another computer, with the
+  translator moved between the GPU and the processor, or with another book. It is given in steps of 5 seconds, in
+  whole minutes from 10 minutes on, worked out at most once a second and changed only by most of a step; until five
+  lines have been timed only the pages are given ("Left: 6 pages"), and "Left: none" with nothing to do.
+- The column scrolls with a scrollbar at its right: the wheel over the column scrolls it (the viewer does not get
+  that wheel, so no page turns for it), the thumb can be dragged and a click on the track moves by the column's
+  height less a page; nothing takes the keys from the viewer. While you scroll, pages coming above do not move what
+  you look at and a turn does not take the list away; 8 seconds after you last scrolled, or at a turn 1.5 seconds or
+  more after that, it is back at its top. Only the pages in view are drawn: the whole pane in about 8 ms at 100 %,
+  15 ms at 150 % and 22 ms at 200 % with 60 pages. On macOS the pane takes the wheel once the system has told
+  TASlation the pointer is over the column; a turn of the wheel just before that still reaches the viewer.
+- Under the column, what the state does not say (a fault, a notice, a suggested font missing, lines not translated
+  yet, the pages turned too fast to be taken), and two plates that read as buttons, each only while it has something
+  to open: "Worth a look: 2 lines" opens "Review > Check translations (page)..." for the page on show, and "New name:
+  ..." opens the dialog of the names new to the series dictionary. They are the only places of the right pane that
+  take a click (and the column while it scrolls); every other click goes to the viewer, in Reader mode as while
+  editing. A page's own line, its lines translated and the seconds they took, goes to the log only; the right pane
+  no longer says the lines still to go under the column, nor "+N".
+- The right pane's foot says the pages of the book translated ("This book: 23 pages translated": the pages the
+  translation cache keeps for the book and the target language, this sitting's and earlier ones'), and the mode
+  while editing as "Editing: keys turn pages".
+- The bubble last under the pointer is no longer shown at the right pane's top. "Edit" has its three entries at its
+  head instead, each naming the bubble by the first twelve characters of its line ("Copy the Japanese: “おい、待てよ！
+  置いてい…”", "Copy the translation: “Hey, wait! D…”", "Ask again: “Hey, wait! D…”"), greyed while there is none,
+  in Reader mode as while editing. "Review" has "New names..." for the same dialog as the plate. "Help > How to
+  use..." says the right pane and the bubble under the pointer as they are now, in every window language.
+- "Review > Check translations (page)..." can be opened in Reader mode too, as the plate opens it; the other entries
+  of "Review" that edit stay greyed in Reader mode.
+- The line after a page with lines worth a look says where to open them without "(with Reader mode off)":
+  "3 worth a look: Review > Check translations (page)...", in every window language.
 - The small pictures are made from the pictures TASlation already holds of those pages (at most 360 x 260 pixels,
-  about 1.4 ms for a 1920 x 1080 window), kept in memory only while the pages are in the column, and never saved,
-  logged or exported.
+  about 1.4 ms for a 1920 x 1080 window), after the page's first bubble is lettered so that they never hold it up,
+  kept in memory only for the sitting (until another book, another viewer window, or the end of the program): about
+  20 MB for every 100 pages, every page of the sitting keeping its own. They are never saved, logged or exported; a
+  page translated in an earlier sitting has none and is counted only in "This book: N pages translated".
 - docs/INSTALL lists what the install check verified on GitHub's hosted Linux and macOS machines on 2026-12-14, and
   what ran on GNOME under Wayland.
 

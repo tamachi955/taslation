@@ -42,7 +42,7 @@ TEMPLATES: dict[str, str] = {
     "pipeline.cancelled": "dibatalkan",
     "pipeline.from_cache": "{bubbles} baris ditampilkan dari terjemahan sebelumnya.",
     "pipeline.translated": "{bubbles} baris diterjemahkan dalam {seconds:.0f} dtk.",
-    "pipeline.to_review": "{review} layak dilihat: Tinjau > Periksa terjemahan (halaman)... (Mode pembaca mati).",
+    "pipeline.to_review": "{review} layak dilihat: Tinjau > Periksa terjemahan (halaman)...",
     "pipeline.page_error": "{error}",
     "pipeline.no_content": "Tidak ada halaman di penampil. Pastikan buku terbuka, atau pakai Berkas > Atur area baca secara manual...",
     "ollama.unreachable": "TASlation tidak dapat menjangkau program penerjemah. Tekan Terjemahkan sebentar lagi; program berjalan sendiri.",

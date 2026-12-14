@@ -283,6 +283,8 @@ LOG = logging.getLogger(__name__)
 
 FRAME_CAP_MB = 256  # the frames the backlog holds, packed (counted as they are until packed)
 UNIT_CAP = 1000  # the page units it holds read (text and geometry)
+PICTURES_DEFERRED = 4  # pages turned past whose small pictures wait for the next page's first line (`defer_picture`;
+# one more, and the oldest is made at once: its frame is not held longer)
 SHOWN_AT_LEAST_MS = 150  # a frame dropped before its confirmation that was on show this long went by as a page
 # (`ui.live.LEFT_PAGE_MS`: the time after which the window takes another frame for another page)
 MERGE_WITHIN = 2  # a page that went by is the next screen confirmed when their fingerprints are this many times
@@ -1535,6 +1537,7 @@ class Backlog:
         self.fatal: Any = None  # (a failure every later request repeats: the backlog waits for a page job)
         # (page jobs turned past whose confirmation is kept for now, `Pipeline.decide_kept`: caught once sealed)
         self.pending: list[tuple["Tracking", Any]] = []
+        self.deferred: list[tuple[Screen, Any, list[Any]]] = []  # (pictures to make later: `defer_picture`)
         self._packer = ThreadPoolExecutor(max_workers=1, thread_name_prefix="taslation-backlog")
         # (the marks of frames caught on sight, `_mark`: a thread of their own, never behind a frame being packed)
         self._marker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="taslation-backlog-mark")
@@ -1602,18 +1605,34 @@ class Backlog:
                 self._post("page_thumb", seq=screen.seq, thumb=thumb, reading=True)
 
     def picture(self, screen: Screen, image: Any, units: Sequence[Any] | None) -> None:
-        """*screen*'s small picture (`frames.page_thumb` of *image*'s page units' span, 0.5-3 ms: made in place, so
-        that it is told in its order among the screen's events) told (``page_thumb``) - or, for a screen not told
-        yet, kept on it until it is (`tell`). Nothing for no frame or no units."""
-        from .frames import page_thumb
+        """*screen*'s small picture (`thumb_of`) told (`give_picture`)."""
+        self.give_picture(screen, thumb_of(image, units))
 
-        box = _span(list(units or ()))
-        if image is None or box is None:
+    def defer_picture(self, screen: Screen, image: Any, units: Sequence[Any] | None) -> None:
+        """*screen*'s small picture to be made later (`pictures_due`): a page turned past is caught as the next page's
+        job begins, which its picture would hold up; it is made after that page's first line is lettered, at the end
+        of a job not turned from, or as the work behind may go on (`step`). PICTURES_DEFERRED at the most wait (their
+        frames held meanwhile): one more, and the oldest is made at once."""
+        if image is None or not units:
             return
-        try:
-            thumb = page_thumb(image, box)
-        except Exception:  # noqa: BLE001 - no picture: the column draws a page's plain shape
-            LOG.debug("backlog: a page's small picture not made", exc_info=True)
+        with self._lock:
+            kept = [d for d in self.deferred if d[0] is not screen]
+            over, self.deferred = kept[:max(0, len(kept) - (PICTURES_DEFERRED - 1))], kept[-(PICTURES_DEFERRED - 1):]
+            self.deferred.append((screen, image, list(units)))
+        for old, old_image, old_units in over:
+            self.picture(old, old_image, old_units)
+
+    def pictures_due(self) -> None:
+        """(the worker, after a page's first line was lettered or its job's end) The pictures deferred made and told."""
+        with self._lock:
+            due, self.deferred = self.deferred, []
+        for screen, image, units in due:
+            self.picture(screen, image, units)
+
+    def give_picture(self, screen: Screen, thumb: Any) -> None:
+        """*screen*'s small picture *thumb* told (``page_thumb``) - or, for a screen not told yet, kept on it until it
+        is (`tell`). Nothing for none, or for a screen the backlog no longer has."""
+        if thumb is None:
             return
         with self._lock:
             if not any(s is screen for s in self.screens):
@@ -2127,7 +2146,7 @@ class Backlog:
         again), then the totals as ever."""
         with self._lock:
             had = bool(self.entries or self._held or self.screens or self.pending or self._unchecked)
-            self.entries, self._held, self.screens, self.pending = [], {}, [], []
+            self.entries, self._held, self.screens, self.pending, self.deferred = [], {}, [], [], []
             self._done = {}
             self._unchecked = {}
             self._sight = self._seq = 0
@@ -2301,6 +2320,8 @@ class Backlog:
         (`Pipeline.holding_decision`: the window's close decides it on its own thread) and stopped as the hold's time
         is up (`Pipeline.kept_open_left`), what it read by then kept for its next read (`_resume_of`)."""
         allowed, full = _allowed(pipeline)
+        if full and self.deferred:  # (the page on show done: the pictures of pages turned past made now)
+            self.pictures_due()
         if not allowed or self.paused:
             return ""
         if not full:
@@ -2898,6 +2919,22 @@ class Backlog:
         return {"n": len(w), "median": w[len(w) // 2], "max": w[-1]}
 
 
+def thumb_of(image: Any, units: Sequence[Any] | None) -> Any:
+    """The small picture of *image*'s page units' span (`frames.page_thumb`: 1.5 ms from a 1920 x 1080 frame, 6 from
+    3840 x 2160, the interpreter's lock let go most of that time); None for no frame, no units or a failure (the
+    column draws a page's plain shape)."""
+    from .frames import page_thumb
+
+    box = _span(list(units or ()))
+    if image is None or box is None:
+        return None
+    try:
+        return page_thumb(image, box)
+    except Exception:  # noqa: BLE001 - no picture
+        LOG.debug("backlog: a page's small picture not made", exc_info=True)
+        return None
+
+
 class Tracking:
     """A page job of normal reading on show in the window (`ui.jobs._job_translate`), told to the window as it goes
     and, turned past, caught by the backlog or not (see the module's docstring). Made on the worker for the job; its
@@ -2922,6 +2959,12 @@ class Tracking:
         # (how the turn that left it came, the following of the turns' - ``by``: "key" or "wheel", ``still_ms``,
         # ``refused`` -, set by the worker from the job's cancel as it is cancelled: its ``turned_past`` line's too)
         self.turn_facts: dict[str, Any] = {}
+        # (its page's small picture, made on the worker once its first line is lettered or its job ends: `lettered`;
+        # told once both it is made and the frame is confirmed, `_report`)
+        self.thumb: Any = None
+        self.made = False  # (`lettered` came: the picture made, or none to be had)
+        self.pictured = False
+        self.turned = False  # (the job ended as the reader turned from its page: `cancelled`)
         self._lock = backlog._lock
         backlog.resume("stop")  # (the reader reads on: Stop and a release paused the backlog until now)
         backlog.resume("release")
@@ -2999,8 +3042,25 @@ class Tracking:
                 self._progress("translate", "working")
             merge_missed(b, screen, self._within())
             b.show(screen)
-        b.picture(screen, self.image, getattr(self.work, "units", None))  # (the right pane's column: `picture`)
+            thumb = self.thumb if not self.pictured else None
+            self.pictured = self.pictured or thumb is not None
+        b.give_picture(screen, thumb)  # (made already: told now; else told as it is made, `lettered`)
         b.totals()
+
+    def lettered(self) -> None:
+        """(the worker: the page's first line lettered - the first ``translated`` event posted -, or its job over) Its
+        small picture made now, after what the reader waits for, and told once the frame is confirmed (`_report`; at
+        once where it is); the pictures deferred of pages turned past made after it (`Backlog.pictures_due`). Once."""
+        if not self.made and self.image is not None and self.work is not None:
+            self.made = True
+            self.thumb = thumb_of(self.image, getattr(self.work, "units", None))
+        screen = self.screen
+        with self._lock:
+            give = self.reported and not self.pictured and self.thumb is not None and screen is not None
+            self.pictured = self.pictured or give
+        if give:
+            self.backlog.give_picture(screen, self.thumb)
+        self.backlog.pictures_due()
 
     def _left(self, state: str) -> None:
         """The job ends with its page neither done nor caught: a stage it told the window as at work is told *state*
@@ -3044,6 +3104,7 @@ class Tracking:
         self._keep_read(screen)
         b.show(screen)
         b.totals()
+        self.lettered()  # (a page from the cache, one with nothing to letter: its picture now)
 
     def _keep_read(self, screen: Screen) -> None:
         """(the page done on show) What the job read of every unit it read, kept for the page's next showing
@@ -3068,7 +3129,7 @@ class Tracking:
         docstring) is told as waiting for its next showing, not caught. A page turned past, and one whose frame went
         by, has its ``turned_past`` line in the analysis log (`_log_turn`: at once, or as the page kept for now is
         decided)."""
-        self.ended = True
+        self.ended, self.turned = True, bool(turned)
         b = self.backlog
         gate = self.gate
         screen = self.screen
@@ -3230,7 +3291,10 @@ class Tracking:
         if entry is None:
             self.sight_why = b.refused or "other"
             return False
-        b.picture(screen, self.image, getattr(work, "units", None))  # (never reported: its picture made here)
+        if self.thumb is not None:  # (never reported: its picture made already, or after the next page's first line)
+            b.give_picture(screen, self.thumb)
+        else:
+            b.defer_picture(screen, self.image, getattr(work, "units", None))
         if entry.finished:  # (its work over before, its check to come: as it was)
             b.tell(screen, "read", "done")
             b.tell(screen, "translate", entry.finished)
@@ -3276,6 +3340,11 @@ class Tracking:
             self.backlog.release(screen, done=False)
         if not self.ended:
             self._left("failed")
+        if screen is not None and not self.made:  # (ended before its first line was lettered: its picture all the
+            if self.turned:  # same - after the next page's first line where the reader turned on, else now)
+                self.backlog.defer_picture(screen, self.image, getattr(self.work, "units", None))
+            else:
+                self.lettered()
 
     def kept_later(self, work: Any) -> bool:
         """A page turned past whose confirmation was kept for now (`Pipeline.decide_kept`): caught once it is sealed."""

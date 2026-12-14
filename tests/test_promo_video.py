@@ -30,6 +30,8 @@ import promo_video as pv  # noqa: E402
 import standin_e2e  # noqa: E402
 import standin_viewer as sv  # noqa: E402
 
+from taslation import panes as pn  # noqa: E402
+
 SMALL = (200, 250)
 
 
@@ -2681,16 +2683,12 @@ def test_the_light_recorder_notes_the_stack_the_right_pane_shows():
     cards' states from the row the picture was made of; none without a stack or a pane shown."""
     from taslation import panes as pn
 
-    row = pn.Row("", "1 working", kind="stack", cards=(pn.Card(None, "working", front=True), pn.Card(None, "waiting")),
-                 more=3)
+    row = pn.Row("", "", kind="stack", cards=(pn.Card(None, "working", front=True), pn.Card(None, "waiting")))
     picture = SimpleNamespace(stack=(4, 10, 204, 120))
     app = SimpleNamespace(_see_pane_memo={"right": (((), (pn.Row("", "x", kind="text"), row), ()), picture, None)},
                           _see_right_used="right")
     over = SimpleNamespace(pane_shown=lambda side: (1000, 200, 1240, 700) if side == "right" else None)
-    assert pv.stack_now(app, over) == ((1004, 210, 1204, 320), ["working", "waiting"], 3)
-    app._see_right_used = "bubble"  # (the column with a bubble's block shown: its memo, none here)
-    assert pv.stack_now(app, over) == (None, [], 0)
-    app._see_right_used = "right"
+    assert pv.stack_now(app, over) == ((1004, 210, 1204, 320), ["working", "waiting"], 0)  # (no page left out)
     picture.stack = None  # (nothing behind: no stack)
     assert pv.stack_now(app, over) == (None, [], 0)
     assert pv.stack_now(None, over) == (None, [], 0)
@@ -3087,7 +3085,9 @@ def test_the_light_recorder_on_the_command_line(tmp_path, capsys, monkeypatch):
             pane = json.loads(capsys.readouterr().out)["right_pane"]
             assert (pane["width_px"], pane["height_px"]) == (wide, high), (size, beat)
     assert "too narrow" in pv.light_pane("1500x1000")["column"]
-    assert pv.light_pane("1720x1000")["column"].startswith("the page on show and 3 behind")
+    said = pv.light_pane("1720x1000")["column"]  # (the state and the pages left above the column, the book's pages
+    assert said.startswith("the page on show and ") and "scrolling for the rest" in said  # under it: it scrolls)
+    assert pv.light_pane("1720x1000")["picture_px"][1] == pn.FLOOR_H
     with pytest.raises(SystemExit):  # (--turns is gone: the take's turns are its script's)
         pv.parse(["features-record", "--out", str(tmp_path / "l.zip"), "--beat", "light", "--turns", "2"])
     capsys.readouterr()

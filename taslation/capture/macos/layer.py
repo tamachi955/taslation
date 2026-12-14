@@ -49,7 +49,12 @@ going on taking every click and key itself.
   picture's pixels and read by the window thread at once (`_pump`): a pane's click is a press and its release on its
   plates (`_pane_event`), editing's are Windows' own code (`_edit_event`) - both the code X11's layer shares
   (`capture.layerpointer`), whose form of an event the views queue -; Control with the first button is the second
-  (macOS's secondary click). The wheel on a pane or on the page while editing reaches nothing. A press
+  (macOS's secondary click). The wheel over the right pane's column while it scrolls (one of its plates: the window
+  takes the pointer there, `takes_at`) scrolls it - ``scrollWheel:``, a press of X11's button 4 or 5 for each event
+  that moves (``deltaY``, as the content moves: "natural" scrolling turned already) - and never reaches the viewer,
+  but for the moment between the pointer coming onto the column and AppKit's monitor telling it, while the window
+  still lets the pointer through (a real Mac to show how long); elsewhere on a pane or on the page while editing the
+  wheel reaches nothing. A press
   stays the window's until its release wherever the pointer goes (AppKit sends the drag and the release to the window
   that took the press); a press left held while the button has been up for EDIT_HELD_S is given up (`_edit_held`).
 * A press on a side pane or on the page while editing while another program is in front first makes the viewer the
@@ -112,7 +117,8 @@ from . import ON_MACOS, desktop, keys, quartz, stream
 
 TITLE, PANE_TITLE = desktop.LAYER_TITLES  # (the desktop counts no window so titled as one over the viewer)
 WINDOWS = ("lettering", *PANES)
-MIDDLE_BUTTON, WHEEL = 2, 4  # (X11's numbers, as FIRST_BUTTON's and SECOND_BUTTON's: the form `layerpointer` takes)
+MIDDLE_BUTTON, WHEEL, WHEEL_DOWN = 2, 4, 5  # (X11's numbers, as FIRST_BUTTON's and SECOND_BUTTON's: `layerpointer`'s
+# form; the wheel's two ways: up, down)
 # AppKit's numbers: NSEventModifierFlagShift, ...Control; the window's style (borderless, a non-activating panel), its
 # backing (buffered), its levels (NSFloatingWindowLevel, and one above it for the panes), how it joins the Spaces
 # (canJoinAllSpaces | ignoresCycle | fullScreenAuxiliary), no animation as it shows or hides
@@ -394,8 +400,13 @@ def _classes(objc: Any) -> tuple[Any, Any, Any]:
         def otherMouseUp_(self, event):  # noqa: N802
             _took(self, event, RELEASE, MIDDLE_BUTTON)
 
-        def scrollWheel_(self, event):  # noqa: N802 - (the wheel on a pane or on the page while editing: nothing)
-            _took(self, event, PRESS, WHEEL)
+        def scrollWheel_(self, event):  # noqa: N802 - (the wheel: the right pane's column alone takes it)
+            try:
+                way = float(event.deltaY())  # (as the content moves: macOS turns it for "natural" scrolling)
+            except Exception:  # noqa: BLE001 - (see `_took`)
+                way = 0.0
+            if way:
+                _took(self, event, PRESS, WHEEL if way > 0 else WHEEL_DOWN)
 
     class TASlationLayerCall(NSObject):
         def taslationApply_(self, _arg):  # noqa: N802

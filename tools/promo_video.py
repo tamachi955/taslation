@@ -4774,7 +4774,7 @@ def tile_cuts(kind: str, clips: Any) -> list[Cut]:
         bubble = clips.need(scene, "replacing")
         return [Cut(clips, field(rows, 82, FIELD_W), seg),
                 on_page(bubble, seg, ring=bubble, pointer=False)]
-    if kind == "original":  # the pointer rests on a bubble: that bubble shows its original, the right pane both
+    if kind == "original":  # the pointer rests on a bubble: that bubble shows its original (the right pane beside)
         on, panel = m("on"), m("panel")
         box = grown(union(clips.need(scene, "hovered"), clips.need(scene, "panel")), 10)
         return [Cut(clips, box, ((on - 500, 0.5), (panel - 200, 0.5), (panel + 300, 0.65)), within=clips.ground())]
@@ -8996,7 +8996,8 @@ def act_reader(stage: Stage, scene: str) -> Iterator[Any]:
 
 def act_original(stage: Stage, scene: str) -> Iterator[Any]:
     """Reader mode first (the left pane's control); the pointer rests on the biggest bubble: that bubble shows its
-    original, the right pane the original and the translation."""
+    original (the bubble Edit's first three entries then name; since 2.9.0 the right pane shows none of it - the
+    "panel" beat's box is the right pane as it is)."""
     from taslation.ui import see_edit
 
     iv, app = stage.iv, stage.app
@@ -9021,7 +9022,7 @@ def act_original(stage: Stage, scene: str) -> Iterator[Any]:
     stage.notes.beat(scene, "on")
     yield float(getattr(o, "_hover_delay", 0.0) or 0.0) + iv.HOVER_REST_S
     yield from stage.wait(lambda: (lambda s: s is not None and s[0] == serial and index not in s[1])(
-        stage.over().shown()) and getattr(app, "_see_right_used", "") == "bubble", 6.0,
+        stage.over().shown()) and getattr(app, "_see_bubble", None) is not None, 6.0,
         "the original under the pointer")
     stage.notes.beat(scene, "panel")
     stage.notes.box("cuts", scene, "panel", stage.screen_to_copy(stage.over().pane_shown("right")))
@@ -10317,7 +10318,7 @@ def light_screens(first: int, size: str) -> dict[str, Any]:
 
 LIGHT_PANE_AT = (1500, 900, 1076, 758, 188, 573)  # the 2.9.0 GPU takes at the stand-in's 1500x900: the spread's
 # width and height in the copy, the right pane's width (the room beside the spread) and its height (`light_pane`)
-LIGHT_PANE_STATUS = "22 line(s) translated in 6 s."  # the status above the column there
+LIGHT_PANE_PAGES = 6  # the pages of the sitting the column has there (the take's: the page on show, five more)
 
 
 def light_pane(size: str, dpi: float = 96.0) -> dict[str, Any]:
@@ -10325,9 +10326,10 @@ def light_pane(size: str, dpi: float = 96.0) -> dict[str, Any]:
     window's height goes to the page's (the stand-in fits a spread, or a single page where the window is not wider
     than high, to the height), the page's width with it by its shape, and what is left beside it to the pane's room
     (half of it each side) - the pane as wide as that room up to `panes.INDICATORS_W`; the pane as high as the steady
-    band (`seethrough.steady_box`'s share of the height, less its gaps). With the status (LIGHT_PANE_STATUS) and the
-    foot's rows as the window gives them (`ui.seethrough.foot_rows`' words), the column as it fits (`panes.fit_column`,
-    six pages in play): how many pages it shows, how large and where their states are."""
+    band (`seethrough.steady_box`'s share of the height, less its gaps). With the state, the pages left and the
+    foot's rows as the window gives them (`ui.seethrough.state_row`, `left_row`, `foot_rows`' words), the column as
+    `panes.render_column` fits it (LIGHT_PANE_PAGES pages of the sitting): how many pages it shows whole, whether it
+    scrolls, how large the pictures are and where their states are."""
     from taslation import panes as pn
     from taslation import seethrough as st
     from taslation.frames import Thumb
@@ -10347,30 +10349,36 @@ def light_pane(size: str, dpi: float = 96.0) -> dict[str, Any]:
     if width < pn.scaled(120, dpi):
         out["column"] = "the pane too narrow for the column's pictures: give the stand-in more width"
         return out
+    rows = [pn.Row(ui.STATE_ROW, ui.STATE_BEHIND, "text", lines=ui.FOOT_LINES, alike=ui.STATES_SAID),
+            pn.Row(ui.LEFT_ROW, ui.LEFT_PAGES_TIME.format(n=2, time=ui.time_left(25)), "text", lines=ui.FOOT_LINES,
+                   alike=(ui.LEFT_PAGES_TIME.format(n=888, time=ui.time_left(3555)), ui.LEFT_NONE))]
     foot = [pn.Row("", ui.PROGRESS.format(done=22, total=22), "text", lines=ui.FOOT_LINES,
                    alike=(ui.PROGRESS.format(done=888, total=888),)),
             pn.Row("", "Reader mode", "text", lines=ui.FOOT_LINES, alike=(ui.MODE_EDITING, "Reader mode")),
             pn.Row("", ui.TRANSLATOR_AT["gpu"], "text", lines=ui.FOOT_LINES,
                    alike=(ui.TRANSLATOR_NOT_YET, *ui.TRANSLATOR_AT.values(), *ui.TRANSLATOR_READERS_AT.values())),
             pn.Row("", "Viewer: Stand-in reader", "text", lines=1),
+            pn.Row("", ui.BOOK_PAGES.format(n=23), "text", lines=1),
             pn.Row("", "English · Stand-in sample", "text", lines=1, spare=True)]
     thumb = Thumb(int(round(shape * 120)), 120, bytes(int(round(shape * 120)) * 120 * 3))
-    pages = tuple(pn.Card(thumb, "waiting", "paused") for _ in range(6))
-    column = pn.Row("", "44 line(s) to go", "stack", cards=pages, alike=ui.stack_words_alike(22))
-    status = pn.Row("", LIGHT_PANE_STATUS, "text")
-    gap = pn.scaled(pn.ROW_GAP, dpi)
-    feet = pn._measure(foot, width, "en", dpi)
-    left = height - pn._measure([status], width, "en", dpi)[0][3] - sum(p[3] for p in feet) - gap * (len(feet) + 1)
-    face = pn.font("en", pn.scaled(pn.FONT_PX, dpi))
-    fitted = pn.fit_column(column, width, dpi, face, left)
-    if pn.stack_height(fitted, width, dpi, face) > left:
+    pages = tuple(pn.Card(thumb, "waiting", "paused") for _ in range(LIGHT_PANE_PAGES))
+    rows.append(pn.Row("", "", "stack", cards=pages, alike=ui.stack_words_alike(22)))
+    picture = pn.render_column([], rows, foot, width, height, "en", dpi, pn.DARK)
+    if picture is None or picture.stack is None:
         out["column"] = "none: no room for the column"
         return out
-    x0, y0, x1, y1 = pn.stack_layout(fitted.cards, fitted.more, width, dpi, face, fitted.page_h,
-                                     fitted.states_at)[0][0].picture
-    out["column"] = (f"the page on show and {len(fitted.cards) - 1} behind of 6 pages in play, '+N' for the rest; "
-                     f"their states {fitted.states_at} the pictures")
-    out["picture_px"] = [x1 - x0, y1 - y0]  # (each page's picture in the column)
+    scroll = picture.scroll
+    if scroll is None:
+        whole = len(pages)
+    else:
+        view = scroll.view[3] - scroll.view[1]
+        whole = sum(1 for nxt in (*scroll.tops[1:], scroll.content) if nxt - pn.scaled(pn.PAGE_GAP, dpi) <= view)
+    face = pn.font("en", pn.scaled(pn.FONT_PX, dpi))
+    fitted = pn.fit_column(rows[-1], width, dpi, face, picture.stack[3] - picture.stack[1])
+    out["column"] = (f"the page on show and {whole - 1} more whole of {len(pages)} pages in play"
+                     + (", the column scrolling for the rest" if scroll is not None else "")
+                     + f"; their states {fitted.states_at} the pictures")
+    out["picture_px"] = [round(fitted.page_h * thumb.w / thumb.h), fitted.page_h]  # (each page's picture)
     return out
 
 
@@ -10645,10 +10653,11 @@ def light_program(notes: Notes, holder: dict[str, Any], beat: str = LIGHT_SCENE
 
 
 def stack_now(app: Any, over: Any) -> tuple[tuple[float, float, float, float] | None, list[str], int]:
-    """The right pane's stack of the pages in play as it shows now: its plate's box on the screen (`panes.Picture.stack`
-    of the column shown, as `intro_video.foot_box` finds the foot; None: no stack shown), its cards' states (the page
-    in front first) and the pages past those shown, from the row the picture was made of (the window's own state:
-    numbers and states only)."""
+    """The right pane's column of the pages of the sitting as it shows now: its plate's box on the screen
+    (`panes.Picture.stack` of the column shown, as `intro_video.foot_box` finds the foot; None: no column shown), its
+    cards' states (the page in front first) and the pages past those shown - 0 since 2.9.0: the column scrolls, no
+    page is left out (the field kept, the recordings' form unchanged) -, from the row the picture was made of (the
+    window's own state: numbers and states only)."""
     if app is None or over is None:
         return None, [], 0
     memo = (getattr(app, "_see_pane_memo", None) or {}).get(str(getattr(app, "_see_right_used", "right") or "right"))

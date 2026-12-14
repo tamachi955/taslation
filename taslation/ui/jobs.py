@@ -208,6 +208,18 @@ def _job_began(window: Any, image: Any, early: bool) -> None:
     jobs.append({"start": time.monotonic(), "frame": id(image), "early": bool(early)})
 
 
+def _log_page(result: Any) -> None:
+    """A finished page's head sentence in English, for the log (`pipeline.summary`: its lines translated and the
+    seconds they took, or from earlier translations, its lines worth a look): the right pane says no more than its
+    state, and the person who sends a log in says how the pages went. Counts alone: nothing of the page's words."""
+    try:
+        from ..pipeline import summary
+
+        LOG.info("the page: %s", summary(result))
+    except Exception:  # noqa: BLE001 - (a page as the tests make it)
+        LOG.debug("the page's line could not be logged", exc_info=True)
+
+
 def _job_mark(window: Any, step: str, **facts: Any) -> None:
     """The newest page job's *step* (its first time only), unless it has ended."""
     jobs = window.__dict__.get("_job_times")
@@ -1055,9 +1067,14 @@ class JobsMixin:
                       else hold() if hold is not None else nullcontext()) as work:
                     if tracking is not None:
                         tracking.attach(work)
+
+                    def told(kind: str, data: dict[str, Any]) -> None:
+                        self._post(kind, **data)
+                        if kind == "translated" and tracking is not None and not tracking.made:
+                            tracking.lettered()  # (the first line on its way to the window: the page's picture now)
+
                     result = self.pipeline.process(image, progress=lambda m: self._post("progress", text=m),
-                                                   complete=complete,
-                                                   events=lambda kind, data: self._post(kind, **data), cancel=cancel,
+                                                   complete=complete, events=told, cancel=cancel,
                                                    on_slow=lambda seconds: self._post("slow", seconds=seconds),
                                                    **({"reuse": False} if again is not None else {}))  # (again: all)
             except Cancelled:  # Stop, or a new page: nothing of this page reached the cache (but what a new page keeps)
@@ -1393,6 +1410,7 @@ class JobsMixin:
             result = self.last_result
             self._page_status(lambda: self._page_line(result) + self._font_note(), result.original)
             self._status_follows_page()  # (a page read from a frame the viewer has turned from meanwhile)
+            _log_page(result)
             if order_gone:
                 self.say("Reading order cancelled: another page came.")
             if self._review is not None and self._review.winfo_exists():

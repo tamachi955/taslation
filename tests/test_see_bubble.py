@@ -1,9 +1,10 @@
-"""See-through mode's bubble under the pointer, in the right pane (`ui.seethrough.bubble_tick`, `bubble_rows`,
-`ask_bubble`): the bubble kept once the pointer has left it, until another one is under it or the viewer shows another
-page; its plates (Copy the Japanese, Copy the translation, Ask again) and its words, each in its script's font; the
-right pane taking a click on those plates alone (`capture.seethrough`); the patch under the pointer left out only once
-the pointer has rested on it the hover delay; the patches made off the Tk thread (`Patcher`) with an exact changed
-mask; TASlation's own page not drawn while its window is off the screen.
+"""See-through mode's bubble last under the pointer (`ui.seethrough.bubble_tick`, `bubble_target`, `bubble_line`):
+kept once the pointer has left it, until another one is under it or the viewer shows another page; what Edit's three
+entries for it do (`copy_source` - the Japanese read first where the page came from the cache -, `copy_translation`,
+`ask_again_bubble` and `ask_bubble`) and the first characters they name it by (`excerpt`); the right pane taking a
+click on its plates alone (`capture.seethrough`); the patch under the pointer left out only once the pointer has
+rested on it the hover delay; the patches made off the Tk thread (`Patcher`) with an exact changed mask; TASlation's
+own page not drawn while its window is off the screen.
 Synthetic pictures and fake windows only; the pointer is never moved, no text is written anywhere."""
 
 import time
@@ -71,7 +72,7 @@ def page_app(tmp_path, regions, **more):
     app = SimpleNamespace(settings=Settings(state_dir=tmp_path / "state", config_path=tmp_path / "taslation.toml"),
                           _see_through=FakeOver(), _see_pane_memo={}, _see_clicked=[], _see_dpi=96,
                           _see_ground=(FRAME, SPREAD, BAND, (20, 20, 20), (0, FRAME[0])), _see_bubble=None,
-                          _see_reads={}, auto_var=Var(True), lang_var=Var("English"), status_var=Var("Ready."),
+                          auto_var=Var(True), lang_var=Var("English"), status_var=Var("Ready."),
                           busy=False, last_result=result, _fill=None, pipeline=object(), said=[], copied=[])
     app.say = lambda key, **values: app.said.append(key)
     app._to_clipboard = lambda text, said: app.copied.append((text, said))
@@ -80,12 +81,12 @@ def page_app(tmp_path, regions, **more):
     return app
 
 
-# ------------------------------------------------------------------ which bubble the right pane shows
+# ------------------------------------------------------------------ which bubble Edit's entries name
 def test_the_bubble_stays_once_the_pointer_has_left_it_until_another_one_or_another_page(tmp_path, monkeypatch):
     a, b = region((300, 100, 400, 200), "あ", "Ah"), region((600, 100, 700, 200), "い", "Eh")
     app = page_app(tmp_path, [a, b])
     over, key = app._see_through, id(app.last_result.original)
-    assert ui.bubble_target(app) is None and ui.bubble_rows(app) == []
+    assert ui.bubble_target(app) is None and ui.bubble_line(app) is None
     over.hover, over.key = (key, (305, 110, 395, 190)), key
     ui.bubble_tick(app, over)
     assert ui.bubble_target(app) == (app.last_result, a)
@@ -118,91 +119,74 @@ def test_a_box_of_the_page_filling_in_has_its_translation_and_no_japanese_yet(tm
     app = page_app(tmp_path, [], last_result=None, _fill=fill)
     app._see_bubble = (id(frame), (610, 110, 690, 190), time.monotonic(), time.monotonic())
     assert ui.bubble_target(app) == (None, 1)
-    rows = ui.bubble_rows(app)
-    assert [r.name for r in rows if r.kind == "button"] == ["bubble_source", "bubble_translation", "bubble_again"]
-    assert [r.enabled for r in rows if r.kind == "button"] == [False, True, False]  # (asked again once it is done)
-    assert [r.text for r in rows if r.kind == "text"] == ["Eh?"]  # (the lettering's marks left out)
+    found, source, translation = ui.bubble_line(app)
+    assert (found, source, translation) == ((None, 1), "", "Eh?")  # (the lettering's marks left out; no Japanese yet)
+    assert ui.bubble_again_enabled(app, found) is False  # (asked again once the page is done)
+    ui.copy_source(app)
+    ui.copy_translation(app)
+    assert app.copied == [("Eh?", ui.TRANSLATION_COPIED)]
     app._see_bubble = (id(frame), (310, 110, 390, 190), time.monotonic(), time.monotonic())  # (not lettered yet)
-    assert ui.bubble_target(app) is None
+    assert ui.bubble_target(app) is None and ui.bubble_line(app) is None
 
 
-# ------------------------------------------------------------------ the block and its plates
-def test_the_block_has_the_plates_first_then_the_japanese_and_the_translation_in_their_scripts(tmp_path, monkeypatch):
+# ------------------------------------------------------------------ Edit's three entries
+def test_the_entries_name_the_bubble_by_its_first_characters_on_one_line():
+    assert ui.excerpt("おい、\n待てよ！") == "おい、 待てよ！"  # (its lines on one)
+    assert ui.excerpt("おい、待てよ！ 置いていくな") == "おい、待てよ！ 置いてい…"
+    assert ui.excerpt("Hey,   wait! Don't leave me") == "Hey, wait! D…" and ui.excerpt("") == ""
+    assert len(ui.excerpt("x" * 40)) == ui.EXCERPT_CHARS + 1
+
+
+def test_copy_and_ask_again_act_on_the_bubble_last_under_the_pointer(tmp_path, monkeypatch):
     a = region((300, 100, 400, 200), "おい、待てよ！", "*Hey*, wait!")
-    app = page_app(tmp_path, [a], lang_var=Var("Korean"))
-    app._see_bubble = (id(app.last_result.original), (305, 110, 395, 190), time.monotonic(), time.monotonic())
+    app = page_app(tmp_path, [a])
+    asked = []
+    monkeypatch.setattr(ui, "ask_bubble", lambda app, result, r: asked.append(r) or True)
     monkeypatch.setattr(ui, "again_enabled", lambda app: True)
-    rows = ui.bubble_rows(app)
-    assert [(r.name, r.enabled) for r in rows[:3]] == [("bubble_source", True), ("bubble_translation", True),
-                                                        ("bubble_again", True)]
-    assert [(r.text, r.lang, r.lines) for r in rows[3:]] == [("おい、待てよ！", "ja", ui.BUBBLE_LINES),
-                                                             ("Hey, wait!", "ko", ui.BUBBLE_LINES)]
-    app.lang_var = Var("Arabic")  # (a script the panes cannot set as written: on the page alone)
-    assert [r.text for r in ui.bubble_rows(app) if r.kind == "text"] == ["おい、待てよ！"]
+    ui.copy_source(app)  # (none under the pointer yet: nothing)
+    ui.copy_translation(app)
+    ui.ask_again_bubble(app)
+    assert app.copied == [] and asked == []
+    app._see_bubble = (id(app.last_result.original), (305, 110, 395, 190), time.monotonic(), time.monotonic())
+    assert ui.bubble_line(app)[1:] == ("おい、待てよ！", "Hey, wait!")
+    ui.copy_source(app)
+    ui.copy_translation(app)
+    ui.ask_again_bubble(app)
+    assert app.copied == [("おい、待てよ！", ui.JAPANESE_COPIED), ("Hey, wait!", ui.TRANSLATION_COPIED)]
+    assert asked == [a]
     app.busy = True  # (a job at work: no asking again meanwhile)
-    assert next(r for r in ui.bubble_rows(app) if r.name == "bubble_again").enabled is False
+    ui.ask_again_bubble(app)
+    assert asked == [a]
 
 
-def test_a_bubble_from_the_cache_has_its_japanese_read_once_it_has_shown_a_moment(tmp_path):
+def test_a_bubble_from_the_cache_has_its_japanese_read_as_it_is_copied(tmp_path):
     a = region((300, 100, 400, 200), "", "Hey")  # (the cache keeps no Japanese)
     asked = []
     app = page_app(tmp_path, [a])
     app._japanese_of = lambda result, r, then: asked.append(then)
     now = time.monotonic()
     app._see_bubble = (id(app.last_result.original), (305, 110, 395, 190), now, now)
-    assert ui.bubble_japanese(app, (app.last_result, a)) == ("", "") and asked == []  # (not read at once)
-    app._see_bubble = (app._see_bubble[0], app._see_bubble[1], now - ui.READ_AFTER_S - 0.1, now)
-    assert ui.bubble_japanese(app, (app.last_result, a)) == ("", ui._(ui.READING)) and len(asked) == 1
-    assert ui.bubble_japanese(app, (app.last_result, a))[1] == ui._(ui.READING) and len(asked) == 1  # (once)
-    a.source_text = "おい"
+    assert ui.bubble_line(app)[1] == "" and asked == []  # (named without it: never read only to be named)
+    ui.copy_source(app)
+    assert app.said == [ui.READING] and len(asked) == 1 and app.copied == []
     asked[0]("おい", "")
-    assert ui.bubble_japanese(app, (app.last_result, a)) == ("おい", "")
-    b = region((600, 100, 700, 200), "", "Eh")
-    asked[0] = None
+    assert app.copied == [("おい", ui.JAPANESE_COPIED)]
     app._japanese_of = lambda result, r, then: then("", "none")
-    assert ui.bubble_japanese(app, (app.last_result, b)) == ("", ui._(ui.NOT_READ["none"]))
+    ui.copy_source(app)
+    assert app.said[-1] == ui.NOT_READ["none"] and len(app.copied) == 1
 
 
-def test_the_right_pane_holds_the_block_above_the_indicators_and_hands_its_plates(tmp_path):
+def test_the_right_pane_has_no_bubble_block_and_hands_no_plate_while_nothing_opens(tmp_path):
     a = region((300, 100, 400, 200), "おい", "Hey")
     app = page_app(tmp_path, [a])
-    ui.panes_tick(app)
-    assert app._see_through.handed[-1][1][2] == ()  # (no bubble yet: no plate)
     over, key = app._see_through, id(app.last_result.original)
     over.hover, over.key = (key, (305, 110, 395, 190)), key
     ui.panes_tick(app)
-    _bgra, box, plates = over.handed[-1][1]
-    picture = app._see_pane_memo["bubble"][1]
-    assert app._see_right_used == "bubble" and len(plates) == 3
-    assert [name for name, _b in picture.hits] == ["bubble_source", "bubble_translation", "bubble_again"]
-    assert plates == tuple(b for _n, b in picture.hits) and plates[0][1] == 0  # (the plates at the pane's top)
-    hit = dict(picture.hits)
-    x, y = ((hit["bubble_source"][0] + hit["bubble_source"][2]) // 2, (hit["bubble_source"][1] + hit["bubble_source"][3]) // 2)
-    over.clicks = [("right", x, y, 0.0)]
-    ui.panes_tick(app)
-    assert app.copied == [("おい", ui.JAPANESE_COPIED)] and [n for _t, n in app._see_clicked] == ["bubble_source"]
-    x, y = ((hit["bubble_translation"][0] + hit["bubble_translation"][2]) // 2, hit["bubble_translation"][3] - 2)
-    over.clicks = [("right", x, y, 0.0)]
-    ui.panes_tick(app)
-    assert app.copied[-1] == ("Hey", ui.TRANSLATION_COPIED)
-    # the indicators switched off: the block goes with them
-    app.settings.see_through_indicators = False
+    assert ui.bubble_target(app)[1] is a and app._see_right_used == "right"  # (the bubble followed, not shown)
+    assert over.handed[-1][1] is not None and over.handed[-1][1][2] == () and over.handed[-1][1][3] is None
+    app.settings.see_through_indicators = False  # (the indicators switched off: no right pane)
     ui.panes_tick(app)
     assert over.handed[-1][1] is None
-    over.clicks = [("right", x, y, 0.0)]
-    ui.panes_tick(app)
-    assert len(app.copied) == 2
-
-
-def test_where_the_block_does_not_fit_the_indicators_show_alone(tmp_path):
-    a = region((300, 100, 400, 200), "おい" * 40, "Hey " * 60)
-    short_band = (142, 330)  # (room for the indicators, not for the block above them)
-    app = page_app(tmp_path, [a])
-    app._see_ground = (FRAME, SPREAD, short_band, (20, 20, 20), (0, FRAME[0]))
-    over, key = app._see_through, id(app.last_result.original)
-    over.hover, over.key = (key, (305, 110, 395, 190)), key
-    ui.panes_tick(app)
-    assert app._see_right_used == "right" and over.handed[-1][1] is not None and over.handed[-1][1][2] == ()
 
 
 def test_ask_again_asks_for_that_line_alone_and_keeps_the_answer_as_the_model_s(tmp_path):

@@ -33,6 +33,7 @@ from .layerinput import _meets, alpha_boxes, wakes_viewer
 from .windowinfo import CaptureError
 
 PRESS, RELEASE, MOVE = 1, 2, 3  # an event of the pointer's on a window of the layer (macOS's views queue these)
+WHEEL_UP, WHEEL_DOWN = 4, 5  # the wheel's two ways as X11's buttons (a press each notch; macOS's views give the same)
 # its button, by X11's numbers (macOS's views give AppKit's in them): the primary one and the secondary one
 FIRST_BUTTON, SECOND_BUTTON = 1, 3
 
@@ -41,10 +42,19 @@ def pane_event(layer: Any, side: str, kind: int | None, x: int, y: int, button: 
     """(the window's thread: the layer's `_pane_event`) A press, a release or a move (*kind*) of *button* at (*x*,
     *y*) on the side pane *side*: a press of any button (the wheel too) first makes the viewer the window in front
     where Windows' rule says so (`_wake_viewer`); a release of the first button pressed on the pane, within the part of
-    it that takes the pointer (`pane_takes`), is a click (`_clicked`: Windows' own, kept for `take_clicks`); a move does
-    nothing."""
+    it that takes the pointer (`pane_takes`), is a click (`_clicked`: Windows' own, kept for `take_clicks`). On the
+    right pane the first button's press, its moves while it is held and its release, and a notch of the wheel
+    (WHEEL_UP, WHEEL_DOWN) over its column while that scrolls, are kept for its scrollbar as Windows' window procedure
+    keeps them (`_scrolled`, `wheel_in_pane`); elsewhere the wheel does nothing."""
     if kind == PRESS:
         layer._wake_viewer("pane")
+    if side == "right":
+        if kind == PRESS and button in (WHEEL_UP, WHEEL_DOWN):
+            layer.wheel_in_pane(x, y, 120 if button == WHEEL_UP else -120)
+        elif button == FIRST_BUTTON and kind in (PRESS, RELEASE):
+            layer._scrolled("down" if kind == PRESS else "up", x, y)
+        elif kind == MOVE and side in layer._pane_pressed:
+            layer._scrolled("move", x, y)
     if button != FIRST_BUTTON or kind == MOVE:
         return
     if kind == PRESS:

@@ -234,11 +234,15 @@ def test_the_right_pane_s_foot_names_the_viewer_followed_a_long_title_shortened_
 
     short = WindowInfo(hwnd=24, title="見本 - Google Chrome", class_name=CHROME, pid=24, rect=(0, 0, 800, 600))
     app = SimpleNamespace(status_var=SimpleNamespace(get=lambda: ""), selected=short)
+
+    def said(rows):  # (the changing rows but the state and the pages left, always there since 2.9.0)
+        return [r for r in rows if r.name not in (ui.STATE_ROW, ui.LEFT_ROW)]
+
     changing, foot = ui.right_rows(app)
     named = f"Viewer: {taskbar_title(short)}"
-    assert changing == [] and named in [row.text for row in foot] and "…" not in named
+    assert said(changing) == [] and named in [row.text for row in foot] and "…" not in named
     app.status_var = SimpleNamespace(get=lambda: named)  # (the status line says it: once)
-    assert ui.right_rows(app)[0] == []
+    assert said(ui.right_rows(app)[0]) == []
     app.selected = WindowInfo(hwnd=23, title="見本の物語 " + "とても長い副題 " * 12 + "- Yomizuq - Google Chrome",
                               class_name=CHROME, pid=23, rect=(0, 0, 800, 600))
     (row,) = [r for r in ui.right_rows(app)[1] if r.text.startswith("Viewer: ")]

@@ -101,14 +101,15 @@ def index_of(menu, label):
 
 FILE = ["Viewer...", groups.SET_AREA, "Series and Volume...", "Book settings...", "-", groups.BOOKSHELF, "-",
         report.COPY_REPORT, report.COPY_CHOSEN, report.COPY_WITH_TEXT, "-", "Quit"]
-EDIT = ["Undo", "Redo", "-", "Copy region", "Paste region", see_edit.DROP_CHOSEN, IGNORE_EVERYWHERE, "-",
+EDIT = ["Undo", "Redo", "-", "Copy the Japanese", "Copy the translation", "Ask again", "-", "Copy region",
+        "Paste region", see_edit.DROP_CHOSEN, IGNORE_EVERYWHERE, "-",
         see_edit.ADD_AREA, "-", "Reading order", see_edit.CANCEL_ORDER, "Place in reading order...",
         "Skip page", USE_FOR_SERIES, "-", "Find and replace..."]
 FORMAT = ["Set kind...", "Set text size...", "-", "Copy format", "Paste format",
           "Paste format on every region of this kind...", "-", "Lettering settings..."]
 VIEW = ["Show translation", "Indicators", "-", "Language", "-", "Appearance..."]
 REVIEW = ["Check translations (page)...", "Check translations (whole book)...", "Corrected translations...", "-",
-          "Series dictionary...", "Check name spellings..."]
+          "Series dictionary...", "Check name spellings...", "New names..."]
 TOOLS = ["System...", "Shortcut keys...", "Open settings file"]
 HELP = ["How to use...", "Legal notice...", "-", "Check for updates...", "About TASlation"]
 ORDER = {"file": FILE, "edit": EDIT, "format": FORMAT, "view": VIEW, "review": REVIEW, "tools": TOOLS, "help": HELP}
@@ -141,7 +142,8 @@ def test_in_reader_mode_what_edits_the_page_is_greyed_and_the_rest_acts(hidden_r
     assert live["edit"][see_edit.ADD_AREA]
     assert {k for k, v in live["format"].items() if v} == {"Lettering settings..."}
     assert all(live["view"].values()) and all(live["tools"].values()) and all(live["help"].values())
-    assert {k for k, v in live["review"].items() if v} == {"Check name spellings..."}
+    # (the page's lines worth a look in Reader mode too: the right pane's plate opens the same list)
+    assert {k for k, v in live["review"].items() if v} == {"Check translations (page)...", "Check name spellings..."}
 
 
 def test_editing_with_nothing_chosen_greys_what_acts_on_regions(hidden_root, stand_ins, monkeypatch):
@@ -185,6 +187,41 @@ def test_while_the_reading_order_is_clicked_finish_and_cancel_act_and_the_dialog
     live, form = states(edit), states(built(app, "format", hidden_root))
     assert live["Finish order"] and live[see_edit.CANCEL_ORDER] and not live["Place in reading order..."]
     assert not form["Set kind..."] and not form["Set text size..."] and form["Copy format"]
+
+
+def test_the_bubble_last_under_the_pointer_has_edits_three_entries_named_by_its_line_in_either_mode(
+        hidden_root, stand_ins, monkeypatch):
+    from taslation.i18n import set_language as language
+
+    done = []
+    monkeypatch.setattr(seethrough, "copy_source", lambda a: done.append("source"))
+    monkeypatch.setattr(seethrough, "copy_translation", lambda a: done.append("translation"))
+    monkeypatch.setattr(seethrough, "ask_again_bubble", lambda a: done.append("again"))
+    monkeypatch.setattr(seethrough, "bubble_again_enabled", lambda a, found: True)
+    region = SimpleNamespace(source_text="おい、待てよ！ 置いていくな", translated_text="*Hey*, wait! Don't leave me")
+    for editing in (False, True):
+        editing_as(monkeypatch, editing)
+        app = fake_app(hidden_root, editing=editing)
+        monkeypatch.setattr(seethrough, "bubble_target", lambda a: None)
+        live = states(built(app, "edit", hidden_root))  # (no bubble yet: the three greyed, unnamed)
+        assert not live["Copy the Japanese"] and not live["Copy the translation"] and not live["Ask again"]
+        monkeypatch.setattr(seethrough, "bubble_target", lambda a: (object(), region))
+        edit = built(app, "edit", hidden_root)
+        named = entries(edit)[3:6]
+        assert named == ["Copy the Japanese: \u201cおい、待てよ！ 置いてい…\u201d",  # (its first 12 characters, the marks
+                         "Copy the translation: \u201cHey, wait! D…\u201d",  # of the lettering left out)
+                         "Ask again: \u201cHey, wait! D…\u201d"]
+        assert all(states(edit)[label] for label in named)  # (in Reader mode too: nothing of the page is edited)
+        for label in named:
+            app._see_asked = None
+            edit.invoke(index_of(edit, label))
+            assert app._see_asked is None  # (no dialog: the keys stay the viewer's)
+        assert done[-3:] == ["source", "translation", "again"]
+    language("ja")
+    try:
+        assert entries(built(app, "edit", hidden_root))[4] == "訳文をコピー: 「Hey, wait! D…」"
+    finally:
+        language("en")
 
 
 # ------------------------------------------------------------------ what each entry does

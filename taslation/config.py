@@ -452,9 +452,9 @@ class Settings:
     # from the registry), "light" (Windows' own look) or "dark"; Windows' high contrast comes first, whatever this says
     theme: str = "system"
     auto_interval_ms: int = 700
-    # the right side pane at the right edge of the viewer's area (`ui.seethrough`): the block of the bubble last under
-    # the pointer (its original, its translation, Copy and Ask again) and the indicators, shown or not; the switch in
-    # the left pane and the Settings dialog write it here, kept for the next starts
+    # the right side pane at the right edge of the viewer's area (`ui.seethrough`): the indicators - the state, the
+    # pages left, the column of the pages of this sitting -, shown or not; the switch in View and the Settings dialog
+    # write it here, kept for the next starts
     see_through_indicators: bool = True
     # how long the pointer rests on a bubble's lettering before it gives way to the original under it
     # (`capture.seethrough.SeeThrough.set_hover_delay`): 0, at once; HOVER_DELAY_RANGE

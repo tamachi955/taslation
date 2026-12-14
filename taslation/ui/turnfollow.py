@@ -319,11 +319,23 @@ class TurnFollowMixin:
         wgc.add_change_listener(self._turns_on_frame)
         me = os.getpid()
         hooks = Hooks(lambda: self._turns_hooks_wanted(me), lambda: t.keys.viewer_root, keys)
+        if hasattr(hooks, "wheel_claim"):  # (Windows': a tick of the wheel over the right pane's scrolling column)
+            hooks.wheel_claim = self._wheel_claim
         if hooks.start():
             t.hooks = hooks
         self._turn_hooks = hooks if t.hooks is not None else None  # (developer measuring rides on them)
         log.info("following the page turns by the reader's keys")
         return True
+
+    def _wheel_claim(self, x: int, y: int, delta: int) -> bool:
+        """(the hooks' thread, at each tick of the wheel) Whether it is the right pane's: over its column while that
+        scrolls (the see-through layer's `wheel_at`, which keeps it for the Tk thread). Never raises."""
+        try:
+            over = getattr(self, "_see_through", None)
+            claim = getattr(over, "wheel_at", None)
+            return bool(claim(x, y, delta)) if claim is not None else False
+        except Exception:  # noqa: BLE001 - never in the way of the wheel
+            return False
 
     def _wake_gpu(self, by: str) -> None:
         """(the hooks' thread at a turn input; the Tk thread for a picture whose job waits) The graphics card woken for
