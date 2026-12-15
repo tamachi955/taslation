@@ -21,7 +21,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 from conftest import WINDOWS_FONTS, windows_part
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -2414,7 +2414,7 @@ def test_the_light_beat_with_both_takes_opens_on_its_first_scenes_card_then_each
 
     assert plan.card_s == 0.0 and not plan.card["opens"] and plan.facts["card_s"] == 0.0
     assert [(s.number, s.title, s.kind) for s in plan.scenes] == [
-        (1, "The same page turn, with and without a graphics card", "sbs"),
+        (1, "One page turn, with and without a graphics card", "sbs"),
         (2, "With a graphics card: turn as fast as you like", "stack")]
     assert plan.scenes[0].from_u == 0.0
     for u in [k / 10 for k in range(int(plan.seconds * 10))]:  # (no card's table at any moment)
@@ -2751,31 +2751,65 @@ def test_a_light_take_without_the_stack_is_refused_and_the_stacks_words_say_only
         note(1.0, (1.0, 2.0, 3.0, 4.0), ("working", "waiting"), 2), note(5.0, None, (), 0)]
 
 
-def test_a_light_scenes_title_is_made_smaller_to_stay_in_one_line_by_one_rule_on_every_face():
-    """`light_scene_size`: LIGHT_SCENE_SIZE where the title fits one line across LIGHT_SCENE_W on this system's face,
-    else the largest size that does (never below LIGHT_SCENE_MIN_SIZE); the card draws it in one line at that size.
-    Measured with the face the system has: the rule, not a width, is what holds everywhere."""
+# the bold faces `pv.font` takes on each system - Windows', macOS', Linux's (DejaVu Sans, the widest of them) - and
+# Verdana's, about as wide as Linux's, which Windows and macOS have: each stands in for this system's face where this
+# system has it, so that a run on any of them measures a face as wide as Linux's
+SCENE_FACES = ("segoeuib.ttf", "arialbd.ttf", "Arial Bold.ttf", "DejaVuSans-Bold.ttf", "verdanab.ttf",
+               "Verdana Bold.ttf")
+
+
+def standing_in(monkeypatch, name: str) -> bool:
+    """`pv.font` answering with the face *name* at every size (found as `pv.font` finds its own, in the system's font
+    folders); False, and `pv.font` left as it was, where this system has no face of that name."""
+    try:
+        ImageFont.truetype(name, pv.LIGHT_SCENE_MIN_SIZE)
+    except OSError:
+        return False
+    faces: dict[int, ImageFont.FreeTypeFont] = {}
+
+    def font(size: int, bold: bool = False, mono: bool = False) -> ImageFont.FreeTypeFont:
+        if size not in faces:
+            faces[size] = ImageFont.truetype(name, size)
+        return faces[size]
+
+    monkeypatch.setattr(pv, "font", font)
+    return True
+
+
+def test_a_light_scenes_title_is_made_smaller_to_stay_in_one_line_by_one_rule_on_every_face(monkeypatch):
+    """`light_scene_size`: LIGHT_SCENE_SIZE where the title fits one line across LIGHT_SCENE_W, else the largest size
+    that does (never below LIGHT_SCENE_MIN_SIZE); the card draws it in one line at that size. Measured with the face
+    this system has, then with each of SCENE_FACES standing in for it where this system has that face: the rule, not a
+    width, is what holds everywhere, and every scene's title fits one line at the floor on each face, Linux's wider one
+    too (ci/linux-69: scene 1's title took two lines there)."""
     def width(title, size):
         return pv.text_width(title, pv.font(size, bold=True))
 
-    for key in ("light_scene_cpu", "light_scene_fast", "light_scene_fast_plain", "light_scene_sbs",
-                "light_scene_sbs_plain"):
-        title = pv.SAID[key].text
-        size, lines = pv.light_scene_lines(title)
-        assert lines == [title] and width(title, size) <= pv.LIGHT_SCENE_W
-        assert size == pv.LIGHT_SCENE_SIZE or width(title, size + 1) > pv.LIGHT_SCENE_W  # (the largest that fits)
-    long = "With a graphics card: turn the pages as fast as you like"
-    size = pv.light_scene_size(long)
-    if width(long, pv.LIGHT_SCENE_MIN_SIZE) <= pv.LIGHT_SCENE_W:  # (as on the faces of the systems tested)
-        assert pv.LIGHT_SCENE_MIN_SIZE <= size < pv.LIGHT_SCENE_SIZE and pv.light_scene_lines(long)[1] == [long]
-        assert width(long, size) <= pv.LIGHT_SCENE_W < width(long, size + 1)
-    c = pv.Canvas(pv.OPENING_SIZE, 1.0, (0.0, 0.0))
-    pv.draw_light_scene(c, pv.LightScene(2, long, 0.0, "stack"), 1.0)
-    size, lines = pv.light_scene_lines(long)
-    assert [(t[2], t[3]) for t in c.texts] == [("2", 15 * 34 / 13), *((line, size) for line in lines)]  # (its
-    # number, its title at that size: one line where the floor lets it)
-    too_long = " ".join(["graphics"] * 30)  # (no size fits it in one line: the floor, wrapped, said by light_problems)
-    assert pv.light_scene_size(too_long) == pv.LIGHT_SCENE_MIN_SIZE and len(pv.light_scene_lines(too_long)[1]) > 1
+    measured = []
+    for name in (None, *SCENE_FACES):
+        if name is not None and not standing_in(monkeypatch, name):
+            continue
+        measured.append(name or "this system's")
+        for key in ("light_scene_cpu", "light_scene_fast", "light_scene_fast_plain", "light_scene_sbs",
+                    "light_scene_sbs_plain"):
+            title = pv.SAID[key].text
+            size, lines = pv.light_scene_lines(title)
+            assert lines == [title] and width(title, size) <= pv.LIGHT_SCENE_W, (key, measured[-1])
+            assert size == pv.LIGHT_SCENE_SIZE or width(title, size + 1) > pv.LIGHT_SCENE_W  # (the largest that fits)
+        long = "With a graphics card: turn the pages as fast as you like"
+        size = pv.light_scene_size(long)
+        if width(long, pv.LIGHT_SCENE_MIN_SIZE) <= pv.LIGHT_SCENE_W:  # (as on Windows' and macOS' faces)
+            assert pv.LIGHT_SCENE_MIN_SIZE <= size < pv.LIGHT_SCENE_SIZE and pv.light_scene_lines(long)[1] == [long]
+            assert width(long, size) <= pv.LIGHT_SCENE_W < width(long, size + 1)
+        else:  # (as on Linux's: the floor, in two lines, where `light_problems` would say it does not fit)
+            assert size == pv.LIGHT_SCENE_MIN_SIZE and len(pv.light_scene_lines(long)[1]) == 2
+        c = pv.Canvas(pv.OPENING_SIZE, 1.0, (0.0, 0.0))
+        pv.draw_light_scene(c, pv.LightScene(2, long, 0.0, "stack"), 1.0)
+        size, lines = pv.light_scene_lines(long)
+        assert [(t[2], t[3]) for t in c.texts] == [("2", 15 * 34 / 13), *((line, size) for line in lines)]  # (its
+        # number, its title at that size: one line where the floor lets it)
+        too_long = " ".join(["graphics"] * 30)  # (no size fits it in one line: the floor, wrapped)
+        assert pv.light_scene_size(too_long) == pv.LIGHT_SCENE_MIN_SIZE and len(pv.light_scene_lines(too_long)[1]) > 1
 
 
 def test_the_light_stacks_notes_are_moved_to_the_moments_the_screen_showed_them():

@@ -2076,13 +2076,15 @@ rows' languages.
   `light-card` draws the table all the same. Each figure is one page turn, the same screen in both takes, not a
   median: the published screens after it are spent on the fast turns and the turns back. Then the scenes, each opened
   by a card of its own over the whole frame (`LightScene`, 1.3 s: its number in a disc and its title in large words,
-  in one line - at 50 px where it fits across 1080, else at the largest size that does, 36 at the least, measured
-  with the system's own face (`light_scene_size`): Linux's is wider than Windows', and one rule holds on both -,
-  coming over what was before in 0.3 s and giving way to its window in 0.3 s, the headline gone under it, the
-  window's first picture held while it goes, nothing running), numbered in the order shown (the owner's wish):
-  1 with both takes "The same page turn, with and without a graphics card" (`light_sbs`; "A page turn with a graphics
-  card, and one without" where the two single turns are not of the same screen) - the owner's wish of 2026-12-15: the
-  GPU's and the processor's turn beside each other, the processor's waiting put to use. Each take's single turn in a
+  in one line - at 50 px where it fits across 1080, else at the largest size that does, 36 at the least, measured with
+  the system's own face (`light_scene_size`): Linux's is wider than Windows', and one rule holds on both; every title
+  fits one line at 36 on Linux's face (DejaVu Sans Bold, the widest), which the test measures with each system's face
+  standing in where the system running it has that face (`SCENE_FACES`) -, coming over what was before in 0.3 s and
+  giving way to its window in 0.3 s, the headline gone under it, the window's first picture held while it goes,
+  nothing running), numbered in the order shown (the owner's wish): 1 with both takes "One page turn, with and without
+  a graphics card" (`light_sbs`; "A page turn with a graphics card, and one without" where the two single turns are
+  not of the same screen) - the owner's wish of 2026-12-15: the GPU's and the processor's turn beside each other, the
+  processor's waiting put to use. Each take's single turn in a
   slot of 590 x 416 (`LIGHT_SBS_SLOTS`), its spread alone fitted in (`light_spread`: as the recording noted it, else
   found in its picture under the stand-in's bars - the longest run of columns brighter than 110 on the mean, then of
   rows with a fifth of their pixels brighter, gaps of 2 % let through -, else the copy under the bars), its name above

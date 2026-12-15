@@ -1950,7 +1950,7 @@ SAID: dict[str, Said] = {
                                                   "the page in front's"),
     "light_regions": Said("{n} lines lettered", own=LABEL + " (the regions the program translated on the screen)"),
     # the side by side of both takes' single turns (scene 1 where both takes are given), and the card before it
-    "light_scene_sbs": Said("The same page turn, with and without a graphics card",
+    "light_scene_sbs": Said("One page turn, with and without a graphics card",
                             own=LABEL + " (both takes' single turns side by side; where they are of other screens, "
                                         "light_scene_sbs_plain)"),
     "light_scene_sbs_plain": Said("A page turn with a graphics card, and one without",
