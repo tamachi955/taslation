@@ -385,7 +385,7 @@ def test_a_key_the_settings_file_keeps_the_viewer_s_is_said_and_can_still_be_cha
     d = dialog_mod.ShortcutKeysDialog(hidden_root, Keymap(), lambda keymap: handed.append(keymap) or "",
                                       lambda name: "", off={"add_area": "add_area_key"})
     assert d.tree.set("add_area", "key") == "Insert (off in the settings file)"
-    assert d.tree.set("drop_chosen", "key") == "Delete"  # (the others as ever)
+    assert d.tree.set("drop_chosen", "key") == "Del"  # (the others as ever: Delete is shown "Del")
     font = tkfont.nametofont("TkDefaultFont")  # (the key column holds it whole)
     assert int(d.tree.column("key", "width")) >= font.measure("Insert (off in the settings file)")
     d.tree.selection_set("add_area")

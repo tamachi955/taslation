@@ -1194,7 +1194,7 @@ def _keep_book(flow, book: str, page) -> None:
 
 
 MOVED = ("This book is now called 見本の物語 3. Moved along: 1 translation file(s), 1 file(s) of page marks, 1 series "
-         "sheet file(s).")
+         "dictionary file(s).")
 
 
 def test_with_files_kept_under_the_name_the_colophon_offers_to_rename_them_and_use_moves_them(flow, monkeypatch):
@@ -1373,8 +1373,8 @@ def _the_colophons_series(flow, says_otherwise: bool = True) -> None:
     sheet.save()
 
 
-JOINED = (" The series dictionary joined the dictionary of 見本の物語: 1 added, 1 taken from this book, 1 kept as the "
-          "series had them.")
+JOINED = (" The series dictionary joined that of 見本の物語: 1 added, 1 taken from this book, 1 kept as the series had "
+          "them.")
 
 
 def test_in_the_reader_role_a_sheet_that_says_otherwise_joins_as_the_review_would_start_with(flow, monkeypatch):
@@ -1468,7 +1468,7 @@ def test_with_nothing_to_answer_the_sheet_joins_at_once_and_is_said(flow, monkey
     made[0].buttons[0].invoke()  # Use: no review, the rename at once
     assert not reviews and flow.busy
     flow.run_jobs()
-    assert flow.status_var.get() == MOVED + (" The series dictionary joined the dictionary of 見本の物語: 1 added, 0 taken from "
+    assert flow.status_var.get() == MOVED + (" The series dictionary joined that of 見本の物語: 1 added, 0 taken from "
                                              "this book, 0 kept as the series had them.")
     sheet = flow.glossary_store.open("見本の物語", "English")
     assert [(e.term, e.rendering) for e in sheet.entries] == [("月", "Moon"), ("星", "Star")]

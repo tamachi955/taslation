@@ -2050,7 +2050,7 @@ class JobsMixin:
             def moved() -> str:  # in the window's language, also after a switch
                 line = _("This book is now called {book}. Moved along: {caches} translation file(s), {marks} file(s) of page marks, {sheets} series dictionary file(s).").format(**counts)
                 if sheets_merged:
-                    line += " " + _("The series dictionary joined the dictionary of {series}: {added} added, {taken} taken from this book, {kept} kept as the series had them.").format(**joined)
+                    line += " " + _("The series dictionary joined that of {series}: {added} added, {taken} taken from this book, {kept} kept as the series had them.").format(**joined)
                 if left:
                     line += " " + _("{count} old file(s) could not be deleted and are still there: {files}").format(
                         count=len(left), files=", ".join(left))
