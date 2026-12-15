@@ -522,8 +522,8 @@ def test_two_parts_open_at_once_save_apart(hidden_root, in_force):
             loaded.update_check) == (1.25, False, 10, True, "daily")
     letters.sizes["max_font_size"].set("3")  # (the sizes are checked in the lettering's part, as before)
     assert letters.save() is False and letters.message_var.get().replace("\n", " ") == dlg.size_problem(-1, -1, -1)
-    looks.numbers["hover_delay_ms"].set("x")  # (the number rows in theirs)
-    assert looks.save() is False and len(got) == 3
+    assert not hasattr(looks, "numbers") and "hover_delay_ms" not in looks.values()  # (the settings file's alone)
+    assert len(got) == 3
     for each in (letters, looks, system):
         each.destroy()
 
@@ -531,7 +531,7 @@ def test_two_parts_open_at_once_save_apart(hidden_root, in_force):
 def test_the_window_opens_one_dialog_a_part_and_brings_an_open_one_to_the_front(tmp_path, monkeypatch):
     made = []
 
-    def dialog(master, settings, on_saved=None, pipeline=None, part=None, saved=None):
+    def dialog(master, settings, on_saved=None, pipeline=None, part=None):
         made.append((part, on_saved, pipeline().stage_times))
         return SimpleNamespace(winfo_exists=lambda: True, lift=lambda: made.append(("lift", part)))
 

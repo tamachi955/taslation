@@ -4,7 +4,11 @@ next key pressed, checked by `Keymap.problem_text`: a key refused is said why in
 changes), No key, Default and Reset all. Each change is in force at once (*on_keys*: the window saves the keys that
 differ from the table's into shortcuts.json and takes them, `App.keys_changed`). A key on the page that Windows refused
 (another program holds it: `SeeThrough.key_state`) is shown "(not available)" - in the list, and its line says so when
-its row is chosen; no box comes up for it."""
+its row is chosen; no box comes up for it. A key on the page the settings file keeps the viewer's (*off*:
+`shortcuts.off_by_file` - ``add_area_key = false``, written by an earlier version's checkbox, no dialog's now) is shown
+"(off in the settings file)", and its line names the setting when its row is chosen (`OFF_IN_FILE`, `OFF_LINE`): the
+key it has or is given does nothing in TASlation while that line is in the file. No key is what gives an action no key
+for good (kept in shortcuts.json: `Keymap.with_key`)."""
 
 from __future__ import annotations
 
@@ -28,20 +32,28 @@ NOTE = ("The keys on the page are TASlation's only while the viewer is in front;
 REFUSED = ("Another program holds {key}: it does nothing in TASlation until that program lets it go. Choose another "
            "key, or close that program.")
 NOT_SAVED = "The keys apply until TASlation closes: they could not be saved ({error})."
+# an action on the page the settings file keeps off (`shortcuts.off_by_file`): its key in the list, and the line of
+# its row (*setting*: the file's key)
+OFF_IN_FILE = "{key} (off in the settings file)"
+OFF_LINE = ("The settings file has {setting} = false: this key stays the viewer's. Without that line it is TASlation's "
+            "again from the next start (Tools > Open settings file).")
+KEY_COLUMN = 18  # the key column's width at the least, in zeros (wider where a key shown is: `show`)
 
 
 class ShortcutKeysDialog(tk.Toplevel):
     """The list of the actions and their keys over *keymap*; *on_keys* takes each change at once and gives back what
     went wrong in saving it ("" or None: nothing); *key_state* (an action's name -> "held", "refused" or "") says
-    whether Windows refused a key on the page."""
+    whether Windows refused a key on the page; *off* (an action's name -> the settings file's key that keeps it off:
+    `shortcuts.off_by_file`) the actions on the page whose key stays the viewer's whatever it is."""
 
     def __init__(self, master: tk.Misc, keymap: Keymap, on_keys: Callable[[Keymap], str | None],
-                 key_state: Callable[[str], str] | None = None):
+                 key_state: Callable[[str], str] | None = None, off: dict[str, str] | None = None):
         super().__init__(master)
         self.withdraw()
         self.keymap = keymap
         self.on_keys = on_keys
         self.key_state = key_state or (lambda _name: "")
+        self.off: dict[str, str] = dict(off or {})
         self.capturing: str | None = None
         self.title(_(TITLE))
         self.transient(master)
@@ -56,7 +68,7 @@ class ShortcutKeysDialog(tk.Toplevel):
         self.tree.heading("key", text=_("Key"), anchor="w")
         self.tree.heading("where", text=_("Works in"), anchor="w")
         self.tree.column("#0", width=34 * zero, stretch=True)
-        self.tree.column("key", width=18 * zero, stretch=True)
+        self.tree.column("key", width=KEY_COLUMN * zero, stretch=True)
         self.tree.column("where", width=16 * zero, stretch=True)
         bar = ttk.Scrollbar(body, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=bar.set)
@@ -99,19 +111,29 @@ class ShortcutKeysDialog(tk.Toplevel):
 
     # ------------------------------------------------------------------ what it shows
     def key_shown(self, name: str) -> str:
-        """The keys of *name* as the list shows them: "(not available)" after a key on the page Windows refused."""
+        """The keys of *name* as the list shows them: "(off in the settings file)" after a key the settings file keeps
+        the viewer's (*off*), "(not available)" after a key on the page Windows refused."""
         keys = self.keymap.of(name)
         if not keys:
             return ""
+        if name in self.off:
+            return _(OFF_IN_FILE).format(key=self.keymap.shown(name))
         if BY_NAME[name].on_page and self.key_state(name) == "refused":
             first = _(NOT_AVAILABLE).format(key=key_text(keys[0]))
             return ", ".join((first, *(key_text(k) for k in keys[1:])))
         return self.keymap.shown(name)
 
     def show(self) -> None:
-        """Every action's row with its keys as ``keymap`` has them."""
+        """Every action's row with its keys as ``keymap`` has them, the key column as wide as the longest of them (a
+        key with "(not available)" or "(off in the settings file)" after it whole, in every language)."""
+        font = tkfont.nametofont("TkDefaultFont")
+        widest = 0
         for action in ACTIONS:
-            self.tree.set(action.name, "key", self.key_shown(action.name))
+            shown = self.key_shown(action.name)
+            self.tree.set(action.name, "key", shown)
+            widest = max(widest, font.measure(shown))
+        zero = max(1, font.measure("0"))
+        self.tree.column("key", width=max(KEY_COLUMN * zero, widest + 2 * zero))
 
     def chosen(self) -> str | None:
         """The action of the chosen row (None: none)."""
@@ -123,10 +145,13 @@ class ShortcutKeysDialog(tk.Toplevel):
         self.message.configure(foreground=theme.colour("error") if error else theme.colour("note"))
 
     def _chosen_line(self) -> None:
-        """A row chosen: its key's line when Windows refused it (not available), else none."""
+        """A row chosen: the settings file's key named where it keeps the action's key the viewer's (*off*), its key's
+        line when Windows refused it (not available), else none."""
         name = self.chosen()
         keys = self.keymap.of(name) if name is not None else ()
-        if name is not None and keys and BY_NAME[name].on_page and self.key_state(name) == "refused":
+        if name is not None and name in self.off and keys and self.capturing is None:
+            self.line(_(OFF_LINE).format(setting=self.off[name]))
+        elif name is not None and keys and BY_NAME[name].on_page and self.key_state(name) == "refused":
             self.line(_(REFUSED).format(key=key_text(keys[0])), error=True)
         elif self.capturing is None:
             self.line("")
@@ -136,8 +161,11 @@ class ShortcutKeysDialog(tk.Toplevel):
         self.keymap = keymap
         failed = self.on_keys(keymap)
         self.show()
+        name = self.chosen()
         if failed:
             self.line(_(NOT_SAVED).format(error=failed), error=True)
+        elif name in self.off and self.keymap.of(name):  # (a key given: still the viewer's while the file says so)
+            self.line(_(OFF_LINE).format(setting=self.off[name]))
         else:
             self.line("")
 

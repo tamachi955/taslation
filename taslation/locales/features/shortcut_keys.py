@@ -1,7 +1,8 @@
 """Tools > Shortcut keys... (`ui.dialogs.shortcut_keys`, `ui.shortcuts`): the entry, the dialog's title, its list
 of the actions with their keys and where each key works (On the page: while the viewer is in front; Find and replace;
 the Region editor), its buttons and their tips, the line while a new key is awaited, why a key is refused, a key on
-the page that another program holds ("(not available)", in the list and beside the menu entries), the note under the
+the page that another program holds ("(not available)", in the list and beside the menu entries), a key the settings
+file keeps the viewer's ("(off in the settings file)" and its row's line naming the setting), the note under the
 list and a save that failed. The columns, the buttons and most lines about a key are worded as on the former Shortcuts
 page of the settings; Region editor as in the region editor's actions ("Region editor: save and go to the next
 region"), Find as the Find: box of Find and replace, the viewer and the browsers as everywhere else; keys are named as
@@ -449,6 +450,53 @@ TEXTS: dict[str, dict[str, str]] = {
                "나머지 키는 표시된 대화 상자 안에서 작동합니다. 변경은 바로 적용됩니다."),
         "th": ("ปุ่มบนหน้าจะเป็นของ TASlation เฉพาะขณะที่โปรแกรมอ่านอยู่ด้านหน้า ปุ่มอื่นทั้งหมดยังเป็นของโปรแกรมอ่าน "
                "ปุ่มที่เหลือใช้ได้ในกล่องโต้ตอบที่ระบุไว้ การเปลี่ยนแปลงมีผลทันที"),
+    },
+    # (a key on the page the settings file keeps the viewer's: `OFF_IN_FILE`, `OFF_LINE`; add_area_key, the setting,
+    # as the file has it)
+    "{key} (off in the settings file)": {
+        "ja": "{key}（設定ファイルでオフ）", "es": "{key} (desactivada en el archivo de ajustes)",
+        "pt": "{key} (desligada no arquivo de configurações)", "fr": "{key} (désactivée dans le fichier de réglages)",
+        "de": "{key} (in der Einstellungsdatei aus)", "it": "{key} (disattivato nel file delle impostazioni)",
+        "nl": "{key} (uit in het instellingenbestand)", "pl": "{key} (wyłączony w pliku ustawień)",
+        "ru": "{key} (отключена в файле настроек)", "tr": "{key} (ayar dosyasında kapalı)",
+        "id": "{key} (mati di berkas pengaturan)", "vi": "{key} (tắt trong tệp cài đặt)",
+        "zh": "{key}（已在设置文件中关闭）", "zh-tw": "{key}（已在設定檔中關閉）", "ko": "{key} (설정 파일에서 꺼짐)",
+        "th": "{key} (ปิดไว้ในไฟล์การตั้งค่า)",
+    },
+    ("The settings file has {setting} = false: this key stays the viewer's. Without that line it is TASlation's again "
+     "from the next start (Tools > Open settings file)."): {
+        "ja": ("設定ファイルに {setting} = false があるため、このキーはビューアのキーのままです。この行がなければ、次の起動から "
+               "TASlation のキーに戻ります（「ツール」>「設定ファイルを開く」）。"),
+        "es": ("El archivo de ajustes tiene {setting} = false: esta tecla sigue siendo del visor. Sin esa línea vuelve a "
+               "ser de TASlation desde el próximo inicio (Herramientas > Abrir el archivo de ajustes)."),
+        "pt": ("O arquivo de configurações tem {setting} = false: esta tecla continua sendo do visualizador. Sem essa "
+               "linha ela volta a ser do TASlation a partir do próximo início (Ferramentas > Abrir o arquivo de "
+               "configurações)."),
+        "fr": ("Le fichier de réglages contient {setting} = false : cette touche reste celle de la visionneuse. Sans "
+               "cette ligne, elle redevient celle de TASlation au prochain démarrage (Outils > Ouvrir le fichier de "
+               "réglages)."),
+        "de": ("Die Einstellungsdatei enthält {setting} = false: Diese Taste bleibt die des Viewers. Ohne diese Zeile "
+               "gehört sie ab dem nächsten Start wieder TASlation (Extras > Einstellungsdatei öffnen)."),
+        "it": ("Il file delle impostazioni contiene {setting} = false: questo tasto resta del visualizzatore. Senza "
+               "quella riga torna a TASlation dal prossimo avvio (Strumenti > Apri il file delle impostazioni)."),
+        "nl": ("Het instellingenbestand bevat {setting} = false: deze toets blijft van de viewer. Zonder die regel is "
+               "hij vanaf de volgende start weer van TASlation (Extra > Instellingenbestand openen)."),
+        "pl": ("Plik ustawień zawiera {setting} = false: ten klawisz pozostaje klawiszem czytnika. Bez tego wiersza od "
+               "następnego uruchomienia znów należy do TASlation (Narzędzia > Otwórz plik ustawień)."),
+        "ru": ("В файле настроек есть {setting} = false: эта клавиша остаётся за просмотрщиком. Без этой строки она "
+               "снова станет клавишей TASlation со следующего запуска («Сервис» > «Открыть файл настроек»)."),
+        "tr": ("Ayar dosyasında {setting} = false var: bu tuş görüntüleyicinin olarak kalır. Bu satır olmadan bir "
+               "sonraki başlatmadan itibaren yeniden TASlation'ın olur (Araçlar > Ayar dosyasını aç)."),
+        "id": ("Berkas pengaturan berisi {setting} = false: tombol ini tetap milik penampil. Tanpa baris itu, tombol ini "
+               "kembali milik TASlation mulai saat dijalankan berikutnya (Alat > Buka berkas pengaturan)."),
+        "vi": ("Tệp cài đặt có {setting} = false: phím này vẫn thuộc về trình xem. Không có dòng đó, phím sẽ lại thuộc "
+               "về TASlation từ lần khởi động sau (Công cụ > Mở tệp cài đặt)."),
+        "zh": "设置文件中有 {setting} = false：此键仍归查看器使用。没有这一行时，从下次启动起它重新归 TASlation 使用（“工具 > 打开设置文件”）。",
+        "zh-tw": "設定檔中有 {setting} = false：此鍵仍歸檢視器使用。沒有這一行時，從下次啟動起它重新歸 TASlation 使用（「工具 > 開啟設定檔」）。",
+        "ko": ("설정 파일에 {setting} = false가 있어 이 키는 뷰어의 키로 남습니다. 그 줄이 없으면 다음 시작부터 다시 "
+               "TASlation의 키가 됩니다(도구 > 설정 파일 열기)."),
+        "th": ("ไฟล์การตั้งค่ามี {setting} = false ปุ่มนี้จึงยังเป็นของโปรแกรมอ่าน หากไม่มีบรรทัดนั้น ปุ่มจะกลับเป็นของ "
+               "TASlation ตั้งแต่การเริ่มครั้งถัดไป (เครื่องมือ > เปิดไฟล์การตั้งค่า)"),
     },
     "The keys apply until TASlation closes: they could not be saved ({error}).": {
         "ja": "キーは TASlation を閉じるまで有効です。保存できませんでした（{error}）。",

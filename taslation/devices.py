@@ -556,7 +556,9 @@ NO_NVIDIA = "No NVIDIA GPU found"
 BACKEND_CUDA, BACKEND_FOUND, BACKEND_MISSING = "Present (CUDA {version})", "Present", "Not installed"
 BACKEND_VULKAN = "Present (Vulkan)"
 ON_GPU, ON_PROCESSOR, NOT_STARTED = "On the GPU", "On the processor", "Not started yet"
-SET_TEXT = 'As chosen in "Translate on"'  # (the System page's choice of ``translator_device``: `DEVICE_LABEL`)
+# where the settings file's ``translator_device`` put the translation ("cpu" the processor, "gpu" the GPU): the file's
+# key named, as the OCR readers' row names ``ocr_runs_on`` (`OCR_NOTES`; no dialog offers either)
+SET_TEXT = "As set in translator_device"
 UNUSABLE_TEXT = "The graphics card could not be used: {reason}"
 # the advice for the driver's matter (`driver_advice`): the CUDA build's (an NVIDIA card) and the Vulkan build's (a
 # card of any maker), the dialog's own words (`ui.dialogs.gpu_driver`)
@@ -568,7 +570,8 @@ DRIVER_ADVICE_ANY = ("Update the graphics driver of your graphics card from the 
 VULKAN_NOTE = "The translation program uses the GPU through Vulkan, which is not limited to NVIDIA."
 VARIANT_NAMES = {"cuda": "CUDA", "cpu": "CPU", "vulkan": "Vulkan",  # the installer's variants, as the page names them
                  "metal": "Metal"}  # (the build for Apple silicon, the pin's macos-arm64 "cpu": named by what it is)
-# why the translation runs on the processor this session (`EngineFacts.why`)
+# why the translation runs on the processor this session, and WHY_BY_SETTING too where the file put it on the GPU
+# (`EngineFacts.why`)
 WHY_NO_GPU, WHY_BY_SETTING, WHY_SHORT, WHY_GPU_UNUSABLE = "no_gpu", "set", "short", "unusable"
 
 
@@ -583,7 +586,8 @@ class EngineFacts:
     beside it, *kind* "cuda" or "vulkan": `llama_server.engine_kind`) and the CUDA major version it was built for
     (*cuda*: `llama_server.backend_cuda`; "" not known or not a CUDA build), and where it translates this session
     (*state*: "gpu", "processor", "" not started yet; *why*, for the processor: `WHY_NO_GPU`, `WHY_BY_SETTING`,
-    `WHY_SHORT`, `WHY_GPU_UNUSABLE` or ""; *reason*: the engine's reason the GPU could not be used,
+    `WHY_SHORT`, `WHY_GPU_UNUSABLE` or "", for the GPU: `WHY_BY_SETTING` where ``translator_device`` "gpu" put it
+    there, else ""; *reason*: the engine's reason the GPU could not be used,
     `llama_server.gpu_unusable`). *apple*: the GPU is Apple silicon's (`applegpu`: *gpu* its name as Metal says it, no
     memory of its own and no driver of its own - macOS's - to name)."""
 
@@ -646,6 +650,8 @@ def engine_facts(settings: Any, translator: Any = None, gpu: str | None = None, 
         state, why = "processor", WHY_GPU_UNUSABLE
     elif share is not None and share >= 0.995:
         state = "gpu"
+        if place.translator_device(settings) == "gpu":
+            why = WHY_BY_SETTING
     elif share is not None:
         state = "processor"
         plan = place.session()
@@ -669,8 +675,9 @@ def engine_rows(facts: EngineFacts) -> list[tuple[str, str, str]]:
     or ""), in this order - the program (installed or missing), its release against the one this version names (the
     note when they differ), the graphics card (name and memory, or none found), the graphics driver's version (with an
     NVIDIA GPU), the program's GPU support (with the program: present, for which CUDA when its libraries say, Vulkan
-    for the Vulkan build, or not installed), and where it translates this session with why (the processor: no NVIDIA
-    GPU, the setting, the GPU's memory, or the graphics card that could not be used with the engine's reason - and,
+    for the Vulkan build, or not installed), and where it translates this session with why (the GPU: the setting where
+    it put it there; the processor: no NVIDIA GPU, the setting, the GPU's memory, or the graphics card that could not
+    be used with the engine's reason - and,
     where that is the driver's matter, its advice, `driver_advice`). Facts only: the advice comes only with a GPU that
     could not be used. On a Mac with Apple silicon (*apple*): the graphics card is its GPU by name alone, no driver row,
     the Metal build's release named "Metal"."""
@@ -704,7 +711,7 @@ def engine_rows(facts: EngineFacts) -> list[tuple[str, str, str]]:
             backend = _(BACKEND_CUDA).format(version=facts.cuda) if facts.cuda else _(BACKEND_FOUND)
         rows.append((label["backend"], backend, ""))
     if facts.state == "gpu":
-        rows.append((label["session"], _(ON_GPU), ""))
+        rows.append((label["session"], _(ON_GPU), _(SET_TEXT) if facts.why == WHY_BY_SETTING else ""))
     elif facts.state == "processor":
         notes = {WHY_NO_GPU: NO_NVIDIA, WHY_BY_SETTING: SET_TEXT, WHY_SHORT: OCR_NOTES["processor"]}
         why = _(notes[facts.why]) if facts.why in notes else ""

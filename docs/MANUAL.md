@@ -141,7 +141,7 @@ A dialog that comes by itself while you read (a warning, a question after a chan
 
 ### The bubble under the pointer: the original, and copying the Japanese
 
-Rest the pointer on a bubble, and after a moment (`hover_delay_ms`, 450 milliseconds by default; "Delay under the pointer" in "View > Appearance...", 0 to 3000, 0 at once)
+Rest the pointer on a bubble, and after a moment (`hover_delay_ms` in the settings file, 450 milliseconds by default, 0 to 3000, 0 at once)
 its lettering gives way to the original lettering in its place. The lettering comes back once the pointer leaves the bubble.
 The pointer is only read: the viewer keeps the keyboard, and in Reader mode a click there goes to the viewer as ever (while editing, the bubble's box gets a stronger outline and its lettering gives way to the original in the same way; a click selects it, a double click opens the region editor).
 
@@ -227,7 +227,7 @@ A translation program that is not installed is put in place by running `install.
 | The viewer's window is minimised | Show viewer | Restores the viewer to its size (no key is pressed, and the focus does not move) |
 | The viewer stays black | Show viewer | Brings the viewer's window in front of the other windows. Click the book and reload it |
 
-When translation runs on the processor (CPU) in this session (there is no GPU the translation program can use, "Translate on" says "The processor", the GPU's memory is short, or the translation program could not use the graphics card),
+When translation runs on the processor (CPU) in this session (there is no GPU the translation program can use, the settings file says `translator_device = "cpu"`, the GPU's memory is short, or the translation program could not use the graphics card),
 the right pane shows once roughly how many seconds a page takes to translate. Its "Close" in "File" removes it for the rest of that session.
 When the translation program could not use the graphics card because of the graphics driver, a dialog says so as well ("What runs on the GPU").
 
@@ -372,8 +372,8 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
   A text area can be added once the page on show is translated, with "Show translation" on and the book named (the status line says what is missing).
   While editing, a rectangle dragged on the page's empty ground adds a text area in the same way.
   TASlation takes Insert only while the viewer is the window in front: not while another program or a dialog of TASlation's is, nor while the viewer
-  is minimised. Only Insert alone is taken (Shift+Insert and Ctrl+Insert stay the viewer's). "The key that adds a place to translate" in "View > Appearance..." (`add_area_key`)
-  turns it off, and the key then stays the viewer's; "Tools > Shortcut keys..." gives the action another key ("Keys"), and this setting turns that one off in the same way.
+  is minimised. Only Insert alone is taken (Shift+Insert and Ctrl+Insert stay the viewer's). "Tools > Shortcut keys..." gives the action another key, or none with "No key", and the key then stays the viewer's ("Keys").
+  A settings file where an earlier version's "View > Appearance..." turned the key off (`add_area_key = false`) keeps it the viewer's whatever key the action has, as before; "Tools > Shortcut keys..." then shows "(off in the settings file)" after the key.
   Where another program holds the key already, it does nothing, the menu shows "(not available)" after it, and "Edit > Add a place to translate" still works (the log says so once).
   TASlation takes Delete in the same way, only while a region is selected ("The mouse on the boxes", below), F2, Shift+F2 and Ctrl+F2, and Ctrl+Z and Ctrl+Y only while editing with the translation shown ("Keys").
 
@@ -775,7 +775,7 @@ read -rs TASLATION_PASSPHRASE && export TASLATION_PASSPHRASE   # bash, zsh
 
 A short line already translated in the same book, or in another volume of the same series, gets that translation again
 without the model being asked (the setting `reuse_lines`, on by default; "Reuse the translation of a short line seen
-before" in "View > Appearance..."). The same cry, reply or name called out comes back page after page: reusing its
+before" in "Tools > System...", under "Translation program"). The same cry, reply or name called out comes back page after page: reusing its
 translation saves a request and keeps the line the same each time. It applies to lines of at most 10 characters, once
 differences that change no reading are evened out (full-width and half-width forms, spaces, "……" and "...", "〜" and
 "ー", "!?" and "！？！", a final "。"). A line whose sentence goes on in the next bubble or comes from the one before, and a
@@ -915,27 +915,28 @@ A model of your own can no longer be chosen: the translation program serves only
 ### Settings
 
 The settings you change often are in three dialogs, each opened from its own menu entry and holding settings of its own: "Format > Lettering settings..." (the lettering),
-"View > Appearance..." (the dialogs' look, the right pane, the delay under the pointer, the key that adds a place to translate, Reader mode at the start and reusing short lines) and
-"Tools > System..." (where the work runs, and the look for a new version). The three share no setting: each one's "Save"
+"View > Appearance..." (the dialogs' look, the right pane and Reader mode at the start) and
+"Tools > System..." (where the work runs, reusing short lines, and the look for a new version). The three share no setting: each one's "Save"
 writes only what was changed among its own settings, so two of them can be open at once and each saves apart. Each has "Open settings file" (below), as "Tools" has.
 
 "Lettering settings" has, under "Lettering", the largest lettering size; the size below which a translation is put on the list for a second look (Review);
 the lettering size (80 to 200 %; 100 % keeps the largest size that fits the bubble, and 90 % sets every translation a tenth smaller;
 above 100 %, nothing goes past the bubble or the largest size, and only translations that were held back to keep sizes even on the page get larger;
 in the settings file it is `text_scale`, and a book's own value is in "File > Book settings...", while editing); whether to letter in capitals; whether to set slanted lettering at the same slant; and whether to set larger what the original sets larger.
-Under "Fitting lettering into bubbles" it has what is tried where a translation would be lettered small or with a hyphen, from the top down (the arrows beside each row change the order), and the smallest lettering size.
-The translation itself is never shortened or asked again to fit. The rows (`fit_tries`, `["turn", "condense", "hyphenate"]` by default, in the order tried):
+Under "Fitting lettering into bubbles" it has what is tried where a translation would be lettered small or with a hyphen, from the top down, and the smallest lettering size.
+The translation itself is never shortened or asked again to fit. The rows (`fit_tries`, `["turn", "condense", "hyphenate"]` by default, in the order tried;
+a settings file whose `fit_tries` names them in an order of its own, by hand or with the arrows an earlier version had, is tried in that order, the rows are shown in it, and "Save" keeps it, a row ticked going after the others):
 "Turn the line 90 degrees" (`turn`, on by default): in a bubble at least 1.2 times as tall as it is wide, whose text direction is Auto, with no formatting and no part set larger, the line is set across and turned to read from the top down, the tops of the letters to the right (as "Rotate all text 90°" in the region editor turns it).
 It is taken only where the lettering across is under the review size (`readable_font_size`), at the smallest size, or has a hyphen, and turned it comes out at least 1.25 times as large and 2 pixels larger, with no more hyphens - or, where across a word has to be split anywhere it fits at the smallest size (in a narrow bubble, a long word in three pieces), turned it keeps every word whole at no smaller a size. Japanese and Chinese are never turned (they are set in columns).
 "Narrower letters (down to 92 %)" (`condense`): where the lettering would be under 14 pixels, the letters may be set up to 8 % narrower.
-"Hyphens (at most one in a word)" (`hyphenate`): there too, a long word may take a hyphen at one of its hyphenation points, once at most, leaving three letters or more on each line; the hyphens are tried before the narrower letters where this row comes first.
+"Hyphens (at most one in a word)" (`hyphenate`): there too, a long word may take a hyphen at one of its hyphenation points, once at most, leaving three letters or more on each line; the hyphens are tried before the narrower letters where `fit_tries` names this row first.
 On, a word too wide for its bubble even at the smallest size is split as a last resort, at one of its hyphenation points where one fits (so too a word too long for two lines: a German compound breaks at its syllables).
 Off, no word takes a hyphen at all: such a word is set whole at the smallest size and runs past its room, and the review list says "letters touch the bubble's edge" for it.
 "Run over the bubble's outline" (`overrun`, off by default): where the lettering would still be small and this sets it larger by the same margin as for the turned line, the bubble's room is grown by 6 pixels (at the page's scale) over its outline, and the letters get an outline in the paper's colour (it shows where they cross the bubble's line).
 A row unticked is not tried; with none ticked, the lettering is set at the size that fits with whole words (a word too wide even at the smallest size stays whole and runs past its room). The report of a region ("Copy a report of this region") says "turned" or "over the outline" when the lettering took one of these rooms.
-"Appearance" has, under "Dialogs", the size of the dialogs' text, the dialogs' colours (light, dark, or as Windows is set), reusing the translation of a short line seen before,
-"Indicators at the right of the viewer" (`see_through_indicators`, the same as "View > Indicators"), "Delay under the pointer" (`hover_delay_ms`: 0 to 3000 milliseconds, 450 by default; a number out of these bounds is not saved),
-"The key that adds a place to translate" (`add_area_key`, on by default; off, the key of "Add a place to translate", Insert at first, stays the viewer's) and "Start in Reader mode" (`role = "reader"`, off by default; from the next start, for a book you have not switched "Reader mode" for).
+"Appearance" has, under "Dialogs", the size of the dialogs' text, the dialogs' colours (light, dark, or as Windows is set),
+"Indicators at the right of the viewer" (`see_through_indicators`, the same as "View > Indicators") and "Start in Reader mode" (`role = "reader"`, off by default; from the next start, for a book you have not switched "Reader mode" for).
+The wait under the pointer (`hover_delay_ms`) and `add_area_key` are in the settings file alone: an earlier version had them in "Appearance", and a file where it saved them works as before ("Keys").
 "Set larger what the original sets larger" (`size_emphasis`, on by default, in "Lettering settings"): where the original letters part of a bubble larger than the rest (its characters are measured as they are read: a part at least 1.25 times the size of the rest, in whole lines),
 that part is looked for in the translation once the page's translations are final, and no word of the translation changes. First the Japanese part is translated alone and looked for in the translation;
 where it is not found, the bubble's line is asked once more with the part marked, and the answer only points at the words in the translation (kept only where their share of the translation fits the Japanese part's share and the part's own translation bears them out).
@@ -984,10 +985,10 @@ and it neither loads a model nor starts the translation program to find out. "Lo
 Under the list, the group "Translation program" says, read from its files and nothing started for it:
 "Program" ("Installed", or "Missing": run `install.cmd` again); "Release", the release of llama.cpp installed with its build, against the one this version of TASlation expects ("installed bNNNNN (CUDA), expected bNNNNN", say; a grey line under it when they differ);
 "Graphics card" (the NVIDIA GPU's name and memory, or "No NVIDIA GPU found"); "Graphics driver" (the NVIDIA driver's version); "GPU support" ("Present (CUDA 13)", say, "Present (Vulkan)" for the Vulkan build, or "Not installed" for the CPU build);
-and "This session": "On the GPU", "On the processor" with why (no NVIDIA GPU, as chosen in "Translate on", the GPU's memory too small, or "The graphics card could not be used:" with the translation program's reason and, where the driver is the matter, the advice to update it), or "Not started yet".
+and "This session": "On the GPU" ("As set in translator_device" under it where the settings file puts it there), "On the processor" with why (no NVIDIA GPU, as set in `translator_device`, the GPU's memory too small, or "The graphics card could not be used:" with the translation program's reason and, where the driver is the matter, the advice to update it), or "Not started yet".
 With the Vulkan build, a line under the list says that the translation program uses the GPU through Vulkan, which is not limited to NVIDIA.
-Under the group, "Translate on" chooses where the translation program translates: "Automatic" (the default: on the GPU where TASlation can use it, else on the processor) or "The processor" (for a graphics card that translates more slowly than the processor, as a GPU built into the processor may).
-It takes effect from the next start of TASlation ("Save" says so). In the settings file it is `translator_device` (`""` or `"cpu"`); `"gpu"`, the file's alone, puts it on the GPU whatever the check at the start says, and the row then shows "The GPU (as the settings file says)".
+Where the translation program translates is the check at the start's ("What runs on the GPU", below), unless the settings file's `translator_device` says (below); no dialog chooses it.
+Under the group, "Reuse the translation of a short line seen before" (`reuse_lines`, on by default; "Reusing short lines", above) applies at once.
 `taslation doctor` prints the same as "Where each stage runs:", with how many seconds a page each stage took, and the report has those seconds too ("Reporting a problem"). They are the average of the last 20 pages lettered, saved in `timings.json` in the state folder when TASlation quits (numbers only; nothing of the pages' content).
 Under the list, the box "When the GPU's memory is short at the start, start with part of the work on the processor without asking" (`gpu_short`) decides what a start does when its check finds the GPU's memory short ("What runs on the GPU", below).
 Off (the default), it says by how much and asks; on, it starts with what does not fit on the processor. It applies from the next start.
@@ -999,7 +1000,7 @@ and `update.cmd` downloads the new version, updates and starts TASlation again (
 The time of the last look and the newest version it found are kept in `update-check.json` in the state folder (nothing else is written there). In a git clone there is no look at the start.
 
 The other settings of where the work runs are in the settings file alone (an earlier version had them on the System page; a file where it saved them loads and works as before). Like every setting in the file, they apply from the next start:
-`translator_device = "gpu"` puts the translation program on the GPU whatever the check at the start says (`""` and `"cpu"` are "Translate on", above); the translation program runs all of the model on the one or all of it on the other.
+`translator_device = "gpu"` puts the translation program on the GPU whatever the check at the start says, `"cpu"` on the processor (for a graphics card that translates more slowly than the processor, as a GPU built into the processor may), and `""`, the default, where the check puts it (an earlier version's "Translate on" wrote `""` and `"cpu"`); the translation program runs all of the model on the one or all of it on the other.
 `ocr_runs_on` chooses where the OCR readers run: `"auto"` (the default: the GPU when it has room), `"cpu"` (the processor) or `"gpu"` (see "What runs on the GPU", below); where they run, and why, is in the OCR row of "System" ("Tools > System...").
 `load_model_at_start` (on by default) starts the translation program with the translation model at the start ("What runs on the GPU", below), and `translator_window_cache` decides whether the translation program keeps the cache of the translation model's whole window
 (`"auto"`, the default, or `"on"`: with it; `"off"`: without it; below). The report's `server` line says whether the translation program running now has it.
@@ -1079,7 +1080,7 @@ TASlation has a few keys of its own, listed and changed in "Tools > Shortcut key
 | "Translate" (as the left pane's) | Shift+F2 | on the page |
 | "Show translation" (the left pane's switch) | F2 | on the page |
 | "Open the menu" | Ctrl+F2 | on the page |
-| "Add a place to translate" | Insert | on the page, while "The key that adds a place to translate" ("View > Appearance...") is on |
+| "Add a place to translate" | Insert | on the page (not with `add_area_key = false` in the settings file) |
 | "Drop the chosen regions" | Delete | on the page, while editing with a region selected |
 | "Undo" | Ctrl+Z | on the page, while editing with the translation shown |
 | "Redo" | Ctrl+Y | on the page, while editing with the translation shown |
@@ -1107,6 +1108,7 @@ The region editor's buttons name their keys ("Previous (Alt+↑)").
 
 "Tools > Shortcut keys..." lists every action with its key and where it works. Choose a row and "Change key..." (or double-click the row, or press Enter), then press the new key (Esc gives it up);
 "No key" leaves the action without a key, "Default" gives it back its key above, and "Reset all" gives every action its key above.
+Where the settings file has `add_area_key = false` (an earlier version's "View > Appearance..." wrote it), the key of "Add a place to translate" stays the viewer's whatever it is, and the list shows "(off in the settings file)" after it; without that line it is TASlation's again from the next start.
 A key that cannot be the action's is refused, and the line under the list says why: never Esc (it closes the dialogs) nor the key of another action in the same place
 (a key on the page may also be a dialog's, since it is never taken while a dialog of TASlation's is in front: the page's "Undo" and that of "Find and replace" are both Ctrl+Z);
 in a dialog, a key with Ctrl or Alt, or an F key, but not Tab, F10 or Alt+F4 (Windows' own) nor Ctrl+A, C, V or X (the text boxes');
@@ -1167,7 +1169,7 @@ Those 500 MB are what the graphics driver keeps free (with less, it moves the me
 The same card with the same settings is judged the same at every start.
 The translation model is counted as the translation program was measured to take with it on the GPU, the model and its cache together.
 The check comes after the legal notice, while the viewer is being chosen, before the translation program starts and before any model is loaded. It asks nothing over the network (the figures are this computer's card's and TASlation's own).
-With `translator_device = "cpu"` ("Translate on": "The processor", in "Tools > System...") the translation model is not counted, as it runs on the processor; with `"gpu"` it goes on the GPU whatever the check says.
+With `translator_device = "cpu"` in the settings file the translation model is not counted, as it runs on the processor; with `"gpu"` it goes on the GPU whatever the check says.
 
 When it all fits, the models load in the background while you choose the viewer (and give the book's name, when it is asked for). The right pane says "Loading the models..." from the start until they are all there. A page shown before that waits until what it needs is there, and is read then.
 With `load_model_at_start = false`, the translation model loads at the first page that needs it, but its room is counted at the start all the same.
@@ -1225,7 +1227,7 @@ after the viewer is chosen and the book's name given: "The graphics card could n
 The translation program comes in one of three builds, which the installer chooses for the computer (docs/INSTALL.md, "Installation"): the CUDA build with an NVIDIA GPU, the Vulkan build with a GPU of another maker, else the CPU build.
 "System" says which under "Release" and "GPU support" (the translation program's group, "Settings"), and so does `python setup_models.py --check`.
 With the Vulkan build, translation runs on that GPU with no check of its memory, and the OCR, LaMa and the layout model run on the processor (PyTorch's GPU build needs an NVIDIA GPU). The project has not measured TASlation on such hardware.
-With "Translate on" set to "The processor", translation stays on the processor: for a GPU that translates more slowly than the processor, as a GPU built into the processor may.
+With `translator_device = "cpu"` in the settings file, translation stays on the processor: for a GPU that translates more slowly than the processor, as a GPU built into the processor may.
 
 ### The translation program: checking, updating and uninstalling
 

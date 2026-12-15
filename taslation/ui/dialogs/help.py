@@ -47,11 +47,11 @@ TOPICS: tuple[tuple[str, tuple[str, ...]], ...] = (  # (heading, its paragraphs)
         "Click a box's number to type its place in the reading order, then press Enter: the numbers follow, and the lines after it are translated again. Edit > Undo takes it all back.",
         ("Edit > Add a place to translate, or Insert while the viewer is in front, adds a text area in Reader mode "
          "too: drag a rectangle over the text, and it is read and translated. A right click, Insert or Add a place to "
-         "translate again gives it up (View > Appearance... turns Insert off)."),
+         "translate again gives it up (Tools > Shortcut keys... gives it another key, or none)."),
         ("TASlation takes only a few keys from the viewer, and only while it is in front: Tools > Shortcut keys... "
          "lists them, with the keys of its dialogs, and changes them. Every other key is the viewer's."),
         "The numbers' colours: green translated, orange not translated, blue your own region, red worth a look (Review > Check translations (page)...).",
-        "In a tall, narrow bubble where the lettering across would come out small, the line is turned 90 degrees to read from the top down. Format > Lettering settings..., Fitting lettering into bubbles, says what is tried and in what order; Text direction in the region editor sets one bubble's own.",
+        "In a tall, narrow bubble where the lettering across would come out small, the line is turned 90 degrees to read from the top down. Format > Lettering settings..., Fitting lettering into bubbles, says what is tried; Text direction in the region editor sets one bubble's own.",
         "The menus hold the editing: Edit has Undo and Redo, the page's tools (Add a place to translate, Reading order, Skip page) and Find and replace...; Format sets the kind and text size of the boxes selected (Set kind..., Set text size...); Review has Check translations (page)..., Check translations (whole book)..., Corrected translations... and Series dictionary...; Book settings... is in File. Entries that need editing, or boxes selected, are greyed until then.",
         # (`locales.features.drawn_lettering`)
         ("For lettering drawn on the picture, as a sound effect or a sign, the region editor's Erase row sets how "

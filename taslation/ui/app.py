@@ -70,8 +70,8 @@ from .dialogs.book_settings import BookSettingsDialog
 from .book_areas import AreaMixin
 from .book_fields import BookFields, fields_committed, kept_name, refused_line
 from .font_memory import FontMemory
-from .dialogs.settings import (NEXT_START_KEYS, PAGE_SETTINGS, PART_LETTERING, SettingsDialog, open_settings_file,
-                               settings_file, warn_ignored)
+from .dialogs.settings import (PAGE_SETTINGS, PART_LETTERING, SettingsDialog, open_settings_file, settings_file,
+                               warn_ignored)
 from .history import EditHistory
 from .jobs import JobsMixin
 from .layout import (
@@ -622,17 +622,14 @@ class App(StatusMixin, TurnFollowMixin, LiveViewMixin, JobsMixin, TranslatorMixi
     def open_settings(self, part: str = PART_LETTERING) -> None:
         """Format > Lettering settings..., View > Appearance..., Tools > System...: the settings of *part*
         (`dialogs.settings.PARTS`), one dialog each (``_settings_dialogs``: the parts never share a setting, so two
-        may be open at once and save apart), or the dialog of that part already open brought to the front. Each gets
-        the window's record of the settings saved this session for its next start (``_next_start``,
-        `dialogs.settings.NEXT_START_KEYS`), which the System page's Translate on starts from."""
+        may be open at once and save apart), or the dialog of that part already open brought to the front."""
         dialogs: dict[str, Any] = self.__dict__.setdefault("_settings_dialogs", {})
         dialog = dialogs.get(part)
         if dialog is not None and dialog.winfo_exists():
             dialog.lift()
             return
         dialogs[part] = SettingsDialog(self, self.settings, on_saved=self._settings_saved,
-                                       pipeline=lambda: getattr(self, "pipeline", None), part=part,
-                                       saved=self.__dict__.setdefault("_next_start", {}))
+                                       pipeline=lambda: getattr(self, "pipeline", None), part=part)
 
     def open_settings_file(self) -> None:
         """Tools > Open settings file: the settings file in the reader's editor, made first where there is none, as the
@@ -645,7 +642,8 @@ class App(StatusMixin, TurnFollowMixin, LiveViewMixin, JobsMixin, TranslatorMixi
             self.status(text)
 
     def open_shortcut_keys(self) -> None:
-        """Tools > Shortcut keys...: every action's key, changed there and in force at once (`keys_changed`); the
+        """Tools > Shortcut keys...: every action's key, changed there and in force at once (`keys_changed`), and the
+        ones the settings file keeps the viewer's said so (`shortcuts.off_by_file`: ``add_area_key = false``); the
         dialog already open brought to the front."""
         from .dialogs.shortcut_keys import ShortcutKeysDialog
 
@@ -657,7 +655,8 @@ class App(StatusMixin, TurnFollowMixin, LiveViewMixin, JobsMixin, TranslatorMixi
         except tk.TclError:
             pass
         over = getattr(self, "_see_through", None)
-        self._keys_dialog = ShortcutKeysDialog(self, self.keymap, self.keys_changed, getattr(over, "key_state", None))
+        self._keys_dialog = ShortcutKeysDialog(self, self.keymap, self.keys_changed, getattr(over, "key_state", None),
+                                               off=shortcuts.off_by_file(self.settings))
 
     def keys_changed(self, keymap: shortcuts.Keymap) -> str | None:
         """The reader's keys *keymap* in force at once: for the dialogs made from now on (`shortcuts.set_current`),
@@ -690,13 +689,9 @@ class App(StatusMixin, TurnFollowMixin, LiveViewMixin, JobsMixin, TranslatorMixi
         """The Settings dialog saved *changed*: set on the settings the window and its pipeline share, and shown at
         once - the dialogs' text size and colours (the side panes take theirs from the viewer: its DPI and the ground
         of its page), then (on the worker, before the page is translated again) the detectors made again and the pages
-        of this session lettered anew. A setting for the next start alone (`dialogs.settings.NEXT_START_KEYS`: Translate
-        on, ``translator_device``) is not set: the session keeps the value it started with (the start's one judgement
-        of the GPU counted the translator where that put it, and a translator made later in the session - another
-        language's model - is launched as the first was); the dialog keeps what was saved (``_next_start``)."""
+        of this session lettered anew. No dialog saves a setting the session must keep as it started with
+        (``translator_device``, which the start's one judgement of the GPU counted: the settings file's alone)."""
         for key, value in changed.items():
-            if key in NEXT_START_KEYS:
-                continue
             setattr(self.settings, key, value)
         if "ui_scale" in changed:
             self._dpi_watch.rescale()
