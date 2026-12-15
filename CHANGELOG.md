@@ -3,6 +3,31 @@
 What changed for someone who uses TASlation, newest first. The version is under Help → "About TASlation", and
 `update.cmd` shows it before it updates.
 
+## 2.11.0 - 2026-12-16
+
+- One name for one thing, in the window, the manuals and the READMEs, in every language of the window. The series'
+  names, terms and lettering are the "Series dictionary" everywhere (Japanese シリーズ辞書): the menu entry "Series
+  dictionary...", its window, the messages, the commands' help and the settings file's notes, where many said "series
+  sheet" (Japanese シリーズ設定). The window that edits one region is the "Region editor" (Japanese 領域エディター),
+  its title included, where it was "Edit region" (Japanese 領域の編集).
+- In Japanese, taking the original lettering off is 消字 everywhere (消字のみ, 消字と写植), where 消去 and 文字消し were
+  said too, and the processor is CPU everywhere, where a few places said プロセッサー. In English the processor is
+  "processor" everywhere: the list of where each stage runs in Tools > System... says "Processor", "GPU and processor
+  (60 % on the GPU)" and "On the processor since the GPU failed (...)", where it said CPU.
+- The manuals and the installation guide no longer speak of the status line, gone since 2.9.0: they say what shows in
+  the right pane, under the column of pages.
+- View > Appearance... no longer has "Delay under the pointer", "The key that adds a place to translate" or "Reuse
+  the translation of a short line seen before"; Tools > System... no longer has "Translate on"; Format > Lettering
+  settings... no longer has arrows to reorder the tries. "Reuse the translation of a short line seen before" is now in
+  Tools > System..., under "Translation program". To leave "Add a place to translate" without a key, use "No key" in
+  Tools > Shortcut keys....
+- Settings files keep working: hover_delay_ms, add_area_key, translator_device and an order of your own in fit_tries
+  are honoured as before, and a Save in the dialogs leaves them as they are (in Format > Lettering settings..., the
+  tries are shown in your order, and a try you tick goes after the others). Where the settings file has
+  add_area_key = false, Tools > Shortcut keys... shows "(off in the settings file)" after the key of "Add a place to
+  translate"; where translator_device = "cpu" or "gpu" put the translation where it is, Tools > System... says "As set
+  in translator_device".
+
 ## 2.10.0 - 2026-12-15
 
 - Light lettering on a black ground with part of the drawing crossing under it (white glyphs with a thin black
