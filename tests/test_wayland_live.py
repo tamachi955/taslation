@@ -170,6 +170,14 @@ def press(probe: Any, point: tuple[int, int], overlay: Any) -> str:
 
     if any(event[0] == shell.PRESS for event in overlay.presses()):
         who.append("surface")
+    if not who and COMPOSITOR == "gnome" and getattr(probe, "gnome_shell", False):  # (what Mutter itself picks there:
+        # the actor that took the press - the window's, the shell's, none -, in the leg's lines)
+        import wayland_probe as wp
+
+        try:
+            fact(f"a press at {point} reached nobody; Mutter picks there", probe.shell_eval(wp.GNOME_PICK_JS % point))
+        except Exception as e:  # noqa: BLE001 - only said: the press's answer stands as it is
+            fact(f"a press at {point} reached nobody; Mutter's pick", f"not asked: {type(e).__name__}: {e}")
     return " and ".join(who) or "nobody"
 
 
@@ -258,6 +266,11 @@ def test_the_see_through_surface_drawn_click_through_taken_hidden_and_shown_agai
         drawn = looked(middle, "shown")
         fact(f"{kind} surface over the full-screen window", {True: "drawn", False: "not drawn"}.get(drawn, "not looked "
                                                                                                     "at (no pixels)"))
+        if COMPOSITOR == "gnome" and session.gnome_shell:  # (the shell's overview over the windows takes the presses
+            # the surface lets through - ci/linux-70: the overview "not seen hidden within 45 s" at the session's start,
+            # then no window got them -: seen hidden again first, the start-up over, as the probe's own press test does)
+            assert session.gnome_overview(), ("GNOME Shell's overview not seen hidden (the leg's 'overview' line gives "
+                                              "the shell's last answer): a press the surface lets through goes to it")
         through = press(session, middle, overlay)
         fact(f"{kind} surface, no box: a press", through)
         assert overlay.take([(0, 0, w // 2, h)])

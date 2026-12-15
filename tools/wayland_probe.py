@@ -323,9 +323,16 @@ const p = global.get_pointer();
 return {window: win ? (win.get_title() || win.get_wm_class() || 'untitled') : null, chain: chain,
         pointer: [p[0], p[1]]};
 })(%d, %d)"""
-# (round 2 asked before the shell's start-up was over: the overview it shows at the end of it came after "hidden")
-GNOME_OVERVIEW_JS = ("Main.overview.hide(); ({starting: Main.layoutManager._startingUp, "
-                     "visible: Main.overview.visible, moving: Main.overview.animationInProgress})")
+# (round 2 asked before the shell's start-up was over: the overview it shows at the end of it came after "hidden"; the
+# hide is asked only once the start-up is over, so that it never meets the start-up's own animation of the overview -
+# ci/linux-70's GNOME leg, which asked it from the start as every run had, never saw it hidden in 45 s, and the presses
+# the see-through surface let through reached no window)
+GNOME_OVERVIEW_JS = """(function () {
+const starting = Main.layoutManager._startingUp;
+if (!starting)
+  Main.overview.hide();
+return {starting: starting, visible: Main.overview.visible, moving: Main.overview.animationInProgress};
+})()"""
 # a KWin script (5.27 and 6): every window with its frame's place, and the stacking order, said by print()
 KWIN_WINDOWS_JS = """(function () {
   var list = (typeof workspace.windowList === "function") ? workspace.windowList() : workspace.clientList();
@@ -3052,29 +3059,32 @@ class Probe:
             if up:
                 self.gnome_overview()
 
-    def gnome_overview(self) -> None:
+    def gnome_overview(self) -> bool:
         """GNOME Shell's overview, which it shows at the end of its start-up, hidden - and seen hidden, with the
         start-up over, twice half a second apart - before any window of the probe's is shown, and again before the
         presses (round 1 asked once, before the shell's object was there; round 2 saw it hidden before the start-up
-        was over, and the overview came over the first press). Eval answers once the shell has made its object."""
+        was over, and the overview came over the first press). The hide is asked only once the start-up is over
+        (GNOME_OVERVIEW_JS). Eval answers once the shell has made its object. True where it was seen so; where it was
+        not, the fact gives the shell's last answer (the start-up not over, the overview shown, or moving)."""
         started = time.monotonic()
-        seen: list[Any] = []
+        answers: list[Any] = []
+        oks: list[bool] = []
 
-        def hidden() -> Any:
+        def hidden() -> bool:
             try:
                 state = self.shell_eval(GNOME_OVERVIEW_JS)
             except DBusError:
-                return None
-            seen.append(state)
-            ok = (isinstance(state, dict) and state.get("starting") is not True and not state.get("visible")
-                  and not state.get("moving"))
-            if not ok:
-                seen.append("not yet")
-            return ok and len(seen) >= 2 and seen[-2] != "not yet"
+                return False
+            answers.append(state)
+            oks.append(isinstance(state, dict) and state.get("starting") is not True and not state.get("visible")
+                       and not state.get("moving"))
+            return len(oks) >= 2 and oks[-1] and oks[-2]
 
-        done = wait_for(hidden, 45, every=0.5)
+        done = bool(wait_for(hidden, 45, every=0.5))
         self.rep.fact("overview", f"hidden with the start-up over, seen so after {time.monotonic() - started:.1f} s"
-                      if done else f"not seen hidden within 45 s (last: {seen[-1] if seen else 'no answer'})")
+                      if done else f"not seen hidden within 45 s (the shell's last answer: "
+                                   f"{answers[-1] if answers else 'none'})")
+        return done
 
     # ------------------------------------------------------------------ the globals
     def globals_facts(self) -> None:
