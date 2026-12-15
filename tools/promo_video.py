@@ -10660,7 +10660,7 @@ LIGHT_SCRIPT = ("h1", "n", "h2", "n", "w900", "n", "w900", "n", "h3", "p", "h4",
 LIGHT_CPU_SCRIPT = ("h1", "n", "h2")  # the processor's take: the one turn
 LIGHT_FAST = 3  # the GPU take's fast turns (the last one's screen the page in front)
 LIGHT_CPU_SETTINGS = ("ocr_runs_on=cpu", "translator_device=cpu")  # the processor's take: the program's own settings
-# for the OCR readers and the translation program ("Translate on: The processor"); the inpainting and the layout model
+# for the OCR readers and the translation program (both the settings file's alone); the inpainting and the layout model
 # follow whether the computer has a GPU, which has no setting: the take hides the card from the program as on a
 # computer without one (CUDA_VISIBLE_DEVICES=-1 in the recorder's process before the window starts, standin_e2e's way
 # to a computer without a GPU), and fails where any part was placed on the GPU all the same

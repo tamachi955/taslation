@@ -22,7 +22,6 @@ from taslation.capture.macos import layer as mac_layer
 from taslation.i18n import CATALOGS, FEATURES
 from taslation.ui import see_edit, shortcuts
 from taslation.ui.dialogs import help as help_dialog
-from taslation.ui.dialogs import settings as settings_dialog
 from taslation.ui.shortcuts import ACTIONS, PAGE_ACTIONS, REASONS, Keymap
 
 MAC_TABLE = {"translate": "Control-Alt-t", "show_translation": "Control-Alt-s", "open_menu": "Control-Alt-m",
@@ -125,7 +124,7 @@ def test_on_a_mac_a_key_pressed_in_the_shortcut_keys_dialog_is_read_by_its_lette
 # ------------------------------------------------------------------ the window's sentences
 def test_every_mac_sentence_stands_for_one_the_window_says_and_names_a_mac_s_keys():
     shown = {p for _heading, paragraphs in help_dialog.TOPICS for p in paragraphs}
-    shown |= {settings_dialog.ADD_KEY_TIP, see_edit.EDIT_ON}
+    shown |= {see_edit.EDIT_ON}  # (the settings' tip of the key that adds a place to translate is gone with its row)
     said = shown | {text for _log, text in REASONS.values()}
     for windows, mac in shortcuts.MAC_KEYBOARD_TEXTS.items():
         assert windows in said, windows  # (Windows' sentence as the window says it: changed on one side alone if not)
@@ -134,7 +133,7 @@ def test_every_mac_sentence_stands_for_one_the_window_says_and_names_a_mac_s_key
     # the help's, the tips' and the status line's sentences that name Insert or Delete as a key on the page are all
     # there (the reasons of Windows' rule are never said on a Mac: it has its own, "mac_page")
     naming = {p for p in shown if re.search(r"\b(Insert|press Delete|and Delete)\b", p)}
-    assert len(naming) == 5 and naming <= set(shortcuts.MAC_KEYBOARD_TEXTS), sorted(naming)
+    assert len(naming) == 4 and naming <= set(shortcuts.MAC_KEYBOARD_TEXTS), sorted(naming)
 
 
 def test_a_mac_s_sentences_are_in_every_language_with_a_mac_s_keys_and_their_placeholders(a_mac):

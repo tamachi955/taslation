@@ -42,7 +42,7 @@ def test_the_indicators_row_is_listed_and_the_old_windows_rows_are_not():
     assert key in dlg.KEYS and key in dlg.FIELDS
     gone = {"see_through", "bubble_zoom", "hover_shows", "hover_reveal", "side_indicator", "panel_font_size",
             "always_on_top", "over_book"}
-    assert not gone & {row.key for row in (*dlg.EXTRA_ROWS, *dlg.NUMBER_ROWS)} and not gone & set(dlg.KEYS)
+    assert not gone & {row.key for row in dlg.EXTRA_ROWS} and not gone & set(dlg.KEYS)
 
 
 def test_a_row_whose_setting_this_version_lacks_is_not_shown():

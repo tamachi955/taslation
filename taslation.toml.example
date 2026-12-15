@@ -14,7 +14,7 @@ translator_temperature = 0.2
 translator_num_ctx = 16384    # the chat model's context window (0: its own, 16384); PLaMo has its own (8192)
 translator_keep_alive = "5m"  # how long the translation engine stays loaded after a request: "5m", "2h", or seconds ("0": it stops after each request); TASlation's start (load_model_at_start) or the first line to translate starts it, quitting TASlation stops it. "-1": start it at the start and never stop it
 load_model_at_start = true    # TASlation loads the translation model at its start, beside the OCR model, so the first page does not wait for it (it goes after translator_keep_alive as ever; set here only). false: the first line to translate loads it
-translator_device = ""        # where the translation engine runs: "" where the judgement at the start puts it (the GPU when everything fits there); "gpu": on the GPU whatever it says; "cpu": the processor only, the GPU left free for something else (several times slower) (Tools > System...: Translate on, Automatic for "" and The processor for "cpu"; "gpu" set here only; from the next start)
+translator_device = ""        # where the translation engine runs: "" where the judgement at the start puts it (the GPU when everything fits there); "gpu": on the GPU whatever it says; "cpu": the processor only, the GPU left free for something else (several times slower) (set here only; Tools > System... names it where it put the engine; from the next start)
 translator_window_cache = "auto"  # the engine keeps the cache of the model's whole window, and 256 MB of earlier requests in RAM: translation about a quarter faster, for about 130 MB more GPU memory (220 MB above 6 GB). "auto" (the default) and "on": with it; "off": without (set here only; from the engine's next start; File > Copy a report says which the running one has)
 engine_path = ""              # the llama-server.exe to translate with: "" for the one installed with TASlation (<program folder>\engine); else its path (set here only)
 target_language = "English"
@@ -57,7 +57,7 @@ text_scale = 1.0              # the lettering's size (0.5-2.0; the dialogs offer
 line_spacing = 1.12
 readable_font_size = 11      # a translation set smaller than this is flagged "small" for review (0 = never)
 size_caps = "original"        # the largest size a translation may take: "original" its own original lettering's size times its script's ratio (the book's usual size where that was not measured), the same alone and on the finished page; "page" 1.3 times the page's median for its kind (the rule before 2026-11-29, kept for a comparison and to be removed)
-fit_tries = ["turn", "condense", "hyphenate"]  # what is tried, in order, where lettering would be small or hyphenated: "turn" (a tall, narrow bubble's line turned 90 degrees), "condense" (letters up to 8 % narrower), "hyphenate" (one hyphen a word at most), "overrun" (over the bubble's outline, outlined in the paper's colour); the translation is never shortened
+fit_tries = ["turn", "condense", "hyphenate"]  # what is tried, in order, where lettering would be small or hyphenated: "turn" (a tall, narrow bubble's line turned 90 degrees), "condense" (letters up to 8 % narrower), "hyphenate" (one hyphen a word at most), "overrun" (over the bubble's outline, outlined in the paper's colour); the translation is never shortened (Format > Lettering settings... ticks them; an order of your own here is tried as written and kept)
 spellcheck = false           # flag a word the dictionary does not know; its word lists (the pyspellchecker package) are an optional extra that TASlation does not install
 enforce_terms = true         # a translation that misses a rendering from the series dictionary is flagged "rendering" for review
 uppercase = false
@@ -70,7 +70,7 @@ art_erase = "auto"            # with "fill", lettering on the drawing is inpaint
 cache_enabled = true
 fingerprint_max_distance = 36
 match_min_iou = 0.4
-reuse_lines = true            # a short line translated before in the book or its series gets that translation again, without a request (a correction of yours first); kept in the book's cache under a keyed hash of the line, never the Japanese
+reuse_lines = true            # a short line translated before in the book or its series gets that translation again, without a request (a correction of yours first); kept in the book's cache under a keyed hash of the line, never the Japanese (also Tools > System...)
 
 # --- following the viewer (you turn the pages in the viewer; TASlation presses no key) ---
 # A viewer that stays black (a stuck loading screen, say) may just be loading: after about 8 s the right pane says so,
@@ -88,13 +88,13 @@ wake_gpu = "on"               # the graphics card kept ready for the next page, 
 
 # --- app ---
 role = "translator"           # the mode at the start: "translator" (editing: the page's regions take the mouse, the viewer the keys only) | "reader" (Reader mode: every click goes to the viewer); a book's own choice comes first (View > Appearance...: "Start in Reader mode")
-add_area_key = true           # the key of Add a place to translate (Insert at first; Tools > Shortcut keys... gives it another and lists TASlation's other keys) adds a text area, as Edit > Add a place to translate does, only while the viewer is in front; false: that key stays the viewer's (also View > Appearance...: "The key that adds a place to translate")
+add_area_key = true           # the key of Add a place to translate (Insert at first; Tools > Shortcut keys... gives it another and lists TASlation's other keys) adds a text area, as Edit > Add a place to translate does, only while the viewer is in front; false: that key stays the viewer's whatever it is (set here only; Tools > Shortcut keys... says so, and its No key leaves the action without a key)
 ui_language = ""              # language of the controls and dialogs: en, ja, es, pt, fr, de, it, nl, pl, ru, tr, id, vi, zh, zh-tw, ko, th (empty = first-start choice)
 ui_scale = 1.0                # size of the dialogs' text, times what Windows sets for the monitor (0.5-3.0; also View > Appearance...)
 theme = "system"              # the dialogs' and menus' colours: "system" (as Windows' app mode), "light" or "dark"; Windows' high contrast comes first (also View > Appearance...)
 auto_interval_ms = 700
 see_through_indicators = true # the pane at the right edge of the viewer's area - the bubble last under the pointer (its original, its translation, Copy and Ask again) and the indicators; off, neither shows (View > Indicators, or View > Appearance..., keeps the choice here)
-hover_delay_ms = 450          # how long the pointer rests on a bubble's lettering before it gives way to the original under it (0-3000; 0: at once)
+hover_delay_ms = 450          # how long the pointer rests on a bubble's lettering before it gives way to the original under it (0-3000; 0: at once; set here only)
 follow = "events"             # "events": the viewer is captured every auto_interval_ms only while the viewer itself is in front, never while neither is; "poll": every auto_interval_ms
 update_check = "off"          # "daily": when TASlation starts, look for a new version at most once a day (check_update.py asks GitHub for one small file; nothing about you or your books is sent); "off": only Help > Check for updates... asks, when you choose it; also Tools > System...
 analysis_log = "auto"         # the session's analysis log in the state folder (analysis.jsonl: what each page cost and what each step changed, numbers only - no text, no titles, no pictures): "auto" writes it when TASlation runs from a source checkout and never in an installed copy; "on" or "off" force either

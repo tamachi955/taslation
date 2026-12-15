@@ -3,8 +3,8 @@
 and the viewer is in front (`_key_tick`, `viewer_in_front`), let go otherwise, a registration that fails counted and
 logged once; a press of it handed to the Tk thread (``WM_HOTKEY``, `take_keys`), which starts or gives up adding; a
 right click while adding gives it up; adding with in Reader mode (marks of no box, the rectangle stored and read);
-Edit's Add a place to translate switch; the two rows of View > Appearance... (The key that adds a place to
-translate, Start in Reader mode). A fake user32 only: no key is taken from this machine and nothing is sent to another
+Edit's Add a place to translate switch; the settings file's ``add_area_key = false`` (no dialog's: kept by a Save)
+and View > Appearance...'s Start in Reader mode. A fake user32 only: no key is taken from this machine and nothing is sent to another
 program."""
 
 from __future__ import annotations
@@ -406,12 +406,13 @@ def test_the_new_words_are_in_every_language_and_name_the_controls_as_the_window
         area = catalog[see_edit.ADD_AREA]
         assert area.lower() in catalog[see_edit.ADDING].lower(), code
         assert catalog["Show translation"].lower() in catalog[see_edit.ADD_NO_LETTERING].lower(), code
-    for english in (dlg.ADD_KEY_LABEL, dlg.ADD_KEY_TIP, "Start in Reader mode", dlg.START_READER_TIP):
+    for english in ("Start in Reader mode", dlg.START_READER_TIP):
         assert sorted(settings_texts.TEXTS[english]) == sorted(FEATURE_LANGUAGES), english
+    # (the checkbox of the key that adds a place to translate is gone: the settings file's add_area_key alone)
+    assert "The key that adds a place to translate" not in settings_texts.TEXTS
     for code in FEATURE_LANGUAGES:
         catalog = CATALOGS[code]
         assert catalog[see_edit.READER_MODE].lower() in catalog["Start in Reader mode"].lower(), code
-        assert catalog[see_edit.ADD_AREA].lower() in catalog[dlg.ADD_KEY_TIP].lower(), code  # (the row as it reads)
 
 
 # ------------------------------------------------------------------ Settings
@@ -421,12 +422,19 @@ def in_force(tmp_path, monkeypatch):
     return Settings(state_dir=tmp_path / "state", models_dir=tmp_path / "models", config_path=tmp_path / "taslation.toml")
 
 
-def test_insert_adds_a_text_area_is_ticked_by_default_and_saved_off(hidden_root, in_force):
+def test_the_key_that_adds_a_text_area_is_no_dialog_s_and_a_file_s_off_is_kept(hidden_root, in_force):
+    """No checkbox for it (Tools > Shortcut keys... gives the action no key); a file an earlier version wrote with
+    ``add_area_key = false`` keeps it, and a Save of another setting leaves its line as it was."""
+    in_force.config_path.write_text("add_area_key = false\n", encoding="utf-8")
+    loaded = Settings.from_toml(in_force.config_path).with_overrides(state_dir=in_force.state_dir,
+                                                                    models_dir=in_force.models_dir)
+    assert loaded.add_area_key is False
     got = []
-    d = dlg.SettingsDialog(hidden_root, in_force, on_saved=got.append)
-    assert d.extra["add_area_key"].get() is True and d.values()["add_area_key"] is True
-    d.extra["add_area_key"].set(False)
-    assert d.save() is True and got == [{"add_area_key": False}]
+    d = dlg.SettingsDialog(hidden_root, loaded, on_saved=got.append)
+    assert "add_area_key" not in d.extra and "add_area_key" not in d.values()
+    d.extra["role"].set(True)
+    assert d.save() is True and got == [{"role": "reader"}]
+    assert in_force.config_path.read_text(encoding="utf-8").startswith("add_area_key = false\n")
     assert Settings.from_toml(in_force.config_path).add_area_key is False
 
 
@@ -457,7 +465,7 @@ def test_a_settings_file_of_before_keeps_the_role_it_says(tmp_path):
     assert Settings.from_toml(path).role == "translator"  # (none said: editing, the default)
 
 
-def test_the_two_rows_leave_the_page_alone():
+def test_the_row_leaves_the_page_alone():
     rows = {row.key: row for row in dlg.SHOWN_ROWS}
-    assert {"add_area_key", "role"} <= set(rows) and not rows["add_area_key"].page and not rows["role"].page
+    assert "role" in rows and not rows["role"].page and "add_area_key" not in rows
     assert not {"add_area_key", "role"} & dlg.PAGE_SETTINGS

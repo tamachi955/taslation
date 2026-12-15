@@ -4,7 +4,8 @@
   translate (Insert; `constants.ADD_AREA`, Edit's entry), Drop the chosen regions (Delete) and Undo and Redo (Ctrl+Z,
   Ctrl+Y: Edit's Undo and Redo, `EDITING_ACTIONS`) - hot keys of the see-through window, held only while the viewer
   followed is the window in front (`capture.seethrough.SeeThrough.set_key_specs`, `hot_key_spec`; Add a place to
-  translate's only while ``Settings.add_area_key`` is on, Drop the chosen regions' only while a region is chosen in
+  translate's only while ``Settings.add_area_key`` is on - a settings file's alone, `off_by_file` -, Drop the chosen
+  regions' only while a region is chosen in
   editing, Undo's and Redo's only while the page is edited with the translation shown - in Reader mode, or with the
   translation hidden, they are the viewer's). Every other key on the page is the viewer's: TASlation never takes the
   keyboard from it, nor sends it a key. (One key each on the page: `page_specs` takes an action's first key, so the
@@ -195,8 +196,8 @@ REASONS: dict[str, tuple[str, str]] = {
 # The window's sentences that name a key on the page (or a dialog's key in Windows' words), each with a Mac's own -
 # the same sentence with a Mac's keys (`for_keyboard`; the 16 languages of each in locales/features/mac_keys.py). On
 # Windows and Linux every one of them stays byte for byte what it was. tests/test_mac_keys.py finds each of Windows'
-# sentences where the window says it (a help topic's paragraph, a tip of Settings, the status line of editing, a
-# reason of `REASONS`), so that none is changed on one side alone.
+# sentences where the window says it (a help topic's paragraph, the status line of editing, a reason of `REASONS`), so
+# that none is changed on one side alone.
 MAC_KEYBOARD_TEXTS: dict[str, str] = {
     # Help > How to use..., Editing (`dialogs.help.TOPICS`)
     "TASlation starts editing: the page's regions are outlined boxes with numbers in the reading order. Click a box "
@@ -209,23 +210,16 @@ MAC_KEYBOARD_TEXTS: dict[str, str] = {
         "on empty space clears the selection; a drag there adds a text area.",
     "Edit > Add a place to translate, or Insert while the viewer is in front, adds a text area in Reader mode too: "
     "drag a rectangle over the text, and it is read and translated. A right click, Insert or Add a place to translate "
-    "again gives it up (View > Appearance... turns Insert off).":
+    "again gives it up (Tools > Shortcut keys... gives it another key, or none).":
         "Edit > Add a place to translate, or ⌃⌥A while the viewer is in front, adds a text area in Reader mode too: "
         "drag a rectangle over the text, and it is read and translated. A right click, ⌃⌥A or Add a place to "
-        "translate again gives it up (View > Appearance... turns ⌃⌥A off).",
+        "translate again gives it up (Tools > Shortcut keys... gives it another key, or none).",
     # Help > How to use..., When something goes wrong
     "A bubble stays untranslated: press Translate. If it is still empty, choose Edit > Add a place to translate (or "
     "press Insert) and drag a rectangle over the text; if a box is already there, drag or resize it while editing.":
         "A bubble stays untranslated: press Translate. If it is still empty, choose Edit > Add a place to translate "
         "(or press ⌃⌥A) and drag a rectangle over the text; if a box is already there, drag or resize it while "
         "editing.",
-    # the tip of Settings' row of the key (`dialogs.settings.ADD_KEY_TIP`)
-    "While the viewer is in front, this key (Insert at first) starts adding a text area, as Edit > Add a place to "
-    "translate does; the key again gives it up. Off: the key stays the viewer's. Tools > Shortcut keys... gives it "
-    "another key and lists TASlation's other keys.":
-        "While the viewer is in front, this key (⌃⌥A at first) starts adding a text area, as Edit > Add a place to "
-        "translate does; the key again gives it up. Off: the key stays the viewer's. Tools > Shortcut keys... gives "
-        "it another key and lists TASlation's other keys.",
     # the status line while editing (`see_edit.EDIT_ON`)
     "Editing: click a bubble to select it, double-click it to edit it, drag it to move it, press Delete to drop it; "
     "drag on empty space to add one, click its number to change its place in the reading order. Turn pages with the "
@@ -534,6 +528,17 @@ def _is_function_key(base: str) -> bool:
 
 
 _CURRENT: list[Keymap] = [Keymap()]
+# the actions on the page a setting of the file keeps off, their key the viewer's whatever it is (`off_by_file`): Add a
+# place to translate's with ``add_area_key = false``, which a checkbox of an earlier version wrote and no dialog offers
+# now - the Shortcut keys dialog's No key gives an action no key (`Keymap.with_key`), and says where the file keeps one
+# off (`dialogs.shortcut_keys`)
+OFF_SETTINGS = {"add_area": "add_area_key"}
+
+
+def off_by_file(settings: Any) -> dict[str, str]:
+    """The actions on the page *settings* keep off (`OFF_SETTINGS` whose setting is false), each with its setting's
+    name, as the settings file says it."""
+    return {name: key for name, key in OFF_SETTINGS.items() if not bool(getattr(settings, key, True))}
 
 
 def current() -> Keymap:
