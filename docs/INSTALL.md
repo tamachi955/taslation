@@ -151,7 +151,7 @@ When `update.cmd` cannot be started, TASlation says so and stays open.
 
 When you install, the installer asks once whether TASlation should look for a new version when it starts (the default is No). With Yes, it asks at most once a day,
 30 seconds or more after TASlation is ready and while no page is read or translated. A newer version is named in the item of Help (as "Check for updates... (0.9.0 is available)")
-and in one status line of the right pane (while View > "Indicators" is on): no dialog, and nothing on the page. When it could not ask, it says nothing.
+and in one line of the right pane, under the column of pages (while View > "Indicators" is on): no dialog, and nothing on the page. When it could not ask, it says nothing.
 Nothing is downloaded or installed without asking you. Tools > "System...", or the box in the "Check for updates..." window, changes it later
 (`update_check` in `taslation.toml`). In a git clone there is no look at the start, and "Check for updates..." only says to update it with git.
 
@@ -281,7 +281,7 @@ There is no uninstaller: install.sh's last lines name each thing with its path. 
 
 1. the entry in the desktop's menu and its icon, with the command install.sh's last lines give (`taslation.osys.start_entries remove`);
 2. the folder, with the program files, the translation program and the models (and the folder `TASLATION_MODELS_DIR` names, if you set it);
-3. the data folder, `~/.taslation`, with the settings, the translations, the series sheets and the logs;
+3. the data folder, `~/.taslation`, with the settings, the translations, the series dictionaries and the logs;
 4. the key of the saved files in the desktop's keyring ("TASlation: the key of its saved translations"), with the keyring's own program.
 
 ## macOS (experimental)
@@ -339,7 +339,7 @@ To update, choose Help > "Check for updates...": "Update now" runs the update in
 There is no uninstaller: install.sh's last lines name each thing with its path. Remove:
 
 1. the folder, with the program files, the translation program and the models (and the folder `TASLATION_MODELS_DIR` names, if you set it), and a TASlation.app moved out of it;
-2. the data folder, `~/.taslation`, with the settings, the translations, the series sheets and the logs;
+2. the data folder, `~/.taslation`, with the settings, the translations, the series dictionaries and the logs;
 3. the key of the saved files in the login keychain: the item "TASlation saved-files key" in Keychain Access, or `security delete-generic-password -s "TASlation saved-files key"` in a terminal, repeated until it says that no such item could be found;
 4. the two permissions, where nothing else needs them: select the program in each list and click the − button;
 5. if you want the space back, pip's downloads in `~/Library/Caches/pip`.

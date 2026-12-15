@@ -168,7 +168,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "th": "ยังไม่ได้ติดตั้ง {wanted} ตอนนี้แปลด้วย {used} ไปก่อน กด ดาวน์โหลดโมเดล เพื่อติดตั้ง",
     },
     "The translator runs on the processor (no graphics card is used for it), so a page takes about {seconds} s to translate.": {
-        "ja": "翻訳はプロセッサー（CPU）で動いています（グラフィックカードを使っていません）。1ページの翻訳に約{seconds}秒かかります。",
+        "ja": "翻訳は CPU で動いています（グラフィックカードを使っていません）。1ページの翻訳に約{seconds}秒かかります。",
         "es": "El traductor funciona en el procesador (no usa ninguna tarjeta gráfica), así que traducir una página tarda unos {seconds} s.",
         "pt": "O tradutor roda no processador (nenhuma placa de vídeo é usada), então traduzir uma página leva cerca de {seconds} s.",
         "fr": "Le traducteur tourne sur le processeur (aucune carte graphique n'est utilisée) : traduire une page prend environ {seconds} s.",
@@ -183,7 +183,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "zh": "翻译程序在处理器（CPU）上运行（未使用显卡），翻译一页大约需要 {seconds} 秒。",
         "zh-tw": "翻譯程式在處理器（CPU）上執行（未使用顯示卡），翻譯一頁大約需要 {seconds} 秒。",
         "ko": "번역이 프로세서(CPU)에서 실행되고 있어(그래픽 카드를 쓰지 않음) 한 페이지를 번역하는 데 약 {seconds}초 걸립니다.",
-        "th": "โปรแกรมแปลทำงานบนหน่วยประมวลผล (ไม่ได้ใช้การ์ดจอ) การแปลหนึ่งหน้าจึงใช้เวลาประมาณ {seconds} วินาที",
+        "th": "โปรแกรมแปลทำงานบนโปรเซสเซอร์ (ไม่ได้ใช้การ์ดจอ) การแปลหนึ่งหน้าจึงใช้เวลาประมาณ {seconds} วินาที",
     },
     "The translation program is running again.": {
         "ja": "翻訳プログラムが再び動いています。",

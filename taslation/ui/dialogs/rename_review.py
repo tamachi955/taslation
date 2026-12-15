@@ -44,7 +44,7 @@ class RenameReviewDialog(tk.Toplevel):
         self.rows: list[tuple[str, str, str]] = []  # what each row shows
         self.choices: list[tuple[tuple[str, ...], tk.StringVar]] = []  # each conflict's key and choice
         if keyed:
-            self.intro = ttk.Label(frm, text=_("The series sheet of {series} exists already; this book's sheet joins it. Where the two say otherwise, choose for each one:").format(
+            self.intro = ttk.Label(frm, text=_("The series dictionary of {series} exists already; this book's dictionary joins it. Where the two say otherwise, choose for each one:").format(
                 series=plan.new_series), wraplength=WIDTH, justify="left")
             self.intro.pack(anchor="w", pady=(0, 4))
             rows = []
@@ -52,7 +52,7 @@ class RenameReviewDialog(tk.Toplevel):
                 what, mine, theirs = conflict_texts(c)
                 rows.append((f"{what} ({language})" if len(key) > 4 else what, mine, theirs))
             listed = ConflictRows(self, frm, rows, [c.take for _key, _language, c in keyed],
-                                  (_("What"), _("Series sheet"), _("This book's sheet")),
+                                  (_("What"), _("Series dictionary"), _("This book's dictionary")),
                                   (_("Keep the series'"), _("Take this book's")))
             self.rows, self.list_canvas = listed.rows, listed.canvas
             self.choices = [(key, var) for (key, _language, _c), var in zip(keyed, listed.choices)]

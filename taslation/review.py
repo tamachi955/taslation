@@ -23,7 +23,7 @@ from .terms import contains_rendering, required_renderings, term_misses
 
 REASONS = {
     "small": "set under the readable size",
-    "rendering": "misses a rendering from the series sheet",
+    "rendering": "misses a rendering from the series dictionary",
     "long": "far longer than the Japanese",
     "short": "far shorter than the Japanese",
     "ocr": "TASlation may have misread the Japanese",

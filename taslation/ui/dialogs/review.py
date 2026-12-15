@@ -55,7 +55,7 @@ REGION_KIND_WORDS = {"": "(not set)", "speech": "Speech", "thought": "Thought", 
 ERASE_ONLY_TIP = ("Erase only: the lettering is erased and nothing is set in its place; the region is not translated "
                   "and not counted as untranslated.")
 # ... and how a sound effect is lettered, and that the program finds the ones on the drawing (`Pipeline._sound_word`)
-SFX_TIP = ("Sound effect: lettered at the slant the drawing gives it, as large as it fits, in the series sheet's "
+SFX_TIP = ("Sound effect: lettered at the slant the drawing gives it, as large as it fits, in the series dictionary's "
            "lettering for sound effects. The program finds the sound words lettered on the drawing itself: (not set) "
            "keeps what it found, and another kind turns it off.")
 ASKING = {"again": "Asking the model for a new translation...", "compare": "Asking the model with each subject..."}
@@ -76,7 +76,7 @@ NO_ROW = "none"  # the rows' mark on none of them (no subject chosen, or none of
 # (`translate.base.hint_support` "sometimes": PLaMo, followed in about half of the answers of a test)
 HINT_SOMETIMES = ("This model follows a hint only sometimes (about half the time in a test), best for how a name or "
                   "term is read and who or how many are meant. Names and terms that must always come out the same "
-                  "belong in the series sheet.")
+                  "belong in the series dictionary.")
 FLASH = theme.LIGHT["flash"]  # the translation box, for a moment, when the model's new translation is put in it (light)
 FLASH_MS = 1200
 # the formatting bar
@@ -99,12 +99,12 @@ INK_WORDS = {"": AUTO, "black": "Black", "white": "White"}
 CUSTOM_INK = "Custom..."
 CHOOSE_INK = "Choose a colour"
 OUTLINE_WORDS = {None: AUTO, True: "With outline", False: "No outline"}
-INK_TIPS = {"colour": "The colour of the letters. Auto: as the series sheet says for this kind of text, else black or "
-                      "white to suit the ground.",
-            "outline": "A rim round the letters. Auto: as the series sheet says for this kind of text, else only on a "
-                       "drawing or a tone.",
-            "outline_colour": "The colour of the rim. Auto: as the series sheet says for this kind of text, else the "
-                              "opposite of the letters."}
+INK_TIPS = {"colour": "The colour of the letters. Auto: as the series dictionary says for this kind of text, else "
+                      "black or white to suit the ground.",
+            "outline": "A rim round the letters. Auto: as the series dictionary says for this kind of text, else only "
+                       "on a drawing or a tone.",
+            "outline_colour": "The colour of the rim. Auto: as the series dictionary says for this kind of text, else "
+                              "the opposite of the letters."}
 # the formatting copied (Ctrl+Shift+C) and pasted (Ctrl+Shift+V) as a word processor's, shared with Format's
 # Copy format and Paste format (`formats.FormatClip`)
 FORMAT_TIPS = {"copy": "Copy the formatting on this bar (Ctrl+Shift+C), to paste it on another region.",
@@ -617,7 +617,7 @@ class EditBubbleDialog(tk.Toplevel):
         self.on_original = on_original
         self.on_report = on_report
         self._uppercase = bool(uppercase)  # the setting that letters Latin, Greek and Cyrillic in capitals
-        self.title(_("Edit region"))
+        self.title(_("Region editor"))
         self.transient(master)
         self.region = region
         self._sizes = bool(sizes)  # the part set larger shown, and Set larger and One size on the bar
@@ -1284,7 +1284,7 @@ class EditBubbleDialog(tk.Toplevel):
             tip(_(FACE_TIPS[name]), box)
         self.faces_auto_btn = ttk.Button(g, text=_(AUTO), width=6, command=self._faces_to_auto)
         self.faces_auto_btn.pack(side="left")
-        tip(_("Bold and italic as the series sheet says."), self.faces_auto_btn)
+        tip(_("Bold and italic as the series dictionary says."), self.faces_auto_btn)
         g = bar.group()
         ttk.Label(g, text=_("Font:")).pack(side="left")
         self.font_var = tk.StringVar(value=style.font or _(AUTOMATIC_FONT))

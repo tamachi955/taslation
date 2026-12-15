@@ -1,6 +1,6 @@
-"""What each stage of a page runs on - detection, OCR, the translator and the erase - "GPU (its name)" or "CPU", the
-models that run there by their public names (`StageDevice.models`, with a short note where there is something to say),
-and how many seconds a page took there on the last pages lettered (`StageTimes`: numbers alone, kept in
+"""What each stage of a page runs on - detection, OCR, the translator and the erase - "GPU (its name)" or "Processor",
+the models that run there by their public names (`StageDevice.models`, with a short note where there is something to
+say), and how many seconds a page took there on the last pages lettered (`StageTimes`: numbers alone, kept in
 ``<state dir>/timings.json`` when the window closes). Tools > System... shows where and what
 (`ui.dialogs.system_page`), `taslation doctor` prints all of it (`lines`), and Copy a report gives the seconds
 (``stage_seconds``, `ui.report`).
@@ -88,15 +88,15 @@ class StageDevice:
 
     def where(self) -> str:
         """Where it runs, in the window's language: "GPU (NVIDIA ...)", "GPU (Intel ..., experimental)", "GPU (AMD
-        ..., experimental)", "CPU", "GPU and CPU (60 % on the GPU)"; "-" where it is not known now."""
+        ..., experimental)", "Processor", "GPU and processor (60 % on the GPU)"; "-" where it is not known now."""
         if self.device == "gpu" and self.experimental:
             return _(EXPERIMENTAL_GPU).format(name=self.gpu or "Intel")
         if self.device == "gpu":
             return _("GPU ({name})").format(name=self.gpu) if self.gpu else _("GPU")
         if self.device == "cpu":
-            return _("CPU")
+            return _("Processor")
         if self.device == "both":
-            return _("GPU and CPU ({percent} % on the GPU)").format(percent=round(100 * (self.share or 0)))
+            return _("GPU and processor ({percent} % on the GPU)").format(percent=round(100 * (self.share or 0)))
         return "-"
 
 
@@ -375,7 +375,7 @@ OCR_NOTES = {  # the short note under the OCR readers, by why they are where the
     # none where the GPU had room, or there is none); the 16 languages: `locales/features/ocr_on_gpu.py`
     "processor": "The GPU's memory is too small for all of TASlation's parts",
     "unknown": "The room on the GPU is not known",
-    "failed": "On the CPU since the GPU failed ({error})",
+    "failed": "On the processor since the GPU failed ({error})",
     "set": "As set in ocr_runs_on",
 }
 # the parts of `ocr.place` by name (the note under the System page's list, `plan_text`, and the start's dialog,
@@ -481,7 +481,7 @@ def ocr_device(settings: Any, ocr: Any, cuda: bool, gpu: str) -> StageDevice:
     cpt = where("cpt_placement", place.cpt_placement) if third else placement
     cpt_gpu = cpt.device == "gpu"
     if on_gpu or cpt_gpu:
-        names = tuple(f"{n} ({_('GPU') if (cpt_gpu if n == third else on_gpu) else _('CPU')})" for n in names)
+        names = tuple(f"{n} ({_('GPU') if (cpt_gpu if n == third else on_gpu) else _('Processor')})" for n in names)
     why = placement if placement.why in OCR_NOTES or cpt_gpu else cpt
     note = _(OCR_NOTES[why.why]).format(error=why.error or "?") if why.why in OCR_NOTES else ""
     return StageDevice("ocr", "gpu" if on_gpu or cpt_gpu else "cpu", names, gpu if on_gpu or cpt_gpu else "",

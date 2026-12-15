@@ -536,7 +536,7 @@ class CachesDialog(tk.Toplevel):
         tip(_("Delete the chosen book's translations from this computer."), button)
         self.rename_btn = ttk.Button(btns, text=_("Rename..."), command=self._rename, state="disabled")
         self.rename_btn.pack(side="left", padx=(6, 0))
-        tip(_("Give the chosen book another name: its translations, page information and series sheet move along."),
+        tip(_("Give the chosen book another name: its translations, page information and series dictionary move along."),
             self.rename_btn, disabled=_("Choose a book in the list first."))
         button = ttk.Button(btns, text=_("Open folder"), command=self._open_folder)
         button.pack(side="left", padx=(6, 0))
@@ -716,7 +716,7 @@ class CachesDialog(tk.Toplevel):
         try:
             self.rename_flow(old, new, str(entry.get("model", "")), str(entry.get("language", "") or "English"), None)
         except Exception:  # noqa: BLE001 - the window says nothing then: the dialog does
-            self._say(_("{book} keeps its name; the status line in the right pane says why.").format(book=old), error=True)
+            self._say(_("{book} keeps its name; the right pane says why.").format(book=old), error=True)
             return
         self._watch_rename(old, new)
 
@@ -738,7 +738,7 @@ class CachesDialog(tk.Toplevel):
             self._say(_("Renamed {book} to {name}.").format(book=old, name=new))
         else:
             self._fill(book=old)
-            self._say(_("{book} keeps its name; the status line in the right pane says why.").format(book=old))
+            self._say(_("{book} keeps its name; the right pane says why.").format(book=old))
 
     # ------------------------------------------------------------------ export
     def _book_of(self, entry: dict[str, Any]) -> tuple[str, str]:
@@ -1050,7 +1050,7 @@ class CachesDialog(tk.Toplevel):
             said.append(_("Page information: {added} added, {taken} taken from the file, {kept} kept as yours.").format(
                 added=result.annotations_added, taken=result.annotations_taken, kept=result.annotations_kept))
         if result.sheets_added or result.sheets_joined:
-            said.append(_("Series sheets: {added} added, {joined} joined with yours ({taken} value(s) taken from the file, {kept} kept as yours).").format(
+            said.append(_("Series dictionaries: {added} added, {joined} joined with yours ({taken} value(s) taken from the file, {kept} kept as yours).").format(
                 added=result.sheets_added, joined=result.sheets_joined, taken=result.sheet_taken, kept=result.sheet_kept))
         added, taken, kept = (getattr(result, name, 0) for name in ("defaults_added", "defaults_taken", "defaults_kept"))
         if added or taken or kept:

@@ -4,7 +4,7 @@ corrected, which keeps them unless the box is ticked; and the "Corrected transla
 role's tools.
 
 "Ask again" is worded as the editor's button is (ja 「もう一度訳す」, de „Noch einmal übersetzen“), "Translate again"
-as the page's (ja 「訳し直す」, de „Neu übersetzen“), the region editor as its window's title (ja 「領域の編集」) and
+as the page's (ja 「訳し直す」, de „Neu übersetzen“), the region editor as its window's title (ja 「領域エディター」) and
 Find and replace as its window (ja 「検索と置換」).
 
 Machine-translated; no native review."""
@@ -89,22 +89,22 @@ TEXTS: dict[str, dict[str, str]] = {
         "th": "แสดงรายการคำแปลที่คุณแก้ไขในหนังสือเล่มนี้ ทีละหน้า",
     },
     "You have corrected no translation in this book yet. A translation you change in the region editor or with Find and replace is listed here.": {
-        "ja": "この本ではまだ訳文を直していません。「領域の編集」や「検索と置換」で変えた訳文がここに載ります。",
-        "es": "Todavía no ha corregido ninguna traducción en este libro. Aquí aparece cada traducción que cambie en «Editar región» o con «Buscar y reemplazar».",
-        "pt": "Ainda não corrigiu nenhuma tradução neste livro. Aqui aparece cada tradução que alterar em «Editar região» ou com «Localizar e substituir».",
-        "fr": "Vous n'avez encore corrigé aucune traduction dans ce livre. Chaque traduction que vous changez dans « Modifier la zone » ou avec « Rechercher et remplacer » s'affiche ici.",
-        "de": "Sie haben in diesem Buch noch keine Übersetzung korrigiert. Jede Übersetzung, die Sie in „Bereich bearbeiten“ oder mit „Suchen und ersetzen“ ändern, steht hier.",
-        "it": "Non hai ancora corretto nessuna traduzione in questo libro. Qui compare ogni traduzione che cambi in «Modifica area» o con «Trova e sostituisci».",
-        "nl": "U hebt in dit boek nog geen vertaling verbeterd. Elke vertaling die u wijzigt in 'Gebied bewerken' of met 'Zoeken en vervangen' staat hier.",
-        "pl": "Nie poprawiono jeszcze żadnego tłumaczenia w tej książce. Każde tłumaczenie zmienione w „Edytuj obszar” lub przez „Znajdź i zamień” pojawi się tutaj.",
-        "ru": "Вы ещё не исправили ни одного перевода в этой книге. Здесь появится каждый перевод, изменённый в «Изменить область» или через «Найти и заменить».",
-        "tr": "Bu kitapta henüz hiçbir çeviriyi düzeltmediniz. «Bölgeyi düzenle» ya da «Bul ve değiştir» ile değiştirdiğiniz her çeviri burada görünür.",
-        "id": "Anda belum mengoreksi terjemahan apa pun di buku ini. Setiap terjemahan yang Anda ubah di \"Sunting wilayah\" atau dengan \"Cari dan ganti\" muncul di sini.",
-        "vi": "Bạn chưa sửa bản dịch nào trong cuốn sách này. Mỗi bản dịch bạn thay đổi trong \"Sửa vùng\" hoặc bằng \"Tìm và thay thế\" sẽ hiện ở đây.",
-        "zh": "你还没有改过这本书的译文。在“编辑区域”或用“查找和替换”改过的译文会列在这里。",
-        "zh-tw": "你還沒有改過這本書的譯文。在「編輯區域」或用「尋找和取代」改過的譯文會列在這裡。",
-        "ko": "이 책에서 아직 고친 번역이 없습니다. '영역 편집'이나 '찾기 및 바꾸기'로 바꾼 번역이 여기에 나옵니다.",
-        "th": "คุณยังไม่ได้แก้ไขคำแปลใดในหนังสือเล่มนี้ คำแปลที่คุณเปลี่ยนใน \"แก้ไขกรอบ\" หรือด้วย \"ค้นหาและแทนที่\" จะแสดงที่นี่",
+        "ja": "この本ではまだ訳文を直していません。「領域エディター」や「検索と置換」で変えた訳文がここに載ります。",
+        "es": "Todavía no ha corregido ninguna traducción en este libro. Aquí aparece cada traducción que cambie en el editor de regiones o con «Buscar y reemplazar».",
+        "pt": "Ainda não corrigiu nenhuma tradução neste livro. Aqui aparece cada tradução que alterar no editor de regiões ou com «Localizar e substituir».",
+        "fr": "Vous n'avez encore corrigé aucune traduction dans ce livre. Chaque traduction que vous changez dans l'éditeur de zone ou avec « Rechercher et remplacer » s'affiche ici.",
+        "de": "Sie haben in diesem Buch noch keine Übersetzung korrigiert. Jede Übersetzung, die Sie im Bereichseditor oder mit „Suchen und ersetzen“ ändern, steht hier.",
+        "it": "Non hai ancora corretto nessuna traduzione in questo libro. Qui compare ogni traduzione che cambi nell'editor dell'area o con «Trova e sostituisci».",
+        "nl": "U hebt in dit boek nog geen vertaling verbeterd. Elke vertaling die u wijzigt in de gebiedseditor of met 'Zoeken en vervangen' staat hier.",
+        "pl": "Nie poprawiono jeszcze żadnego tłumaczenia w tej książce. Każde tłumaczenie zmienione w edytorze obszaru lub przez „Znajdź i zamień” pojawi się tutaj.",
+        "ru": "Вы ещё не исправили ни одного перевода в этой книге. Здесь появится каждый перевод, изменённый в редакторе области или через «Найти и заменить».",
+        "tr": "Bu kitapta henüz hiçbir çeviriyi düzeltmediniz. Bölge düzenleyicisinde ya da «Bul ve değiştir» ile değiştirdiğiniz her çeviri burada görünür.",
+        "id": "Anda belum mengoreksi terjemahan apa pun di buku ini. Setiap terjemahan yang Anda ubah di penyunting wilayah atau dengan \"Cari dan ganti\" muncul di sini.",
+        "vi": "Bạn chưa sửa bản dịch nào trong cuốn sách này. Mỗi bản dịch bạn thay đổi trong trình sửa vùng hoặc bằng \"Tìm và thay thế\" sẽ hiện ở đây.",
+        "zh": "你还没有改过这本书的译文。在“区域编辑器”或用“查找和替换”改过的译文会列在这里。",
+        "zh-tw": "你還沒有改過這本書的譯文。在「區域編輯器」或用「尋找和取代」改過的譯文會列在這裡。",
+        "ko": "이 책에서 아직 고친 번역이 없습니다. '영역 편집기'나 '찾기 및 바꾸기'로 바꾼 번역이 여기에 나옵니다.",
+        "th": "คุณยังไม่ได้แก้ไขคำแปลใดในหนังสือเล่มนี้ คำแปลที่คุณเปลี่ยนใน \"ตัวแก้ไขกรอบ\" หรือด้วย \"ค้นหาและแทนที่\" จะแสดงที่นี่",
     },
     "On page {page}. Turn to it in your viewer: nothing is sent to it from here.": {
         "ja": "{page} ページにあります。ビューアでそのページを開いてください（ここからビューアには何も送りません）。",

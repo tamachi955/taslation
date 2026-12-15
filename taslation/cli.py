@@ -158,11 +158,12 @@ def build_parser() -> argparse.ArgumentParser:
                    help="export: the file to write, an open mangamod file (docs/MANGAMOD.md), not encrypted")
     c.add_argument("--kind", choices=["translation", "dictionary"], default="translation",
                    help="export: the book's translations in the target language (--language) with its page "
-                        "information (default), or the series sheet it reads in that language")
+                        "information (default), or the series dictionary it reads in that language")
     c.add_argument("--translator", action="append", dest="translators", metavar="NAME", default=[],
                    help="export: a translator's name to write in the file (again for several; default: none)")
-    c.add_argument("--series", help="export --kind dictionary: this series' sheet, in place of BOOK's; import: the "
-                                    "series sheet a dictionary joins (default: the series the file names)")
+    c.add_argument("--series", help="export --kind dictionary: this series' dictionary, in place of BOOK's; import: "
+                                    "the series dictionary a dictionary file joins (default: the series the file "
+                                    "names)")
     c.add_argument("--force", action="store_true", help="export: write over the --out file when it exists")
     c.add_argument("--replace", action="store_true",
                    help="import of a file of the earlier encrypted export: replace the book's cache instead of "
@@ -173,9 +174,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="import: the book a mangamod file's translations go into (default: the one its series and "
                         "volume name); of a file of the earlier export, only this book (again for several)")
     c.add_argument("--take-file", action="store_true",
-                   help="import: where the series sheets say otherwise, take the file's values (default: yours stay; "
-                        "what the file adds is added); of a file of the earlier export, also its lines where you "
-                        "corrected the translation here and its page information and series defaults")
+                   help="import: where the series dictionaries say otherwise, take the file's values (default: "
+                        "yours stay; what the file adds is added); of a file of the earlier export, also its lines "
+                        "where you corrected the translation here and its page information and series defaults")
     c.add_argument("--id", dest="import_id", metavar="ID", help="undo: the import to take back (see `cache imports`)")
     c.add_argument("--confirm", action="store_true",
                    help="export, import, undo: after the note on what the command does, ask \"Continue? [y/N]\" "
@@ -192,7 +193,8 @@ def build_parser() -> argparse.ArgumentParser:
     gl.add_argument("term", nargs="?", help="the term as written in the book (set/delete); the font's family name (font); "
                                             "the kind of region (lettering: thought, shout, narration, handwritten, sfx)")
     gl.add_argument("--clear", action="store_true", help="font: suggest no font (the automatic one is used)")
-    gl.add_argument("--family", help="lettering: the font family for the kind (\"\" = the sheet's lettering font)")
+    gl.add_argument("--family",
+                    help="lettering: the font family for the kind (\"\" = the series dictionary's lettering font)")
     gl.add_argument("--italic", action=argparse.BooleanOptionalAction, default=None, help="lettering: italic on or off")
     gl.add_argument("--bold", action=argparse.BooleanOptionalAction, default=None, help="lettering: bold on or off")
     gl.add_argument("--reset", action="store_true", help="lettering: back to the built-in style for the kind")
@@ -722,8 +724,8 @@ def font_line(name: str, settings: Settings) -> str:
 def font_message(name: str, file: str | None) -> str:
     """One line on the lettering font the series sheet suggests: where it is on this computer, or a warning."""
     if file:
-        return f"note: lettering font {name!r} from the series sheet: {file}"
-    return (f"warning: the series sheet suggests the lettering font {name!r}, which is not installed on this "
+        return f"note: lettering font {name!r} from the series dictionary: {file}"
+    return (f"warning: the series dictionary suggests the lettering font {name!r}, which is not installed on this "
             f"computer; the automatic font is used instead (install it, or set font_path)")
 
 
@@ -1223,8 +1225,8 @@ def _protect_at_start(args: argparse.Namespace, settings: Settings) -> None:
 # What `cache export` and `cache import` say before they go ahead.
 EXPORT_NOTE = ("Note: This file will contain the translated text of the book and what TASlation keeps with it, not "
                "encrypted, in the open mangamod format (docs/MANGAMOD.md).")
-DICTIONARY_NOTE = ("Note: This file will contain the series sheet (its names, terms, style guide and lettering), not "
-                   "encrypted, in the open mangamod format (docs/MANGAMOD.md).")
+DICTIONARY_NOTE = ("Note: This file will contain the series dictionary (its names, terms, style guide and lettering), "
+                   "not encrypted, in the open mangamod format (docs/MANGAMOD.md).")
 IMPORT_NOTE = ("Note: This imports a mangamod file, or a file of TASlation's earlier encrypted export, into the books "
                "here. Each file the import changes is first kept beside it as a copy.")
 UNDO_NOTE = ("Note: This takes the import back: its lines go, the lines they replaced come back, and what was changed "
@@ -1289,7 +1291,7 @@ def _import_lines(result: Any, replace: bool, source: str) -> list[str]:
         lines.append(f"page information: {result.annotations_added} added, {result.annotations_taken} taken from the "
                      f"file{kept}")
     if result.sheets_added or result.sheets_joined:
-        lines.append(f"series sheets: {result.sheets_added} added, {result.sheets_joined} joined yours "
+        lines.append(f"series dictionaries: {result.sheets_added} added, {result.sheets_joined} joined yours "
                      f"({result.sheet_terms} item(s) added, {result.sheet_taken} taken from the file, "
                      f"{result.sheet_kept} kept as yours)")
     added, taken, kept = (getattr(result, name, 0) for name in ("defaults_added", "defaults_taken", "defaults_kept"))
@@ -1315,7 +1317,7 @@ def _plan_lines(plan: Any, take: bool) -> list[str]:
                      + ("the file's are taken" if take else "yours stay (--take-file takes the file's)"))
     conflicts = plan.keyed()
     if conflicts:
-        lines.append(f"the series sheets here and the file's say otherwise in {len(conflicts)} place(s): "
+        lines.append(f"the series dictionaries here and the file's say otherwise in {len(conflicts)} place(s): "
                      + ("the file's values are taken" if take else "yours stay (--take-file takes the file's)"))
     return lines
 
@@ -1375,8 +1377,8 @@ def _export_file(args: argparse.Namespace, settings: Settings, stores: Any) -> i
         return 1
     if dictionary:
         done = packs.export_dictionary(stores, series, language, args.out)
-        print(f"exported the series sheet of {series!r} in {language}: {done.cast} person(s), {done.terms} term(s) "
-              f"to {done.path}")
+        print(f"exported the series dictionary of {series!r} in {language}: {done.cast} person(s), "
+              f"{done.terms} term(s) to {done.path}")
     else:
         done = packs.export_translations(stores, args.target, language, args.out, args.translators)
         print(f"exported {args.target!r} in {language}: {done.pages} page(s), {done.lines} line(s) to {done.path}")
@@ -1427,7 +1429,7 @@ def _pack_lines(info: Any) -> list[str]:
         lines.append(f"{info.pages} page(s), {info.regions} region(s), {info.lines} line(s)"
                      + (f", {info.layers} SVG layer(s)" if info.layers else ""))
     if info.cast or info.terms:
-        lines.append(f"series sheet: {info.cast} person(s), {info.terms} term(s)")
+        lines.append(f"series dictionary: {info.cast} person(s), {info.terms} term(s)")
     if info.fonts:
         lines.append(f"fonts: {', '.join(info.fonts)}"
                      + (f"; not installed here: {', '.join(info.fonts_missing)}" if info.fonts_missing else ""))
@@ -1446,8 +1448,8 @@ def _import_file(args: argparse.Namespace, settings: Settings, stores: Any) -> i
     (`_pack_lines`); else its translations into --book NAME (default: the book its series and volume name) in its
     language (or --language), and its dictionary into the series sheet (--series, else the series it names), as
     `packs` says: lines a person wrote here stay, the machine's are replaced, and what the person says of a region or
-    page stays theirs; with --take-file the file's values where the series sheets say otherwise. What it is about to
-    do goes to stderr first, and with --confirm it asks again where that touches the person's own."""
+    page stays theirs; with --take-file the file's values where the series dictionaries say otherwise. What it is about
+    to do goes to stderr first, and with --confirm it asks again where that touches the person's own."""
     from . import packs
 
     if args.replace:
@@ -1484,7 +1486,7 @@ def _import_file(args: argparse.Namespace, settings: Settings, stores: Any) -> i
               f"{tplan.lines_kept} of yours" + ("; the file was imported into this book before" if tplan.again else ""),
               file=sys.stderr)
     if conflicts:
-        print(f"note: the series sheet here and the file's say otherwise in {len(conflicts)} place(s): "
+        print(f"note: the series dictionary here and the file's say otherwise in {len(conflicts)} place(s): "
               + ("the file's values are taken" if take else "yours stay (--take-file takes the file's)"),
               file=sys.stderr)
     if info.fonts_missing:
@@ -1510,12 +1512,12 @@ def _import_file(args: argparse.Namespace, settings: Settings, stores: Any) -> i
         answers = {dplan.key(c): True for c in conflicts} if take else None
         joined = packs.apply_dictionary(stores, pack, series or None, language, answers)
         if joined.added:
-            print(f"series sheet of {joined.series!r} in {joined.language}: added")
+            print(f"series dictionary of {joined.series!r} in {joined.language}: added")
         elif joined.joined:
-            print(f"series sheet of {joined.series!r} in {joined.language}: joined yours ({joined.terms} item(s) "
+            print(f"series dictionary of {joined.series!r} in {joined.language}: joined yours ({joined.terms} item(s) "
                   f"added, {joined.taken} taken from the file, {joined.kept} kept as yours)")
         else:
-            print(f"series sheet of {joined.series!r} in {joined.language}: already as the file has it")
+            print(f"series dictionary of {joined.series!r} in {joined.language}: already as the file has it")
     if pack.fonts_left_out:
         print(f"font names left out: {pack.fonts_left_out} (not a font's family name: a file or a path; the automatic "
               f"font is used there)")
@@ -1545,7 +1547,7 @@ def _import_sealed(args: argparse.Namespace, stores: Any) -> int:
             if held.annotations:
                 parts.append("with its page information")
             if held.sheet:
-                parts.append(f"with the series sheet of {held.sheet!r}")
+                parts.append(f"with the series dictionary of {held.sheet!r}")
             if getattr(held, "defaults", ""):
                 parts.append(f"with the series defaults of {held.defaults!r}")
             print(f"{held.book!r} in {held.language}: {', '.join(parts)}")

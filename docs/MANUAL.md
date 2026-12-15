@@ -71,7 +71,7 @@ An untranslated page fills in while you look at it. The bubbles are translated i
 Each bubble is lettered as soon as its translation is ready.
 A line goes to the translator as soon as it is read, before the rest of the page is read, so the first bubbles come sooner; once the page is read,
 a bubble translated that early may be replaced (for example when the reading order turned out different): it shows without lettering for a moment and is lettered again. At the end,
-names spelled differently from the series sheet are made consistent mechanically, so a few bubbles may change. A translation that does not fit its bubble is set in smaller letters
+names spelled differently from the series dictionary are made consistent mechanically, so a few bubbles may change. A translation that does not fit its bubble is set in smaller letters
 (the model is not asked to shorten it).
 The right pane (with "View > Indicators" on) says how far the page is ("This page: 3 of 7 lines"). Only when no bubble is lettered 1 second after you look at the page
 does it also say "Loading the model...", "Reading the page..." or "Translating...", and that goes when the first bubble is lettered. A page that could not be translated
@@ -117,13 +117,13 @@ They take their colours from that ground (light on a dark ground, dark on a ligh
   * "Format": "Set kind...", "Set text size...", "Copy format", "Paste format", "Paste format on every region of this kind..." and "Lettering settings..." (see "Settings").
   * "View": "Show translation" (the left pane's switch), "Indicators" (the right pane shown or not), "Language" (TASlation's own language, see "TASlation's language") and "Appearance..." (see "Settings").
   * "Review": "Check translations (page)..." (in Reader mode too), "Check translations (whole book)...", "Corrected translations...", "Series dictionary..." (these three while editing),
-    "Check name spellings..." and "New names..." (while names the translations brought wait for the series dictionary). The Series dictionary is the series sheet (see "Editing: correcting the page").
+    "Check name spellings..." and "New names..." (while names the translations brought wait for the series dictionary). For the series dictionary, see "Editing: correcting the page".
   * "Tools": "System..." (see "Settings"), "Shortcut keys..." (see "Keys") and "Open settings file" (and, in a source checkout only, "Developer measuring").
   * "Help": "How to use...", "Legal notice...", "Check for updates..." and "About TASlation".
 
 A pane needs room beside the page: one that would come near the page, or that the viewer's ground is too short for, hides rather than cover the page.
 Where the room is narrower than a pane's rows ask, the pane gets narrower, down to a least: in the left pane a row's words are cut with "..." (their first two characters at least; the square button, a switch's box and a list's arrowhead stay whole),
-in the right pane the lines wrap onto more lines, a row cut with "..." after its last line where it needs more (the status line, a setup line), the viewer's title and the book's name shortened in the middle.
+in the right pane the lines wrap onto more lines, a row cut with "..." after its last line where it needs more (a line under the column of pages, a setup line), the viewer's title and the book's name shortened in the middle.
 Resting the pointer on any row whose words are not all on show, in either pane, shows its whole words beside the pane, clear of both panes; it takes no keys, and it works in Reader mode too.
 After a page with lines worth a look, the right pane's plate says how many ("Worth a look: 2 lines"), in Reader mode as while editing; a click on it opens "Review > Check translations (page)..." for that page, where each line opens the region editor. The plate is always whole.
 Beside a two-page spread on a whole screen the panes show whole on 1920 x 1080 at 100 % and 125 %, on 2560 x 1440 and on 3840 x 2160; narrower on 1920 x 1080 at 150 %, on 1366 x 768 (the left one, in some languages), on 1920 x 1200 and on 2560 x 1600 at 150 %.
@@ -137,7 +137,7 @@ with the left pane's controls ("Translate", "Auto-translate", "Translate into" (
 closing it there (from the button's menu, or with Alt+F4) quits TASlation as "File > Quit" does.
 
 TASlation's dialogs open over the viewer, on the viewer's monitor. A dialog you asked for takes the keys while it is open; once it closes, the keys go back to the viewer at once.
-A dialog that comes by itself while you read (a warning, a question after a change of the series sheet, the name of a book you opened, the box about the GPU's memory) stays in sight over the viewer but leaves the keys with it: the keys keep turning the pages, and a click on the dialog gives it the keys to answer.
+A dialog that comes by itself while you read (a warning, a question after a change of the series dictionary, the name of a book you opened, the box about the GPU's memory) stays in sight over the viewer but leaves the keys with it: the keys keep turning the pages, and a click on the dialog gives it the keys to answer.
 
 ### The bubble under the pointer: the original, and copying the Japanese
 
@@ -233,7 +233,7 @@ When the translation program could not use the graphics card because of the grap
 
 When the viewer window's title gives the book no name, a small dialog asks for the book's name on its first page.
 At the start it comes as soon as the viewer is chosen and its page is seen, while the models are still loading; the page is read once they are there.
-The cache and the series sheet are saved under this name. Some viewers read in a browser have a tab title that is only the viewer's name, whatever book is open,
+The cache and the series dictionary are saved under this name. Some viewers read in a browser have a tab title that is only the viewer's name, whatever book is open,
 and with such a title it always asks (a viewer's or a browser's name is never used as the book's name).
 Which part of a title is the viewer's name is learned on this computer: when you choose a second book in the same viewer, or type the book's name without the viewer's part in "File > Series and Volume...". From then on that part is left out of the book's name. For the first book the whole title may show in the "Series" field; correct the name there. A browser-based viewer whose tab shows only its own name asks for the book's name first, and your answer teaches it that the title names no book.
 What is learned (the titles and program file names of the windows you chose as the viewer, and which parts of titles are a viewer's or a book's) is kept only in `~/.taslation/viewers.json` on this computer. It never goes into an exported file or a log, and it is never sent anywhere. Deleting the file only means choosing the viewer once more.
@@ -245,9 +245,9 @@ Closing the dialog without a name reads nothing, and it asks again on the next p
 The pages you translate are also checked for the same character's name written more than one way in the translations ("竜司" split into "Ryuji" and "Ryūji", for example).
 "Review > Check name spellings..." lists such names.
 Each name is listed with its spellings and how many lines use each; choose the spelling to keep, or type one in "Other:", and press "Apply": the lines with the other spellings are changed to it.
-If "Keep it in the series sheet" is ticked (the default), it also goes into the character's rendering in the series sheet, and later translations use that spelling.
+If "Keep it in the series dictionary" is ticked (the default), it also goes into the character's rendering in the series dictionary, and later translations use that spelling.
 Nothing is changed until you press "Apply". Only the name itself is changed, and only in the lines whose Japanese has that name; the rest of the line, the review flags, the notes to the reader and the positions stay as they are.
-"Take back" restores both the lines and the series sheet (while editing, "Edit > Undo" can also take back the lines alone; pressing "Take back" after that restores the series sheet too).
+"Take back" restores both the lines and the series dictionary (while editing, "Edit > Undo" can also take back the lines alone; pressing "Take back" after that restores the series dictionary too).
 The names are found by fixed rules; no model is used. Only names that carry an honorific such as "さん", "くん" or "様" in the Japanese (2 or more katakana, or 2 to 4 kanji) are considered,
 and a name is listed only when the translations write it in two or more ways, each in separate lines, that look like spellings of the same name (missing a case is preferred to making a wrong suggestion).
 It lists nothing for translations in languages without capital letters (Chinese, Korean, Thai and so on).
@@ -268,7 +268,6 @@ shows which one is in use). Drawing stops when the display switches off, so the 
 TASlation reads the viewer's window at the size it has; it never moves or resizes it, and it presses no key. The larger the viewer's window, the better it is read.
 Versions up to 1.0.1 enlarged a viewer's window that was smaller than the monitor's work area. A window such a version left enlarged (it ended without closing)
 is put back at the next start, if it still has the size it was given (kept in `ui.json` in the state folder).
-When a page in the cache is shown, the status line says "Looking at the page..." rather than "Translating...".
 
 Some viewers stop drawing while they are hidden. When you choose the viewer and it is completely hidden by other windows,
 TASlation asks it to redraw without pressing any key (the same request Windows makes when another window is moved away), checks whether it draws while still hidden,
@@ -291,10 +290,10 @@ TASlation goes on waiting, and when a page appears, it continues from the page s
 ### The book's name: series and volume
 
 A book's name is given in two fields, "Series" and "Volume" (in "File > Series and Volume...", in the dialog at the start of a book, and in the colophon's offer).
-The translations, the information attached to pages and the series sheet are saved under the one name these two make. As they are joined in only one way,
+The translations, the information attached to pages and the series dictionary are saved under the one name these two make. As they are joined in only one way,
 "3巻", "３" and "第三巻" no longer make three books that differ only in how the volume was written.
 
-* Series: the name the volumes share. An edition such as "完全版" belongs here too. The series sheet is saved under this name.
+* Series: the name the volumes share. An edition such as "完全版" belongs here too. The series dictionary is saved under this name.
 * Volume: a number (half-width digits, no leading zeros; a decimal such as 10.5 is allowed). Full-width digits, circled numbers such as ① or ❸ and kanji numerals from 一 to 九百九十九 can be typed as well,
   and "第3巻", "3巻", "Vol. 3", "#3" and "(3)" all become 3 (when you leave the field, it shows the way the volume is saved).
   The only volumes that are not numbers are 上, 中, 下, 前編 and 後編 (上巻, 前篇 and the like count as the same). Anything else is refused, with the reason shown.
@@ -308,9 +307,9 @@ or before an imprint such as "(見本コミックス)"). A title that ends in a 
 
 Translations saved before this version under a spelling such as "Some Title 3巻" are found as they are when the fields say "Some Title" and "3", and are read and written under their old name
 (the same series and the same volume make the same book). Nothing is renamed by itself. For such a book, once each time TASlation starts,
-it offers to rename the book to the one spelling. "Rename" moves the translations, the information attached to pages and the series sheet, as the colophon's rename does (next section;
-if the series sheets disagree, the table to answer comes first). With "Not now" the old name stays, and everything works as before.
-Whether the book was in Reader mode carries over after the rename. A series sheet that an earlier version kept under a whole name with a kanji volume
+it offers to rename the book to the one spelling. "Rename" moves the translations, the information attached to pages and the series dictionary, as the colophon's rename does (next section;
+if the series dictionaries disagree, the table to answer comes first). With "Not now" the old name stays, and everything works as before.
+Whether the book was in Reader mode carries over after the rename. A series dictionary that an earlier version kept under a whole name with a kanji volume
 ("第一巻" and the like) as its series is found and used too, and moves along when the book is renamed.
 
 On the command line, `--series` and `--volume` name the book the same way. A name given with `--book` is split as one string by the same rules
@@ -322,10 +321,10 @@ Near the end of a volume, TASlation reads the colophon (title, volume, author, p
 and offers the colophon's title as the book's name, once per book. The offer shows the name in its "Series" and "Volume" fields, so you can correct it. Choose "Use" or "Keep".
 
 When there are files under the book's current name (the name you typed first, or an old cache saved under the viewer's name), "Use" renames the book.
-The translations in every language and the information attached to pages, and the series sheet too if the new name belongs to another series, are moved to the new name,
-and the status line shows what was moved and how much.
+The translations in every language and the information attached to pages, and the series dictionary too if the new name belongs to another series, are moved to the new name,
+and the right pane says under the column of pages what was moved and how much.
 
-If that series already has a series sheet (when you renamed an earlier volume to its full title, for example), this book's series sheet is merged into it.
+If that series already has a series dictionary (when you renamed an earlier volume to its full title, for example), this book's series dictionary is merged into it.
 What is added is taken in as it is. Where the two disagree (a term's rendering, a character's first-person pronoun, a policy in the style guide and so on),
 the series' value and this book's value are shown side by side, one item at a time, before anything is moved,
 and you choose "Keep the series'" or "Take this book's" (you can also choose for all at once). "Rename" renames the book following those answers;
@@ -352,7 +351,7 @@ Italiano, Nederlands, Polski, Русский, Türkçe, Bahasa Indonesia, Tiến
 繁體中文, 한국어, ไทย. This is the language of the panes, the menus, the dialogs and the messages, not of the translations.
 Translations can be into any of the 20 languages of the left pane's language row.
 "Help > About TASlation" shows the version, the licence,
-the folder where the cache, series sheets and settings are kept, and where the README and docs/THIRD_PARTY.md are.
+the folder where the cache, series dictionaries and settings are kept, and where the README and docs/THIRD_PARTY.md are.
 
 ### Editing: correcting the page
 
@@ -369,7 +368,7 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
 * **Adding a text area** works while editing and in Reader mode: choose "Edit > Add a place to translate" (it shows checked), or press Insert while the viewer is in front,
   and drag a rectangle around text that was not detected. It is read, translated and added to the page (later readings use it too), and the page goes back to
   reading as before. Until the rectangle is drawn, the whole page takes the mouse; a click without a drag, a right click, Insert again or "Edit > Add a place to translate" again gives it up.
-  A text area can be added once the page on show is translated, with "Show translation" on and the book named (the status line says what is missing).
+  A text area can be added once the page on show is translated, with "Show translation" on and the book named (the right pane says what is missing, under the column of pages).
   While editing, a rectangle dragged on the page's empty ground adds a text area in the same way.
   TASlation takes Insert only while the viewer is the window in front: not while another program or a dialog of TASlation's is, nor while the viewer
   is minimised. Only Insert alone is taken (Shift+Insert and Ctrl+Insert stay the viewer's). "The key that adds a place to translate" in "View > Appearance..." (`add_area_key`)
@@ -414,7 +413,7 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
   Light lettering on a dark ground (white letters in a thin dark outline, set on black) that the drawing crosses under it is lettering on the drawing too: the drawing is drawn again there.
   Where no model runs, or the page's time for it is up, it is painted in the dark ground's own colour, measured right beside the letters, so that no grey patch is left; the part of the drawing that crossed under the lettering is painted over with it.
   Large hand lettering that fills a round closed bubble (a cry in brush strokes twice the book's usual size or more, which the usual detection takes for a drawing) is a line of that bubble: it is erased with the bubble's paper colour, and its translation is set upright across the bubble, at most about the original's size,
-  in the series sheet's lettering for handwriting, or in a shout's heavier lettering where the sheet has none.
+  in the series dictionary's lettering for handwriting, or in a shout's heavier lettering where the series dictionary has none.
   On a page in colour (a cover, a contents or title page in colour, a colour page in a black-and-white book: an eighth of the page or more in colour, the tint of cream or sepia paper taken out first), lettering on the picture is not erased, large or small, read surely or not. The picture stays as it is, and the translation is set on a small backing (light or dark as the picture under it is, the picture showing through a little)
   on free ground next to the lettering: below it, else above it, for lettering set across, beside it for a column, never over another region or another backing (the ground beside a line belongs to that line, so each entry of a list keeps its backing on its own line).
   It is set at three quarters of the dialogue's size (the book's usual character size, or 24 pixels at the page's scale where that is larger), smaller down to the review size (`readable_font_size`) where that finds no ground, and where none does, inside the lettering's box at its foot or its top, whichever covers less of the lettering.
@@ -433,7 +432,7 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
   page; neither applies to pages of a very different shape (a spread made into a single image and the like). Adding one can be taken back with one "Undo",
   whatever page is shown. The translations inside the area stay in the cache, so taking it back brings them back as they were. All that is saved is the area's four numbers,
   the side of the spread and the page's aspect ratio.
-* **Editing a region**: a double click on its box opens the region editor beside it (a click selects the box). The formatting fields are folded into the "Formatting" button when the region has no formatting of its own. You can change the **speaker** (chosen from the series sheet's names, or "A woman", "A man" or "Genderless" for someone the line does not name: "A woman" and "A man" go to the model as who says the line, "Genderless" does not; whether this changes a translation was not measured, and it can matter in languages whose words change with the speaker's sex. In French and Russian a speaker with a name is written before the line as in a script, "Name：", and the name is taken off the answer again; measured, the speaker's own gender came out wrong less often), the **kind** (Speech,
+* **Editing a region**: a double click on its box opens the region editor beside it (a click selects the box). The formatting fields are folded into the "Formatting" button when the region has no formatting of its own. You can change the **speaker** (chosen from the series dictionary's names, or "A woman", "A man" or "Genderless" for someone the line does not name: "A woman" and "A man" go to the model as who says the line, "Genderless" does not; whether this changes a translation was not measured, and it can matter in languages whose words change with the speaker's sex. In French and Russian a speaker with a name is written before the line as in a script, "Name：", and the name is taken off the answer again; measured, the speaker's own gender came out wrong less often), the **kind** (Speech,
   Thought, Shout, Narration, Sound effect, Handwritten, Erase only), how its original lettering is taken off (the **Erase** row, with the line under it that says how it was: "Lettering drawn on the picture", below), whether the **sentence continues in the next bubble**, the **hint for the model** (a pun, who is addressed),
   and the translation. Enter starts a new line (the lettering keeps that line break too), and Ctrl+Enter saves.
   A line that came from an imported file says so under the header: the translators the file names and the date it was imported, or "From an imported file, changed here" once you have changed it.
@@ -450,14 +449,14 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
   and the subject becomes the row's. Nothing is kept until "Save". Changing "Read as:" takes the rows away, and pressing "Compare" again asks again.
   Measured on the sample pages, for 14 of 17 lines whose person came out wrong, a translation with the right person and a sound meaning was among the answers
   asked with three subjects (私は, 君は, 彼は) (docs/OFFLINE_VERIFICATION.md).
-  A **sound effect** is lettered at the slant the drawing gives it, as large as it fits, in the series sheet's lettering for sound effects.
+  A **sound effect** is lettered at the slant the drawing gives it, as large as it fits, in the series dictionary's lettering for sound effects.
   Where its erase left most of its strokes, and on a page in colour wherever it is drawn on the picture, the original is kept and the translation goes on a backing beside it ("Regions" above).
   TASlation finds the sound words lettered on the drawing itself (from its own list of Japanese sound words): "(not set)" keeps what it found, and another kind turns it off.
   A rectangle you drew with no kind set is translated as a sound effect too when its text is a sound word of that list; such a rectangle is always lettered, sound word or not.
-  Into English, a sound word PLaMo gets wrong is given TASlation's own rendering of it ("Ba-dump" for ドキッ), unless the series sheet has one.
+  Into English, a sound word PLaMo gets wrong is given TASlation's own rendering of it ("Ba-dump" for ドキッ), unless the series dictionary has one.
   Into the other languages PLaMo translates into, a sound word is given the word of that language's table (machine-made, with no native review; a wrong word can be corrected in `taslation/soundword_tables/<code>.txt`, whose first lines say how). Brazilian Portuguese and Turkish get none.
   PLaMo 3 Translate (the model of every target language but Brazilian Portuguese and Turkish, see "Choosing the model") follows a hint only sometimes (about half the time in a test), and the editor says so under it:
-  it works best for how a name or a term is read and for who or how many are meant; names and terms that must always come out the same belong in the series sheet. Qwen3.5 4B and a model of your own are given the hint with the bubble.
+  it works best for how a name or a term is read and for who or how many are meant; names and terms that must always come out the same belong in the series dictionary. Qwen3.5 4B and a model of your own are given the hint with the bubble.
   A hint can change the wording of its own line even where it does not need to, but it never reaches another line: the request that translates a bubble together with the next one as one sentence carries no hint, and "Ask again" asks the bubble alone, with its hint.
   With the kind set to "Erase only", the region's original lettering is only erased, and nothing is lettered there (as soon as you choose it, the lettering over the viewer shows it erased).
   It is not sent for translation, and it is counted neither as flagged for review nor as untranslated. The earlier translation stays in the cache, so setting the kind back letters it again.
@@ -479,13 +478,13 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
   If you try to close it with Esc or the editor's close button with changes made, it asks whether to discard them ("Keep editing" is the default).
   The "Cancel" button closes without asking.
 * **Formatting bar**: the formatting bar above the translation works like a word processor's text box.
-  It has "Bold" and "Italic" ("Auto" goes back to what the series sheet sets for the kind), **Font** (the fonts installed on this computer;
+  It has "Bold" and "Italic" ("Auto" goes back to what the series dictionary sets for the kind), **Font** (the fonts installed on this computer;
   a computer without that font uses the automatically chosen font; at the top of the list come the fonts you starred with the ☆ beside them, then the fonts used recently
   (the last 10); pressing ★ again removes the star; you can also move to it with Tab and press it with Space; only the font's family name is remembered,
   saved in this computer's ui.json), **Size** ("Auto" is the largest size that fits; a fixed size is not shrunk,
   and text that does not fit is cut off at the bubble's edge, which is shown), "Condense to fit" (automatic under 14 points),
   "Set larger" (the words selected in the translation are lettered larger than the rest, as many times larger as the original's larger part where it was measured, else 1.5 times; the box shows them larger) and "One size" (the whole translation at one size),
-  align left, centre and right, and align top, middle and bottom, **Line spacing**, **Letter spacing**, **Slant** (the angle, anticlockwise; "Auto" keeps the original lettering's slant), **Text direction** (as in a Word text box: Auto (across; in a tall, narrow bubble where across would come out small, the line turned as Rotate all text 90° turns it, as "Fitting lettering into bubbles" in "Format > Lettering settings..." says), Horizontal, Rotate all text 90° (reads from the top down, the direction of an English book's spine), Rotate all text 270° (reads from the bottom up), and Stacked (vertical writing: the letters are stacked downward, and the columns run from right to left; the long-vowel mark "ー", dashes, "…" and brackets take their vertical forms, small kana and punctuation sit in their vertical positions, and Latin letters are stacked upright one at a time; horizontal-in-vertical (tate-chū-yoko) and ruby are not supported); combined with a slant, the text in the chosen direction is slanted together with its frame), **Text colour** and **Outline colour** (Auto, Black, White, Custom...; with Custom, you choose any colour in Windows' colour dialog, and clicking the colour swatch beside it lets you choose again; nothing is asked of the network), **Outline** (Auto, With outline, No outline), "Effects" ("Lettering drawn on the picture", below), and "Reset formatting" (the lettering back to automatic; the erase stays as it is). "Auto" for the colours and the outline follows the colour and outline the series sheet set for that kind; if it set none, the text is black or white to suit the background, the outline is drawn only on art and screentone, and the outline colour is the opposite of the text's. Colours and outlines do not change the text's size or line breaks. "Copy format" (Ctrl+Shift+C) remembers the bar's formatting and the erase, and "Paste format" (Ctrl+Shift+V) puts it into the bar of another region's editor (confirmed with "Save").
+  align left, centre and right, and align top, middle and bottom, **Line spacing**, **Letter spacing**, **Slant** (the angle, anticlockwise; "Auto" keeps the original lettering's slant), **Text direction** (as in a Word text box: Auto (across; in a tall, narrow bubble where across would come out small, the line turned as Rotate all text 90° turns it, as "Fitting lettering into bubbles" in "Format > Lettering settings..." says), Horizontal, Rotate all text 90° (reads from the top down, the direction of an English book's spine), Rotate all text 270° (reads from the bottom up), and Stacked (vertical writing: the letters are stacked downward, and the columns run from right to left; the long-vowel mark "ー", dashes, "…" and brackets take their vertical forms, small kana and punctuation sit in their vertical positions, and Latin letters are stacked upright one at a time; horizontal-in-vertical (tate-chū-yoko) and ruby are not supported); combined with a slant, the text in the chosen direction is slanted together with its frame), **Text colour** and **Outline colour** (Auto, Black, White, Custom...; with Custom, you choose any colour in Windows' colour dialog, and clicking the colour swatch beside it lets you choose again; nothing is asked of the network), **Outline** (Auto, With outline, No outline), "Effects" ("Lettering drawn on the picture", below), and "Reset formatting" (the lettering back to automatic; the erase stays as it is). "Auto" for the colours and the outline follows the colour and outline the series dictionary set for that kind; if it set none, the text is black or white to suit the background, the outline is drawn only on art and screentone, and the outline colour is the opposite of the text's. Colours and outlines do not change the text's size or line breaks. "Copy format" (Ctrl+Shift+C) remembers the bar's formatting and the erase, and "Paste format" (Ctrl+Shift+V) puts it into the bar of another region's editor (confirmed with "Save").
   After a change, the lettering over the viewer follows a moment later. The formatting is saved with the book's page information.
   A fixed size and the letter spacing are saved with the height of the page they were set on, and when the viewer shows the page larger or smaller, they are lettered larger or smaller with it
   (so are a size set with "Format > Set text size..." and a pasted format). A size fixed in an earlier version is lettered at the size it had,
@@ -514,8 +513,8 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
   A translation on a backing gets no effects.
   As with the rest of the formatting, a change shows in the lettering over the viewer a moment later; "Save" keeps it and "Cancel" drops it, and after a Save, "Edit > Undo" takes it back.
   "Copy format" and "Paste format" carry it, and the erase, to other regions; "Reset formatting" sets the effects back to automatic and leaves the erase as it is.
-* **Into the series sheet**: when your edit replaces a name or term that the series sheet renders differently, it asks whether to make yours the series sheet's rendering,
-  and replaces it on the pages already translated as well (replacing the translations is one change that "Undo" takes back; the series sheet's rendering does not go back).
+* **Into the series dictionary**: when your edit replaces a name or term that the series dictionary renders differently, it asks whether to make yours the series dictionary's rendering,
+  and replaces it on the pages already translated as well (replacing the translations is one change that "Undo" takes back; the series dictionary's rendering does not go back).
 * "Reading order": when the order decided automatically is wrong, choose "Reading order" and click the boxes in reading order, then choose "Edit > Finish order"
   ("Cancel the reading order" leaves the order as it was). Split sentences, and who answers whom, are decided by this order.
   To correct the place of a single region, choose that region and, with "Place in reading order...",
@@ -527,7 +526,7 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
   tick "Replace the lines I corrected too" in its question to have them translated again as well.
 * "Corrected translations..." lists the translations you corrected yourself in this book, page by page, from the saved translations alone.
   Selecting one says which page it is on; nothing is sent to the viewer, so you turn to that page yourself.
-  The model's answer to "Ask again", saved as it came, is not your correction; a spelling made consistent by the series sheet or the name check leaves a line as it was.
+  The model's answer to "Ask again", saved as it came, is not your correction; a spelling made consistent by the series dictionary or the name check leaves a line as it was.
 * "Check translations (whole book)..." lists every line of this book worth a look, page by page, from the saved translations alone: the lines flagged for review as they were translated
   (the reasons are those of "Check translations (page)...", as `taslation review` lists them) and those with a note to the reader. For the page on show it also lists what the checks of its lettering found
   (those are worked out as a page is lettered and are not saved, so other pages show only their flags). "Show:" narrows the list to one reason, and a click on the
@@ -539,11 +538,11 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
   hyphen, a short word alone on a line, a line much narrower than those round it, or letters hard to see on their ground.
   "Ask again" in the editor has the model translate that bubble again, with the lines before it as context (alternatives are listed only by subject, with "Compare").
   For a line read in this session it is asked with the same lines of the earlier pages and of its page as when it was read; on a page shown from the cache of another session and the like, with its page's earlier lines alone;
-  in its answer too, names and terms spelled differently from the series sheet are made consistent mechanically.
+  in its answer too, names and terms spelled differently from the series dictionary are made consistent mechanically.
   A translation reused from an earlier identical line says so in the editor ("Reusing short lines"); "Ask again" gives a fresh one.
   Translations that contain a word the dictionary does not know can be flagged as well, with the spellcheck setting (`spellcheck = true` in the settings file; off by default).
   Its word lists are an optional extra that TASlation does not install: the Python package `pyspellchecker` (MIT licence; word lists for English, Spanish, French, Portuguese, German, Italian, Russian and Dutch, kept on disk),
-  and the check runs only where it has been added to TASlation's Python. The series sheet's names and renderings are exempt.
+  and the check runs only where it has been added to TASlation's Python. The series dictionary's names and renderings are exempt.
   When the setting is on but the word lists are not installed, the editor says so once, the first time you open it, with where to turn the setting off
   ("Tools > Open settings file"). Nothing is fetched from the network.
 * "Undo" takes back the changes to the page on show, newest first (edits of translations and notes; moving, resizing, adding and removing regions (a change made to several regions at once
@@ -569,8 +568,8 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
   and "Redo" applies it again (in the Find and replace dialog, Ctrl+Z and Ctrl+Y do the same, and Ctrl+F goes back to the "Find:" box; see "Keys"). If you edit another page after it, that edit must be taken back first.
   A bubble whose content changed because it was translated again is no longer part of what is taken back.
 
-  The series sheet does not change on its own. Only when the words replaced with "Replace all" were a rendering in the series sheet does it ask, once, as for a region edit,
-  whether to use the new rendering. When only some lines were replaced, it does not ask. Undoing does not take back a change to the series sheet.
+  The series dictionary does not change on its own. Only when the words replaced with "Replace all" were a rendering in the series dictionary does it ask, once, as for a region edit,
+  whether to use the new rendering. When only some lines were replaced, it does not ask. Undoing does not take back a change to the series dictionary.
   Nothing can be replaced while a page is being processed. Press it again once that is over.
 
   "Look in:" says where "Replace all" replaces: "This book" (what the dialog starts with every time it opens) or "All volumes of the series".
@@ -622,17 +621,17 @@ for example) is outlined with a dashed line in its colour. A region is outlined 
   The other volumes are saved at once and "Undo" does not reach them; a copy of each file as it was is kept beside it (`<file>.before-replace.<date>.json`).
   To take it back, change the rendering back and apply it to all volumes, or put that copy back. These lines are not marked as your corrections, in this book or in the others.
 
-The speaker, subject, kind, continuation mark and note go with each bubble, and the series sheet is placed before the bubbles, when they are given to the model. They are saved in
+The speaker, subject, kind, continuation mark and note go with each bubble, and the series dictionary is placed before the bubbles, when they are given to the model. They are saved in
 `~/.taslation/annotations/<book>.json` and
 `~/.taslation/glossary/<series>.json` (names that would give the same file name get `<name>-<hash>.json`),
 and hold only positions, facts and policies. Neither the text nor the translations go in. Both are saved protected, as the translation cache is (see "The translation cache and backups").
 
 The effect of the premises can be measured without a book with
-`python tools/premises_eval.py` (it translates test lines with and without a series sheet and scores names, pronouns, honorifics,
-split sentences and ways of speaking). With the default model, the series sheet raised the pass rate from 58% to 90%. Translating a real volume again
-with a series sheet whose facts had been checked against the book brought character-name errors from 208 to 0, and in a blind evaluation with context,
+`python tools/premises_eval.py` (it translates test lines with and without a series dictionary and scores names, pronouns, honorifics,
+split sentences and ways of speaking). With the default model, the series dictionary raised the pass rate from 58% to 90%. Translating a real volume again
+with a series dictionary whose facts had been checked against the book brought character-name errors from 208 to 0, and in a blind evaluation with context,
 the new translation was preferred for 51% of the changed bubbles and the old one for 36% (`docs/OFFLINE_VERIFICATION.md`).
-Check the facts first. A series sheet written from the model's own guesses was no better than none.
+Check the facts first. A series dictionary written from the model's own guesses was no better than none.
 
 ### Page fingerprints
 
@@ -651,10 +650,10 @@ The fix is needed only once. Drag the reader's tab out of the window (or right-c
 to give it a window of its own. Leave that window open behind your other work. It may be hidden, but do not minimise it.
 A desktop viewer is an app of its own, so it does not need this. A window other than a browser, such as an image viewer, is treated as the book as long as the same window stays open, even if its title (a file name or page number)
 changes with every page you turn, and a change of title does not make it wait. Only when the window is hidden or minimised
-does the status line say so and wait for it to come back.
+does TASlation wait for it to come back (with "Auto-translate" on, the right pane says so under the column of pages).
 
 If the window shows another tab even so, nothing of that tab is captured, lettered, cached or learned.
-The side panes stay, and the right pane says in one line "The viewer's window shows another tab." (with "Auto-translate" on, the status line says so too).
+The side panes stay, and the right pane says in one line "The viewer's window shows another tab."
 Once the book's tab is in front again, the reading goes on by itself. A page of the book that was being translated is finished meanwhile.
 A tab with another book of the same viewer (its title starts or ends with the viewer's name, or ends as a window chosen before did, with another book before that) is read as the book's tab, under the name its title gives.
 When you drag the book's tab out into a window of its own, TASlation finds that window and reads on there, under the same book name.
@@ -688,23 +687,23 @@ and under it how many files, pages and bytes there are in all). A click on a hea
 at first it goes by series, volume and language. Ctrl+click and Shift+click choose several rows, Ctrl+A all of them. "Delete" moves only the files of the chosen rows' books, each in its row's language, to the Windows Recycle Bin
 (the translations in other languages stay), after one question that names the book, or how many and which. The confirmation's default button is "Keep them", and the files can be restored from the Recycle Bin. When a file cannot be moved to the Recycle Bin
 (on a drive without one, for example), it is not deleted, and this is said. On the command line, `taslation cache delete` deletes all languages, as before.
-"Rename..." gives the one book chosen a new name in its Series and Volume fields; the rename then goes as every rename of a book does (the review first where the series sheets
-say otherwise), its translations in every language, page information and series sheet moving along, and the list follows once it is done. A file holds the translations, the normalised shapes and positions of the bubbles, the page fingerprints and the notes to the reader (and, for a bubble with a part set larger, that part's place in its translation),
+"Rename..." gives the one book chosen a new name in its Series and Volume fields; the rename then goes as every rename of a book does (the review first where the series dictionaries
+say otherwise), its translations in every language, page information and series dictionary moving along, and the list follows once it is done. A file holds the translations, the normalised shapes and positions of the bubbles, the page fingerprints and the notes to the reader (and, for a bubble with a part set larger, that part's place in its translation),
 what the colophon says of the book (title, volume, author, publisher, ISBN) and the translations of short lines kept for reuse, each under a keyed hash of the line's Japanese, never the Japanese itself ("Reusing short lines"); it holds no page image.
 Everything TASlation keeps is listed in "Help > How to use..." under "Your data".
 The model never writes notes about the story to keep (note files that an old version wrote in
 `~/.taslation/series` are left as they are, unread; delete them if you do not need them).
 
-On Windows, the cache, page-information and series-sheet files (with the copies kept beside them, and an old version's note files) are saved protected with Windows' own data protection (DPAPI),
+On Windows, the cache, page-information and series-dictionary files (with the copies kept beside them, and an old version's note files) are saved protected with Windows' own data protection (DPAPI),
 and only your Windows user on this computer can open them. There is no passphrase. Copied to another computer, or opened by another Windows user, they cannot be read.
 But a program running as your Windows user can open them, as TASlation does. The file names still end in `.json`, but what is inside is no longer JSON,
 so a text editor shows no translations. To see what they hold, use `taslation cache list`, `taslation review` and `taslation glossary show`.
-Files saved by an earlier version are replaced one by one by their protected form when TASlation starts (the status line and the log give only the counts).
+Files saved by an earlier version are replaced one by one by their protected form when TASlation starts (the right pane, under the column of pages, and the log give only the counts).
 A file that another program holds and that could not be replaced is read as it is and tried again at the next start. `taslation cache protect` replaces them too,
 and `taslation audit` shows whether any file is left unprotected. TASlation versions before this one cannot read the protected files (they keep them beside as unreadable).
 What an earlier version saved unprotected, and files you delete, may still be recoverable from the disk.
 
-A cache, page-information or series-sheet file that TASlation cannot read (a broken one, one written by a newer version, or one saved by another Windows user or on another computer) is not overwritten.
+A cache, page-information or series-dictionary file that TASlation cannot read (a broken one, one written by a newer version, or one saved by another Windows user or on another computer) is not overwritten.
 It is kept beside as `<name>.unreadable-<date>.json`, a line is printed on the console, and a new file takes its place.
 When there are files that cannot be opened on this computer, TASlation says at its start how many and how to move the translations (only when the number changes).
 Deleting the book or the series deletes such copies too.
@@ -713,7 +712,7 @@ A book's translations and a series' dictionary can be exported to a file, as a b
 or `taslation cache export` and `taslation cache import`). The file is in the mangamod format (UTF-8 JSON in a ZIP archive, `docs/MANGAMOD.md`),
 not encrypted and without a passphrase. It holds no page image and no Japanese text.
 For each line read with this version it holds the outlines of the place the original lettering took on the page and of the area erased round it (shapes, no pixels), used to put the line in the right place and to erase there.
-Since the saved files cannot be read on another computer even when copied, this is the only way to move translations, page information and series sheets.
+Since the saved files cannot be read on another computer even when copied, this is the only way to move translations, page information and series dictionaries.
 When an administrator resets your Windows password (changing it yourself is fine), when you move to a new Windows profile,
 or when Windows is reinstalled, the protected files can no longer be opened. If the translations matter to you, keep an exported file.
 What is imported is saved protected as well.
@@ -723,7 +722,7 @@ What is imported is saved protected as well.
   Before it writes, it shows the book and the language with the numbers of pages and lines. A name typed in "Translator (optional):" goes into the file as well (left empty, none does).
   The notice the translation model's licence asks for (for PLaMo's translations, the sentence of the PLaMo Community License) goes into the file too, and is shown there.
   "Export..." then asks where to save it. While the file is written, a small window with "Cancel" shows it and the rest of TASlation goes on; "Cancel" stops it, and no file is written.
-* "Export dictionary..." writes the dictionary of the chosen book's series (the series sheet's characters, terms, style guide and lettering in that language). When the series has no dictionary in that language yet, this is said.
+* "Export dictionary..." writes the dictionary of the chosen book's series (the series dictionary's characters, terms, style guide and lettering in that language). When the series has no dictionary in that language yet, this is said.
 * Fonts go in by their family names only, never a font file or a path. The book's detection settings, the reading areas, the series' defaults, the short lines kept for reuse
   ("Reusing short lines") and notes do not go in.
 * For a line read with this version, the file holds the outlines of the place the original lettering took on the page and of the area erased round it (shapes, no pixels), used to put the line in the right place and to erase there.
@@ -739,26 +738,26 @@ What is imported is saved protected as well.
   and the replaced line is kept under the new one. Page information such as speakers goes in only where you have none.
   A line that has the outline of what is erased is shown where that outline lies on your page, also where TASlation finds no bubble there. Its lettering is the file's
   until you edit the line; then TASlation letters it. An outline or lettering the file holds in a form the format does not allow is left out (`taslation cache import --list` says how many).
-  A dictionary joins the series sheet of the "Series:" field: what the file adds is added, and for each place where the two differ you choose "Keep yours" (the default) or "Take the file's".
-* Each import keeps every file it changes (cache, page information, series sheet) beside it as `<name>.before-import.<date>.json`.
+  A dictionary joins the series dictionary of the "Series:" field: what the file adds is added, and for each place where the two differ you choose "Keep yours" (the default) or "Take the file's".
+* Each import keeps every file it changes (cache, page information, series dictionary) beside it as `<name>.before-import.<date>.json`.
   An import that would change nothing (the same file again, for example) writes nothing. A broken file, a file too large, a file in a newer version of the format,
   or one in a language TASlation does not translate into: in these cases it refuses without writing anything.
 * "Imports of this book..." lists the imports of translations into the chosen book in its language, with their date, kind, translators and numbers of pages and lines. "Take back..." undoes them one at a time:
   the import's lines that nothing changed since go and the lines they replaced come back; lines and page information you changed since stay. A page it added goes when none of its lines is left.
-  Imports of a dictionary are not listed; the series sheet can be put back by hand from the copy kept beside it.
+  Imports of a dictionary are not listed; the series dictionary can be put back by hand from the copy kept beside it.
 * An import of a file an earlier version exported encrypted asks for the passphrase it was made with. While you type it, what it still lacks is shown, and "Show" unmasks it.
   A full-width space is treated as an ordinary space. Reading such a file needs the extra package `cryptography` (install.cmd installs it); without it,
   one sentence says to double-click install.cmd, and no passphrase is asked for. Exporting and importing mangamod files need none. This version writes no encrypted file.
-  Such a file is merged with what is there, as before: when it holds several books or meets corrections, page information, series' defaults or sheet values of your own,
-  what it holds and what the import would do are shown first, and you choose the books, "Keep my corrections" (the default) or "Take the file as it is", what to do with the page information and the series' defaults, and with each place where the series sheets differ.
+  Such a file is merged with what is there, as before: when it holds several books or meets corrections, page information, series' defaults or series dictionary values of your own,
+  what it holds and what the import would do are shown first, and you choose the books, "Keep my corrections" (the default) or "Take the file as it is", what to do with the page information and the series' defaults, and with each place where the series dictionaries differ.
   A wrong passphrase, a broken file or a file too large (a book's cache over 5,000 pages, or over 500 bubbles on a page; over 1,000 books or 100,000 pages in one file): in these cases it refuses without writing anything.
 
 On the command line, `taslation cache export <book> --out FILE` exports the book's translations in the target language (the `target_language` setting, or `--language`).
 `--translator NAME` (again for several) writes a translator's name, and `--kind dictionary` exports the dictionary of the book's series (or of `--series NAME`) instead. It does not overwrite an existing file unless you add `--force`.
-`taslation cache import FILE` imports a mangamod file: `--book NAME` is the book its translations go into, `--series NAME` the series its dictionary joins, and `--take-file` takes the file's values where the series sheets differ.
+`taslation cache import FILE` imports a mangamod file: `--book NAME` is the book its translations go into, `--series NAME` the series its dictionary joins, and `--take-file` takes the file's values where the series dictionaries differ.
 `--list` shows what the file holds without importing anything. `taslation cache imports <book>` lists the imports, and `taslation cache undo <book> --id ID` takes one back.
 `cache export`, `cache import` and `cache undo` only print a short note to standard error before they start, and ask nothing more, so they can run unattended from a script. With `--confirm` they ask "Continue? [y/N]",
-and anything but yes ends with exit status 1, reading and writing nothing. An import that meets lines you wrote or sheet values of your own asks once more with `--confirm`.
+and anything but yes ends with exit status 1, reading and writing nothing. An import that meets lines you wrote or series dictionary values of your own asks once more with `--confirm`.
 An import of a file an earlier version exported encrypted takes `--book NAME` (only that book; again for several), `--take-file` (your corrections, page information and series' defaults become the file's too)
 and `--replace` (the whole cache is replaced), as before, and asks for the passphrase without showing it. The environment variable
 `TASLATION_PASSPHRASE` is for scripts only, because PowerShell's PSReadLine writes a line such as
@@ -783,7 +782,7 @@ line with a hint for the model, are always translated. The speaker, the subject 
 region editor are part of it: the same words said by someone else, with another subject, or marked as a thought, are
 another line. Only translations made by
 the same model into the same language are reused, and never those of another series. The series is the one the
-series sheet goes by: the Series field, so a volume still kept under a name typed before the two fields ("Some Title
+series dictionary goes by: the Series field, so a volume still kept under a name typed before the two fields ("Some Title
 3巻") shares its lines with "Some Title 4".
 
 * A translation you corrected yourself wins: later identical lines get your text. "Ask again" in the editor
@@ -791,9 +790,9 @@ series sheet goes by: the Series field, so a volume still kept under a name type
   was reused from an earlier identical line, the editor says so. "Undo" on a correction also takes back the line it kept.
 * Translating the page again (the circular arrow) asks the model for every line but those you corrected (unless you
   ask for them to go too), and the new answers replace the model's earlier ones (never your corrections).
-* What is kept is spelt as the series sheet spells, as the page shows it. Before it is reused, a kept translation is
-  held to the series sheet as it is now: a name spelt another way is put right, as in a translation just made, and a
-  translation that still misses a rendering the sheet asks for is not reused (the model is asked).
+* What is kept is spelt as the series dictionary spells, as the page shows it. Before it is reused, a kept translation is
+  held to the series dictionary as it is now: a name spelt another way is put right, as in a translation just made, and a
+  translation that still misses a rendering the series dictionary asks for is not reused (the model is asked).
 * On OpenMantra's five short works, the lines this rule reuses were 3.5 % of the lines and saved about 3.5 % of the
   translation time with all pages translated in one pass (4.0 % and 3.8 % page by page). Translated afresh, those lines came no
   measurably closer to the professional translations than the reused ones, and the other lines of their pages were
@@ -813,7 +812,7 @@ translations are deleted. The report ("File > Copy a report", "Reporting a probl
 ### Translating into other languages
 
 The target language is chosen in the language row of the left pane (or with `--language`, or the setting `target_language`).
-The cache and the series sheet are saved per language, and the lettering switches to a font for that script. The model that translates is decided by the target language
+The cache and the series dictionary are saved per language, and the lettering switches to a font for that script. The model that translates is decided by the target language
 (see "Choosing the model"). The quality depends on how good the model is in that language. Only translation into English has been measured (see "Choosing the model");
 the models used now have not been measured in the other target languages.
 Hindi and Bengali are shaped with HarfBuzz (the `uharfbuzz` package that install.cmd installs): conjuncts, vowel signs
@@ -832,7 +831,7 @@ taslation doctor               check the models, fonts, the translation program,
 taslation notice [--country CODE] [--reset]   show the legal notice of the start for a country (ISO code); --reset shows it again at the next start
 taslation cache export <book> --out FILE [--translator NAME] [--force] [--confirm]   export the book's translations with its page information to a mangamod file (not encrypted, docs/MANGAMOD.md) as a backup, or to move them to another computer; --translator writes a translator's name; --force overwrites an existing FILE
 taslation cache export <book> --kind dictionary --out FILE   export the dictionary of the book's series (with --series NAME, of that series in place of the book's)
-taslation cache import FILE [--list] [--book NAME] [--series NAME] [--take-file] [--confirm]   import that file (lines you wrote and your page information stay; --take-file takes the file's values where the series sheets differ); files of the earlier encrypted export are read too (the passphrase is asked for; --replace replaces the cache); --list only shows what it holds
+taslation cache import FILE [--list] [--book NAME] [--series NAME] [--take-file] [--confirm]   import that file (lines you wrote and your page information stay; --take-file takes the file's values where the series dictionaries differ); files of the earlier encrypted export are read too (the passphrase is asked for; --replace replaces the cache); --list only shows what it holds
 taslation cache imports <book>   list the imports into the book
 taslation cache undo <book> --id ID [--confirm]   take that import back (its lines that nothing changed since go, the lines they replaced come back)
 taslation read --window "<title>" --book "My Book 1"   capture the window once as it is, translate and show the result
@@ -880,7 +879,7 @@ Each model is one file, fetched from Hugging Face at a fixed revision, checked a
 
 PLaMo 3 Translate is a model made only for translation. TASlation builds its PFML3 prompt itself and sends it as it is to the translation program's raw completion (`/completion`)
 (the form the model's card recommends for production use; the model's own chat template is not used). Each line is one request,
-which carries the earlier lines and their translations, the series sheet as reference information (for a line with a speaker set, that speaker too, except "Genderless"; in French and Russian a speaker with a name is written before the line instead), and, as a glossary, the series sheet's renderings that appear in that line.
+which carries the earlier lines and their translations, the series dictionary as reference information (for a line with a speaker set, that speaker too, except "Genderless"; in French and Russian a speaker with a name is written before the line instead), and, as a glossary, the series dictionary's renderings that appear in that line.
 The earlier lines grow from page to page and are cut back to the newest 20 only once they pass 60, so that each request's prompt begins with the one before it and the translation program does not compute that part again
 (when they moved on by a page at every page, the first request of each page took about 1,050 ms instead of 142).
 A region's hint for the model goes into the reference information of that line alone: in a test with invented lines it was followed in 38 of 78 answers (17 without it) and spoilt none,
@@ -967,7 +966,7 @@ The side panes take their colours from the viewer's ground and their size from t
 In the settings file it is `theme` (`"system"`, `"light"` or `"dark"`).
 
 "Open settings file", in each of the three dialogs and as "Tools > Open settings file", opens `taslation.toml`, with every setting in it, in a text editor. If there is no file, it first makes one from `taslation.toml.example`.
-What happened is said in the dialog's message line, or for "Tools > Open settings file" in the status line (in a box when the file cannot be opened).
+What happened is said in the dialog's message line, or for "Tools > Open settings file" in the right pane under the column of pages (in a box when the file cannot be opened).
 In the file it makes, every setting is a description with `#` at the start of the line, and removing the `#` turns that setting on (no default value is written in, so if a later version changes a default, you get the new default).
 It is made where the settings are read from (the file that was read, or else `taslation.toml` in the state folder; the state folder survives updates).
 Updating with `update.cmd` does not overwrite `taslation.toml` in the TASlation folder (docs/INSTALL.md, "Updating").
@@ -975,7 +974,7 @@ Settings changed in the file take effect from the next start.
 
 TASlation's keys are not in these dialogs nor in the settings file: they are listed and changed in "Tools > Shortcut keys..." (see "Keys").
 
-"System" ("Tools > System...") lists, for each stage of processing a page (finding the text, reading the text, translation, erasing and lettering), where it runs ("GPU (the GPU's name)" or "CPU"; "-" when that is not known) and the models that run there, by their names.
+"System" ("Tools > System...") lists, for each stage of processing a page (finding the text, reading the text, translation, erasing and lettering), where it runs ("GPU (the GPU's name)" or "Processor"; "-" when that is not known) and the models that run there, by their names.
 For detection, the classical detectors run on the CPU, and when the layout model (comic-text-and-bubble-detector) is used, it runs on the GPU. The OCR runs on the CPU, or its three readers (manga-ocr-charspot-small, manga-ocr-nar-small, manga-ocr-base-CPT) on the GPU where it has room for them, the third, which reads only a few lines a page, back on the CPU first where the room is short (`ocr_runs_on`, below); each reader is named with where it reads, and a grey line under them says why they read on the CPU when they do. Translation names the translation model and where the translation program serves it, all of it on the GPU or all of it on the processor
 (when the translation program is not running now, it says "Not loaded now").
 For erasing, the paper fill runs on the CPU, and when the inpainting is used, LaMa erases the part on the drawing on the GPU (on the CPU with no GPU: with `art_erase = "lama"` as the page is erased, with `"auto"` after the page is shown). Only NVIDIA GPUs with CUDA are counted as GPUs in the list,
@@ -993,7 +992,7 @@ Under the list, the box "When the GPU's memory is short at the start, start with
 Off (the default), it says by how much and asks; on, it starts with what does not fit on the processor. It applies from the next start.
 Under it, the box "Look for a new version once a day when TASlation starts" (`update_check`: `"off"`, the default, or `"daily"`; the installer asks once) makes TASlation, at a start a day or more after the last look,
 30 seconds or more after TASlation is ready and while no page is read or translated, run a program of its own, `check_update.py`, which asks GitHub for the first 16 KB of `CHANGELOG.md`.
-A newer version is named in the "Check for updates..." item of "Help" and in one line on the status line (no dialog). When it could not ask, it says nothing. It applies from the next start.
+A newer version is named in the "Check for updates..." item of "Help" and in one line of the right pane under the column of pages (no dialog). When it could not ask, it says nothing. It applies from the next start.
 "Help > Check for updates..." asks when you choose it, whether the box is on or off; chosen again within a minute of an answer, it shows that answer again and asks nothing (after "could not ask" it asks again at once). It shows this version and the new one with their dates and what changed; "Update now" closes TASlation,
 and `update.cmd` downloads the new version, updates and starts TASlation again (docs/INSTALL.md, "Updating"). The same box is in that window too.
 The time of the last look and the newest version it found are kept in `update-check.json` in the state folder (nothing else is written there). In a git clone there is no look at the start.
@@ -1025,7 +1024,7 @@ uppercase = false            # scanlation-style capitals (Latin script only)
 size_emphasis = true         # the part the original letters larger is set larger in the translation too, where it is found there
 readable_font_size = 11      # a translation set smaller than this is flagged "small" for review (0 = never)
 text_scale = 1.0             # the lettering size (0.5-2.0): 0.9 a tenth smaller, 1.2 larger where the page held it back (a book can have its own)
-enforce_terms = true         # a translation that misses a rendering from the series sheet is flagged "rendering"
+enforce_terms = true         # a translation that misses a rendering from the series dictionary is flagged "rendering"
 spellcheck = false           # flag a word the dictionary does not know; its word lists (the pyspellchecker package) are an optional extra that TASlation does not install
 take_columns_beyond = false  # dark bubbles: also read a column that goes on past the interior on the bubble's own black (a book setting too)
 page_turn_wait_ms = 3000     # after a turn, a blank frame is looked at closely so long; a viewer behind other windows still blank then is raised once for a look
@@ -1048,7 +1047,7 @@ ocr_runs_on = "auto"         # "auto": the OCR readers where the check at the st
 gpu_short = "ask"            # the GPU's memory short at the start: "ask" (a box), or "processor" (what does not fit runs on the processor)
 intel_gpu = "auto"           # EXPERIMENTAL, with PyTorch's build for an Intel GPU only: "auto" reads pages on it; "off" on the processor
 amd_gpu = "auto"             # EXPERIMENTAL, with AMD's build of PyTorch for an AMD GPU only: "auto" reads pages on it; "off" on the processor
-font_path = ""               # auto: the series sheet's font where installed, then models/fonts per script, then system fonts
+font_path = ""               # auto: the series dictionary's font where installed, then models/fonts per script, then system fonts
 reuse_lines = true           # a short line translated before in the book or its series gets that translation again
 see_through_indicators = true  # the right pane: the state, the pages left, the column of the pages, how far the page is
 hover_delay_ms = 450         # the wait before a bubble under the pointer gives way to the original (0-3000; 0: at once)
@@ -1097,7 +1096,7 @@ A key on the page is TASlation's only while the viewer is the window in front an
 It is taken with exactly its modifiers: Shift+Insert and Ctrl+Insert stay the viewer's while Insert is TASlation's, and Shift+F2 is not F2.
 The keys on the page at first are among those the browsers leave alone: the F2 family, and Insert and Delete alone (the browsers use F1, F3, F5, F6, F7, F10, F11 and F12 themselves).
 "Undo" and "Redo" have the keys every editor has, Ctrl+Z and Ctrl+Y, and TASlation takes them only while you edit the page with the translation shown: in Reader mode, or with the translation hidden, they are the viewer's.
-While you edit, they are TASlation's whether or not there is anything to take back (the status line then says "Nothing to undo."), so that the key does not change hands as you make and take back changes. Ctrl+Shift+Z is not taken on the page.
+While you edit, they are TASlation's whether or not there is anything to take back (the right pane then says "Nothing to undo."), so that the key does not change hands as you make and take back changes. Ctrl+Shift+Z is not taken on the page.
 A menu entry whose action has a key on the page names it at its right ("Translate" in the taskbar button's menu, "Show translation" in "View", "Undo", "Redo", "Add a place to translate" and "Drop the chosen regions" in "Edit").
 "Open the menu" opens the taskbar button's menu (the left pane's controls, then the seven groups as cascades; see "The side panes") at the left pane, level with "File", or at the pointer while the left pane is not shown.
 Go through it with the arrow keys and Enter, or with an entry's underlined letter (in a language written in Latin, Greek or Cyrillic letters); Esc closes it.
@@ -1146,7 +1145,7 @@ is put in place only after the checksum of the whole file has been checked. The 
 and the script ends with exit code 5 (running it again would not help, so it tells you to update TASlation or to see the project's issues page). When winget installs Python, your Y to the question is passed on to winget
 as agreement to its terms of use (`--accept-source-agreements --accept-package-agreements`; this is said before the question).
 
-If an earlier installation has only manga-ocr-charspot-small, TASlation works with that model alone. The status line says so in one line,
+If an earlier installation has only manga-ocr-charspot-small, TASlation works with that model alone. The right pane says so in one line, under the column of pages,
 and it is not an error. Running `install.cmd` installs the other two.
 
 TASlation 2.2.1 and earlier read with manga-ocr-base-CPT-flex as the third model. After an update, `install.cmd` asks for your agreement to
@@ -1197,11 +1196,11 @@ The translation program (llama.cpp's server, which TASlation starts itself) has 
 in the settings file), so the first page to translate does not wait for it (a start took 2 to 5 seconds with the model's file in Windows' disk cache, about 16 seconds from a cold disk). Nothing is shown for this start,
 and when the translation program or the model is not installed it does nothing (the first page that needs the model says what is wrong, as before).
 With the setting off, and for the `taslation` commands, it is started when a line that needs translating comes up
-(this shows in the status). It is not started for a page whose translations are in the cache. It runs for
+(the right pane says "Loading the model..." while the page waits for it). It is not started for a page whose translations are in the cache. It runs for
 `translator_keep_alive` ("5m" by default) after the last request (or after the start), then is stopped; with `translator_keep_alive = "0"` nothing is started at the start, and it stops after every request. While you read on through untranslated pages, each request
 extends this, so it is not started again for every page. When TASlation quits, and at the end of a run of a `taslation` command, it is stopped at once.
 With `translator_keep_alive = "-1"` it is started at the start, before the OCR models, and is not stopped while TASlation runs.
-While you read a page and nothing is being translated, TASlation has the translation program compute the beginning of the next page's first request (the series sheet and the earlier lines that request starts from) when it does not hold it already, as after the earlier lines were cut back to the newest: the next untranslated page you turn to does not wait for it (a second or so).
+While you read a page and nothing is being translated, TASlation has the translation program compute the beginning of the next page's first request (the series dictionary and the earlier lines that request starts from) when it does not hold it already, as after the earlier lines were cut back to the newest: the next untranslated page you turn to does not wait for it (a second or so).
 It sends what that request would send and keeps nothing of the answer, so the requests are what they are without it; as when the translation program computes a request from another starting point, the model can word a line slightly otherwise (on a test set about one line in ten, with about the same score). It shows nothing, is done only while the model is on the graphics card, and stops as soon as you turn.
 
 The translation program listens only on this computer (127.0.0.1), on a port chosen anew at each start, and answers only requests that carry a key TASlation makes anew at each start. It is started offline, with nothing that fetches, and its window is never shown.
@@ -1353,7 +1352,7 @@ and `python -m pytest tests/test_protect.py -q` (with Windows' data protection, 
 
 See `docs/ARCHITECTURE.md` for the details. In outline: a page on the screen is identified by a 320-bit perceptual page fingerprint (one page at a time for a spread; the fingerprint is taken over the inked area on that page's paper, and in a viewer with a dark background, the page's large bright part and what lines up with it are taken as paper; any text in the area is treated as belonging to the page above, below or beside it),
 and if it is in the cache, the saved translations are laid over the live page. If not, it detects the text (with the layout model and OpenCV's classical detection where the inpainting runs, with OpenCV alone elsewhere), runs the OCR,
-translates with the translation model, through the translation program TASlation starts (with the series sheet and the pages just before as context; PLaMo one line at a time, Qwen once per page), erases and letters, and saves the translations in the cache.
+translates with the translation model, through the translation program TASlation starts (with the series dictionary and the pages just before as context; PLaMo one line at a time, Qwen once per page), erases and letters, and saves the translations in the cache.
 The program's icon is drawn by `tools/make_icon.py`
 with Pillow alone and kept in `taslation/ui/assets/`. Run it again if you change the drawing.
 
@@ -1393,8 +1392,8 @@ with Pillow alone and kept in `taslation/ui/assets/`. Run it again if you change
 * Bubbles with screentone or a dark colour inside, and bubbles with a broken outline, may be missed.
 * The quality of the translation depends on the translation model.
   In languages the model is weak in, the translations are worse.
-* Names are rendered consistently only when they are written in the series sheet. A name not written there is read by the model line by line, so its rendering may vary.
-  Find such names with the review flags or "Find and replace...", and add them to the series sheet.
+* Names are rendered consistently only when they are written in the series dictionary. A name not written there is read by the model line by line, so its rendering may vary.
+  Find such names with the review flags or "Find and replace...", and add them to the series dictionary.
 * Page fingerprints stand up to differences in window size and viewer background,
   but not to switching between single-page and two-page display (a spread is split into two pages, so pages translated as spreads are recognised in single-page display too,
   but not the other way round).

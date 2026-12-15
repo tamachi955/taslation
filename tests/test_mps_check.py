@@ -505,7 +505,7 @@ def test_without_a_pass_the_two_models_stay_on_the_processor_and_lama_fills_late
     pipeline = Pipeline(s)
     assert pipeline.art_eraser is not None and pipeline.art_eraser.later and pipeline.layout is None
     rows = {r.stage: r for r in devices.stage_devices(s, _translator())}
-    assert rows["detect"].where() == rows["erase"].where() == "CPU"
+    assert rows["detect"].where() == rows["erase"].where() == "Processor"
     assert rows["ocr"].where() == f"GPU ({M2}, experimental)"
 
 

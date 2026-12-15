@@ -3,8 +3,8 @@ of the actions with their keys and where each key works (On the page: while the 
 the Region editor), its buttons and their tips, the line while a new key is awaited, why a key is refused, a key on
 the page that another program holds ("(not available)", in the list and beside the menu entries), the note under the
 list and a save that failed. The columns, the buttons and most lines about a key are worded as on the former Shortcuts
-page of the settings; Region editor as in the region editor's actions ("Region editor: save and go to the next
-region"), Find as the Find: box of Find and replace, the viewer and the browsers as everywhere else; keys are named as
+page of the settings; Region editor is the region editor's title (in the window's lists), as in its actions
+("Region editor: save and go to the next region"), Find as the Find: box of Find and replace, the viewer and the browsers as everywhere else; keys are named as
 the keyboards print them (de Strg, Umschalt, Einfg, Entf; fr Maj, Inser, Suppr; es Mayús, Supr; it Maiusc, Ins, Canc).
 And the paragraph of Help > How to use... (Editing) that sends the reader to Tools > Shortcut keys..., the menus named
 as they are.
@@ -46,12 +46,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "it": "Sulla pagina", "nl": "Op de pagina", "pl": "Na stronie", "ru": "На странице", "tr": "Sayfada",
         "id": "Di halaman", "vi": "Trên trang", "zh": "页面上", "zh-tw": "頁面上", "ko": "페이지 위", "th": "บนหน้า",
     },
-    "Region editor": {
-        "ja": "領域の編集画面", "es": "Editor de la región", "pt": "Editor da região", "fr": "Éditeur de zone",
-        "de": "Bereichseditor", "it": "Editor della regione", "nl": "Gebiedseditor", "pl": "Edytor obszaru",
-        "ru": "Редактор области", "tr": "Bölge düzenleyicisi", "id": "Penyunting wilayah", "vi": "Trình sửa vùng",
-        "zh": "区域编辑器", "zh-tw": "區域編輯器", "ko": "영역 편집기", "th": "ตัวแก้ไขบริเวณ",
-    },
+    # "Region editor" (where a key works) is the region editor's own title, in the window's lists (`locales.keys`)
     # -------------------------------------------------------------- the actions named here first (ui.shortcuts.ACTIONS)
     "Open the menu": {
         "ja": "メニューを開く", "es": "Abrir el menú", "pt": "Abrir o menu", "fr": "Ouvrir le menu",

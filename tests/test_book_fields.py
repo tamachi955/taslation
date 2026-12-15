@@ -201,8 +201,8 @@ def test_a_book_under_an_older_spelling_is_offered_the_one_spelling(hidden_root)
     d.withdraw()
     text = "".join(str(d.label.cget("text")).split())
     assert text == "".join(("This book's files are kept under Some Title 3巻, a spelling from before the Series and "
-                            "Volume fields. Rename the book to Some Title 3? Its translations, notes and sheet move "
-                            "along; until then everything is found under the old name.").split())
+                            "Volume fields. Rename the book to Some Title 3? Its translations, notes and series dictionary "
+                            "move along; until then everything is found under the old name.").split())
     assert [b.cget("text") for b in d.buttons] == ["Rename", "Not now"]
     d.buttons[1].invoke()
     d._answer(True)  # answered once

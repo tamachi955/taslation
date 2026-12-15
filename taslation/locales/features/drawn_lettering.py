@@ -551,7 +551,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "e a Formatação como o novo letreiramento fica (Efeitos, com Ajustar... para contornos, sombra, "
         "curvatura e marcas, e Outra variação).",
         "Pour un lettrage dessiné sur l'image, comme une onomatopée ou un panneau, la ligne Effacer de "
-        "l'éditeur de région règle comment l'original est retiré (Automatique, Remplir d'une couleur, "
+        "l'éditeur de zone règle comment l'original est retiré (Automatique, Remplir d'une couleur, "
         "Redessiner l'image ou Laisser tel quel, puis Plus large ou Plus étroit ; la ligne en dessous dit "
         "comment il a été retiré), et sa Mise en forme l'aspect du nouveau lettrage (Effets, avec Ajuster... "
         "pour ses contours, son ombre, sa courbure et ses marques, et Autre variante).",
@@ -561,12 +561,12 @@ TEXTS: dict[str, dict[str, str]] = {
         "sagt, wie es entfernt wurde), und seine Formatierung, wie die neue Beschriftung aussieht (Effekte, "
         "mit Anpassen... für Ränder, Schatten, Biegung und Spuren, und Andere Variante).",
         "Per il lettering disegnato sull'immagine, come un effetto sonoro o un cartello, la riga Cancella "
-        "dell'editor di regione imposta come viene tolto l'originale (Automatico, Riempi con un colore, "
+        "dell'editor dell'area imposta come viene tolto l'originale (Automatico, Riempi con un colore, "
         "Ridisegna l'immagine o Lascia com'è disegnato, poi Più largo o Più stretto; la riga sotto dice come è "
         "stato tolto), e la sua Formattazione l'aspetto del nuovo lettering (Effetti, con Regola... per bordi, "
         "ombra, curvatura e segni, e Altra variante).",
         "Voor belettering die in de afbeelding is getekend, zoals een geluidseffect of een bord, stelt de rij "
-        "Wissen van de regio-editor in hoe het origineel wordt verwijderd (Automatisch, Vullen met een kleur, "
+        "Wissen van de gebiedseditor in hoe het origineel wordt verwijderd (Automatisch, Vullen met een kleur, "
         "Afbeelding opnieuw tekenen of Laten zoals getekend, dan Breder of Smaller; de regel eronder zegt hoe "
         "het werd verwijderd), en de Opmaak hoe de nieuwe belettering eruitziet (Effecten, met Aanpassen... "
         "voor randen, schaduw, buiging en sporen, en Andere variant).",
@@ -584,7 +584,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "Çizildiği gibi bırak, ardından Daha geniş ya da Daha dar; alttaki satır nasıl kaldırıldığını söyler), "
         "Biçimlendirme'si de yeni yazının görünümünü (Efektler; kenarlar, gölge, bükülme ve izler için "
         "Ayarla..., ve Başka bir çeşit) belirler.",
-        "Untuk tulisan yang digambar pada gambar, seperti efek suara atau papan, baris Hapus di editor wilayah "
+        "Untuk tulisan yang digambar pada gambar, seperti efek suara atau papan, baris Hapus di penyunting wilayah "
         "mengatur cara tulisan asli dihapus (Otomatis, Isi dengan warna, Gambar ulang, atau Biarkan seperti "
         "digambar, lalu Lebih lebar atau Lebih sempit; baris di bawahnya menyebutkan caranya), dan Format "
         "mengatur tampilan tulisan baru (Efek, dengan Sesuaikan... untuk tepian, bayangan, lengkungan, dan "
@@ -601,7 +601,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "用調整...變更描邊、陰影、彎曲和痕跡，以及換一種變化）。",
         "효과음이나 간판처럼 그림에 그려진 글자는 영역 편집기의 지우기 줄에서 원래 글자를 지우는 방법(자동, 색으로 채우기, 그림 다시 그리기, 그려진 대로 두기, 그리고 넓게·좁게. 아래 "
         "줄에 이번에 지운 방법이 나옵니다)을, 서식에서 새 글자의 모양(효과, 테두리·그림자·휘기·자국을 바꾸는 조정..., 다른 변형)을 정할 수 있습니다.",
-        "สำหรับตัวอักษรที่วาดอยู่บนภาพ เช่น เสียงประกอบหรือป้าย แถวลบในตัวแก้ไขพื้นที่กำหนดวิธีลบตัวอักษรเดิม "
+        "สำหรับตัวอักษรที่วาดอยู่บนภาพ เช่น เสียงประกอบหรือป้าย แถวลบในตัวแก้ไขกรอบกำหนดวิธีลบตัวอักษรเดิม "
         "(อัตโนมัติ เติมด้วยสี วาดภาพใหม่ หรือคงไว้ตามที่วาด แล้วกว้างขึ้นหรือแคบลง "
         "บรรทัดด้านล่างบอกว่าลบด้วยวิธีใด) และรูปแบบกำหนดหน้าตาของตัวอักษรใหม่ (เอฟเฟกต์ พร้อมปรับ... "
         "สำหรับขอบ เงา การโค้ง และรอย และแบบอื่น)"),

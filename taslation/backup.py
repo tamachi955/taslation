@@ -642,9 +642,9 @@ def _incoming_sheet(raw: Any, fonts: list[int] | None = None) -> "Glossary":
     caps), cleaned (`_clean_tree`: its lettering font names that are no family name left out, counted in *fonts*)."""
     from .annotations import MAX_CHARACTERS, MAX_NOT_NAMES, MAX_TERMS, SCHEMA_VERSION, Glossary
 
-    _head(raw, "glossary", "series", SCHEMA_VERSION, "a series sheet")
+    _head(raw, "glossary", "series", SCHEMA_VERSION, "a series dictionary")
     _lists_within(raw, {"entries": MAX_TERMS, "characters": MAX_CHARACTERS, "not_names": MAX_NOT_NAMES},
-                  "a series sheet")
+                  "a series dictionary")
     try:
         sheet = Glossary.from_json(_clean_tree(raw, [0] if fonts is None else fonts), Path())
     except BackupError:

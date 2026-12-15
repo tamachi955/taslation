@@ -1,6 +1,6 @@
 """Japanese (日本語) templates for `taslation.messages` (see `taslation.message_texts`).
 
-Terms: the series sheet is 「シリーズ設定」; buttons are named as the window names them (「停止」).
+Terms: the series sheet is 「シリーズ辞書」; buttons are named as the window names them (「停止」).
 Counts take a counter with spaces around the number (「吹き出し 6 個」, 「3 ページ」, 「2 件」).
 
 Machine-translated; no native review.

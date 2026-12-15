@@ -81,7 +81,7 @@ JA: dict[str, str] = {
     "Drag the handles to resize the area, drag inside it to move it, or drag elsewhere to draw a new one. Keep only the page inside it: the browser's tabs and address bar would otherwise be read as part of the page. Enter = use it, Esc = cancel.":
         "ハンドルをドラッグすると範囲の大きさが変わり、内側をドラッグすると移動、外側をドラッグすると新しく描けます。範囲にはページだけを入れてください。ブラウザのタブやアドレスバーを含めると、ページの一部として読み取られます。Enter = 確定、Esc = 取り消し。",
     # edit region dialog
-    "Edit region": "領域の編集",
+    "Region editor": "領域エディター",
     "Read as: ": "読み取り結果: ",
     "Speaker:": "話者:",
     "Kind:": "種別:",
@@ -120,7 +120,7 @@ JA: dict[str, str] = {
     "House rules, one per line (short policies, never lines of the book):":
         "ハウスルール（1 行に 1 つ。短い方針のみ、本文の台詞は不可）:",
     "Save style guide": "文体ガイドを保存",
-    "Could not save the series sheet: {error}": "シリーズ設定を保存できません: {error}",
+    "Could not save the series dictionary: {error}": "シリーズ辞書を保存できません: {error}",
     # files written and read
     "All files": "すべてのファイル",
     "Could not write the file: {error}": "ファイルを書き込めません: {error}",
@@ -139,8 +139,8 @@ JA: dict[str, str] = {
     "Updated": "更新日時",
     "Delete selected translations": "選択した翻訳を削除",
     "Open folder": "フォルダを開く",
-    "Series sheet updated; changed in {n} translated line(s). New translations use it.": "シリーズ設定を更新しました。翻訳済みの {n} 行を変更しました。これからの翻訳にも使われます。",
-    "You wrote \"{new}\" where the series sheet says \"{old}\". Use \"{new}\" from now on?": "シリーズ設定では「{old}」ですが「{new}」と書きました。以後「{new}」にしますか？",
+    "Series dictionary updated; changed in {n} translated line(s). New translations use it.": "シリーズ辞書を更新しました。翻訳済みの {n} 行を変更しました。これからの翻訳にも使われます。",
+    "You wrote \"{new}\" where the series dictionary says \"{old}\". Use \"{new}\" from now on?": "シリーズ辞書では「{old}」ですが「{new}」と書きました。以後「{new}」にしますか？",
     "Lettering font:": "描画フォント:",
     "(a font installed on this computer, by family name, e.g. Comic Neue; empty = automatic)": "（このパソコンにインストールされているフォントのファミリー名。例: Comic Neue。空欄 = 自動）",
     "Installed here: {file}": "この PC にあります: {file}",

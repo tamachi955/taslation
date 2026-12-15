@@ -5,7 +5,7 @@ kept under an older spelling of its name to the one spelling, and the status lin
 
 The volumes that are no number (上, 中, 下, 前編, 後編) and the edition 完全版 stay in Japanese in every language: they
 are what the reader types, as the book's own cover writes them. "Series" is worded as in the series sheet (ja
-「シリーズ設定」, de „Serienblatt“, es «ficha de la serie», ko '시리즈 시트'); the Volume field's label as the volume
+「シリーズ辞書」, de „Serienwörterbuch“, es «diccionario de la serie», ko '시리즈 사전'); the Volume field's label as the volume
 of a book in a series (ja 「巻」, zh 「卷」, ko '권').
 
 Machine-translated; no native review."""
@@ -117,23 +117,23 @@ TEXTS: dict[str, dict[str, str]] = {
         "th": "ซีรีส์ {series} ไม่มีเล่ม",
     },
     # ------------------------------------------------------------------ a book kept under an older spelling
-    "This book's files are kept under {old}, a spelling from before the Series and Volume fields. Rename the book to {new}? Its translations, notes and sheet move along; until then everything is found under the old name.": {
-        "ja": "この本のファイルは『{old}』という、シリーズと巻の欄ができる前の書き方で保存されています。書名を『{new}』に変えますか？ 訳文・ノート・シリーズ設定も一緒に移ります。変えるまでは、すべて元の名前のまま使えます。",
-        "es": "Los archivos de este libro se guardan como {old}, una forma de escribirlo de antes de los campos Serie y Tomo. ¿Renombrar el libro a {new}? Sus traducciones, notas y ficha lo acompañan; hasta entonces todo sigue bajo el nombre antiguo.",
-        "pt": "Os arquivos deste livro estão guardados como {old}, uma grafia de antes dos campos Série e Volume. Renomear o livro para {new}? As traduções, as notas e a ficha vão junto; até lá, tudo continua sob o nome antigo.",
-        "fr": "Les fichiers de ce livre sont gardés sous {old}, une graphie d'avant les champs Série et Tome. Renommer le livre en {new} ? Ses traductions, ses notes et sa fiche le suivent ; d'ici là, tout reste sous l'ancien nom.",
-        "de": "Die Dateien dieses Buchs liegen unter {old}, einer Schreibweise aus der Zeit vor den Feldern Serie und Band. Das Buch in {new} umbenennen? Seine Übersetzungen, Notizen und sein Blatt ziehen mit um; bis dahin bleibt alles unter dem alten Namen.",
-        "it": "I file di questo libro sono conservati come {old}, una grafia di prima dei campi Serie e Volume. Rinominare il libro in {new}? Traduzioni, note e scheda lo seguono; fino ad allora tutto resta sotto il vecchio nome.",
-        "nl": "De bestanden van dit boek staan onder {old}, een schrijfwijze van vóór de velden Serie en Deel. Het boek hernoemen naar {new}? De vertalingen, notities en het blad gaan mee; tot dan blijft alles onder de oude naam.",
-        "pl": "Pliki tej książki są zapisane jako {old}, w pisowni sprzed pól Seria i Tom. Zmienić nazwę książki na {new}? Tłumaczenia, notatki i karta zostaną przeniesione; do tego czasu wszystko jest pod starą nazwą.",
-        "ru": "Файлы этой книги хранятся под именем {old} — так его писали до полей «Серия» и «Том». Переименовать книгу в {new}? Переводы, заметки и карточка перейдут вместе с ней; до тех пор всё остаётся под старым именем.",
-        "tr": "Bu kitabın dosyaları, Seri ve Cilt alanlarından önceki bir yazımla {old} adı altında saklanıyor. Kitabın adı {new} olarak değiştirilsin mi? Çevirileri, notları ve kartı da taşınır; o zamana kadar her şey eski adın altında bulunur.",
-        "id": "Berkas buku ini disimpan sebagai {old}, ejaan dari sebelum ada kolom Seri dan Volume. Ganti nama buku menjadi {new}? Terjemahan, catatan, dan lembarnya ikut pindah; sampai saat itu semuanya tetap di bawah nama lama.",
-        "vi": "Các tệp của sách này được lưu dưới tên {old}, cách viết từ trước khi có ô Bộ truyện và Tập. Đổi tên sách thành {new}? Bản dịch, ghi chú và phiếu sẽ chuyển theo; cho đến lúc đó, mọi thứ vẫn nằm dưới tên cũ.",
-        "zh": "本书的文件保存在《{old}》之下，这是有“系列”和“卷”两栏之前的写法。要把书名改为《{new}》吗？其译文、笔记和设定会一起移动；在此之前，一切仍保存在旧名称下。",
-        "zh-tw": "本書的檔案儲存在《{old}》之下，這是有「系列」和「卷」兩欄之前的寫法。要把書名改為《{new}》嗎？其譯文、筆記和設定會一起移動；在此之前，一切仍儲存在舊名稱下。",
-        "ko": "이 책의 파일은 시리즈와 권 칸이 생기기 전의 표기인 '{old}'(으)로 저장되어 있습니다. 책 이름을 '{new}'(으)로 바꿀까요? 번역, 노트, 시트도 함께 옮겨집니다. 그전까지는 모두 예전 이름으로 그대로 쓸 수 있습니다.",
-        "th": "ไฟล์ของหนังสือเล่มนี้เก็บไว้ในชื่อ {old} ซึ่งเป็นการสะกดจากก่อนมีช่องซีรีส์และเล่ม เปลี่ยนชื่อหนังสือเป็น {new} ไหม คำแปล บันทึก และแผ่นข้อมูลจะย้ายไปด้วย จนกว่าจะเปลี่ยน ทุกอย่างยังอยู่ใต้ชื่อเดิม",
+    "This book's files are kept under {old}, a spelling from before the Series and Volume fields. Rename the book to {new}? Its translations, notes and series dictionary move along; until then everything is found under the old name.": {
+        "ja": "この本のファイルは『{old}』という、シリーズと巻の欄ができる前の書き方で保存されています。書名を『{new}』に変えますか？ 訳文・ノート・シリーズ辞書も一緒に移ります。変えるまでは、すべて元の名前のまま使えます。",
+        "es": "Los archivos de este libro se guardan como {old}, una forma de escribirlo de antes de los campos Serie y Tomo. ¿Renombrar el libro a {new}? Sus traducciones, notas y diccionario de la serie lo acompañan; hasta entonces todo sigue bajo el nombre antiguo.",
+        "pt": "Os arquivos deste livro estão guardados como {old}, uma grafia de antes dos campos Série e Volume. Renomear o livro para {new}? As traduções, as notas e o dicionário da série vão junto; até lá, tudo continua sob o nome antigo.",
+        "fr": "Les fichiers de ce livre sont gardés sous {old}, une graphie d'avant les champs Série et Tome. Renommer le livre en {new} ? Ses traductions, ses notes et son dictionnaire de la série le suivent ; d'ici là, tout reste sous l'ancien nom.",
+        "de": "Die Dateien dieses Buchs liegen unter {old}, einer Schreibweise aus der Zeit vor den Feldern Serie und Band. Das Buch in {new} umbenennen? Seine Übersetzungen, Notizen und sein Serienwörterbuch ziehen mit um; bis dahin bleibt alles unter dem alten Namen.",
+        "it": "I file di questo libro sono conservati come {old}, una grafia di prima dei campi Serie e Volume. Rinominare il libro in {new}? Traduzioni, note e dizionario della serie lo seguono; fino ad allora tutto resta sotto il vecchio nome.",
+        "nl": "De bestanden van dit boek staan onder {old}, een schrijfwijze van vóór de velden Serie en Deel. Het boek hernoemen naar {new}? De vertalingen, notities en het woordenboek van de serie gaan mee; tot dan blijft alles onder de oude naam.",
+        "pl": "Pliki tej książki są zapisane jako {old}, w pisowni sprzed pól Seria i Tom. Zmienić nazwę książki na {new}? Tłumaczenia, notatki i słownik serii zostaną przeniesione; do tego czasu wszystko jest pod starą nazwą.",
+        "ru": "Файлы этой книги хранятся под именем {old} — так его писали до полей «Серия» и «Том». Переименовать книгу в {new}? Переводы, заметки и словарь серии перейдут вместе с ней; до тех пор всё остаётся под старым именем.",
+        "tr": "Bu kitabın dosyaları, Seri ve Cilt alanlarından önceki bir yazımla {old} adı altında saklanıyor. Kitabın adı {new} olarak değiştirilsin mi? Çevirileri, notları ve seri sözlüğü de taşınır; o zamana kadar her şey eski adın altında bulunur.",
+        "id": "Berkas buku ini disimpan sebagai {old}, ejaan dari sebelum ada kolom Seri dan Volume. Ganti nama buku menjadi {new}? Terjemahan, catatan, dan kamus serinya ikut pindah; sampai saat itu semuanya tetap di bawah nama lama.",
+        "vi": "Các tệp của sách này được lưu dưới tên {old}, cách viết từ trước khi có ô Bộ truyện và Tập. Đổi tên sách thành {new}? Bản dịch, ghi chú và từ điển bộ truyện sẽ chuyển theo; cho đến lúc đó, mọi thứ vẫn nằm dưới tên cũ.",
+        "zh": "本书的文件保存在《{old}》之下，这是有“系列”和“卷”两栏之前的写法。要把书名改为《{new}》吗？其译文、笔记和系列词典会一起移动；在此之前，一切仍保存在旧名称下。",
+        "zh-tw": "本書的檔案儲存在《{old}》之下，這是有「系列」和「卷」兩欄之前的寫法。要把書名改為《{new}》嗎？其譯文、筆記和系列辭典會一起移動；在此之前，一切仍儲存在舊名稱下。",
+        "ko": "이 책의 파일은 시리즈와 권 칸이 생기기 전의 표기인 '{old}'(으)로 저장되어 있습니다. 책 이름을 '{new}'(으)로 바꿀까요? 번역, 노트, 시리즈 사전도 함께 옮겨집니다. 그전까지는 모두 예전 이름으로 그대로 쓸 수 있습니다.",
+        "th": "ไฟล์ของหนังสือเล่มนี้เก็บไว้ในชื่อ {old} ซึ่งเป็นการสะกดจากก่อนมีช่องซีรีส์และเล่ม เปลี่ยนชื่อหนังสือเป็น {new} ไหม คำแปล บันทึก และพจนานุกรมของชุดจะย้ายไปด้วย จนกว่าจะเปลี่ยน ทุกอย่างยังอยู่ใต้ชื่อเดิม",
     },
     "{book} keeps its name for now; its translations are found under it as before.": {
         "ja": "『{book}』の名前は今のところそのままです。訳文はこれまでどおりこの名前で見つかります。",

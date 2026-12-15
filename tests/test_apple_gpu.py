@@ -433,7 +433,7 @@ def test_the_stages_on_a_mac_say_apple_silicon_s_gpu_and_the_processor_for_the_r
     translator = SimpleNamespace(model="plamo", engine=object(), launch=object(), gpu_share=lambda model: 1.0)
     rows = {r.stage: r for r in devices.stage_devices(_settings(tmp_path), translator)}
     assert rows["ocr"].where() == f"GPU ({M2}, experimental)" and rows["ocr"].experimental
-    assert rows["detect"].where() == rows["erase"].where() == "CPU"
+    assert rows["detect"].where() == rows["erase"].where() == "Processor"
     assert rows["translate"].where() == f"GPU ({M2})" and not rows["translate"].experimental
     assert devices.gpu_name() == M2
 

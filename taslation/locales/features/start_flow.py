@@ -2,7 +2,7 @@
 the line when it is closed, how long a time is (`banner.duration_text`), a book's files that cannot be opened now, and
 a page translation that Stop cancels or whose model is slow.
 
-Terms as the window's catalogs have them: the series sheet is ja 「シリーズ設定」; Stop is the window's Stop button in
+Terms as the window's catalogs have them: the series sheet is ja 「シリーズ辞書」; Stop is the window's Stop button in
 each language.
 
 Machine-translated; no native review."""

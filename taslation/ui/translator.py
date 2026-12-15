@@ -95,7 +95,7 @@ DRAWING_SHOWN_S = 1.0  # s: a preview not there after this has the editor's runn
 NO_REGION = "This region is no longer on the page: nothing was changed."
 # a rendering changed in the series sheet: the offer to give the lines already translated the new one, its buttons,
 # and what is said once it is done
-SHEET_OFFER = "{n} line(s) already translated use the series sheet's earlier rendering ({changes}). Give them the new one? Edit > Undo takes it back."
+SHEET_OFFER = "{n} line(s) already translated use the series dictionary's earlier rendering ({changes}). Give them the new one? Edit > Undo takes it back."
 SHEET_APPLY = "Apply to the {n} line(s)"
 SHEET_LEAVE = "Leave them as they are"
 SHEET_APPLIED = "Applied to {n} translated line(s) on {pages} page(s). Edit > Undo takes it back."
@@ -111,10 +111,11 @@ SHEET_OTHERS_TOO = ("Other volumes of the series use it too:\n{volumes}\n\nTick 
                     "beside it (<file>.before-replace.<date>.json). To take it back, change the rendering back here and "
                     "apply it to all volumes, or put that copy back.")
 SHEET_GIVE = "Give them the new one"
-SHEET_OTHERS_ONLY = ("No line of this book uses the series sheet's earlier rendering ({changes}), but other volumes of "
-                     "the series do:\n{volumes}\n\nGive them the new one? They are saved at once, and Edit > Undo does not "
-                     "reach them; a copy of each file as it was is kept beside it (<file>.before-replace.<date>.json). "
-                     "To take it back, change the rendering back here, or put that copy back.")
+SHEET_OTHERS_ONLY = ("No line of this book uses the series dictionary's earlier rendering ({changes}), but other "
+                     "volumes of the series do:\n{volumes}\n\nGive them the new one? They are saved at once, and "
+                     "Edit > Undo does not reach them; a copy of each file as it was is kept beside it "
+                     "(<file>.before-replace.<date>.json). To take it back, change the rendering back here, or put "
+                     "that copy back.")
 SHEET_WAIT_MS = 300  # how often the offer looks whether the window is free (a page at work) or the cache is open
 
 
@@ -300,7 +301,7 @@ class TranslatorMixin:
         try:
             sheet = self.glossary_store.open(sheet_key(self.glossary_store, book), language)
         except OSError as e:  # the file is locked, or another series has its name
-            self.say("Could not open the series sheet: {error}", error=e)
+            self.say("Could not open the series dictionary: {error}", error=e)
             return
         changed = False
         editor = getattr(self, "_editor", None)  # an editor open by now (Next): the question over it, its grab back after
@@ -311,7 +312,7 @@ class TranslatorMixin:
             item = sheet_item_for(merged, old) if merged is not None else None
             if item is None:
                 continue
-            question = _("You wrote \"{new}\" where the series sheet says \"{old}\". Use \"{new}\" from now on?")
+            question = _("You wrote \"{new}\" where the series dictionary says \"{old}\". Use \"{new}\" from now on?")
             agreed = boxes.ask(parent, question.format(new=new, old=old), _("Use \"{new}\"").format(new=new),
                                _("Keep \"{old}\"").format(old=old))
             if parent is not self:
@@ -336,17 +337,17 @@ class TranslatorMixin:
             try:
                 sheet.save()
             except OSError as e:
-                self.say("Could not save the series sheet: {error}", error=e)
+                self.say("Could not save the series dictionary: {error}", error=e)
                 return
             pipeline = self.pipeline
             cache = getattr(pipeline, "cache", None)
             pairs = [(old, new) for old, new in changes if sheet_item_for(merged, old) is not None]
             if cache is not None and pairs:  # the pages translated before get the same spelling: one change for Ctrl+Z
                 self._rename_in_book(pipeline, cache, pairs, lambda step: (
-                    "Series sheet updated; changed in {n} translated line(s). New translations use it.",
+                    "Series dictionary updated; changed in {n} translated line(s). New translations use it.",
                     {"n": len(step.edits)}))
             else:
-                self.say("Series sheet updated; changed in {n} translated line(s). New translations use it.", n=0)
+                self.say("Series dictionary updated; changed in {n} translated line(s). New translations use it.", n=0)
             self._jobs.put(lambda: self._refresh_premises(book, language))
 
     def _rename_in_book(self, pipeline: Any, cache: Any, pairs: list[tuple[str, str]],
@@ -689,7 +690,7 @@ class TranslatorMixin:
             language = self.lang_var.get().strip() or "English"
             return self.glossary_store.open(sheet_key(self.glossary_store, book), language).speaker_names()
         except OSError as e:  # the file is locked, or another series has its name
-            self.say("Could not open the series sheet: {error}", error=e)
+            self.say("Could not open the series dictionary: {error}", error=e)
             return []
 
     # ------------------------------------------------------------------ the role a book opens in

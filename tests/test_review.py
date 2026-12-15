@@ -113,10 +113,10 @@ def test_the_review_list_says_the_reasons_in_the_windows_language(settings):
     region.status, region.translated_text, region.flags = "translated", "A magic girl.", ["rendering", "ocr"]
     try:
         i18n.set_language("en")
-        assert review_rows([region]) == [(region, "misses a rendering from the series sheet; TASlation may have misread the "
+        assert review_rows([region]) == [(region, "misses a rendering from the series dictionary; TASlation may have misread the "
                                                   "Japanese", "A magic girl.")]
         i18n.set_language("ja")
-        assert review_rows([region]) == [(region, "シリーズ設定の表記が使われていない; TASlation が日本語を読み間違えたかもしれません",
+        assert review_rows([region]) == [(region, "シリーズ辞書の表記が使われていない; TASlation が日本語を読み間違えたかもしれません",
                                           "A magic girl.")]
     finally:
         i18n.set_language("en")
@@ -132,10 +132,10 @@ def test_the_listing_prints_the_label_in_the_ui_language_and_the_code(settings, 
     cache.save()
     settings.translator_model = "m"
     assert cmd_review(argparse.Namespace(book="Some Book", language=""), settings) == 0
-    assert ("page 1 bubble 1: misses a rendering from the series sheet (rendering); set under the readable size (small)"
+    assert ("page 1 bubble 1: misses a rendering from the series dictionary (rendering); set under the readable size (small)"
             "\n    A magic girl.") in capsys.readouterr().out
     save_ui_language(settings.state_dir, "ja")  # the language chosen in the window
     assert cmd_review(argparse.Namespace(book="Some Book", language=""), settings) == 0
-    assert ("page 1 bubble 1: シリーズ設定の表記が使われていない (rendering); 読みやすい大きさより小さい文字 (small)"
+    assert ("page 1 bubble 1: シリーズ辞書の表記が使われていない (rendering); 読みやすい大きさより小さい文字 (small)"
             "\n") in capsys.readouterr().out
     assert CacheStore(settings.cache_dir).open("Some Book", "m", "English").pages[0].bubbles[0].flags == ["rendering", "small"]

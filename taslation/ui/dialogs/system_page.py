@@ -1,7 +1,7 @@
 """The System page, Tools > System... (`SystemPage`): what each stage of a page runs on (`devices.stage_devices`:
-detection, OCR, the translator, the erase; "GPU (its name)" or "CPU") and the models that run there, by their public
-names (`devices.StageDevice.models`, with a short note in grey where there is something to say: why the OCR readers
-are where they are, that the translation model is not loaded now). LaMa filling in after the page is shown, on a
+detection, OCR, the translator, the erase; "GPU (its name)" or "Processor") and the models that run there, by their
+public names (`devices.StageDevice.models`, with a short note in grey where there is something to say: why the OCR
+readers are where they are, that the translation model is not loaded now). LaMa filling in after the page is shown, on a
 computer without a GPU, is named in the erase's row on the CPU (`with_later_erase`). It looks when the page is first
 shown and on Look again, on a thread of its own (NVML and torch are asked, which may take a moment), so the dialog
 never waits. Under the list, a note: only an NVIDIA GPU with CUDA counts, and what the judgement at the start found

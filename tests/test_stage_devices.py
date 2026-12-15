@@ -152,7 +152,7 @@ def test_without_cuda_everything_is_on_the_cpu(tmp_path, models):
     assert {s: r.device for s, r in rows.items()} == {"detect": "cpu", "ocr": "cpu", "translate": "cpu", "erase": "cpu"}
     assert rows["detect"].models == (LAYOUT, *CLASSICAL)
     assert rows["erase"].models == ("LaMa", *FILL)  # "lama": on the CPU too
-    assert rows["detect"].where() == "CPU" and rows["detect"].note == rows["erase"].note == ""
+    assert rows["detect"].where() == "Processor" and rows["detect"].note == rows["erase"].note == ""
 
 
 def test_without_cuda_the_default_inpainting_is_the_paper_fill_and_auto_takes_no_layout_model(tmp_path, models):
@@ -210,7 +210,7 @@ def test_with_cuda_the_page_models_in_use_are_on_the_gpu(tmp_path, models):
     assert rows["erase"].where() == f"GPU ({GPU})"
     assert rows["translate"].where() == f"GPU ({GPU})" and rows["translate"].models == ("Qwen3.5 4B",)
     # (the OCR readers: "auto" judges no facts in the tests, tests/conftest.py; charspot alone in an empty folder)
-    assert rows["ocr"].where() == "CPU" and rows["ocr"].models == ("manga-ocr-charspot-small",)
+    assert rows["ocr"].where() == "Processor" and rows["ocr"].models == ("manga-ocr-charspot-small",)
     assert rows["ocr"].note == "The room on the GPU is not known"
 
 
@@ -233,7 +233,7 @@ def test_models_not_in_use_or_not_installed_leave_it_to_the_cpu(tmp_path, models
 
 @pytest.mark.parametrize("share, device, where, note", [
     (1.0, "gpu", f"GPU ({GPU})", ""),
-    (0.0, "cpu", "CPU", ""),
+    (0.0, "cpu", "Processor", ""),
     (None, "", "-", "Not loaded now"),
 ])
 def test_the_translation_model_is_where_the_engine_serves_it(tmp_path, models, share, device, where, note):
@@ -251,9 +251,9 @@ def test_a_gpu_the_engine_could_not_use_is_the_processor_and_the_note_says_why(t
     row = _by_stage(stage_devices(_settings(tmp_path), Ps(share), cuda=True, gpu=GPU))["translate"]
     note = devices.gpu_unusable_note()
     assert note.startswith("The translation runs on the processor, because the translation program could not use ")
-    assert (row.device, row.where(), row.note) == ("cpu", "CPU", note)
+    assert (row.device, row.where(), row.note) == ("cpu", "Processor", note)
     assert lines(_settings(tmp_path), StageTimes(), Ps(share), cuda=False)[2] == \
-        f"  Translating: CPU (Qwen3.5 4B; {note}); not timed yet"
+        f"  Translating: Processor (Qwen3.5 4B; {note}); not timed yet"
     set_language("ja")
     try:
         assert devices.gpu_unusable_note().startswith("翻訳プログラムがグラフィックボードを使えなかったため")
@@ -287,12 +287,12 @@ def test_a_translator_that_is_not_the_engine_s_asks_for_the_settings_model(tmp_p
 def test_the_doctor_s_lines(tmp_path, models):
     settings = _settings(tmp_path)
     out = lines(settings, StageTimes(), Ps(1.0), cuda=False)
-    assert out[0] == "  Finding the text: CPU (The classical detectors); not timed yet"
+    assert out[0] == "  Finding the text: Processor (The classical detectors); not timed yet"
     assert out[2] == "  Translating: GPU (Qwen3.5 4B); not timed yet"  # no name known without CUDA in torch
     assert out[-1].startswith("  (seconds a page: none yet")
     times = StageTimes([{"detect": 0.25, "ocr": 1.5, "translate": 4.0, "erase": 0.5}])
     out = lines(settings, times, Ps(None), cuda=False)
-    assert out[1] == "  Reading the text (OCR): CPU (manga-ocr-charspot-small); 1.5 s a page"
+    assert out[1] == "  Reading the text (OCR): Processor (manga-ocr-charspot-small); 1.5 s a page"
     assert out[2] == "  Translating: - (Qwen3.5 4B; Not loaded now); 4.0 s a page"
     assert out[-1] == "  (seconds a page: the mean of the last 1 page(s) lettered)"
 
@@ -332,7 +332,7 @@ def test_the_stage_names_are_in_the_window_s_language(tmp_path, models):
 
 
 # ------------------------------------------------------------------ Tools > System...
-OCR_ON_GPU = ("manga-ocr-charspot-small (GPU)", "manga-ocr-nar-small (GPU)", "manga-ocr-base-CPT (CPU)")
+OCR_ON_GPU = ("manga-ocr-charspot-small (GPU)", "manga-ocr-nar-small (GPU)", "manga-ocr-base-CPT (Processor)")
 
 
 def _rows():
@@ -352,7 +352,7 @@ def test_the_system_page_lists_the_stages_with_where_they_run_and_their_models(h
         ("Finding the text", f"GPU ({GPU})", f"{LAYOUT}\nThe classical detectors", ""),
         ("Reading the text (OCR)", f"GPU ({GPU})", "\n".join(OCR_ON_GPU), ""),
         ("Translating", "-", "PLaMo 3 Translate 2B", "Not loaded now"),
-        ("Erasing and lettering", "CPU", "The paper fill", "")]
+        ("Erasing and lettering", "Processor", "The paper fill", "")]
     headings = sorted(str(w.cget("text")) for w in page.table.grid_slaves(row=0))
     assert headings == ["Model", "Runs on", "Stage"]  # (the seconds a page are not on the page: Copy a report has them)
     note = page.note_var.get().replace("\n", " ")
@@ -372,7 +372,7 @@ def test_the_system_page_says_why_the_translation_runs_on_the_processor(hidden_r
     page = SystemPage(hidden_root, settings, 400, look=lambda: stage_devices(settings, Ps(0.0), cuda=False))
     page.refresh(wait=True)
     note = devices.gpu_unusable_note()
-    assert note and page.shown_rows[2] == ("Translating", "CPU", "Qwen3.5 4B", note)
+    assert note and page.shown_rows[2] == ("Translating", "Processor", "Qwen3.5 4B", note)
     name, line = page.table.grid_slaves(row=3, column=2)[0].winfo_children()
     assert str(name.cget("text")) == "Qwen3.5 4B"
     assert str(line.cget("text")).replace("\n", " ") == note  # (wrapped to the column's width)
@@ -669,7 +669,7 @@ def test_the_group_says_once_that_the_gpu_could_not_be_used_and_the_list_does_no
     page = SystemPage(hidden_root, settings, 400, look=lambda: stage_devices(settings, Ps(0.0), cuda=False),
                       engine_look=lambda: _facts(tmp_path, share=0.0, driver="610.88"))
     page.refresh(wait=True)
-    assert page.shown_rows[2] == ("Translating", "CPU", "Qwen3.5 4B", "")  # (no note of its own: the group says it)
+    assert page.shown_rows[2] == ("Translating", "Processor", "Qwen3.5 4B", "")  # (no note of its own: the group says it)
     assert page.note_var.get().replace("\n", " ") == ("Only an NVIDIA GPU with CUDA counts here; nothing is loaded to "
                                                       "find out.")
     what, value, note = page.engine_rows[-1]

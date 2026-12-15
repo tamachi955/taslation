@@ -607,7 +607,7 @@ class PackImportDialog(tk.Toplevel):
                   text=in_lines(dictionary_plan_line(plan), self.width)).pack(anchor="w")
         conflicts = plan.review.conflicts if plan.review is not None else []
         if conflicts:
-            ttk.Label(self.sheet_frame, justify="left", text=in_lines(_("Your series sheets say otherwise than the file's here; choose for each one:"), self.width)).pack(
+            ttk.Label(self.sheet_frame, justify="left", text=in_lines(_("Your series dictionaries say otherwise than the file's here; choose for each one:"), self.width)).pack(
                 anchor="w", pady=(8, 4))
             keys = [plan.key(c) for c in conflicts]
             listed = ConflictRows(self, self.sheet_frame, [conflict_texts(c) for c in conflicts],

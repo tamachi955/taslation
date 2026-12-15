@@ -73,7 +73,7 @@ to 20000. TASlation keeps its own positions as fractions of the same box with fo
   `italic`, `bold italic`), `roles`, `version`, `license`, `source` (plain text, a name or an address; a reader
   never fetches anything from it) and `needed` (`exact`: the lettering depends on this face; `preferred`: another
   may stand in). A font file is never part of a mangamod file. TASlation writes the families its regions and the
-  series sheet's lettering use, with `version`, `license` and `source` empty and `needed` "preferred", and on import
+  series dictionary's lettering use, with `version`, `license` and `source` empty and `needed` "preferred", and on import
   says which of them are not installed.
 - A font family is a plain family name: never a path, a font file's name or a network address.
 - `counts` is informative.
@@ -227,7 +227,7 @@ lettering comes from its lettering layer while the line is as the file had it; o
 }
 ```
 
-`source` is the name or term as the book writes it, which the person entered in the series sheet. The lettering
+`source` is the name or term as the book writes it, which the person entered in the series dictionary. The lettering
 fonts of the roles are in the manifest's `fonts`; `lettering` holds each role's ink. A `notes` text is read as house
 rules, a line each.
 
@@ -296,8 +296,9 @@ them, and then the fields alone are read. What it holds:
 - `taslation cache imports BOOK` lists the imports of a book; `taslation cache undo BOOK --id ID` takes one back:
   each of its lines that nothing changed since goes, and the line it replaced comes back; a line or a fact changed
   since stays and is counted; a page the import added goes when none of its lines is left.
-- A dictionary joins the series sheet as two sheets join: what it adds is added, and where the two say otherwise the
-  sheet here keeps its values unless the person takes the file's (`--take-file`). The sheet is first kept beside.
+- A dictionary joins the series dictionary as two series dictionaries join: what it adds is added, and where the two
+  say otherwise the series dictionary here keeps its values unless the person takes the file's (`--take-file`). The
+  series dictionary is first kept beside.
 
 ## What does not travel
 

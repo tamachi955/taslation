@@ -452,7 +452,7 @@ def test_the_stages_on_the_intel_gpu_say_it_and_experimental(monkeypatch, tmp_pa
     assert rows["detect"].where() == rows["erase"].where() == rows["ocr"].where() == said
     assert all(rows[s].experimental for s in ("detect", "ocr", "erase"))
     assert rows["translate"].where() == "GPU" and not rows["translate"].experimental  # (the Vulkan build's own)
-    assert devices.StageDevice("ocr", "cpu", experimental=True).where() == "CPU"
+    assert devices.StageDevice("ocr", "cpu", experimental=True).where() == "Processor"
 
 
 def test_on_cuda_the_stages_say_what_they_always_said(monkeypatch, tmp_path):

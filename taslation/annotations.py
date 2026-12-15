@@ -130,7 +130,7 @@ STYLE_FIELDS = ("honorifics", "tone", "font")  # the style guide's policies comp
 # whose a store file is (`names.StoreFiles`): an annotations file records the book, a series sheet its series and
 # language; each says its schema number and its kind
 ANNOTATION_FILES = StoreFiles("the annotations", "book", schema=SCHEMA_VERSION, kind="annotations")
-SHEET_FILES = StoreFiles("the series sheet", "series", "language", schema=SCHEMA_VERSION, kind="glossary")
+SHEET_FILES = StoreFiles("the series dictionary", "series", "language", schema=SCHEMA_VERSION, kind="glossary")
 # a series' defaults (`SeriesDefaults`): a file per series in this folder of the annotations folder, which records the
 # series by its key (`series_id`) and as it was written
 SERIES_DIRNAME = "series"

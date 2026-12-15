@@ -19,7 +19,7 @@ import pytest
 from conftest import SEE_THROUGH_CALLS, needs_windows
 
 from taslation.capture import seethrough as window
-from taslation.i18n import FEATURE_LANGUAGES, set_language
+from taslation.i18n import CATALOGS, FEATURE_LANGUAGES, set_language
 from taslation.locales.features import shortcut_keys as key_words
 from taslation.ui import groups, see_menu, shortcuts
 from taslation.ui import seethrough as ui
@@ -392,11 +392,14 @@ def test_the_window_takes_the_keys_at_once_binds_them_in_find_and_replace_and_sa
 # ------------------------------------------------------------------ the words
 def test_the_words_are_in_every_language():
     used = {dialog_mod.TITLE, dialog_mod.NOTE, dialog_mod.REFUSED, dialog_mod.NOT_SAVED, groups.SHORTCUT_KEYS,
-            shortcuts.ON_PAGE, shortcuts.REGION_EDITOR, shortcuts.NOT_AVAILABLE, "Works in", "Open the menu", "Find"}
+            shortcuts.ON_PAGE, shortcuts.NOT_AVAILABLE, "Works in", "Open the menu", "Find"}
     # (a Mac's own reason is with a Mac's sentences: locales/features/mac_keys.py, tests/test_mac_keys.py)
     used |= {text for code, (_log, text) in shortcuts.REASONS.items()
              if code not in ("windows", "taken", "editing", "mac_page")}
     assert used <= set(key_words.TEXTS)
+    # (the region editor's name is the editor's own title, in the lists: locales/keys.py, one name in every place)
+    assert shortcuts.REGION_EDITOR not in key_words.TEXTS
+    assert all(CATALOGS[code].get(shortcuts.REGION_EDITOR, "").strip() for code in FEATURE_LANGUAGES)
     for english, texts in key_words.TEXTS.items():
         assert sorted(texts) == sorted(FEATURE_LANGUAGES), english
         for language, text in texts.items():

@@ -409,13 +409,13 @@ def export_dictionary(stores: Any, series: str, language: str, path: Path | str)
     sheet or it cannot be read here; OSError when the file cannot be written."""
     _cache, _marks, sheet_store = _parts(stores)
     if sheet_store is None:
-        raise PackError("no series sheets here")
+        raise PackError("no series dictionaries here")
     try:
         _where, sheet = _sheet_here(sheet_store, series, language)
     except _LeftOut:
-        raise PackError(f"the series sheet of {series!r} in {language} cannot be read here") from None
+        raise PackError(f"the series dictionary of {series!r} in {language} cannot be read here") from None
     if sheet is None or sheet.is_empty:
-        raise PackError(f"no series sheet of {series!r} in {language}")
+        raise PackError(f"no series dictionary of {series!r} in {language}")
     left_out = [0]
     body, fonts = mangamod.dictionary_out(_plain_sheet(sheet, left_out))
     required = mangamod.required_fonts(fonts)
@@ -1098,7 +1098,7 @@ def plan_dictionary(stores: Any, pack: Pack, series: str | None = None, language
         raise PackError("the file names no series; choose the series to import its dictionary into")
     _cache, _marks, sheet_store = _parts(stores)
     if sheet_store is None:
-        raise PackError("no series sheets here")
+        raise PackError("no series dictionaries here")
     try:
         target = sheet_store.path_for(series, language)
     except FileExistsError as e:
