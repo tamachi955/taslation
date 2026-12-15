@@ -137,6 +137,9 @@ def _every_language(scaled_root, scale) -> None:
             assert d.drawn.adjust.winfo_ismapped() and d.drawn.letter_btns["larger"].winfo_ismapped(), code
             left, right = d.winfo_rootx(), d.winfo_rootx() + d.winfo_width()
             _within(d, _shown(d.bar), code, scale)  # (the middle part cuts off the rest)
+            # the Erase row on the first screen and the line under it, whole in every language
+            _within(d, [*_shown(d.erase_bar), d.drawn.erase_label, d.erased_label], code, scale)
+            assert d.erase_bar.winfo_ismapped() and d.erased_label.winfo_ismapped() and d.erased_var.get(), code
             # the region as TASlation draws it on the left of the page's, both in the editor's width
             assert not d.stacked and d.lettered_label.winfo_rootx() < d.crop_label.winfo_rootx(), (code, scale)
             _within(d, (d.lettered_label, d.crop_label), code, scale)

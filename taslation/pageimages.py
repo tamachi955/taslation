@@ -14,7 +14,7 @@ from __future__ import annotations
 import hashlib
 import io
 import zlib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import cv2
@@ -74,7 +74,8 @@ class ErasedRegion:
     row). *new_mask*: the region's mask as the erase left it, when it cut the mask back to the bubble's outline
     (`erase_region` sets it; the lettering is fitted to it), zlib-packed, with *mask_shape*; empty when the erase left
     the mask alone. *plate*: why the erase left the region's lettering as it was and its translation goes on a plate
-    (`TextRegion.plate`; "" = none)."""
+    (`TextRegion.plate`; "" = none). *route*: the way the automatic erase went (`render.route.Route`, the region's
+    `erase_route`; None: none)."""
 
     key: bytes
     background: tuple[int, int, int]
@@ -83,6 +84,7 @@ class ErasedRegion:
     new_mask: bytes = b""
     mask_shape: tuple[int, int] = (0, 0)
     plate: str = ""
+    route: Any = field(default=None, compare=False)  # (no part of the record's equality: the same erase)
 
     def mask(self) -> np.ndarray:
         x0, y0, x1, y1 = self.box
@@ -90,8 +92,10 @@ class ErasedRegion:
         return np.unpackbits(np.frombuffer(self.changed, np.uint8), count=n).reshape(y1 - y0, x1 - x0).astype(bool)
 
     def settle(self, region: Any) -> None:
-        """*region* as its erase would have left it: the mask cut back, when it was, and its plate's reason."""
+        """*region* as its erase would have left it: the mask cut back, when it was, its plate's reason and the way the
+        erase went."""
         region.plate = self.plate
+        region.erase_route = self.route
         if self.new_mask:
             region.mask = np.frombuffer(zlib.decompress(self.new_mask), np.uint8).reshape(self.mask_shape).copy()
 

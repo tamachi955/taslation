@@ -30,6 +30,7 @@ from ..detect.beyond import big_dark, rings_on_dark
 from ..detect.bubbles import fill_holes
 from ..regions import PAPER_TIER, Box, TextRegion
 from . import pagescale
+from . import route as erase_route
 
 STRAY_KINDS = frozenset({"bubble", "dark-bubble"})  # regions whose mask is an interior the lettering can leave
 HALO = 7  # px (a disc): takes a glyph's outline (2-3 px) with it ...
@@ -119,6 +120,43 @@ def paper_colour(crop: np.ndarray, mask: np.ndarray, dark: bool = False) -> tupl
     near = np.sqrt(((lab - first_lab) ** 2).sum(axis=1)) < PAPER_DE
     med = np.median(pix[near] if int(near.sum()) >= 16 else pix[half], axis=0)
     return (int(med[0]), int(med[1]), int(med[2]))
+
+
+# Light lettering set on a dark ground (`ON_PAGE_KINDS`, dark): the paper fill paints with the ground beside its
+# lettering (`ground_beside`) where that ground is flat. The colour of the darker half of the hole (`paper_colour`)
+# took the anti-aliasing for the ground where the lettering is half of the hole or more - a narrow column of white
+# glyphs with a black outline and a white ring, its character boxes tight, 70 % light: painted a grey of 42 on a black
+# of 0 (the owner's page, 2.9.0)
+DARK_BESIDE = True
+BESIDE_DARK = 128  # grey levels: the ground is the commonest level under this in the box (seven levels together) ...
+BESIDE_OFF = 24  # ... and a pixel this far from it or more is the lettering, its outline or the drawing ...
+BESIDE_CLEAR = 3  # ... px (at the page's scale) the ground beside them keeps off them ...
+BESIDE_LEAST = 16  # ... of which there are this many px at the least (at the page's scale) ...
+BESIDE_FLAT = 6.0  # ... nine in ten within this many grey levels of their median (`artwork.FLAT_GROUND`): flat
+BESIDE_NEAR = 6  # grey levels: the ground's pixels the fill paints from (`fill_paper`'s *beside*) are nearer it than this
+
+
+def ground_beside(crop: np.ndarray, scale: float = 1.0) -> tuple[int, int, int] | None:
+    """The colour of the dark ground beside light lettering in *crop* (a region's box): the commonest grey level under
+    `BESIDE_DARK` there, the pixels `BESIDE_OFF` levels or more from it (the lettering, its outline and anti-aliasing,
+    the drawing) and `BESIDE_CLEAR` px round them left out, and the median of what is left (RGB) where that is
+    `BESIDE_LEAST` px or more and flat (`BESIDE_FLAT`); None where it is not (a tone, a drawing, too little of it).
+    *scale*: the page's (`pagescale`)."""
+    gray = cv2.cvtColor(np.ascontiguousarray(crop[..., :3]), cv2.COLOR_RGB2GRAY)
+    if gray.size == 0:
+        return None
+    counts = np.convolve(np.bincount(gray.ravel(), minlength=256)[:BESIDE_DARK].astype(np.float64), np.ones(7), "same")
+    level = int(np.argmax(counts))
+    off = np.abs(gray.astype(np.int16) - level) >= BESIDE_OFF
+    reach = pagescale.px(BESIDE_CLEAR, scale)
+    far = ~(cv2.dilate(off.astype(np.uint8), _disc(2 * reach + 1)) > 0)
+    if int(far.sum()) < max(1.0, pagescale.area(BESIDE_LEAST, scale)):
+        return None
+    levels = gray[far].astype(np.float32)
+    if float(np.percentile(np.abs(levels - np.median(levels)), 90)) >= BESIDE_FLAT:
+        return None
+    med = np.median(crop[far][:, :3], axis=0)
+    return int(med[0]), int(med[1]), int(med[2])
 
 
 def _glyph(region: TextRegion) -> float:
@@ -305,7 +343,7 @@ def paper_surface(crop: np.ndarray, paper: np.ndarray) -> np.ndarray:
 
 @analysis.timed("fill_paper")
 def fill_paper(crop: np.ndarray, mask: np.ndarray, colour: tuple[int, int, int], dark: bool = False,
-               whole: bool = True) -> None:
+               whole: bool = True, beside: bool = False) -> None:
     """Paint *mask* (bool) in *crop* with its paper as it is there.
 
     The paper is the pixels of the mask that are not lettering: the lettering is what is darker than the paper's
@@ -318,7 +356,9 @@ def fill_paper(crop: np.ndarray, mask: np.ndarray, colour: tuple[int, int, int],
     (`FOREIGN_SHARE`) the lettering and six pixels round it are painted in the ground's colour; on any other ground
     only the lettering next to a stroke (`STROKE_DROP`) and its fringe are painted, each pixel from the nearest
     ground (a blur of the ground alone, at the smallest of `FILL_SIGMAS` that reaches some), and the rest of the
-    ground (a pattern, the light parts of a drawing) stays as it is."""
+    ground (a pattern, the light parts of a drawing) stays as it is. *beside*: *colour* is a flat dark ground measured
+    beside light lettering (`ground_beside`): the ground a pixel is painted from is that ground alone (`BESIDE_NEAR`),
+    not the glow a soft frame spreads round the lettering past its fringe."""
     if not mask.any():
         return
     lab = _lab(crop)
@@ -359,6 +399,9 @@ def fill_paper(crop: np.ndarray, mask: np.ndarray, colour: tuple[int, int, int],
         else:
             crop[hole] = np.clip(np.round(surface[hole]), 0, 255).astype(np.uint8)
         return
+    if beside:
+        gray = cv2.cvtColor(np.ascontiguousarray(crop[..., :3]), cv2.COLOR_RGB2GRAY).astype(np.int16)
+        clean = clean & (np.abs(gray - int(round(float(np.mean(colour))))) < BESIDE_NEAR)
     paper = clean.astype(np.float32)
     src = crop[..., :3].astype(np.float32) * paper[..., None]
     out = np.empty(crop.shape[:2] + (3,), np.float32)
@@ -784,6 +827,14 @@ def _erase(image: np.ndarray, crop: np.ndarray, region: TextRegion, mask: np.nda
         inside = within_paper(crop, inside, dark_threshold)
     cut = not np.array_equal(inside, mask > 0)
     bg = paper_colour(crop, inside, dark)
+    beside = None
+    if dark and mode == "fill" and DARK_BESIDE and region.kind in ON_PAGE_KINDS:  # (light lettering on a dark ground)
+        beside = ground_beside(crop, pagescale.of(region))
+        erase_route.note(region, beside=beside)
+        if beside is not None and beside != bg:
+            analysis.acted(region, "ground_beside")
+            bg = beside
+    erase_route.note(region, colour=bg)
     if region.kind in STRAY_KINDS and region.text_box is not None:
         kept = inside.astype(np.uint8) * 255 if cut else mask
         local = _local_box(region)  # also over what was cut off: the judge keeps the drawing there
@@ -810,7 +861,7 @@ def _erase(image: np.ndarray, crop: np.ndarray, region: TextRegion, mask: np.nda
             lines = lines_through(image, region, dark_threshold)  # (a tail through the lettering: kept)
             if lines is not None:
                 paint = inside & ~lines
-        fill_paper(crop, paint, bg, dark, whole=region.kind not in ON_PAGE_KINDS)
+        fill_paper(crop, paint, bg, dark, whole=region.kind not in ON_PAGE_KINDS, beside=beside is not None)
     if cut:
         region.mask = inside.astype(np.uint8) * 255
     return bg

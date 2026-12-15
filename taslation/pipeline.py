@@ -129,6 +129,7 @@ from .ocr.charspot import (CharspotReading, OcrEngine, charspot_accepts, looks_j
 from .regions import (ERASED, NESTED, PAPER_TIER, apply_order_hints, region_meta, Box, PageResult, TextRegion, box_iou,
                       nested_share)
 from .render import artwork, layerdraw, own_erase, pagescale, recorder, tone
+from .render import route as erase_route
 from .render import (FontSpec, Lettering, balance_marks, erase_region, find_font, layout_text, make_lettering,
                      resolve_font, text_room)
 from .annotations import LetteringStyle, RegionStyle, effects_of, ink_of
@@ -3607,15 +3608,17 @@ class Pipeline:
 
     def _erases_on_art(self, page: np.ndarray, regions: Sequence[TextRegion]) -> bool:
         """Whether rendering *regions* on *page* (untouched) takes the inpainting model for one of them: a region
-        on the art that this session's erases do not hold. Never with an erase whose model fill comes after the page
-        (`ArtEraser.later`): nothing waits for the model there."""
+        on the art (or light lettering on a dark ground the drawing crosses, `artwork.dark_crossed`) that this
+        session's erases do not hold. Never with an erase whose model fill comes after the page (`ArtEraser.later`):
+        nothing waits for the model there."""
         eraser = self.art_eraser
         if eraser is None or eraser.failed or getattr(eraser, "later", False):
             return False
         todo = [r for r in regions if erases(r)]
         if not todo:
             return False
-        return any(not self.erased_regions.has(self.erase_key(page, r)) and artwork.on_art(page, r) for r in todo)
+        return any(not self.erased_regions.has(self.erase_key(page, r))
+                   and (artwork.on_art(page, r) or artwork.dark_crossed(page, r)) for r in todo)
 
     def _early_look(self, rgb: np.ndarray, regions: Sequence[TextRegion], fill: "PageFill",
                     cancel: threading.Event | None = None) -> None:
@@ -7096,11 +7099,13 @@ class Pipeline:
         if flat is not None:
             own_erase.paint_flat(out, hole, flat)
             analysis.acted(region, "layer_flat")
+            erase_route.begin(region).way = "fill"
             return flat
         if tone.fill(out, hole, scale):
             tone.last()
             analysis.acted(region, "layer_tile_own")
             self._layer_lines(out, region, lay, hole)
+            erase_route.begin(region).way = "tone"
             return ground
         item = line_layers.layer(lay.record, "erase")
         if item is None or not lay.place.trusted:
@@ -7109,9 +7114,11 @@ class Pipeline:
         if layerdraw.refit_tile(out, hole, item, box, scale):
             analysis.acted(region, "layer_tile_stored")
             self._layer_lines(out, region, lay, hole)
+            erase_route.begin(region).way = "tone"
             return ground
         if layerdraw.draw_item(out, item, box, hole):
             analysis.acted(region, "layer_erase")
+            erase_route.begin(region).way = "file"
             return ground
         return None
 
@@ -7328,6 +7335,7 @@ class Pipeline:
         `OWN_PLATE` (an "erase only" region is erased all the same); a flat colour or the picture drawn again
         (`_own_erase`), never judged failed nor put back, and whatever the erase would have kept."""
         region.plate = ""
+        region.erase_route = None  # (the automatic erase's way: `_erase` writes it anew)
         if _left_as_drawn(region, style):  # (the person's: its translation on a plate, the original as drawn)
             region.toned = False
             region.plate = OWN_PLATE
@@ -7370,11 +7378,14 @@ class Pipeline:
         region.toned = region.refused = False
         if eraser is not None and not quick:
             return eraser.erase(out, region, s.erase_mode, s.white_threshold, s.dark_threshold, dark)
+        route = erase_route.begin(region)
         if not quick and s.erase_mode == "fill":
             toned = artwork.tone_erase(out, region, dark)
             if toned is not None:
                 region.toned = True
+                route.way = "tone"
                 return toned
+        route.way = "fill"
         return self._paper_erase(out, region, s.erase_mode, s.white_threshold, s.dark_threshold, dark)
 
     @analysis.timed("erase")
@@ -8408,7 +8419,8 @@ class Pipeline:
         changed = np.packbits(part.ravel()).tobytes() if part is not None else b""
         new_mask, shape = packed_mask(mask, r.mask)
         bg = tuple(int(c) for c in background)
-        record = ErasedRegion(key, bg, box, changed, new_mask, shape, r.plate)  # type: ignore[arg-type]
+        record = ErasedRegion(key, bg, box, changed, new_mask, shape, r.plate,  # type: ignore[arg-type]
+                              getattr(r, "erase_route", None))
         return bg, record, part
 
     def _erase_kept(self, out: np.ndarray, r: TextRegion, key: bytes) -> tuple[int, int, int]:
@@ -8452,9 +8464,10 @@ class Pipeline:
         """A copy of *page* (`page_without`) with *region* erased and *text* lettered in it as *style* formats it
         (an empty style: automatic), *part* of it set larger (the editor's: a range of *text* and a ratio, or None;
         by default the region's own while *text* is its translation), and what the lettering did: the region
-        editor's live preview. Nothing is stored, and the region is not changed. Its erase is the one the editor asks
-        for now (`artwork.editing`): one the person asked for there (`artwork.asked_in_editor`) is made at the page's
-        own resolution, and at once on a computer without a GPU."""
+        editor's live preview. Nothing is stored, and the region is not changed but for its erase's record
+        (`TextRegion.erase_route`, which the line under the editor's Erase row says). Its erase is the one the editor
+        asks for now (`artwork.editing`): one the person asked for there (`artwork.asked_in_editor`) is made at the
+        page's own resolution, and at once on a computer without a GPU."""
         out = page.copy()
         part = locate_large.checked(text, part) if part is not OWN_PART and part is not None else part
         with artwork.editing(region):
@@ -8639,7 +8652,8 @@ def _place(region: TextRegion, unit: Any, scale: float) -> None:
 def _measure_key(region: TextRegion, held: list[Any]) -> tuple[Any, ...]:
     """Every field of *region* as a key (`Pipeline.cap_sizes`' *measured*): plain values as they are, boxes and lists
     of them as tuples, anything else - its mask, a style, a shape taken after the reading - by identity, the object
-    kept in *held* so that its id stays its own: a mask an erase cut back is another array, and another key."""
+    kept in *held* so that its id stays its own: a mask an erase cut back is another array, and another key. Not the
+    record of its last erase's way (`erase_route`: each erase writes a new one, and nothing is measured from it)."""
 
     def part(value: Any) -> Any:
         if value is None or isinstance(value, (str, int, float, bool)):
@@ -8649,7 +8663,7 @@ def _measure_key(region: TextRegion, held: list[Any]) -> tuple[Any, ...]:
         held.append(value)
         return "id", id(value)
 
-    return tuple(part(getattr(region, f.name)) for f in fields(region))
+    return tuple(part(getattr(region, f.name)) for f in fields(region) if f.name != "erase_route")
 
 
 DRAFTS_BESIDE = True  # the drafts of a page are lettered on a thread of their own while the model writes (`PageFill`)
@@ -8678,9 +8692,10 @@ NOT_RENDERED = frozenset({
 # What the render writes on a region (the mask also read: as given, in the key): its size, its cap, what its lettering
 # could not do and the room it took, the parts of its room it gave up (`share_rooms` sets them anew, the old ones kept
 # only as the very objects of the same parts), whether its ground's pattern painted it, what LaMa filled in for it (the
-# fill of the same window kept by what LaMa saw: the same pixels), its mask as its erase left it and why its translation
-# went on a plate (`plate`: its ``kept``, read, or its erase's)
-RENDER_WRITES = ("font_size", "size_cap", "letter_flags", "fitted", "ceded", "toned", "inpainted", "mask", "plate")
+# fill of the same window kept by what LaMa saw: the same pixels), its mask as its erase left it, why its translation
+# went on a plate (`plate`: its ``kept``, read, or its erase's) and the way its erase went (`erase_route`)
+RENDER_WRITES = ("font_size", "size_cap", "letter_flags", "fitted", "ceded", "toned", "inpainted", "mask", "plate",
+                 "erase_route")
 RENDER_READS = tuple(f.name for f in fields(TextRegion)
                      if f.name not in NOT_RENDERED and (f.name == "mask" or f.name not in RENDER_WRITES))
 SPREAD_READ = True  # a spread's next page unit is read while the one before it is translated (`ReadBeside`)

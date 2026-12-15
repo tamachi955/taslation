@@ -190,6 +190,7 @@ def shown(window: Any, data: dict[str, Any]) -> None:
         return
     for mine, new in zip(of.regions, page.regions):
         mine.inpainted = new.inpainted
+        mine.erase_route = getattr(new, "erase_route", None)  # (the way the pass's erase went: the editor says it)
     if step.refined:
         of.image = page.image
         window._redisplay()

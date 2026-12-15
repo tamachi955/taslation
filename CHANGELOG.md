@@ -3,6 +3,30 @@
 What changed for someone who uses TASlation, newest first. The version is under Help → "About TASlation", and
 `update.cmd` shows it before it updates.
 
+## 2.10.0 - 2026-12-15
+
+- Light lettering on a black ground with part of the drawing crossing under it (white glyphs with a thin black
+  outline and a white ring in a narrow column, a band of the drawing running under them) is no longer painted over with
+  a grey blotch. Where the inpainting model runs, it draws the picture again there, the drawing under the lettering
+  included, within the page's time budget as everywhere else; where it does not (not installed, or the budget spent
+  on the page), the lettering is painted with the black measured beside it, and the part of the drawing under the
+  lettering is painted black too. On a soft frame (the viewer's page not yet sharp) the same lettering is painted with
+  that black instead of a dark grey. Dark lettering on white paper is erased exactly as before.
+- The region editor shows how the original lettering is taken off on its first screen, under Subject: the Erase row
+  (Automatic, Fill with a colour, Redraw the picture, Leave as drawn; Wider, Narrower, Erase again) is no longer folded
+  into Formatting, which keeps the lettering alone. Under the row a line, always there, says how the lettering was
+  taken off this time: with Automatic the way it went ("Erased by: filling with the ground's colour", "redrawing the
+  picture", "redrawing the picture (in progress)" while the redraw comes after the page, "the ground's pattern",
+  "lettering kept (translation on a plate beside it)", "the translation file's erase"), with a choice of the person's
+  that choice ("your choice"). It is said again with each change the page shows, and for a page from the cache as for
+  a page read now: the cache keeps no pictures, and the page is erased anew whenever it is shown, so the cache's
+  files are as they were. "Flat colour" is now called "Fill with a colour", and the erase's label in Japanese is
+  消字.
+- Reset formatting leaves the erase as it is and sets the lettering alone back to automatic. Copy format and Paste
+  format carry the erase as before; a region whose only formatting is its erase opens with Formatting folded.
+- The region report (Copy a report of this region) has a new line, ``erase_route``: the way the automatic erase took
+  the region's lettering away and the figures it went by (numbers only), from the same record as the editor's line.
+
 ## 2.9.0 - 2026-12-14
 
 - The right pane is rebuilt around what goes on, as the left one is for doing. At its top, always, the state

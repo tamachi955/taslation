@@ -2,8 +2,9 @@
 its Wider / Narrower, the effects' presets, each adjustment of Adjust... changing what it names and nothing else, the
 values out of bounds brought within them, another variation where something random is drawn, a development build's
 preset and fields read as none, one letter moved alone (the letters counted as the
-typesetter draws them one by one, the steps and their bounds, the adjustments following the text), and the editor's
-words in every language; the editor's bar itself on GitHub's runners."""
+typesetter draws them one by one, the steps and their bounds, the adjustments following the text), the line under the
+erase that says how the lettering was erased, and the editor's words in every language; the editor's bar and its Erase
+row itself on GitHub's runners."""
 
 from __future__ import annotations
 
@@ -28,6 +29,17 @@ def test_the_erase_s_words_stand_for_its_codes():
     for code, word in dl.ERASE_WORDS.items():
         assert dl.erase_code(word) == code
     assert dl.erase_code("nonsense") == ""
+
+
+def test_the_line_under_the_erase_says_the_person_s_choice_else_the_way_the_automatic_erase_went():
+    for code, words in dl.OWN_WAY_WORDS.items():
+        assert dl.erased_by(code, "redrawn") == words  # (the person's own choice, whatever the erase did before)
+    for way in ("colour", "redrawn", "pending", "pattern", "plate", "file"):
+        assert dl.erased_by("", way) == dl.AUTO_WAY_WORDS[way]
+    assert dl.erased_by("", "") == dl.erased_by("", "something else") == dl.AUTO_WAY_WORDS[""]
+    assert set(dl.AUTO_WAY_WORDS) == {"", *__import__("taslation.render.route", fromlist=["SHOWN"]).SHOWN}
+    assert set(dl.OWN_WAY_WORDS) | {""} == set(dl.ERASE_WORDS)
+    assert dl.ERASED_BY.format(way=dl.AUTO_WAY_WORDS["colour"]) == "Erased by: filling with the ground's colour"
 
 
 def test_wider_and_narrower_move_a_person_s_erase_within_bounds():
@@ -183,7 +195,7 @@ def test_another_variation_is_the_next_seed_and_the_same_settings():
 
 def test_the_editor_s_words_are_in_every_language():
     words = [*dl.ERASE_WORDS.values(), *dl.PRESET_WORDS.values(), *dl.FILL_WORDS.values(),
-             *dl.TREATMENT_WORDS.values(),
+             *dl.TREATMENT_WORDS.values(), dl.ERASED_BY, *dl.AUTO_WAY_WORDS.values(), *dl.OWN_WAY_WORDS.values(),
              *dl.KNOB_LABELS.values(), *dl.KNOB_TIPS.values(), dl.GROW_TIP, dl.AGAIN_TIP, dl.ERASE_TIP,
              dl.EFFECTS_TIP, dl.ANOTHER_TIP, dl.WIDER, dl.NARROWER, dl.ERASE_AGAIN, dl.NO_EFFECTS, dl.CUSTOM_EFFECTS,
              dl.ADJUST, dl.ANOTHER, dl.ERASE_LABEL, dl.EFFECTS_LABEL, dl.LETTER_LABEL, dl.LETTER_TIP,
@@ -327,7 +339,7 @@ def test_the_letters_own_adjustments_follow_the_text():
 
 
 # ------------------------------------------------------------------ the editor's bar (a window: GitHub's runners)
-def _editor(root, style=None, page_height=0):
+def _editor(root, style=None, page_height=0, clip=None):
     import numpy as np
 
     from taslation.pipeline import manual_region
@@ -338,7 +350,7 @@ def _editor(root, style=None, page_height=0):
     region.style, region.page_height = style, page_height
     asked = []
     d = review.EditBubbleDialog(region=region, master=root, speakers=[], on_save=lambda data: None,
-                                on_drop=lambda: None, on_preview=lambda text, s: asked.append(s))
+                                on_drop=lambda: None, on_preview=lambda text, s: asked.append(s), clip=clip)
     return d, region, asked
 
 
@@ -346,7 +358,7 @@ def test_the_editor_sets_the_erase_and_its_width(hidden_root):
     d, region, _asked = _editor(hidden_root)
     drawn = d.drawn
     assert d.style() == RegionStyle() and drawn.grow_btns[0].instate(["disabled"])
-    drawn.erase_var.set("Flat colour")
+    drawn.erase_var.set("Fill with a colour")
     drawn._erase_picked()
     assert d.style().erase == "fill" and drawn.colour.frame.winfo_manager()
     drawn.grow_btns[0].invoke()
@@ -364,8 +376,75 @@ def test_the_editor_sets_the_erase_and_its_width(hidden_root):
     drawn._erase_picked()
     drawn.again_btn.invoke()
     assert region.inpainted is None
+    drawn.erase_var.set("Automatic")
+    drawn._erase_picked()
+    assert d.style() == RegionStyle.make(erase_colour="#336699", erase_grow=dl.GROW_STEP)
+    assert drawn.erase_var.get() == "Automatic"
+    d.destroy()
+
+
+def test_the_erase_row_is_on_the_first_screen_and_the_line_under_it_says_how_the_lettering_was_erased(hidden_root):
+    from taslation.i18n import set_language
+    from taslation.render import artwork, route
+
+    d, region, asked = _editor(hidden_root)
+    drawn = d.drawn
+    # the erase on a bar of its own in the editor's grid, the formatting bar folded: none of its groups is the bar's
+    assert d.erase_bar.winfo_manager() == "grid" and not d.bar.winfo_manager()
+    assert drawn.erase_box.master in d.erase_bar.groups and drawn.again_btn.master in d.erase_bar.groups
+    assert not set(d.erase_bar.groups) & set(d.bar.groups) and drawn.erase_label.master is d.erase_label_box
+    assert drawn.preset_box.master in d.bar.groups  # (the effects stay with the lettering)
+    # the line: always there, the automatic erase's way from the region's record, after each preview
+    assert d.erased_var.get() == "Erased by: not known until it is erased again"
+    route.begin(region).way = "fill"
+    d.show_fit(())  # (as a preview does, after the region was erased again)
+    assert d.erased_var.get() == "Erased by: filling with the ground's colour"
+    for set_it, words in ((lambda: setattr(region, "inpainted", artwork.LATER), "redrawing the picture (in progress)"),
+                          (lambda: setattr(region, "inpainted", artwork.FILLED), "redrawing the picture"),
+                          (lambda: setattr(region, "inpainted", None) or setattr(region, "toned", True),
+                           "the ground's pattern"),
+                          (lambda: setattr(region, "plate", "failed"),
+                           "lettering kept (translation on a plate beside it)")):
+        set_it()
+        d.show_fit(())
+        assert d.erased_var.get() == "Erased by: " + words
+    # a choice of the person's: said at once, before the page shows it
+    drawn.erase_var.set("Fill with a colour")
+    drawn._erase_picked()
+    assert d.erased_var.get() == "Erased by: filling with a colour (your choice)" and not asked
+    drawn.erase_var.set("Leave as drawn")
+    drawn._erase_picked()
+    assert d.erased_var.get() == "Erased by: lettering kept (your choice)"
+    d.destroy()
+    set_language("ja")
+    d, region, _asked = _editor(hidden_root)
+    route.begin(region).way = "ground"
+    d.show_fit(())
+    assert d.erased_var.get() == "今回の消し方: 地の色で塗りつぶし" and d.drawn.erase_var.get() == "自動"
+    d.destroy()
+
+
+def test_reset_formatting_keeps_the_erase_and_copy_and_paste_format_carry_it(hidden_root):
+    from taslation.ui.formats import FormatClip
+
+    erase = {"erase": "fill", "erase_colour": "#336699", "erase_grow": dl.GROW_STEP}
+    d, _region, _asked = _editor(hidden_root, style=RegionStyle.make(**erase))
+    assert not d.bar.winfo_manager()  # (an erase alone is no formatting: Formatting stays folded)
+    assert d.drawn.erase_var.get() == "Fill with a colour" and d.drawn.colour.frame.winfo_manager()
+    assert d.erased_var.get() == "Erased by: filling with a colour (your choice)"
+    d.destroy()
+    clip = FormatClip()
+    d, _region, _asked = _editor(hidden_root, style=RegionStyle.make(font="MARKFONT", bold=True, **erase), clip=clip)
+    assert d.bar.winfo_manager()  # (formatting of its own: unfolded)
+    d.copy_format()
+    assert clip.style == d.style() and clip.style.erase == "fill"  # (Copy format takes the erase with it)
     d.reset_btn.invoke()
-    assert d.style() == RegionStyle() and drawn.erase_var.get() == "Automatic"
+    assert d.style() == RegionStyle.make(**erase) and d.drawn.erase_var.get() == "Fill with a colour"
+    d.drawn.erase_var.set("Automatic")
+    d.drawn._erase_picked()
+    assert d.style() == RegionStyle.make(erase_colour="#336699", erase_grow=dl.GROW_STEP)
+    d.paste_format()
+    assert d.style() == clip.style and d.drawn.erase_var.get() == "Fill with a colour"
     d.destroy()
 
 

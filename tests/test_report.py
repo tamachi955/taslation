@@ -165,7 +165,7 @@ def test_the_report_keeps_its_sections_and_keys(tmp_path):
                                 "not_shown", "job", "job_before", "stream", "timings", "error", "region")
     assert report.REGION_KEYS == ("number", "status", "source", "kind", "direction", "box", "page_box", "text_box",
                                   "letter_box", "bubble", "edges", "reading", "translation", "lettering", "erase",
-                                  "dark_kept", "patches", "shown", "history")
+                                  "erase_route", "dark_kept", "patches", "shown", "history")
     assert report.SCREEN_KEYS == ("monitor", "viewer", "viewer_known", "viewer_window", "viewer_client", "viewer_dpi",
                                   "viewer_state", "viewer_in_front", "viewer_covered", "tab", "capture_route",
                                   "frame_size", "frames_per_s", "frame_states", "capture_area", "page_at_rest",
@@ -342,6 +342,18 @@ def test_a_region_the_tone_fill_painted_says_so(tmp_path):
     assert _values(report.report_text(app, [first]), "region")["erase"].startswith("paper fill (")
     first.toned = True  # (its last erase painted it with its ground's pattern, `artwork.fill_tone`)
     assert _values(report.report_text(app, [first]), "region")["erase"].startswith("tone fill; mask ")
+
+
+def test_a_region_s_erase_route_gives_the_figures_the_automatic_erase_went_by(tmp_path):
+    from taslation.render import route
+
+    app = _app(tmp_path)
+    first = app.last_result.regions[0]
+    first.erase_route = None
+    assert _values(report.report_text(app, [first]), "region")["erase_route"] == "not measured"
+    first.erase_route = route.Route("fill", 2.36, 2140, 41.25, (0, 0, 0), (0, 0, 0))
+    assert (_values(report.report_text(app, [first]), "region")["erase_route"]
+            == "way fill; ring 2.4; lettering 2140 px; band 41.2; colour 0,0,0; ground beside 0,0,0")
 
 
 def test_with_text_adds_the_reported_region_s_reading_and_translation_alone(tmp_path):

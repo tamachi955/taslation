@@ -84,6 +84,9 @@ class TextRegion:
     inpainted: Any = None  # what LaMa filled in for it: (the key of what it saw, the pixels, the hole), memory only
     toned: bool = False  # its last erase painted it from its ground's own pattern (`artwork.fill_tone`) or with that
     #                      ground's shade and grain (`artwork.fill_fine`), memory only
+    # how its last automatic erase went and the figures it went by (`render.route.Route`; None: none yet, a page from the
+    # cache, an erase the person set), memory only: the region editor's Erase row and the region report read it
+    erase_route: Any = None
     char_size: float = 0.0  # the size of its reading's largest character (0 = not measured)
     char_boxes: list[Box] = field(default_factory=list)  # a model region: where its reading found each character (page)
     # the long dashes of its lines past its lettering box that the box took in (`Pipeline._take_dashes`; page, each as

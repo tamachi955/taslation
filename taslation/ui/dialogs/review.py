@@ -1,9 +1,10 @@
 """Translator mode's dialogs on the page's regions: the list of those worth a look (`ReviewDialog`, `review_rows`)
 and the region editor (`EditBubbleDialog`), whose formatting bar sets a region's lettering as a word processor's text
 box does: bold and italic, the font family and size, the alignment, the line and letter spacing, the slant, the text
-direction, the text colour and the outline (`InkChoice`); the page behind it
-shows each change a moment later. The editor shows the region as the page has it (a crop of the frame in memory,
-never written anywhere), reads its Japanese again on demand where the page came from the cache (which keeps none),
+direction, the text colour and the outline (`InkChoice`), and on its first screen how the original lettering is taken
+off (the Erase row, with the line under it that says how it was this time); the page behind it shows each change a
+moment later. The editor shows the region as the page has it (a crop of the frame in memory, never written anywhere),
+reads its Japanese again on demand where the page came from the cache (which keeps none),
 goes to the region before or after it in reading order, and asks before it drops what was typed."""
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ from __future__ import annotations
 import re
 import tkinter as tk
 import tkinter.font as tkfont
+from dataclasses import replace
 from tkinter import colorchooser, ttk
 from typing import Any, Callable
 
@@ -18,9 +20,11 @@ from PIL import Image, ImageTk
 
 from ...annotations import (ALIGNS, DIRECTIONS, ERASE_ONLY, INK_NAMES, LETTER_SPACINGS, REGION_KINDS, SLANTS,
                              STYLE_SIZES, VALIGNS, RegionStyle, ink_code)
+from ...drawn_lettering import ERASED_BY, erased_by
 from ...i18n import _
 from ...locate_large import checked, follow
 from ...regions import ERASED
+from ...render import route as erase_route
 from ...review import reason_label
 from ...speakers import choices as speaker_choices
 from ...speakers import shown as shown_speaker
@@ -719,22 +723,32 @@ class EditBubbleDialog(tk.Toplevel):
         self.compare_var = tk.StringVar(self, value=NO_ROW)  # the row marked: the subject chosen's
         self.compare_frame = ttk.Frame(grid)
         self.compare_frame.columnconfigure(2, weight=1)
+        # how the original lettering is taken off: its controls (`drawn.DrawnLettering`, made with the formatting bar)
+        # on a bar of their own in the Erase row, no part of the formatting, and under them the line that says how it
+        # was taken off this time (`show_erased`: not a control, always there, one line)
+        self.erase_label_box = ttk.Frame(grid)
+        self.erase_label_box.grid(row=3, column=0, sticky="nw", pady=(6, 0))
+        self.erase_bar = FittedBar(grid, padding=(0, 0), gap=(6, 4))
+        self.erase_bar.grid(row=3, column=1, columnspan=3, sticky="we", padx=(4, 0), pady=(6, 0))
+        self.erased_var = tk.StringVar(self, value="")
+        self.erased_label = ttk.Label(grid, textvariable=self.erased_var, foreground=theme.colour("hint"))
+        self.erased_label.grid(row=4, column=1, columnspan=3, sticky="w", padx=(4, 0), pady=(2, 0))
         self.cont_var = tk.BooleanVar(value=bool(region.continues))
         ttk.Checkbutton(grid, text=_("Sentence continues in the next bubble"), variable=self.cont_var).grid(
-            row=3, column=0, columnspan=4, sticky="w", pady=(6, 0))
-        ttk.Label(grid, text=_("Hint for the model (a pun, who is addressed):")).grid(row=4, column=0, columnspan=4, sticky="w", pady=(6, 0))
+            row=5, column=0, columnspan=4, sticky="w", pady=(6, 0))
+        ttk.Label(grid, text=_("Hint for the model (a pun, who is addressed):")).grid(row=6, column=0, columnspan=4, sticky="w", pady=(6, 0))
         self.note_var = tk.StringVar(value=region.remark)
-        ttk.Entry(grid, textvariable=self.note_var, width=64).grid(row=5, column=0, columnspan=4, sticky="we")
+        ttk.Entry(grid, textvariable=self.note_var, width=64).grid(row=7, column=0, columnspan=4, sticky="we")
         self.hint_line: ttk.Label | None = None  # said when the translation model in use follows a hint sometimes
         if hint_support == "sometimes":
             self.hint_line = ttk.Label(grid, text=_(HINT_SOMETIMES), foreground=theme.colour("hint"), justify="left",
                                        wraplength=480)
-            self.hint_line.grid(row=6, column=0, columnspan=4, sticky="we")
+            self.hint_line.grid(row=8, column=0, columnspan=4, sticky="we")
             self.hint_line.bind("<Configure>", lambda e: wrap_label(self.hint_line, e.width))
         ttk.Label(grid, text=_("Note to the reader (a pun, a reference the translation cannot carry):")).grid(
-            row=7, column=0, columnspan=4, sticky="w", pady=(6, 0))
+            row=9, column=0, columnspan=4, sticky="w", pady=(6, 0))
         self.reader_var = tk.StringVar(value=getattr(region, "reader_note", ""))
-        ttk.Entry(grid, textvariable=self.reader_var, width=64).grid(row=8, column=0, columnspan=4, sticky="we")
+        ttk.Entry(grid, textvariable=self.reader_var, width=64).grid(row=10, column=0, columnspan=4, sticky="we")
         # (a reading changed in "Read as:" is not the one Compare's rows answer: they go, `_reading_changed`)
         self.source_field.bind("<<Modified>>", lambda _e: self._reading_changed(), add="+")
         ttk.Label(frm, text=_("Translation (what is drawn in the region):")).pack(anchor="w", pady=(8, 0))
@@ -744,6 +758,8 @@ class EditBubbleDialog(tk.Toplevel):
         self._page_height = int(getattr(region, "page_height", 0) or 0) or style.page_height
         style = style.at_height(self._page_height)
         self._build_bar(frm, style, faces)
+        self.drawn.erase_label.pack(anchor="nw")  # (level with its list once both are laid out: `_align_erase_label`)
+        self.show_erased()
         self.fit_var = tk.StringVar(value="")  # what the lettering could not do as formatted
         self.fit_label = ttk.Label(frm, textvariable=self.fit_var, foreground=theme.colour("warning"), justify="left", wraplength=480)
         self.fit_label.pack(anchor="w", fill="x")
@@ -850,13 +866,34 @@ class EditBubbleDialog(tk.Toplevel):
     # ------------------------------------------------------------------ the editor on the screen
     def _lay_bar(self) -> None:
         """The formatting bar's groups laid out for the width the editor has (its content's, before it is on the
-        screen); twice, as the bar asks for its widest group and the content may widen with it (`FittedBar`)."""
+        screen); twice, as the bar asks for its widest group and the content may widen with it (`FittedBar`). The
+        Erase row's bar likewise, in the width its columns leave."""
         for _round in range(2):
             try:
                 self.update_idletasks()
+                self._align_erase_label()
                 self.bar.relayout(max(self.bar.winfo_width(), self.content.winfo_reqwidth()))
+                room = self.content.winfo_reqwidth() - self.erase_label_box.winfo_reqwidth() - 4
+                self.erase_bar.relayout(max(self.erase_bar.winfo_width(), room))
             except tk.TclError:
                 return
+
+    def _align_erase_label(self) -> None:
+        """The Erase row's label level with its list's text (the list is taller than a label): moved down by half
+        the difference, at the top of its cell where the row's bar takes two rows."""
+        try:
+            gap = max(0, (self.drawn.erase_box.winfo_reqheight() - self.drawn.erase_label.winfo_reqheight()) // 2)
+        except tk.TclError:
+            return
+        self.drawn.erase_label.pack(anchor="nw", pady=(gap, 0))
+
+    def show_erased(self) -> None:
+        """The line under the Erase row: how the region's original lettering is taken off (`drawn_lettering.erased_by`)
+        - the person's own choice where the row has one, else the way the automatic erase went the last time the
+        region was erased (`render.route.way_of`: the page's erase, a preview's, or the pass's after the page; a page
+        from the cache is erased anew as it is shown). Called at each preview (`show_fit`) and at each change."""
+        way = erase_route.way_of(self.region)
+        self.erased_var.set(_(ERASED_BY).format(way=_(erased_by(self.drawn.erase, way))))
 
     def fit_height(self, height: int | None = None) -> int:
         """The editor kept within the screen's height: its middle part (`body`, from the region's picture to the
@@ -1230,7 +1267,8 @@ class EditBubbleDialog(tk.Toplevel):
         self.format_btn = ttk.Button(parent, style="Toolbutton", command=self._toggle_bar)
         self.format_btn.pack(anchor="w")
         self.bar = bar = FittedBar(parent, padding=(0, 4), gap=(12, 4))
-        self._show_bar(style != RegionStyle())
+        # (unfolded where the region has formatting of its own; its erase is no part of it)
+        self._show_bar(replace(style, erase="", erase_colour="", erase_grow=0.0) != RegionStyle())
         g = bar.group()
         self.face_vars: dict[str, tk.BooleanVar] = {}
         self.face_boxes: dict[str, ttk.Checkbutton] = {}
@@ -1339,9 +1377,10 @@ class EditBubbleDialog(tk.Toplevel):
         # drawn lettering re-lettered: how its original is erased, and the lettering effects (`drawn.DrawnLettering`),
         # one letter of the line moved alone among them (the letters as the box's text has them: `_follow_text`)
         self.drawn = DrawnLettering(bar, style, InkChoice, self._changed, self._erase_again, text=self._raw,
-                                    uppercase=self._uppercase)
+                                    uppercase=self._uppercase, erase_bar=self.erase_bar,
+                                    label_parent=self.erase_label_box)
         g = bar.group()
-        self.reset_btn = ttk.Button(g, text=_("Reset formatting"), command=lambda: self.set_style(RegionStyle()))
+        self.reset_btn = ttk.Button(g, text=_("Reset formatting"), command=self.reset_format)
         self.reset_btn.pack(side="left")
         if self.clip is not None:  # (a group of their own: the bar may put them on the next row)
             g = bar.group()
@@ -1383,6 +1422,11 @@ class EditBubbleDialog(tk.Toplevel):
         self.outline_choice = InkChoice(g, style.outline_colour, self._changed)
         self.outline_choice.frame.pack(side="left", padx=(4, 0))
         tip(_(INK_TIPS["outline_colour"]), label, self.outline_choice.box)
+
+    def reset_format(self) -> None:
+        """Reset formatting: the lettering as the automatic one sets it; the erase (the Erase row, no part of the
+        formatting) stays as it is."""
+        self.set_style(RegionStyle.make(**self.drawn.erase_fields()))
 
     def copy_format(self) -> None:
         """Copy format (Ctrl+Shift+C): the formatting on the bar kept in the window's clip, for Paste format here, in
@@ -1552,8 +1596,11 @@ class EditBubbleDialog(tk.Toplevel):
 
     def show_fit(self, flags: Any, size: int | None = None) -> None:
         """What the lettering could not do as formatted, under the bar (nothing: an empty line); *size* is the size
-        the lettering came to, which the size box shows while it is automatic."""
+        the lettering came to, which the size box shows while it is automatic. Each preview calls it, after the region
+        was erased again: the line under the Erase row says how (`show_erased`)."""
         self.fit_var.set(fit_line(flags, self.style().font))
+        if hasattr(self, "erased_var"):
+            self.show_erased()
         if size and self.size_auto.get():
             self._auto_size = int(size)
             ready, self._ready = self._ready, False
@@ -1641,7 +1688,10 @@ class EditBubbleDialog(tk.Toplevel):
         self._changed()
 
     def _changed(self) -> None:
-        """A change of the text or of the formatting: the page shows it once the reader pauses."""
+        """A change of the text, of the erase or of the formatting: the page shows it once the reader pauses (the line
+        under the Erase row says a choice of the person's at once)."""
+        if self._ready and not self._closed:
+            self.show_erased()
         if not self._ready or self._closed or self.on_preview is None:
             return
         if self._preview_job is not None:

@@ -33,6 +33,7 @@ from typing import Any, Iterable, Sequence
 import numpy as np
 
 from .. import errorlog
+from ..render import route as erase_route
 from ..i18n import _
 from ..i18n import current as ui_language
 
@@ -64,8 +65,8 @@ WITH_TEXT_TIP = "Adds this region's Japanese and its translation, and no other t
 PAGE_KEYS = ("key", "size", "on_show", "units", "from_cache", "regions", "kinds", "lettered", "not_shown", "job",
              "job_before", "stream", "timings", "error", "region")
 REGION_KEYS = ("number", "status", "source", "kind", "direction", "box", "page_box", "text_box", "letter_box",
-               "bubble", "edges", "reading", "translation", "lettering", "erase", "dark_kept", "patches", "shown",
-               "history")
+               "bubble", "edges", "reading", "translation", "lettering", "erase", "erase_route", "dark_kept", "patches",
+               "shown", "history")
 TEXT_KEYS = ("reading_text", "translation_text")
 SCREEN_KEYS = ("monitor", "viewer", "viewer_known", "viewer_window", "viewer_client", "viewer_dpi", "viewer_state",
                "viewer_in_front", "viewer_covered", "tab", "capture_route", "frame_size", "frames_per_s", "frame_states",
@@ -353,6 +354,7 @@ def _region_facts(page: _Page, i: int, region: Any) -> dict[str, str]:
                         f"room {int(getattr(r, 'room', 0) or 0)}); could not {letter_flags}; changed {_box(changed)}; "
                         f"formatted {'by the person' if formatted else 'automatic'}")
     out["erase"] = _erase_way(page, r)
+    out["erase_route"] = erase_route.line(r)  # (the automatic erase's way and figures, as the region editor says it)
     kept = dark_kept(pixels[0], pixels[1], r, page.dark) if pixels is not None else None
     out["dark_kept"] = "-" if kept is None else str(kept)
     own = [(b, s) for b, s in page.patches if _meets(b, box)]

@@ -84,6 +84,7 @@ from ..messages import Cancelled
 from ..regions import TextRegion
 from ..threads import at_least_normal, lower_priority
 from . import pagescale
+from . import route as erase_route
 from .erase import MANUAL_KINDS, erase_region, line_pixels, paper_colour, paper_surface, within_paper
 
 LOG = logging.getLogger(__name__)
@@ -144,6 +145,15 @@ GROUND_BAND = 9  # px (a disc): the ground right round the hole, on which a flat
 GROUND_FIT = 8.0  # ... when nine in ten of its pixels lie this close (RGB) to a smooth surface fitted to it
 GROUND_FILL = True  # the hole on such a ground is painted with that surface before the paper fill takes the rest
 FLAT_RINGS = True  # so is lettering's on a flat ground (not `on_art`): the paper fill took a thick white ring for paper
+# Light lettering on a dark ground (`DARK_ART_KINDS`) whose ring round its box passes for flat (`on_art`: a band of the
+# drawing crossing it is under a tenth of so long a ring) while the ground right round its lettering is no plain
+# ground (`plain_ground`: the drawing crosses it, under or beside the lettering) is lettering on the art: the model
+# draws it again (as `on_art` regions are, within the page's budget), where the paper fill painted the lettering and
+# the drawing through it over in one colour - a narrow column of white outlined glyphs with a band of the drawing
+# under it, its character boxes mostly light, was painted a grey of their anti-aliasing (the owner's page, 2.9.0).
+# A refusal of the page's budget leaves it to the paper fill (`erase.ground_beside`'s colour), as before it came here
+DARK_CROSSED = True
+DARK_ART_KINDS = ("text-dark", "text-on-dark")
 EDGE_INK = 0.15  # ... and the ink reaching in from its box's edge at most this share: a thin outline, not the art
 PAPER_SHARE = 0.3  # of an unclosed model bubble's lettering box: the ground between its strokes, when it is paper
 PAPER_LEVELS, PAPER_EVEN = 12, 0.75  # grey levels: the paper a reader's rectangle is cut back to is a bubble's when
@@ -612,16 +622,30 @@ def _ring_not_flat(image: np.ndarray, region: TextRegion, flat: float) -> bool:
     inpainting's hole takes in with the lettering's (`art_mask`): on the sample set a standing figure was erased with
     the sound word at her feet, which the paper fill, erasing the block's own pieces, had left. Those stay judged
     within the paper.)"""
+    spread = ring_spread(image, region)
+    return spread is not None and spread >= flat
+
+
+@analysis.timed("on_art")
+def _ring_judged(image: np.ndarray, region: TextRegion) -> float | None:
+    """`ring_spread`, timed as `on_art` (the eraser's judgement of lettering set on the page, `ArtEraser._on_art`)."""
+    return ring_spread(image, region)
+
+
+def ring_spread(image: np.ndarray, region: TextRegion) -> float | None:
+    """How far the ground in the ring round *region*'s lettering box is from one flat colour (`_ring_not_flat`): the
+    90th percentile of its grey levels off their median; None where there is no ring to judge (a box or a ring too
+    small, under 16 px of ground)."""
     x0, y0, x1, y1 = box_of(image, as_judged(region))
     if x1 - x0 < 4 or y1 - y0 < 4:
-        return False
+        return None
     h, w = image.shape[:2]
     scale = pagescale.of(region)
     out, inn = pagescale.px(RING_OUT, scale), pagescale.px(RING_IN, scale)
     ax0, ay0, ax1, ay1 = region.bounds or (0, 0, w, h)  # (the ring inside the capture area, as its paper is)
     ox0, oy0, ox1, oy1 = max(ax0, x0 - out), max(ay0, y0 - out), min(ax1, x1 + out), min(ay1, y1 + out)
     if ox1 - ox0 < 4 or oy1 - oy0 < 4:
-        return False
+        return None
     gray = cv2.cvtColor(image[oy0:oy1, ox0:ox1], cv2.COLOR_RGB2GRAY).astype(np.float32)
     ring = np.ones(gray.shape, bool)
     ring[max(0, y0 - inn - oy0):y1 + inn - oy0, max(0, x0 - inn - ox0):x1 + inn - ox0] = False
@@ -633,11 +657,11 @@ def _ring_not_flat(image: np.ndarray, region: TextRegion, flat: float) -> bool:
         ring &= paper[oy0 - wy0:oy1 - wy0, ox0 - wx0:ox1 - wx0]
         if int(ring.sum()) < 16:  # lettering that fills its paper: judged on the paper clear of it
             ground = cv2.cvtColor(image[wy0:wy1, wx0:wx1], cv2.COLOR_RGB2GRAY).astype(np.float32)[paper]
-            return float(np.percentile(np.abs(ground - np.median(ground)), 90)) >= flat
+            return float(np.percentile(np.abs(ground - np.median(ground)), 90))
     ground = gray[ring]
     if ground.size < 16:
-        return False
-    return float(np.percentile(np.abs(ground - np.median(ground)), 90)) >= flat
+        return None
+    return float(np.percentile(np.abs(ground - np.median(ground)), 90))
 
 
 def _grey_ground(image: np.ndarray, box: tuple[int, int, int, int], dark: bool = False, scale: float = 1.0) -> bool:
@@ -1046,12 +1070,33 @@ def plain_ground(image: np.ndarray, hole: np.ndarray, box: tuple[int, int, int, 
     the lettering box, a box drawn round the strokes alone, the ring was all the ground there was: lettering on a
     drawing passed for lettering on white paper, and was painted white.) *within* (bool, the page): the band is taken
     there alone (a reader's rectangle: `drawn_on_art`). *scale*: the page's (`pagescale`), the band's width at it."""
+    spread = ground_spread(image, hole, box, within, scale)
+    return spread is not None and spread < GROUND_FIT
+
+
+def dark_crossed(image: np.ndarray, region: TextRegion) -> bool:
+    """Whether *region*, whose ring passed for flat (not `on_art`), is light lettering on a dark ground that the drawing
+    crosses (`DARK_CROSSED`): the inpainting's, as `ArtEraser.erase` takes it. `Pipeline._erases_on_art` asks it."""
+    if not (DARK_CROSSED and FLAT_RINGS and region.kind in DARK_ART_KINDS):
+        return False
+    full = art_mask(image, as_judged(region))
+    if full is None:
+        return False
+    spread = ground_spread(image, full, scale=pagescale.of(region))
+    return spread is not None and spread >= GROUND_FIT
+
+
+def ground_spread(image: np.ndarray, hole: np.ndarray, box: tuple[int, int, int, int] | None = None,
+                  within: np.ndarray | None = None, scale: float = 1.0) -> float | None:
+    """How far the ground right round the lettering's *hole* is from a smooth shading (`plain_ground`, with the same
+    arguments): the 90th percentile of its pixels' distance from the surface fitted to it (RGB); None where there is
+    too little of it."""
     found = _ground(image, hole, box, within, scale)
     if found is None:
-        return False
+        return None
     crop, _part, band, surface = found
     off = np.sqrt(((crop[band].astype(np.float32) - surface[band]) ** 2).sum(axis=1))
-    return float(np.percentile(off, 90)) < GROUND_FIT
+    return float(np.percentile(off, 90))
 
 
 def _ground(image: np.ndarray, hole: np.ndarray, box: tuple[int, int, int, int] | None,
@@ -2800,38 +2845,57 @@ class ArtEraser:
         self._tl.owes = self._tl.made_now = False
         judged = as_judged(region)
         scale = pagescale.of(region)
+        route = erase_route.begin(region)  # (the way and its figures, as the region editor and the report say them)
         if self.failed and self.later:  # (no model for the pass either: the page as with none)
             self.counts["plain"] += 1
             return self._first_fill(image, region, app, dark)
-        if self.failed or not on_art(image, region):
-            self.counts["plain"] += 1
+        crossed = False  # (light lettering on a dark ground the drawing crosses: `DARK_CROSSED`)
+        if self.failed or not self._on_art(image, region, route):
             if not self.failed and FLAT_RINGS and region.kind in ART_KINDS:
                 full = art_mask(image, judged)  # outlined lettering on a flat ground: its ring painted that ground
-                if full is not None and plain_ground(image, full, scale=scale):
+                route.lettering = 0 if full is None else int(np.count_nonzero(full))
+                spread = None if full is None else ground_spread(image, full, scale=scale)
+                route.band = spread
+                if spread is not None and spread < GROUND_FIT:
                     kept = _keep_lines(image, region, dark, dark_threshold)
                     fill_ground(image, full, scale=scale)
                     analysis.acted(region, "ground_fill")
                     _put_back(image, kept, region)
-            return app()
-        if on_paper(image, region):
-            self.counts["ground"] += 1
-            return app()
-        full = art_mask(image, judged)
-        if full is None:
-            self.counts["weak"] += 1
-            return app()
-        if plain_ground(image, full, scale=scale):
-            self.counts["ground"] += 1
-            if GROUND_FILL:
-                kept = _keep_lines(image, region, dark, dark_threshold)
-                fill_ground(image, full, scale=scale)  # (strokes, ring and all; the paper fill takes what is left)
-                analysis.acted(region, "ground_fill")
-                _put_back(image, kept, region)
-            return app()
+                    route.way = "ground"
+                elif spread is not None and DARK_CROSSED and region.kind in DARK_ART_KINDS:
+                    crossed = True
+            if not crossed:
+                self.counts["plain"] += 1
+                route.way = route.way or "fill"
+                return app()
+            analysis.acted(region, "dark_crossed")
+        else:
+            if on_paper(image, region):
+                self.counts["ground"] += 1
+                route.way = "fill"
+                return app()
+            full = art_mask(image, judged)
+            route.lettering = 0 if full is None else int(np.count_nonzero(full))
+            if full is None:
+                self.counts["weak"] += 1
+                route.way = "fill"
+                return app()
+            spread = ground_spread(image, full, scale=scale)
+            route.band = spread
+            if spread is not None and spread < GROUND_FIT:
+                self.counts["ground"] += 1
+                if GROUND_FILL:
+                    kept = _keep_lines(image, region, dark, dark_threshold)
+                    fill_ground(image, full, scale=scale)  # (strokes, ring and all; the paper fill takes what is left)
+                    analysis.acted(region, "ground_fill")
+                    _put_back(image, kept, region)
+                route.way = "ground" if GROUND_FILL else "fill"
+                return app()
         full = _hole(image, region, judged, full)  # (the model's text box too)
         if TONE_FILL and fill_tone(image, full, scale):  # a screentone, a hatching: painted on from round the hole
             self.counts["tone"] += 1
             region.toned = True
+            route.way = "tone"
             analysis.acted(region, "tone_fill")
             return paper_colour(*self._crop_mask(image, region), dark)
         # a tone too fine to copy, where its shade and grain are surely as good as the model (`_unsure`): the pieces
@@ -2839,6 +2903,7 @@ class ArtEraser:
         if FINE_SURE and fill_fine(image, _lettering_pieces(full, region), scale, _glyphs(region, image.shape), full):
             self.counts["fine"] += 1
             region.toned = True
+            route.way = "fine"
             analysis.acted(region, "fine_fill")
             return paper_colour(*self._crop_mask(image, region), dark)
         if HOLE_LINES:  # a bubble's: the drawing's lines it took far from the glyphs left as drawn (`_drawing_out`)
@@ -2867,6 +2932,7 @@ class ArtEraser:
                 self.counts["later"] += 1
                 self._tl.owes = True
                 analysis.count("refine.owed")
+                route.way = "later"
                 return self._first_fill(image, region, app, dark)
             else:
                 filled = self._refine(part, hole, key, refining, full=True) if whole else \
@@ -2880,11 +2946,17 @@ class ArtEraser:
             # region, whose kept fill under *key* is one at its size, the editor's to take)
             first = whole and self.mend and min(part.shape[:2]) >= SMALLEST and self._shows_first(region, part)
             refused = self._refused(part, hole) if min(part.shape[:2]) >= SMALLEST and (first or not whole) else ""
+            if refused and crossed:  # (`DARK_CROSSED`: the paper fill, as before it came here)
+                self.counts["plain"] += 1
+                analysis.count(f"lama.refused.{refused}")
+                route.way = "fill"
+                return app()
             if refused:  # (the page's budget for LaMa spent: OpenCV's fill, not kept on the region)
                 self.counts["telea"] += 1
                 analysis.count(f"lama.refused.{refused}")
                 analysis.acted(region, "telea")
                 region.refused = True  # (lettering set on the page is put back: `Pipeline._erase_or_plate`)
+                route.way = "telea"
                 where, pixels = paste(part, telea(part, hole), hole)
                 part[where] = pixels
                 if first:
@@ -2902,6 +2974,7 @@ class ArtEraser:
                 if first:
                     self._owed_first()
                 self.counts["plain"] += 1
+                route.way = "fill"
                 return app()
             where, pixels = paste(part, filled, hole)
             if first:
@@ -2911,6 +2984,7 @@ class ArtEraser:
                 self._tl.made_now = whole and self.mend  # (*mend*: a fill at its size owed before is owed no more)
         self.counts["art"] += 1
         analysis.acted(region, "lama")
+        route.way = "redrawn"
         part[where] = pixels
         return paper_colour(*self._crop_mask(image, region), dark)
 
@@ -3034,7 +3108,9 @@ class ArtEraser:
         toned = tone_erase(image, region, dark)
         if toned is not None:
             region.toned = True
+            erase_route.note(region, way="tone")
             return toned
+        erase_route.note(region, way="fill")
         return app()
 
     def _refine(self, part: np.ndarray, hole: np.ndarray, key: bytes, refining: Refining,
@@ -3184,6 +3260,15 @@ class ArtEraser:
         if crop.shape[:2] != mask.shape:
             mask = cv2.resize(mask, (crop.shape[1], crop.shape[0]), interpolation=cv2.INTER_NEAREST)
         return crop, mask > 0
+
+    @staticmethod
+    def _on_art(image: np.ndarray, region: TextRegion, route: erase_route.Route) -> bool:
+        """`on_art` of *region*; for lettering set on the page (`ART_KINDS`) the ring's spread it is judged by kept on
+        *route* (`ring_spread`, timed as `on_art` is)."""
+        if region.kind not in ART_KINDS:
+            return on_art(image, region)
+        route.ring = _ring_judged(image, region)
+        return route.ring is not None and route.ring >= FLAT_GROUND
 
     def _drop(self, device: str) -> None:
         from .. import torchdev

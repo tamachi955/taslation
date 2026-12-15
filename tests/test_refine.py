@@ -19,7 +19,7 @@ from taslation import pipeline as pl
 from taslation.config import LAMA_MODEL, PAGE_MODELS, Settings
 from taslation.messages import Cancelled
 from taslation.pipeline import Pipeline
-from taslation.render import artwork, memo
+from taslation.render import artwork, memo, route
 from taslation.render.artwork import DROPPED, FILLED, LATER, ArtEraser
 from taslation.ui import refine as ui_refine
 
@@ -187,6 +187,7 @@ def test_a_step_fills_the_region_from_the_page_as_it_was_and_letters_it_as_shown
     p._render(shown, [r1])  # (the page as shown: its first fill, the model's fill owed)
     key = p.erase_key(page, r0)
     assert r1.inpainted == LATER and p._owed_state(key) == LATER and not model.given
+    assert route.way_of(r1) == "pending"
     r2 = copy.deepcopy(r0)
     step = pl._RefineStep(None, *p._refine_budget(b"page", page.shape[0] * page.shape[1]))
     refined = _step(p, page, r2, step)
@@ -196,7 +197,7 @@ def test_a_step_fills_the_region_from_the_page_as_it_was_and_letters_it_as_shown
     assert (part == page[y0:y1, x0:x1]).all()  # (the page as it was: the lettering there, not its first fill)
     assert (part[hole] < 60).any()
     assert (r2.font_size, r2.fitted, r2.letter_flags, r2.plate) == (r1.font_size, r1.fitted, r1.letter_flags, r1.plate)
-    assert isinstance(r2.inpainted, tuple) and p._owed_state(key) == FILLED
+    assert isinstance(r2.inpainted, tuple) and p._owed_state(key) == FILLED and route.way_of(r2) == "redrawn"
     changed = np.any(refined != shown, axis=2)
     assert changed.any() and (refined[changed] == 77).all(axis=-1).mean() > 0.5  # (the fill, under the same lettering)
     ys, xs = np.nonzero(changed)
@@ -408,11 +409,13 @@ def test_the_steps_page_is_shown_only_on_the_same_page_lettered_the_same():
     of, image = w.last_result, w.last_result.image
     new = regions()
     new[0].inpainted = ("key", None, None)
+    new[0].erase_route = route.Route(way="redrawn")
     page = SimpleNamespace(image=object(), regions=new)
     w._refine_queued = True
     ui_refine.shown(w, {"of": of, "image": image, "page": page, "step": SimpleNamespace(refined=1, dropped=[],
                                                                                          pending=0)})
     assert of.image is page.image and of.regions[0].inpainted == ("key", None, None) and not w._refine_queued
+    assert of.regions[0].erase_route is new[0].erase_route  # (the way the pass's erase went: the editor's line)
     assert ("redisplay", {}) in w.events and w._refine_done_for is of
     w = _window(regions())
     of, image = w.last_result, w.last_result.image

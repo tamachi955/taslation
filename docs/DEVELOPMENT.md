@@ -628,6 +628,46 @@ below. `plate_refused` (S2 prevented: the quick fill used where the page's budge
 drawing; S4 caused: a plate) puts the drawing back and sets a plate; on the sample set (CPU audit, LaMa on) no page's
 budget refused one.
 
+Two more came from the owner's page in 2.10.0: a narrow column of white glyphs with a thin black outline and a white
+ring, set on black with a band of the drawing (white edges, grey hatching) crossing under it, a model's plain box with
+tight character boxes, about 70 % of them light. The band was under a tenth of the ring round the box, so that ring
+passed for flat (`on_art` no), and it crossed the band round the lettering, so that was no plain ground (no ground
+fill): the paper fill alone took it, its colour the darker half's median - the anti-aliasing, a grey of 42 on a black
+of 0 - painted over the lettering and the band in blocky columns. Its neighbours, with no band, had the ground fill
+first and came out clean. The region report's ``erase_route`` line (`render.route`: the way, the ring's spread, the
+lettering's hole, the band's spread, the fill's colour, the ground beside) gives those figures for any region now.
+`dark_crossed` (`artwork.DARK_CROSSED`; S2 prevented: lettering and the drawing under it painted over in one flat
+colour; S2 it can cause: the inpainting drawing something into what was no lettering) sends light lettering on a dark
+ground in that state to the inpainting, within the page's budget (refused, it goes to the paper fill as before, never a
+plate). `ground_beside` (`erase.DARK_BESIDE`; S2 prevented: a grey blotch on a black ground; S3 it can cause: a tone
+ground taken for flat) makes the paper fill of light lettering set on a dark ground paint the ground measured beside
+the lettering where that is flat, and only from that ground's own pixels, so that a soft frame's glow round the
+lettering is no source either (a frame blurred at sigma 3 came out 14 to 26 on black without it). Neither touches
+dark lettering on a light ground: on the sample set (every region erased alone on its page as read, CPU, with a
+deterministic stand-in for the model and with none) 4,332 of 4,332 such erases came out byte for byte the same, 3,170 of
+3,170 of the regions the program translates; of the dark kinds 129 of 148 were the same, the 19 others all regions the
+program never translates (hair highlights, a machine, a moon read as low-confidence lines, OCR noise or not Japanese),
+which the inpainting draws again now - with LaMa on the processor some better, a few worse, one a face-like smear in
+hair - and the paper fill paints black where it painted grey; one sound word of the regions it translates, on a dark
+tone, is painted 0 where it was 2 (both blocky: the next point). The gated tests on the sample set give the same
+figures before and after. Tests: tests/test_dark_erase.py (the column drawn with lines, no font; ground levels 0 to 20,
+two scales, blurred frames, the budget refusing, the page shown first, the neighbours with no band and dark lettering on
+white byte for byte as before).
+
+Known, not mended: a model's plain box with tight character boxes erased by the paper fill (no model, or the budget
+refusing it) leaves slivers of the glyphs' white rings outside the boxes grown by `CHAR_GROW` (42 to 505 px on the
+drawn column), and the band's part under the lettering is painted in the ground's colour, not kept: `keep_lines` keeps
+only thin dark lines, and the band is light, 12 to 14 px wide and joined to the glyphs' rings. A sound word on a dark
+tone gets the same blocky rectangles.
+
+The same record is what the region editor's line under its Erase row says (`render.route.way_of`,
+`drawn_lettering.erased_by`; the Erase row came out of Formatting in 2.10.0, on the owner's word, as did Reset
+formatting leaving the erase alone). It is kept in memory only, on purpose: the cache holds text, and a page from it
+is erased anew from the frame on show, which writes the record as a page read now does - a word stored with the page
+would tell an earlier showing's erase, which can differ (another budget, another frame). A per-series default erase
+by detection class was considered and not built (the owner, 2026-12-15: a choice nobody needs is not offered; where
+Automatic chooses wrongly, the automatic rule is mended).
+
 ### The inpainting after the page on a computer without a GPU
 
 With art_erase "auto", no CUDA and LaMa installed (`artwork.later_here`), the page is erased and lettered with no wait

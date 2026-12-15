@@ -1,16 +1,17 @@
 """The region editor's controls for drawn lettering re-lettered as a text object (`taslation.drawn_lettering`), groups
-of its formatting bar (`review.EditBubbleDialog._build_bar`), each small enough for the bar to move it to the next row
-where a row is full: how the original lettering is erased (Erase: Automatic, Flat colour with its colour, Redraw the
-picture, Leave as drawn | Wider and Narrower | Erase again), the lettering effects (Effects: None or a preset by name,
-Custom once adjusted | Adjust... and Another variation) and, the bar's last group (`put_last`), folded until Adjust...
-is pressed, the adjustments: up to three rims (a colour and a width each), a shadow (its offset right → and down ↓,
-its colour, Depth), the fill (a gradient's two colours beside it), the arc, the wave and the bulge, the letters' skew,
-width and size ramp, the dry brush, the tremble and the cracks (a percent each), and one letter of the line moved,
-turned or sized alone (`render.effects.Letter`): ◀ and ▶ choose it among the letters as the effects count them
-(`drawn_lettering.line_letters`, shown as its number, the count and the letter), and on the row under them the arrows
-move it `NUDGE` em, ↺ and ↻ turn it `TURN` degrees, − and + size it by `GROW`, each five steps at once with Shift held
-on the click or the key (`SHIFT_STEPS`); Reset this letter and Reset all letters set it or every letter back.
-Another variation is offered where something random is drawn (`drawn_lettering.varies`). The
+of a bar, each small enough for the bar to move it to the next row where a row is full: how the original lettering is
+erased (Erase: Automatic, Fill with a colour with its colour, Redraw the picture, Leave as drawn | Wider and Narrower |
+Erase again), on a bar of its own where the editor gives one (*erase_bar*: its first screen, no part of the
+formatting), and on the formatting bar (`review.EditBubbleDialog._build_bar`) the lettering effects (Effects: None or a
+preset by name, Custom once adjusted | Adjust... and Another variation) and, the bar's last group (`put_last`), folded
+until Adjust... is pressed, the adjustments: up to three rims (a colour and a width each), a shadow (its offset right
+→ and down ↓, its colour, Depth), the fill (a gradient's two colours beside it), the arc, the wave and the bulge, the
+letters' skew, width and size ramp, the dry brush, the tremble and the cracks (a percent each), and one letter of the
+line moved, turned or sized alone (`render.effects.Letter`): ◀ and ▶ choose it among the letters as the effects count
+them (`drawn_lettering.line_letters`, shown as its number, the count and the letter), and on the row under them the
+arrows move it `NUDGE` em, ↺ and ↻ turn it `TURN` degrees, − and + size it by `GROW`, each five steps at once with
+Shift held on the click or the key (`SHIFT_STEPS`); Reset this letter and Reset all letters set it or every letter
+back. Another variation is offered where something random is drawn (`drawn_lettering.varies`). The
 letters follow the line as the translation's box and the text direction have it (`set_line`): a letter that is no
 longer there loses its own adjustment without a question, the others keep theirs (`drawn_lettering.letters_followed`).
 Each change is the editor's (`on_change`: the page behind it shows it a moment later, Save keeps it, Cancel takes it
@@ -46,10 +47,13 @@ class DrawnLettering:
     """The erase's and the effects' controls on *bar*, showing *style*'s; *ink* makes a colour chooser
     (`review.InkChoice`: parent, code, on_change); *on_change* is called for each change the person makes (not for
     `set`); *on_erase_again* (None: no Erase again) when Erase again is pressed. *text* is the line the letters are
-    of (`set_line` afterwards), *uppercase* the setting that letters it in capitals (`drawn_lettering.line_letters`)."""
+    of (`set_line` afterwards), *uppercase* the setting that letters it in capitals (`drawn_lettering.line_letters`).
+    The erase's controls go on *erase_bar* where one is given (else on *bar*), and its label "Erase:" in
+    *label_parent* where one is given, left for the caller to place (`erase_label`; else first in its group)."""
 
     def __init__(self, bar: FlowBar, style: RegionStyle, ink: Callable[..., Any], on_change: Callable[[], None],
-                 on_erase_again: Callable[[], None] | None = None, text: str = "", uppercase: bool = False):
+                 on_erase_again: Callable[[], None] | None = None, text: str = "", uppercase: bool = False,
+                 erase_bar: FlowBar | None = None, label_parent: tk.Misc | None = None):
         self.on_change = on_change
         self._ready = False
         self.erase, self.erase_grow, self.effects = style.erase, style.erase_grow, style.effects
@@ -60,19 +64,21 @@ class DrawnLettering:
         self.letters = dl.line_letters(*self._line, self.uppercase)
         self.letter = 0
         self._shift = False
-        g = bar.group()
-        label = ttk.Label(g, text=_(dl.ERASE_LABEL))
-        label.pack(side="left")
+        eb = erase_bar if erase_bar is not None else bar
+        g = eb.group()
+        self.erase_label = label = ttk.Label(g if label_parent is None else label_parent, text=_(dl.ERASE_LABEL))
+        if label_parent is None:
+            label.pack(side="left")
         words = [_(w) for w in dl.ERASE_WORDS.values()]
         self.erase_var = tk.StringVar(g, value=_(dl.ERASE_WORDS[style.erase]))
         self.erase_box = ttk.Combobox(g, textvariable=self.erase_var, values=words, state="readonly")
         fit_combobox(self.erase_box, words, min_chars=8)
-        self.erase_box.pack(side="left", padx=(4, 0))
+        self.erase_box.pack(side="left", padx=(4 if label_parent is None else 0, 0))
         self.erase_box.bind("<<ComboboxSelected>>", lambda _e: self._erase_picked())
-        self.colour = ink(g, style.erase_colour, self._changed)  # (shown with Flat colour only)
+        self.colour = ink(g, style.erase_colour, self._changed)  # (shown with Fill with a colour only)
         tip(_(dl.ERASE_TIP), label, self.erase_box, self.colour.box)
         # (each button group a group of the bar's own, so that the bar puts it on the next row where the row is full)
-        g = bar.group()
+        g = eb.group()
         self.grow_btns = [ttk.Button(g, text=_(word), command=lambda s=steps: self._grow(s))
                           for word, steps in ((dl.WIDER, 1), (dl.NARROWER, -1))]
         for i, button in enumerate(self.grow_btns):
@@ -80,7 +86,7 @@ class DrawnLettering:
             tip(_(dl.GROW_TIP), button)
         self.again_btn: ttk.Button | None = None
         if on_erase_again is not None:
-            g = bar.group()
+            g = eb.group()
             self.again_btn = ttk.Button(g, text=_(dl.ERASE_AGAIN), command=on_erase_again)
             self.again_btn.pack(side="left")
             tip(_(dl.AGAIN_TIP), self.again_btn)
@@ -425,8 +431,12 @@ class DrawnLettering:
     # ------------------------------------------------------------------ the style
     def get(self) -> dict[str, Any]:
         """The style's fields these controls set."""
-        return {"effects": self.effects, "erase": self.erase, "erase_colour": self.colour.get(),
-                "erase_grow": self.erase_grow}
+        return {"effects": self.effects, **self.erase_fields()}
+
+    def erase_fields(self) -> dict[str, Any]:
+        """The style's fields the erase's controls set (`erase`, `erase_colour`, `erase_grow`): what Reset formatting
+        keeps (`review.EditBubbleDialog.reset_format`)."""
+        return {"erase": self.erase, "erase_colour": self.colour.get(), "erase_grow": self.erase_grow}
 
     def set(self, style: RegionStyle) -> None:
         """Show *style*'s erase and effects (Reset formatting, Paste format); not reported as a change. Its letters'

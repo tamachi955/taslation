@@ -1,6 +1,7 @@
 """What the region editor sets for drawn lettering re-lettered as a text object (a sound effect, lettering outside the
-balloons), window-free: how its original lettering is erased (`RegionStyle.erase`: Automatic, Flat colour, Redraw the
-picture, Leave as drawn; the hole made wider or narrower, `widened`) and the lettering effects it is set with
+balloons), window-free: how its original lettering is erased (`RegionStyle.erase`: Automatic, Fill with a colour,
+Redraw the picture, Leave as drawn, on the editor's first screen; the hole made wider or narrower, `widened`; the line
+under the choice that says how the lettering was erased, `erased_by`) and the lettering effects it is set with
 (`RegionStyle.effects`, the `render.effects` settings): a named starting point (`render.effects.PRESETS`, `preset_of`,
 `preset_effects`) and the adjustments the editor's Adjust... shows (`knobs_of`, `adjusted`): up to three rims, a
 shadow (its offset right and down, its colour, its depth), the fill (a gradient's two colours), the arc, the wave and
@@ -36,14 +37,25 @@ from .render.vertical import stack_cells
 # the editor's words (`locales.features.drawn_lettering`; "Automatic" is the window's own): the erase, its list by
 # `RegionStyle.erase` code, Wider / Narrower and Erase again, and their tips (the erase's colour shares the erase's)
 ERASE_LABEL = "Erase:"
-ERASE_WORDS = {"": "Automatic", "fill": "Flat colour", "inpaint": "Redraw the picture", "none": "Leave as drawn"}
-ERASE_TIP = ("How the original lettering is taken off. Automatic: as the program judges. Flat colour: painted over in "
-             "one colour (Auto: the colour round it). Redraw the picture: the drawing drawn again from what is round "
-             "it. Leave as drawn: it stays, and the translation goes on a small plate beside it.")
+ERASE_WORDS = {"": "Automatic", "fill": "Fill with a colour", "inpaint": "Redraw the picture", "none": "Leave as drawn"}
+ERASE_TIP = ("How the original lettering is taken off. Automatic: as the program judges, the line under it says how. "
+             "Fill with a colour: painted over in one colour (Auto: the colour round it). Redraw the picture: the "
+             "drawing drawn again from what is round it. Leave as drawn: it stays, and the translation goes on a small "
+             "plate beside it.")
 WIDER, NARROWER, ERASE_AGAIN = "Wider", "Narrower", "Erase again"
-GROW_TIP = ("Erase a little further round the lettering, or a little less (never less than its letters). For Flat "
-            "colour and Redraw the picture.")
+GROW_TIP = ("Erase a little further round the lettering, or a little less (never less than its letters). For Fill "
+            "with a colour and Redraw the picture.")
 AGAIN_TIP = "Take the original lettering off once more from the page as it is now."
+# the line under the erase's row, never a control and always there (`erased_by`): how the lettering was taken off -
+# the way the automatic erase went (`render.route.way_of`), or the person's own choice
+ERASED_BY = "Erased by: {way}"
+AUTO_WAY_WORDS = {
+    "colour": "filling with the ground's colour", "redrawn": "redrawing the picture",
+    "pending": "redrawing the picture (in progress)", "pattern": "the ground's pattern",
+    "plate": "lettering kept (translation on a plate beside it)", "file": "the translation file's erase",
+    "": "not known until it is erased again"}
+OWN_WAY_WORDS = {"fill": "filling with a colour (your choice)", "inpaint": "redrawing the picture (your choice)",
+                 "none": "lettering kept (your choice)"}
 GROW_STEP = 0.02  # a click of Wider or Narrower: this share of the region's height, every way
 
 # the effects' list: none, the presets by their keys (`render.effects.PRESETS`), and what an adjusted one shows
@@ -116,6 +128,16 @@ def widened(style: RegionStyle, steps: int) -> RegionStyle:
         return style
     grow = round(_clamp(style.erase_grow + steps * GROW_STEP, ERASE_GROWS), 3)
     return replace(style, erase_grow=0.0 if abs(grow) < 1e-9 else grow)
+
+
+def erased_by(code: str, way: str) -> str:
+    """The words (`OWN_WAY_WORDS`, `AUTO_WAY_WORDS`, English: the window translates them) for how a region's lettering
+    is taken off, as the line under the editor's erase row says it after `ERASED_BY`: the person's own choice where
+    *code* (`RegionStyle.erase`) is one, else the way the automatic erase went (*way*: `render.route.way_of`; one it
+    does not know is "not known")."""
+    if code in OWN_WAY_WORDS:
+        return OWN_WAY_WORDS[code]
+    return AUTO_WAY_WORDS.get(way, AUTO_WAY_WORDS[""])
 
 
 def erase_code(word: str, translate: Any = lambda w: w) -> str:
