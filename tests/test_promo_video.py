@@ -990,6 +990,14 @@ def light_run():
     cpu.close()
 
 
+@pytest.fixture(scope="module")
+def light_cpu_run():
+    """The light beat from the processor's made-up take alone (`--with light-cpu`: the runner's)."""
+    cpu = pv.sample_light_source(take="light-cpu")
+    yield pv.FeatureRun(pv.features_of(["light"], only=True), None, extra={"light-cpu": cpu})
+    cpu.close()
+
+
 def test_the_beats_follow_the_order_of_the_readmes_features_list():
     listed = pv.readme_features((ROOT / pv.README).read_text(encoding="utf-8"))
     assert listed[:3] == ["Real-time translation", "Laid over the viewer", "Background translation"]
@@ -2298,6 +2306,13 @@ def test_the_light_beats_texts_follow_the_readme_or_are_the_tools_own():
     for key in ("light_stack_wait", "light_stack_follow"):  # (what the stack shows: the manual's words of it)
         assert [c.doc for c in pv.SAID[key].follows] == [pv.MANUAL]
     assert "light_scene_back" not in pv.SAID and "light_behind_cut" not in pv.SAID
+    # the side by side's: the GPU's line the README's sentence of the pace (said only where its figures agree with the
+    # README's, `light_claims`' reading_pace), the processor's that it runs without a GPU and fills in as you read
+    assert [(c.doc, c.quote) for c in pv.SAID["light_sbs_gpu"].follows] == [(pv.README, pv.README_FASTER)]
+    assert [(c.doc, c.quote) for c in pv.SAID["light_sbs_cpu"].follows] == [(pv.README, pv.README_NO_GPU)]
+    assert [c.doc for c in pv.SAID["light_sbs_read"].follows] == [pv.README]
+    assert pv.SAID["light_sbs_gpu"].text == "With a graphics card: translated about as fast as you read"
+    assert pv.SAID["light_sbs_cpu"].text == "Works on the processor alone, too"
     texts = " ".join(pv.SAID[k].text for k in keys)
     assert all(ord(ch) < 128 for ch in texts)  # (short, in English)
     assert not any(w in texts.lower() for w in ("nvidia", "geforce", "radeon", "intel", "ryzen", "core i", "readme"))
@@ -2313,11 +2328,12 @@ def test_the_light_figures_and_what_they_bear_out_are_the_takes_own():
     assert [b["done_s"] for b in figures["back"]] == [1.5, 1.4] and figures["passed"] == 2
     assert (figures["behind_pages"], figures["behind_s"]) == (2, 8.9)  # (the page in front done to the last passed)
     assert (figures["peak_gb"], figures["card_gb"], figures["ran_on"], figures["take"]) == (3.1, 6, "gpu", "light")
-    assert pv.light_claims(figures) == {"front_first": True, "behind_at_once": True}
+    assert pv.light_claims(figures) == {"front_first": True, "behind_at_once": True, "reading_pace": True}
     cpu = pv.light_figures(takes["light-cpu"])
     assert cpu["single"]["first_s"] == 2.6 and cpu["single"]["done_s"] == 17.4
     assert (cpu["peak_gb"], cpu["front"], cpu["back"]) == (None, None, [])
-    assert pv.light_claims(cpu) == {"front_first": None, "behind_at_once": None}  # (no such turns: nothing claimed)
+    assert pv.light_claims(cpu) == {"front_first": None, "behind_at_once": None,
+                                    "reading_pace": None}  # (no such turns, not on the GPU: nothing claimed)
 
     def turned(role, **changes):
         take = json.loads(json.dumps(takes["light"]))
@@ -2337,6 +2353,12 @@ def test_the_light_figures_and_what_they_bear_out_are_the_takes_own():
     assert turned("back", done_ms=None)["behind_at_once"] is False
     none_counted = {**takes["light"], "backlog": [[0, 0, 0]]}
     assert pv.light_claims(pv.light_figures(none_counted))["behind_at_once"] is False
+    # "about as fast as you read" only where the single turn agrees with the README's figures for its screen (the
+    # recommended computer's: README_FIRST_S, README_PAGE_S), on the GPU
+    assert turned("single", first_ms=1100.0)["reading_pace"]  # (a spread: 0.55 to 1.1 s to the first bubble)
+    assert turned("single", first_ms=1150.0)["reading_pace"] is False
+    assert turned("single", done_ms=6600.0)["reading_pace"] is False  # (two pages: 3.5 to 6.5 s)
+    assert turned("single", spread=0)["reading_pace"] is False  # (one page: 4.9 s is not its about 2 s)
     # the card is said only where the take ran on the GPU and read it
     assert pv.light_figures({**takes["light"], "ran_on": "cpu"})["peak_gb"] is None
     assert pv.light_figures({**takes["light"], "memory": {"card_mib": 6144, "peak_mib": None}})["peak_gb"] is None
@@ -2352,6 +2374,9 @@ def test_the_light_card_has_a_column_for_each_take_given_and_no_typed_figure():
         ("With a graphics card", 0.7, 4.9), ("Processor alone", 2.6, 17.4)]
     assert card["memory"] == {"peak_gb": 3.1, "card_gb": 6} and card["same_turn"] and card["two_pages"]
     assert pv.light_card_lines(card) == ["Processor alone: the same page, no graphics card used."]
+    # with both takes' turns as pictures the video opens on no card (scene 1 shows them side by side); light-card
+    # draws it all the same (no pictures)
+    assert not card["opens"] and pv.light_card_of(takes, pictures=False)["opens"]
     # one take given: its column alone (never a figure of the tool's own in the other's place)
     alone = pv.light_card_of({"light-cpu": takes["light-cpu"]}, pictures=False)
     assert [c["name"] for c in alone["columns"]] == ["Processor alone"] and alone["memory"] is None
@@ -2359,6 +2384,7 @@ def test_the_light_card_has_a_column_for_each_take_given_and_no_typed_figure():
     gpu = pv.light_card_of({"light": takes["light"]}, pictures=True)
     assert [c["name"] for c in gpu["columns"]] == ["With a graphics card"] and gpu["memory"]["card_gb"] == 6
     assert pv.light_card_lines(gpu) == []  # (no line saying where it was measured: the owner's word)
+    assert alone["opens"] and gpu["opens"]  # (one take: the video opens on its card)
     # (another screen in each take: not said to be the same page turn)
     moved = json.loads(json.dumps(takes["light-cpu"]))
     moved["turns"][0]["screen"] = [6, 1]
@@ -2377,29 +2403,22 @@ def test_the_light_card_has_a_column_for_each_take_given_and_no_typed_figure():
     assert pv.SAID["light_sub"].text == "Real time. Nothing sped up."
 
 
-def test_the_light_beat_opens_on_its_card_then_each_scene_on_its_own_card(light_run):
-    """The card first (the owner's order): the takes' figures alone, held LIGHT_CARD_S; then each scene opened by a
-    card of its own over the whole frame (its number and title, the headline gone under it), the scene's window
-    coming only as its card goes, never over each other; the card the one `light-card` draws alone."""
+def test_the_light_beat_with_both_takes_opens_on_its_first_scenes_card_then_each_scene_on_its_own(light_run):
+    """With both takes no card (their figures are scene 1's, side by side): the beat opens on scene 1's card; each
+    scene opened by a card of its own over the whole frame (its number and title, the headline gone under it), the
+    scene's window coming only as its card goes, never over each other."""
     plan = light_run.light["light"]
-    beat = light_run.features[0]
 
     def said(u):
         return [t[2] for t in light_run.beat_canvas(0, u).texts]
 
-    figures = ["0.7 s", "2.6 s", "4.9 s", "17.4 s", "3.1 GB"]
-    for u in (0.0, 1.5, pv.LIGHT_CARD_S - 0.01):  # (from the beat's first frame, all of it, still)
-        card = said(u)
-        assert [x for x in card if x in figures] == figures
-        assert card[:2] == ["With a graphics card", "Processor alone"] and "First bubble" in card
-        assert "Two pages" in card and pv.SAID["light_memory"].text.replace("{card}", "6") in card
-        assert pv.SAID["light_note_cpu"].text in card and pv.SAID["speed_clock"].text not in card
-        assert card[-2:] == [beat.headline.text, beat.sub.text] == ["Lightweight", pv.SAID["speed_sub_made_up"].text]
-    assert light_run.beat_image(0, 0.0).tobytes() == light_run.beat_image(0, pv.LIGHT_CARD_S - 0.01).tobytes()
-    # the scenes: numbered in the order shown, the processor's first, each card LIGHT_SCENE_S before its parts
+    assert plan.card_s == 0.0 and not plan.card["opens"] and plan.facts["card_s"] == 0.0
     assert [(s.number, s.title, s.kind) for s in plan.scenes] == [
-        (1, "No graphics card needed", "cpu"), (2, "With a graphics card: turn as fast as you like", "stack")]
-    assert plan.scenes[0].from_u == pv.LIGHT_CARD_S
+        (1, "The same page turn, with and without a graphics card", "sbs"),
+        (2, "With a graphics card: turn as fast as you like", "stack")]
+    assert plan.scenes[0].from_u == 0.0
+    for u in [k / 10 for k in range(int(plan.seconds * 10))]:  # (no card's table at any moment)
+        assert pv.SAID["light_row_first"].text not in said(u) and pv.SAID["light_note_cpu"].text not in said(u)
     for scene in plan.scenes:
         first = next(p for p in plan.parts if p.kind == scene.kind)
         assert first.from_u == pytest.approx(scene.to_u) == pytest.approx(scene.from_u + pv.LIGHT_SCENE_S)
@@ -2408,26 +2427,131 @@ def test_the_light_beat_opens_on_its_card_then_each_scene_on_its_own_card(light_
         assert middle == [str(scene.number), scene.title] and plan.scene_alpha((scene.from_u + scene.to_u) / 2) == 1.0
         for i in range(0, 61):  # (what was before going, then the scene's window coming: never over each other)
             u = scene.from_u + pv.LIGHT_SCENE_S * i / 60
-            assert plan.card_alpha(u) == 0.0 or plan.window_alpha(u) == 0.0 or scene is not plan.scenes[0]
             assert plan.scene_alpha(u) < 1.0 or plan.window_alpha(u) == 0.0
         # (while the card goes, the window's first picture is held: nothing runs before the scene is on show)
-        show = first.shows[0]
-        assert plan.clock(scene.to_u - 0.1, show.take) == plan.clock(first.from_u, show.take) == show.start
-    assert (plan.card_alpha(pv.LIGHT_CARD_S), plan.window_alpha(pv.LIGHT_CARD_S)) == (1.0, 0.0)
-    framed = light_run.beat_canvas(0, plan.scenes[0].to_u + 0.01)
-    turned = [t[2] for t in framed.texts]
-    assert turned.count(pv.SAID["speed_clock"].text) == 1 and "3.1 GB" not in turned and "Processor alone" in turned
-    assert "With a graphics card" not in turned  # (the GPU take's single turn is the card's alone)
-    alone = pv.light_card_image(light_takes(), made_up=True)
-    framed = light_run.frame(int(round(1.5 * light_run.fps)))
-    assert alone.size == framed.size and alone.tobytes() == framed.tobytes()  # (the video's own frame)
-    assert pv.light_card_image(light_takes()).size == pv.OPENING_SIZE
+        for show in first.shows:
+            assert plan.clock(scene.to_u - 0.1, show.take) == plan.clock(first.from_u, show.take) == show.start
+    assert plan.window_alpha(0.0) == 0.0 and light_run.beat_image(0, 0.0).tobytes() != light_run.beat_image(
+        0, 0.65).tobytes()  # (from the beat's first frame scene 1's card comes)
+    framed = said(plan.scenes[0].to_u + 0.01)
+    assert framed.count(pv.SAID["speed_clock"].text) == 2 and "With a graphics card" in framed
+    assert "Processor alone" in framed and "3.1 GB" not in framed  # (the card memory: scene 2's, under its window)
 
 
-def test_the_light_beats_processor_scene_is_its_turn_whole_in_real_time_marked_as_it_comes(light_run):
-    """Scene 1: the processor take's single turn alone at full size, in real time from its new screen to its page
-    done and LIGHT_HOLD_S more, never cut; the first bubble marked when it comes and kept, the reading on under it,
-    the screen done at its end."""
+def test_the_light_beats_first_scene_is_both_turns_side_by_side_in_real_time_said_as_they_come(light_run):
+    """Scene 1 with both takes: their single turns side by side, in real time from the same moment after each one's
+    turn (the later of the two first pictures of the new screen), each to LIGHT_HOLD_S after its screen done and held
+    after that; each side's name, its stopwatch from its turn and its first bubble's and screen done's seconds as they
+    come; across the frame the words of each moment, nothing claimed before the GPU's screen is done."""
+    plan = light_run.light["light"]
+    part = plan.parts[0]
+    gpu, cpu = part.shows
+    g, c = gpu.turns[0], cpu.turns[0]
+    assert (part.kind, gpu.take, cpu.take, g.role, c.role) == ("sbs", "light", "light-cpu", "single", "single")
+    lead = max(pv.shown_from(light_run.extra[k], t.zero_t) - t.zero_t for k, t in (("light", g), ("light-cpu", c)))
+    assert 0 < lead <= 100 and gpu.start - g.zero_t == pytest.approx(lead) == pytest.approx(cpu.start - c.zero_t)
+    for show, turn in ((gpu, g), (cpu, c)):
+        assert show.start + show.runs * 1000 == pytest.approx(turn.done_t + pv.LIGHT_HOLD_S * 1000)
+    g_done, c_done = (g.done_t - gpu.start) / 1000, (c.done_t - cpu.start) / 1000
+    assert part.to_u - part.from_u == pytest.approx(c_done + pv.LIGHT_SBS_READ_S)
+    rest = part.from_u + gpu.runs
+    for i in range(round(part.from_u * 30) + 1, round(rest * 30) - 1):  # (both in real time, a 30th a frame)
+        for take in ("light", "light-cpu"):
+            assert plan.clock((i + 1) / 30, take) - plan.clock(i / 30, take) == pytest.approx(1000 / 30, abs=0.01)
+    assert plan.clock(rest + 1.0, "light") == plan.clock(part.to_u - 0.01, "light") == pytest.approx(
+        gpu.start + gpu.runs * 1000)  # (the GPU's side at rest on its screen done while the processor goes on)
+    assert plan.clock(part.to_u - 0.01, "light-cpu") - plan.clock(rest + 1.0, "light-cpu") > 1000
+    assert g.clock(gpu.clock(2.0))[0] == pytest.approx(c.clock(cpu.clock(2.0))[0])  # (the same seconds from the turn)
+    assert plan.spreads == {"light": pv.SAMPLE_LIGHT_PAGE, "light-cpu": pv.SAMPLE_LIGHT_PAGE}
+    assert [(s.key, s.du) for s in part.says] == [("turn", 0.0), ("gpu", pytest.approx(g_done)),
+                                                  ("cpu", pytest.approx(g_done + pv.LIGHT_SBS_GPU_S)),
+                                                  ("cpu_done", pytest.approx(c_done))]
+
+    def said(u):
+        return " ".join(t[2] for t in light_run.beat_canvas(0, u).texts)
+
+    before = said(part.from_u + g_done - 0.05)
+    assert pv.SAID["light_sbs_same"].text in before
+    assert "as fast as you read" not in before and "processor alone, too" not in before and "4.9 s" not in before
+    at_gpu = said(part.from_u + g_done + pv.LIGHT_SBS_FADE_S + 0.05)
+    assert "With a graphics card: translated about as fast as you read" in at_gpu
+    assert "Two pages in 4.9 s, a line every 0.30 s after the first bubble" in at_gpu  # ((4.9 - 0.7) / 14 lines)
+    at_cpu = said(part.from_u + g_done + pv.LIGHT_SBS_GPU_S + pv.LIGHT_SBS_FADE_S + 0.05)
+    assert "Works on the processor alone, too" in at_cpu
+    assert "You read on while the page fills in: first bubble after 2.6 s" in at_cpu and "17.4 s" not in at_cpu
+    end = said(part.to_u - 0.05)
+    assert "Processor alone: two pages in 17.4 s" in end and "The same page, no graphics card used" in end
+    assert end.count(pv.SAID["speed_clock"].text) == 2 and "With a graphics card" in end and "Processor alone" in end
+    texts = [t[2] for t in light_run.beat_canvas(0, part.to_u - 0.05).texts]
+    assert [x for x in texts if x.endswith(" s") and x[0].isdigit()] == ["4.9 s", "0.7 s", "4.9 s", "17.4 s", "2.6 s",
+                                                                       "17.4 s"]  # (each side's stopwatch, stopped,
+    # and its first bubble's and screen done's seconds)
+    early = [t[2] for t in light_run.beat_canvas(0, part.from_u + 1.5).texts]
+    assert "0.7 s" in early and early.count("-") == 3  # (the GPU's first bubble come; the rest not yet)
+    # (a line giving way to the next: in the first half of LIGHT_SBS_FADE_S it goes, in the second the next comes)
+    for k in range(1, len(part.says)):
+        du = part.says[k].du
+        (going, a), = part.said(du + pv.LIGHT_SBS_FADE_S * 0.25)
+        (coming, b), = part.said(du + pv.LIGHT_SBS_FADE_S * 0.75)
+        assert (going, coming) == (part.says[k - 1], part.says[k]) and 0 < a < 1 and 0 < b < 1
+        assert part.said(du + pv.LIGHT_SBS_FADE_S) == [(part.says[k], 1.0)]
+    assert [n for _u, n in plan.stills()][:5] == ["scene1", "sbs_turn", "sbs_gpu", "sbs_cpu", "sbs_cpu_done"]
+    facts = plan.facts["side_by_side"]
+    assert [k for _du, k in facts["says"]] == ["turn", "gpu", "cpu", "cpu_done"] and facts["line_every_s"] == 0.3
+    pv.intro_tool().check_no_text(facts)  # (numbers and keys only)
+
+
+def test_the_light_side_by_side_says_its_figures_where_the_readme_s_pace_is_not_borne_out(monkeypatch):
+    """A GPU take whose single turn does not agree with the README's figures: its line says its seconds alone, and the
+    report says the claim was refused; takes of other screens are not called the same page turn."""
+    monkeypatch.setitem(pv.README_FIRST_S, True, (0.1, 0.5))
+    clips, cpu = pv.sample_light_source(), pv.sample_light_source(take="light-cpu")
+    try:
+        cpu.src.meta["light"]["turns"][0]["screen"] = [6, 1]
+        plan = pv.light_plan(clips, cpu)
+        assert plan.claims["reading_pace"] is False and "reading_pace" in plan.facts["captions_refused"]
+        (turn, gpu, alone, done) = plan.parts[0].says
+        assert (gpu.text, gpu.under) == ("With a graphics card: two pages in 4.9 s",
+                                         "A line every 0.30 s after the first bubble")
+        assert turn.text == pv.SAID["light_sbs_turns"].text and done.under == ""
+        assert plan.scenes[0].title == pv.SAID["light_scene_sbs_plain"].text
+    finally:
+        clips.close()
+        cpu.close()
+
+
+def test_a_light_takes_spread_is_found_in_its_picture_and_its_inset_reaches_the_panes_top():
+    """`light_spread`: the spread as noted, else the longest run of bright columns and then rows under the stand-in's
+    bars (a gutter let through), else the whole copy under them; `light_insets`: the plate and the right pane's rows
+    above it, from the pane's top as noted with the copies, where that pane holds the plate."""
+    clips = pv.sample_light_source()
+    try:
+        t = clips.src.frames[-1][0]
+        assert pv.light_spread(clips, t) == pv.SAMPLE_LIGHT_PAGE  # (as noted)
+        clips.page = None
+        found = pv.light_spread(clips, t)
+        assert found == pytest.approx(pv.SAMPLE_LIGHT_PAGE, abs=1.5)  # (its two halves and the gutter between)
+        clips.src.image = lambda _name: Image.new("RGB", pv.SAMPLE_LIGHT_SIZE, (30, 30, 30))
+        assert pv.light_spread(clips, t) == clips.ground()  # (no page in it: the copy under the bars)
+    finally:
+        clips.close()
+    box = (1480.0, 314.0, 1680.0, 468.0)
+    notes = [pv.LightStack(100.0, box, ("working",)), pv.LightStack(300.0, box, ("done",)),
+             pv.LightStack(500.0, None, ())]
+    src = SimpleNamespace(panes=[[50.0, -8, 229, 121, 621, 1480, 229, 1680, 875],
+                                 [250.0, -8, 229, 121, 621, -1, -1, -1, -1]])
+    shown = pv.light_insets(notes, src)
+    assert [n.inset for n in shown] == [(1480.0, 229.0, 1680.0, 468.0), None, None]  # (the pane hidden: the plate)
+    assert [n.shown for n in shown] == [(1480.0, 229.0, 1680.0, 468.0), box, None]
+    assert pv.light_insets(notes[:1], SimpleNamespace(panes=[]))[0].shown == box  # (no panes noted)
+    assert pv.light_insets(notes[:1], SimpleNamespace(panes=[[0.0, -1, -1, -1, -1, 0, 0, 300, 300]]))[0].inset is None
+
+
+def test_the_light_beats_processor_scene_is_its_turn_whole_in_real_time_marked_as_it_comes(light_cpu_run):
+    """Scene 1 of the processor's take alone: its single turn at full size, in real time from its new screen to its
+    page done and LIGHT_HOLD_S more, never cut; the first bubble marked when it comes and kept, the reading on under
+    it, the screen done at its end."""
+    light_run = light_cpu_run
     plan = light_run.light["light"]
     part = plan.parts[0]
     show = part.shows[0]
@@ -2476,15 +2600,18 @@ def test_the_light_beats_gpu_scene_shows_the_fast_turns_and_the_background_work_
     clips = light_run.extra["light"]
     take = clips.src.meta["light"]
     assert beat.seconds == pytest.approx(plan.seconds) and beat.sub is plan.sub
-    assert [p.kind for p in plan.parts] == ["cpu", "stack", "back", "back"]
-    assert [[s.take for s in p.shows] for p in plan.parts] == [["light-cpu"], ["light"], ["light"], ["light"]]
-    assert [t.role for t in plan.turns] == ["single", "fast", "fast", "front", "back", "back"]
-    u = pv.LIGHT_CARD_S
+    assert [p.kind for p in plan.parts] == ["sbs", "stack", "back"]  # (with both takes the first turn back alone)
+    assert [[s.take for s in p.shows] for p in plan.parts] == [["light", "light-cpu"], ["light"], ["light"]]
+    assert [t.role for t in plan.turns] == ["single", "fast", "fast", "front", "back"]
+    u = plan.card_s
     for part in plan.parts:
         scene = next((s for s in plan.scenes if s.from_u == pytest.approx(u)), None)
         if scene is not None:  # (a scene's card before its first part)
             u = scene.to_u
         assert part.from_u == pytest.approx(u)
+        if part.kind == "sbs":  # (its own test)
+            u = part.to_u
+            continue
         show = part.shows[0]
         first, last = show.turns[0], show.turns[-1]
         # from the window's first picture of the part's first new screen (the one before never shown) ...
@@ -2536,15 +2663,24 @@ def test_the_light_beats_gpu_scene_shows_the_fast_turns_and_the_background_work_
             t, box, (w, h)).convert("RGB").crop(inner).tobytes()
         ground = pv.light_ground(clips.picture(clips.where(t)[0]), box)
         assert ground is not None and image.getpixel((x0 - 4, y0 + h // 2)) == ground  # (the margin: its ground)
-    # the turns back: lettered at once, each its caption, its stopwatch and its figures
+    # the turn back: lettered at once, its caption, its stopwatch and its figures
     back = said(plan.parts[2].to_u - 0.05)
     assert pv.SAID["light_part_back"].text in back and "1.5 s" in back and pv.SAID["light_inset"].text not in back
-    assert plan.parts[3].from_u == pytest.approx(plan.parts[2].to_u)  # (no card between the turns back)
     end = said(plan.seconds - 0.01)
-    assert end.count("1.4 s") == 2 and "3.1 GB" not in end
+    assert end.count("1.5 s") == 2
     assert light_run.beat_image(0, plan.parts[-1].to_u + 0.01).tobytes() == light_run.beat_image(
         0, plan.seconds - 0.01).tobytes()
-    assert plan.facts["captions_refused"] == [] and plan.claims == {"front_first": True, "behind_at_once": True}
+    # with no card, the card memory under the GPU take's window (in LIGHT_MEMORY_SLOT) through its scene
+    assert plan.memory_line() == ("3.1 GB", "of a 6 GB graphics card at its peak")
+    assert plan.gpu_slot == pv.LIGHT_MEMORY_SLOT
+    for u in (stack.from_u + 0.3, plan.parts[2].to_u - 0.05):
+        canvas = light_run.beat_canvas(0, u)
+        memory = next(t for t in canvas.texts if t[2] == "3.1 GB")
+        window = pv.FeatureRun.light_window(light_run, plan.windows["light"][1], pv.LIGHT_MEMORY_SLOT)
+        assert memory[1] == (window[0], window[3] + pv.LIGHT_MEMORY_GAP)
+        assert "of a 6 GB graphics card at its peak" in [t[2] for t in canvas.texts]
+    assert plan.facts["captions_refused"] == [] and plan.claims == {"front_first": True, "behind_at_once": True,
+                                                                     "reading_pace": True}
     assert plan.facts["shown"] == ["light", "light-cpu"] and plan.facts["scenes"] == [s.title for s in plan.scenes]
 
 
@@ -2556,7 +2692,7 @@ def test_the_light_beats_background_work_is_cut_only_where_the_video_would_be_to
     long = pv.sample_light_source(behind=20000.0)
     try:
         plan = pv.light_plan(long, cpu)
-        assert [p.kind for p in plan.parts] == ["cpu", "stack", "stack", "back", "back"]
+        assert [p.kind for p in plan.parts] == ["sbs", "stack", "stack", "back"]
         assert plan.seconds + pv.FEATURES_END_S == pytest.approx(pv.LIGHT_VIDEO_MOST_S)
         cut = plan.facts["behind_cut_s"]
         a, b = plan.parts[1].shows[0], plan.parts[2].shows[0]
@@ -2570,12 +2706,13 @@ def test_the_light_beats_background_work_is_cut_only_where_the_video_would_be_to
         tail = " ".join(t[2] for t in run.beat_canvas(0, plan.parts[2].from_u + 0.5).texts)
         assert f"{cut:.1f} s later" in tail and pv.SAID["light_stack_follow"].text in tail
         stills = [name for _u, name in plan.stills()]
-        assert stills == ["scene1", "processor", "scene2", "paused", "following", "passed_done", "back1", "back2"]
+        assert stills == ["scene1", "sbs_turn", "sbs_gpu", "sbs_cpu", "sbs_cpu_done", "scene2", "paused", "following",
+                          "passed_done", "back1"]
         # (a still shorter limit: the background work shown LIGHT_BEHIND_SHOW_S, its tail, no more)
         short = pv.sample_light_source(behind=15000.0)  # (under the limit: shown whole)
         try:
             plan = pv.light_plan(short, cpu)
-            assert plan.facts["behind_cut_s"] == 0 and [p.kind for p in plan.parts] == ["cpu", "stack", "back", "back"]
+            assert plan.facts["behind_cut_s"] == 0 and [p.kind for p in plan.parts] == ["sbs", "stack", "back"]
             assert plan.seconds + pv.FEATURES_END_S < pv.LIGHT_VIDEO_MOST_S
         finally:
             short.close()
@@ -2621,7 +2758,8 @@ def test_a_light_scenes_title_is_made_smaller_to_stay_in_one_line_by_one_rule_on
     def width(title, size):
         return pv.text_width(title, pv.font(size, bold=True))
 
-    for key in ("light_scene_cpu", "light_scene_fast", "light_scene_fast_plain"):
+    for key in ("light_scene_cpu", "light_scene_fast", "light_scene_fast_plain", "light_scene_sbs",
+                "light_scene_sbs_plain"):
         title = pv.SAID[key].text
         size, lines = pv.light_scene_lines(title)
         assert lines == [title] and width(title, size) <= pv.LIGHT_SCENE_W
@@ -2701,7 +2839,7 @@ def test_the_light_beat_refuses_a_caption_its_take_does_not_bear_out():
     try:
         run = pv.FeatureRun(pv.features_of(["light"], only=True), None, extra={"light": clips})
         plan = run.light["light"]
-        assert plan.claims == {"front_first": False, "behind_at_once": False}
+        assert plan.claims == {"front_first": False, "behind_at_once": False, "reading_pace": True}
         assert plan.facts["captions_refused"] == ["front_first", "behind_at_once"]
         assert [p.caption for p in plan.parts] == ["Turning fast", "Turning back", "Turning back"]
         assert [(s.number, s.title) for s in plan.scenes] == [(1, "With a graphics card: turning fast")]
@@ -2712,8 +2850,10 @@ def test_the_light_beat_refuses_a_caption_its_take_does_not_bear_out():
         assert clips.src.meta["light"]["claims"] == plan.claims
         assert pv.SAID["light_part_fast_plain"].text in " ".join(
             t[2] for t in run.beat_canvas(0, plan.parts[0].from_u + 0.3).texts)  # (the caption: no stack yet)
-        # (with the GPU's take alone: its column alone on the card, its fast turns and turns back)
+        # (with the GPU's take alone: its column alone on the card, its fast turns and both turns back, the card
+        # memory the card's: none under the window)
         assert [c["name"] for c in plan.card["columns"]] == ["With a graphics card"]
+        assert plan.card_s == pv.LIGHT_CARD_S and plan.memory_line() is None and plan.gpu_slot == pv.LIGHT_SLOT
     finally:
         clips.close()
 
@@ -2734,6 +2874,11 @@ def test_the_light_beat_from_the_processors_take_alone_is_its_card_and_its_scene
         assert "2.6 s" in card and "17.4 s" in card and pv.SAID["light_note_cpu"].text in card
         done = [t[2] for t in run.beat_canvas(0, plan.parts[0].to_u - 0.05).texts]
         assert "Two pages: 17.4 s" in done and "17.4 s" in done and "Processor alone" in done
+        for u in (0.0, pv.LIGHT_CARD_S - 0.01):  # (the card from the beat's first frame, still)
+            assert run.beat_image(0, u).tobytes() == run.beat_image(0, 1.5).tobytes()
+        alone = pv.light_card_image({"light-cpu": light_takes()["light-cpu"]}, made_up=True)
+        framed = run.frame(int(round(1.5 * run.fps)))
+        assert alone.size == framed.size and alone.tobytes() == framed.tobytes()  # (the video's own frame)
     finally:
         clips.close()
     report = pv.features_command(pv.parse(["features", "--sample", "--only", "--with", "light-cpu", "--out",
@@ -2753,18 +2898,19 @@ def test_the_light_beat_is_rendered_alone_with_its_stills_and_its_figures(tmp_pa
                      str(tmp_path / "v.mp4"), "--stills", str(tmp_path / "s"), "--stills-only"])
     report = pv.features_command(args)
     names = [Path(p).name for p in report["stills"]]
-    assert names == ["light_card.png", "beat_1_light_scene1.png", "beat_1_light_processor.png",
-                     "beat_1_light_scene2.png", "beat_1_light_paused.png", "beat_1_light_following.png",
-                     "beat_1_light_passed_done.png", "beat_1_light_back1.png", "beat_1_light_back2.png",
-                     "beat_1_light.png", "end_card.png"]
+    assert names == ["beat_1_light_scene1.png", "beat_1_light_sbs_turn.png", "beat_1_light_sbs_gpu.png",
+                     "beat_1_light_sbs_cpu.png", "beat_1_light_sbs_cpu_done.png", "beat_1_light_scene2.png",
+                     "beat_1_light_paused.png", "beat_1_light_following.png", "beat_1_light_passed_done.png",
+                     "beat_1_light_back1.png", "beat_1_light.png", "end_card.png"]  # (no card: scene 1 first)
     assert all(Image.open(p).size == pv.OPENING_SIZE for p in report["stills"])
-    # the card's still is the card `light-card` draws alone from the same notes
-    assert Image.open(report["stills"][0]).tobytes() == pv.light_card_image(light_takes(), made_up=True).tobytes()
     take = report["light_take"]
     assert take["figures"]["light"]["single"]["done_s"] == 4.9
     assert take["figures"]["light-cpu"]["single"]["done_s"] == 17.4
-    assert take["claims"] == {"front_first": True, "behind_at_once": True} and take["captions_refused"] == []
-    assert take["memory"]["light"]["peak_mib"] == 3170 and take["made_up"] and 43 < take["beat_s"] < 48
+    assert take["claims"] == {"front_first": True, "behind_at_once": True, "reading_pace": True}
+    assert take["captions_refused"] == [] and take["card_s"] == 0.0
+    assert take["side_by_side"]["seconds"] == pytest.approx(17.4 - take["side_by_side"]["lead_s"] + pv.LIGHT_SBS_READ_S,
+                                                           abs=0.01)
+    assert take["memory"]["light"]["peak_mib"] == 3170 and take["made_up"] and 40 < take["beat_s"] < 44
     assert take["behind_cut_s"] == 0 and take["behind_shown_s"] == 9.05 and take["stack_notes"] == 6
     pv.intro_tool().check_no_text(take)  # (numbers and ids: no card's name, no page's text)
     made = []
@@ -2779,8 +2925,8 @@ def test_the_light_beat_is_rendered_alone_with_its_stills_and_its_figures(tmp_pa
     (video,) = made
     assert video.opening is None and [f.id for f in video.run.features] == ["light"]  # (one beat for both takes)
     assert video.seconds == pytest.approx(take["beat_s"] + pv.FEATURES_END_S, abs=0.05)  # (the take's own length)
-    assert 47 < video.seconds <= pv.LIGHT_VIDEO_MOST_S  # (the processor's turn whole: about 18 s of it; the
-    # background work shown whole, two scene cards)
+    assert 44 < video.seconds <= pv.LIGHT_VIDEO_MOST_S  # (the processor's turn whole beside the GPU's: about 20 s
+    # of it; the background work shown whole, two scene cards, one turn back)
     with pytest.raises(SystemExit, match="RECORDING"):  # (the beat's own recording, named)
         pv.features_command(pv.parse(["features", "--only", "--with", "light", "--out", str(tmp_path / "v.mp4")]))
 
@@ -2909,7 +3055,8 @@ def test_the_light_takes_notes_are_timed_as_the_readmes_figures(monkeypatch):
     assert meta["memory"] == {"card_mib": 6144, "peak_mib": 3100, "python_mib": 1500, "engine_mib": 1600,
                               "samples": 1, "engines": 1}
     assert (meta["take"], meta["ran_on"]) == ("light", "gpu") and closed == [1] and "watch" not in holder
-    assert meta["claims"] == {"front_first": True, "behind_at_once": True} and holder["light"] is meta
+    assert meta["claims"] == {"front_first": True, "behind_at_once": True, "reading_pace": True}
+    assert holder["light"] is meta
     pv.intro_tool().check_no_text({**notes.meta(), "light": meta})  # (numbers and ids only)
     printed = pv.light_take(meta)
     assert printed["figures"]["single"]["done_s"] == 4.9 and printed["figures"]["behind_s"] == 6.9
@@ -2923,7 +3070,7 @@ def test_the_light_takes_notes_are_timed_as_the_readmes_figures(monkeypatch):
     meta = pv.light_meta(cpu, {"director": director, "watch": None})["light"]
     assert [t["role"] for t in meta["turns"]] == ["single"] and meta["take"] == "light-cpu"
     assert meta["memory"]["peak_mib"] is None and meta["memory"]["card_mib"] is None and meta["ran_on"] == "cpu"
-    assert meta["claims"] == {"front_first": None, "behind_at_once": None}
+    assert meta["claims"] == {"front_first": None, "behind_at_once": None, "reading_pace": None}
     assert pv.light_meta(pv.Notes(), {})["light"]["turns"] == []  # (no run: nothing timed)
 
 
@@ -3060,6 +3207,9 @@ def test_the_light_recorder_on_the_command_line(tmp_path, capsys, monkeypatch):
                                                                    "light_stack_done")]
     assert "55 s" in dry["video"][3]["cut"] and dry["video"][3]["speed"] == "real time"
     assert dry["video"][0]["seconds"] == pv.LIGHT_CARD_S == 3.0 and dry["video"][-1]["seconds"] == pv.LIGHT_END_S
+    both = dry["with_both_takes"]  # (with the processor's take beside it: no card, the two single turns side by side)
+    assert both["scene_1"] == pv.SAID["light_scene_sbs"].text and both["turns_back"] == 1
+    assert both["sides"] == ["With a graphics card", "Processor alone"] and "never cut" in both["speed"]
     assert all(v["speed"].startswith("real time") for v in dry["video"] if "pages" in v)
     assert dry["page_limit_s"] == pv.LIGHT_PAGE_S and dry["end_card_s"] == pv.FEATURES_END_S
     assert pv.main(["features-record", "--out", str(tmp_path / "c.zip"), "--beat", "light-cpu", "--dry"]) == 0

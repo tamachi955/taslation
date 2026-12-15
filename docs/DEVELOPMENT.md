@@ -2009,45 +2009,80 @@ rows' languages.
   copy -: the window's height goes to the spread's, the spread's width with it, the pane gets what is left beside it,
   up to 200 px, and the steady band's share of the height; then the column of six pages as the product fits it there,
   with the state, the pages left and the foot's rows as the window gives them), and opens nothing. A taller stand-in
-  alone narrows the pane: 1500x1000 leaves it about 117 px wide, "too narrow"; the GPU take is recorded at
+  alone narrows the pane: 1500x1000 leaves it about 117 px wide, "too narrow"; both takes are recorded at
   `--standin-size 1720x1000` (a pane 200 x 646 px: the page on show and two more whole, the column scrolling for the
-  rest), the processor's at 1500x900 (each take is fitted into the window's slot on its own; the two windows' shapes
-  after the stand-in's bars are 1.85 and 1.84).
+  rest), so that scene 1 shows them side by side at one size with the same pane: one monitor session records them one
+  after the other (`--beat light`, then `--beat light-cpu`, two processes: the card is hidden before torch is loaded).
+  On the processor alone the larger window costs time: the same screen took 21.0 s to its screen done at 1500x900 and
+  26.9, 27.2 and 27.3 s at 1720x1000 (2026-12-15, two takes of 2.9.0 and one of the build before it: not the build,
+  not the run). The translator's requests themselves were slower, prompts and answers alike (7.9 to 8.2 s and 17.2 to
+  17.3 s against 5.9 s and 13.1 s), while the OCR read beside them on the processor took longer (6.4 to 7.2 s against
+  4.7 s; its reads 11.8 to 13.1 s of processor time against 10.3 s), and one region read a mix of lettering sizes at
+  the larger scale alone (its larger part asked for: 0.4 s). How many tokens each request had is not in a take (the
+  run's report is not kept), so whether the requests lost speed to the reads beside them alone is not settled.
   `features --only --with light=LIGHT.zip --with light-cpu=LIGHT-CPU.zip --out promo/NAME.mp4` makes the beat alone with
   its headline ("Lightweight", the line under it "Real time. Nothing sped up.") and the end card (one beat for both
-  takes; either may be left out). It opens on a card of the takes' own figures, held 3 s (`LIGHT_CARD_S`; the owner's
-  order: the figures first, the turns as their proof): a small table (`light_card_of`) with a column for each take
-  given ("With a graphics card", "Processor alone"; a take whose own placement is not its kind's, or not noted, is
-  refused), a row for the first bubble and one for the screen's two pages, each the single turn's seconds from its
-  notes alone; under it the GPU take's most card memory, "3.6 GB of a 6 GB graphics card at its peak", where it read
-  the card; and, where the processor's column is there, one line: "Processor alone: the same page, no graphics card
-  used." No line says where it was measured (the owner: "this computer" reads oddly). A take not given leaves its
-  column out; no figure is typed into the tool; the card names no hardware but the card's size, and no processor
-  thread count (the program does not know one). Each column is one page turn, the same screen in both takes, not a
+  takes; either may be left out). With one take it opens on a card of the take's own figures, held 3 s
+  (`LIGHT_CARD_S`; the owner's order: the figures first, the turns as their proof): a small table (`light_card_of`)
+  with a column for the take ("With a graphics card" or "Processor alone"; a take whose own placement is not its
+  kind's, or not noted, is refused), a row for the first bubble and one for the screen's two pages, each the single
+  turn's seconds from its notes alone; under it the GPU take's most card memory, "3.6 GB of a 6 GB graphics card at its
+  peak", where it read the card; and under the processor's column one line: "Processor alone: the same page, no
+  graphics card used." No line says where it was measured (the owner: "this computer" reads oddly). No figure is typed
+  into the tool; the card names no hardware but the card's size, and no processor thread count (the program does not
+  know one). With both takes the video opens on no card (`light_card_of`'s `opens`): scene 1 shows the same figures as
+  they come, and the card memory stands under the GPU take's window through scene 2 (the window fitted into
+  `LIGHT_MEMORY_SLOT`, 40-872 x 132-628, the line 12 px under it: "3.6 GB" and "of a 6 GB graphics card at its peak");
+  `light-card` draws the table all the same. Each figure is one page turn, the same screen in both takes, not a
   median: the published screens after it are spent on the fast turns and the turns back. Then the scenes, each opened
   by a card of its own over the whole frame (`LightScene`, 1.3 s: its number in a disc and its title in large words,
   in one line - at 50 px where it fits across 1080, else at the largest size that does, 36 at the least, measured
   with the system's own face (`light_scene_size`): Linux's is wider than Windows', and one rule holds on both -,
   coming over what was before in 0.3 s and giving way to its window in 0.3 s, the headline gone under it, the
   window's first picture held while it goes, nothing running), numbered in the order shown (the owner's wish):
-  1 "No graphics card needed" - the processor take's single turn alone at full size, in real time from the first
-  picture of its new screen to 0.8 s after its page done, whole and never cut, with the stopwatch at the right; when
-  the first bubble comes it is marked and stays ("First bubble: 1.2 s", "on the processor alone", in a box), "You
-  read on while the page fills in" under it, and at its page done "Two pages: 21.0 s" with the lines lettered (this
-  scene carries the beat: a reader without a graphics card can use it; the side-by-side of the two takes' turns made
-  the processor look slow rather than usable, and is gone); 2 "With a graphics card: turn as fast as you like"
+  1 with both takes "The same page turn, with and without a graphics card" (`light_sbs`; "A page turn with a graphics
+  card, and one without" where the two single turns are not of the same screen) - the owner's wish of 2026-12-15: the
+  GPU's and the processor's turn beside each other, the processor's waiting put to use. Each take's single turn in a
+  slot of 590 x 416 (`LIGHT_SBS_SLOTS`), its spread alone fitted in (`light_spread`: as the recording noted it, else
+  found in its picture under the stand-in's bars - the longest run of columns brighter than 110 on the mean, then of
+  rows with a fifth of their pixels brighter, gaps of 2 % let through -, else the copy under the bars), its name above
+  at the left, its stopwatch from its own turn at the right ("since the page turn"), the first bubble's and the screen
+  done's seconds under it as they come, a green frame at its screen done; both in real time from one moment, the
+  later of the two takes' first pictures of their new screens after their turns (0.06 s after the turn in the takes of
+  2026-12-15), each to 0.8 s after its screen done and then held still - the GPU's rests on its lettered page while the
+  processor's fills in; nothing sped up, nothing cut -; the scene ends 2.5 s after the processor's screen done
+  (`LIGHT_SBS_READ_S`). Under them across the frame the words of the moment (`LightSay`, `LightPart.said`: each giving
+  way to the next in 0.4 s, the one going in the first half, the next coming in the second): from the turn "The same
+  page turn on both sides, each from its turn"; at the GPU's screen done "With a graphics card: translated about as
+  fast as you read" (the README's "the translation generally moves faster than you read"), "Two pages in 5.8 s, a line
+  every 0.24 s after the first bubble" under it (the seconds from the first bubble to the screen done over the lines
+  after the first); 3.5 s later (`LIGHT_SBS_GPU_S`), or once the processor's first bubble is marked where that is
+  later, "Works on the processor alone, too" (the README's "It runs without a GPU too"), "You read on while the page
+  fills in: first bubble after 1.4 s" under it; at the processor's screen done "Processor alone: two pages in 26.9 s",
+  "The same page, no graphics card used" under it. Nothing is said of the GPU's pace before its screen is done, and
+  "about as fast as you read" only where its single turn agrees with the README's figures for its screen
+  (`light_claims`' reading_pace: the take on the GPU, its first bubble and its screen done within `README_FIRST_S` and
+  `README_PAGE_S`); elsewhere "With a graphics card: two pages in N s", "A line every N s after the first bubble".
+  With the processor's take alone, 1 "No graphics card needed" - its single turn alone at full size, in real time from
+  the first picture of its new screen to 0.8 s after its page done, whole and never cut, with the stopwatch at the
+  right; when the first bubble comes it is marked and stays ("First bubble: 1.2 s", "on the processor alone", in a
+  box), "You read on while the page fills in" under it, and at its page done "Two pages: 21.0 s" with the lines
+  lettered. 2 "With a graphics card: turn as fast as you like"
   (`light_claims`' front_first; else "With a graphics card: turning fast") - of the GPU's take the window at the left
   in real time from the first fast turn's new screen through the page in front done and the background work after
   it to 0.8 s after the last page passed done (`draw_light_stack`), and at the right "The right pane, enlarged": the
-  column of the pages in play, its plate alone cut from the take's own pictures at its box as the screen showed it
+  right pane from its top - the state ("Translating pages turned past") and the pages left with their time ("Left: 2
+  pages (about 10 s)"), 2.9.0's rows (`light_insets`: the pane's top as the recorder noted it with the copies,
+  `panes`, where the pane holds the plate; the plate alone where none was noted) - to the foot of the column of the
+  pages in play, cut from the take's own pictures at the column's box as the screen showed it
   (`light_stack_shown`: the take notes the window's picture of the pane with each copy, and the see-through window
   draws it after, so a note whose plate moved is moved to the first copy showing the moved edge - `plate_edge` -, the
   others by those copies' median; one copy in the first GPU take) and within the copy (`light_plate`), at the top of a
-  frame of one size through the scene (its largest plate and 8 px round it fitted into 340x480 - taller than wide, as
-  the column is, the right side's height from y 44, its words under it above the credit's line at 684 -, never past
-  `MAX_ZOOM`; about 1.15 times for a 1720x1000 take's column of four pages) filled with the viewer's ground beside the
-  pane (`light_ground`), outlined in the window too, a line between; so that "paused" is seen turning into "working"
-  as the page in front is done; under it in words only what the column
+  frame of one size through the scene (its largest box and 8 px round it fitted into 340x480 - taller than wide, as
+  the pane is, the right side's height from y 44, its words under it above the credit's line at 684 -, never past
+  `MAX_ZOOM`; about 1.08 times for a 1720x1000 take's pane top and column of three pages) filled with the viewer's
+  ground beside the pane (`light_ground`), outlined in the window too, a line between; so that "paused" is seen
+  turning into "working" as the page in front is done; under it in words only what the column
   shows at that moment (`light_stack_said`): "The page in front first: the pages passed wait" (pages passed paused and
   none working, the page in front at work or done), "Page in front done: the pages passed follow" (the page in front
   done, a page passed working: with the translator on the GPU two can be, one translated and the next read beside
@@ -2056,45 +2091,54 @@ rows' languages.
   where the video would run past 55 s (`LIGHT_VIDEO_MOST_S`, the end card in it) it is cut, by as much as it would run
   past and never less than 1 s: shown at the least 6 s from the page in front done (`LIGHT_BEHIND_SHOW_S`), the
   picture then jumps to 1.5 s before the last page passed done (`LIGHT_BEHIND_TAIL_S`) with "N s later" under the
-  words. Then each turn back ("The pages passed were translated in the background", no card between them), with its
-  stopwatch and its figures: lettered at once. The GPU take's single turn is not shown: its figures are the card's. A
-  stopwatch from each turn in the opening's speed's style stops at its page done, with the first bubble's and the
-  page done's seconds and the lines lettered as they come; the last picture is held still 0.7 s, then the usual end
-  card. The captions and scene 2's title are said only where the figures bear them out (`light_claims`): the page in
-  front's first bubble within 1.25 times the single turn's and 0.2 s more, and its seconds a line within 1.25 times the
-  single turn's; the right pane counted pages passed, and each turn back lettered within 2.5 s (`BEHIND_AT_ONCE_MS`, the
-  background beat's). Elsewhere plain words stand ("Turning fast", "Turning back") and the report's `captions_refused`
-  names the claims. With the processor's take alone (the runner's) the beat is its card's one column, scene 1 and the
-  end; with the GPU's alone, its card, then scene 1 of its own (the fast turns and the background work, the turns back).
-  A GPU take recorded before the stack (2.9.0) is refused ("record it again"). The beat is as long as its takes: the
-  card 3 s, two scene cards 2.6 s, the processor's turn (21.8 s in the take of 2026-12-14), the GPU's from its first
-  fast turn to its last page passed done (about 20 s with the timings of the GPU take of 2026-12-14: the page in front
-  7.9 s after the first fast turn, the pages passed 11.6 s after that), the turns back about 1.9 s and 1.6 s, 0.7 s -
-  about 52 s, 55.4 s with the end card: the background work would be cut by 1 s (the least cut), the beat about 51 s and
-  the video about 54.4 s; with the made-up takes 45.5 s and 49.0 s, nothing cut (20 s of made-up background work: 5.0 s
-  cut, the video 55.0 s). The processor's turn is never shortened. The report's `light_take` holds the figures, the
-  claims, the scenes' titles, `beat_s`, the background work shown and cut (`behind_shown_s`, `behind_cut_s`) and the
-  stack's notes counted. `--stills DIR` writes the card as `light_card.png`, then in the order shown each scene's card
-  at its middle (`scene1`, ...), the processor's turn at its end (`processor`), the stack with the pages passed paused
-  0.3 s before the page in front done (`paused`) and following 3 s after it (`following`), the background work's end
-  (`passed_done`), each turn back at its end (`back1`, `back2`), the beat's end and the end card, and `promo_video.py
-  light-card --out CARD.png` draws the card alone, as the video's frame shows it, from `--with light=LIGHT.zip` and
+  words. Then the turns back ("The pages passed were translated in the background"), with its stopwatch and its
+  figures: lettered at once - with both takes the first alone (`LIGHT_BACKS_BOTH`: the side by side's processor turn
+  is long), with the GPU's take alone both, no card between them. With the GPU's take alone its single turn is not
+  shown: its figures are the card's. A stopwatch from each turn in the opening's speed's style stops at its page done,
+  with the first bubble's and the page done's seconds and the lines lettered as they come; the last picture is held
+  still 0.7 s, then the usual end card. The captions and scene 2's title are said only where the figures bear them out
+  (`light_claims`): the page in front's first bubble within 1.25 times the single turn's and 0.2 s more, and its
+  seconds a line within 1.25 times the single turn's; the right pane counted pages passed, and each turn back lettered
+  within 2.5 s (`BEHIND_AT_ONCE_MS`, the background beat's). Elsewhere plain words stand ("Turning fast", "Turning
+  back") and the report's `captions_refused` names the claims. With the processor's take alone (the runner's) the beat
+  is its card's one column, scene 1 and the end; with the GPU's alone, its card, then scene 1 of its own (the fast
+  turns and the background work, the turns back). A GPU take recorded before the stack (2.9.0) is refused ("record it
+  again"). The beat is as long as its takes: with both takes the two scene cards 2.6 s, the side by side to 2.5 s after
+  the processor's screen done, the GPU's from its first fast turn to its last page passed done, the turn back, 0.7 s -
+  with the takes of 2026-12-15 (both at 1720x1000, the processor's screen done 26.9 s after its turn) 51.5 s, the video
+  55.0 s, 2.4 s of the background work cut (6.2 s shown) - the card and the second turn back left out keep it within
+  55 s (with them it would be about 59 s); with the made-up takes 42.0 s and 45.5 s, nothing cut (20 s of made-up
+  background work: 1.5 s cut, the video 55.0 s). The processor's turn is never shortened. The report's `light_take`
+  holds the figures, the claims, the scenes' titles, `beat_s`, `card_s`, the side by side's moments (`side_by_side`:
+  the shared moment after the turns, each screen done, the words' moments and keys, a line's seconds, the spreads),
+  the background work shown and cut (`behind_shown_s`, `behind_cut_s`) and the stack's notes counted. `--stills DIR`
+  writes the card as `light_card.png` where the video opens on it, then in the order shown each scene's card at its
+  middle (`scene1`, ...), the side by side's words each at the middle of its time (`sbs_turn`, `sbs_gpu`, `sbs_cpu`;
+  `sbs_cpu_done` at the scene's end), the processor's turn alone at its end
+  (`processor`), the stack with the pages passed paused 0.3 s before the page in front done (`paused`) and following
+  3 s after it (`following`), the background work's end (`passed_done`), each turn back at its end (`back1`, `back2`),
+  the beat's end and the end card, and `promo_video.py light-card --out CARD.png` draws the card alone, as the video's
+  frame shows it where it opens on it, from `--with light=LIGHT.zip` and
   `--with light-cpu=LIGHT-CPU.zip` (their notes; their pictures not read), `--notes light=TAKE.json` (a take as
   features-record printed it) or `--sample` (the made-up takes): no window, no model, no page, so that its look can be
   judged before a video is made. Recordings are kept in a scratch folder outside the checkout (the recorder refuses one
   inside it); `--keep-recording` keeps them when a video is made from them.
   `tests/test_promo_video.py` checks the beat from made-up takes (`sample_light_source`, of either take, `--sample
   --with light --with light-cpu`): the figures and the claims from the notes, the card's columns for the takes given
-  and the takes refused for their placement, no line of the beat naming a computer, the card first and alone (still,
-  the same picture as `light-card` draws), each scene's card alone over the frame (no headline, no window) and never
-  over the windows, the processor's scene in real time with its marks as they come, each part in real time, the
-  stack's inset the take's own pixels at its noted box with only the words it bears out, the background work shown
-  whole or cut only past 55 s (6 s shown at the least, its seconds said), a take without the stack refused, the
-  recorder's stack notes from the pane's picture, the stopwatches' frames, the captions and the scene's title refused
-  where the figures do not bear them out, the
+  and the takes refused for their placement, no line of the beat naming a computer, with one take the card first and
+  alone (still, the same picture as `light-card` draws), with both takes no card and scene 1 first, the two single
+  turns side by side in real time from one moment with each side's marks and the words as they come (the GPU's pace
+  said only once its screen is done and as the README's only where its figures agree), the spread found in a picture,
+  the inset from the pane's top, the card memory under the GPU's window, each scene's card alone over the frame (no
+  headline, no window) and never over the windows, the processor's scene alone in real time with its marks as they
+  come, each part in real time, the stack's inset the take's own pixels at its noted box with only the words it bears
+  out, the background work shown whole or cut only past 55 s (6 s shown at the least, its seconds said), a take
+  without the stack refused, the recorder's stack notes from the pane's picture, the stopwatches' frames, the captions
+  and the scene's title refused where the figures do not bear them out, the
   processor's take alone as the card and its scene, the card memory summed over this process and its translator
   alone, the notes from the turn rows, the takes' turns and their failure lines, `light-card` from each source,
-  `--dry`, and the recorder's plans with the processor's settings and the card hidden while it runs.
+  `--dry` (with both takes' scene: `with_both_takes`), and the recorder's plans with the processor's settings and the
+  card hidden while it runs.
   What the scenes note is moments, boxes and counts (`check_no_text`). `features --recording
   FEATURES.zip --assets ASSETS.zip --speed SPEED.zip --with background=BACKGROUND.zip --out promo/NAME.mp4 --stills
   FOLDER` makes the 1280x720 MP4 at 2.5 Mbit/s (Media Foundation's sink writer) and deletes the recordings
