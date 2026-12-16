@@ -1,7 +1,7 @@
 """The setup window of an installed package (`taslation.ui.dialogs.package_setup`), kept off the screen: what it
-offers for the target language, the ticks its button waits for, the licence recorded on that button only, a download
-that ends well, stops or fails (a stand-in run), and its fit on a 1366 x 768 screen at 100 and 200 % in every window
-language."""
+offers for the target language, the ticks its button waits for (beside it, not on the page that scrolls), the licence
+recorded on that button only, a download that ends well, stops or fails (a stand-in run), and its fit on a 1366 x 768
+screen at 100 and 200 % in every window language."""
 from __future__ import annotations
 
 import time
@@ -112,6 +112,47 @@ def test_no_tick_is_ticked_and_the_button_waits_for_both(hidden_root, settings):
     assert d._first_focus() is d.ocr_box
 
 
+def test_the_ticks_show_with_the_button_and_the_licences_stay_on_the_page(hidden_root, settings):
+    """Both ticks are not on the page that scrolls but in the part of the window that never does, right above the
+    totals and the button; the licences' texts, addresses and Open stay on the page. The keyboard goes from the page
+    (its Open buttons) to the ticks, then the button, then Quit."""
+    d = _dialog(hidden_root, settings)
+    for box in (d.ocr_box, d.plamo_box):
+        assert box.master is d.ticks and not d.page.holds(box)
+    assert len(d.open_btns) == 1 + len(tinstall.PLAMO_LICENCE_URLS) and all(d.page.holds(b) for b in d.open_btns)
+    page = " ".join(_texts(d.body).split())
+    assert "CC BY-NC-SA 4.0" in page and "PLaMo Community License" in page
+    assert "CC BY-NC-SA 4.0" in " ".join(d.ocr_box.cget("text").split())  # (each tick names its licence)
+    assert "PLaMo Community License" in " ".join(d.plamo_box.cget("text").split())
+    frm = d.ticks.master
+    packed = frm.pack_slaves()  # (from the bottom: the buttons, the reason, the bar, the progress, the totals, the
+    assert packed.index(d.ticks) == packed.index(d.totals) + 1 and packed[-1] is d.page  # ticks; the page above)
+    made = frm.winfo_children()  # (the order the keyboard goes in)
+    assert made.index(d.lang_box.master) < made.index(d.page) < made.index(d.ticks) < made.index(d.go_btn.master)
+    assert d.ticks.winfo_children() == [d.ocr_box, d.plamo_box]
+    assert d.go_btn.master.winfo_children() == [d.go_btn, d.quit_btn]
+    assert d._first_focus() is d.ocr_box
+
+
+def test_the_ticks_stay_shown_during_a_download_and_plamo_s_is_not_asked_again(hidden_root, settings):
+    run = FakeRun(state="failed")
+    run.run = lambda: (time.sleep(0.3), tinstall.Outcome("failed"))[1]
+    d = _dialog(hidden_root, settings, run=run)
+    d.ocr_box.invoke()
+    d.plamo_box.invoke()
+    d.go_btn.invoke()
+    assert d.running and d.ticks.winfo_manager() == "pack"  # (shown, and not to be changed while it runs)
+    assert [str(box.cget("state")) for box in d.ticks.winfo_children()] == ["disabled", "disabled"]
+    assert d.ocr_var.get() and d.plamo_var.get()
+    _wait(hidden_root, d, lambda: d.outcome is not None)
+    assert d.go_btn.cget("text") == "Try again" and str(d.go_btn.cget("state")) == "normal"
+    assert d.plamo_box is None and d.ticks.winfo_children() == [d.ocr_box]  # (agreed on the press: not asked again)
+    assert str(d.ocr_box.cget("state")) == "normal" and d.ocr_var.get() and d.ticks.winfo_manager() == "pack"
+    d.go_btn.invoke()
+    assert run.made == [("English", True, True), ("English", True, False)]
+    _wait(hidden_root, d, lambda: not d.running)
+
+
 def test_another_language_shows_its_model_and_its_size(hidden_root, settings):
     d = _dialog(hidden_root, settings)
     english = d.needs.total_bytes
@@ -186,6 +227,7 @@ def test_nothing_missing_is_one_ok(hidden_root, settings, monkeypatch):
     _install_all(settings, monkeypatch)
     d = _dialog(hidden_root, settings)
     assert d.needs.empty and d.ocr_box is None and d.go_btn.cget("text") == "OK"
+    assert d.ticks.winfo_manager() == ""  # (no tick asked: no room kept for them)
     d.go_btn.invoke()
     assert d.done and not d.winfo_exists()
 
@@ -234,16 +276,22 @@ def scaled_root(hidden_root, monkeypatch):
 
 @pytest.mark.parametrize("scale", [1.0, 2.0])
 def test_it_fits_a_low_screen_in_every_language(scaled_root, settings, scale):
+    """The part that never scrolls (the language, both ticks, the totals, the progress, the longest reason, the
+    buttons) and at least LEAST_LINES lines of the page on a 1366 x 768 screen, in every window language."""
+    from taslation.i18n import _
+
     scaling.apply_scale(scaled_root, scale, dpi=96)
     for lang in UI_LANGUAGES:
         set_language(lang)
         d = _dialog(scaled_root, settings)
-        d.tell(dlg.REFUSED)  # (the longest reason too)
+        d.tell(_(dlg.REFUSED))  # (the longest reason too)
         d.update_idletasks()
         height = d.winfo_reqheight() + FRAME[1] + FRAME[0]
         width = d.winfo_reqwidth() + 2 * FRAME[0]
+        page = d.page.canvas.winfo_reqheight()
         assert height <= LOW[3] and width <= LOW[2], (lang, scale, width, height)
-        assert d.go_btn.winfo_reqheight() > 0 and d.page.canvas.winfo_reqheight() >= dlg.LEAST_LINES
+        assert page >= dlg.LEAST_LINES * d._line, (lang, scale, page)
+        assert d.ocr_box is not None and d.plamo_box is not None
         if scale == 2.0:
-            assert d.page.scrolls(), lang  # (the page scrolls there; the buttons stay)
+            assert d.page.scrolls(), lang  # (the page scrolls there; the ticks and the buttons stay)
         d.destroy()

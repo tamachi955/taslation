@@ -12,9 +12,11 @@ process of its own) with how far it is and Cancel, and Quit. No tick is ticked b
 every tick that is needed; PLaMo's agreement is recorded on that button only (`translator_install.record_agreement`, as
 the translation model's window records it). A download that was stopped or failed leaves the window open with the
 reason and Try again, which goes on from where it stopped; the window closes by itself once everything is there
-(``done``). The page with the texts scrolls on a screen too low for it (`fitting.ScrolledPage`): the buttons always
-show. Everything works by the keyboard (Tab, Space, Return), and the window stays responsive during a download (the run
-is in a thread of its own; its lines come through a queue)."""
+(``done``). The page with the texts scrolls on a screen too low for it (`fitting.ScrolledPage`); the ticks are not on
+it but in the part of the window that never scrolls, right above the totals and the button, each naming the licence it
+agrees to: they always show with the button that waits for them, also during a download (then not to be changed).
+Everything works by the keyboard (Tab, Space, Return: the page's Open buttons, the ticks, the button, Quit), and the
+window stays responsive during a download (the run is in a thread of its own; its lines come through a queue)."""
 
 from __future__ import annotations
 
@@ -130,6 +132,9 @@ class SetupDialog(tk.Toplevel):
         # that they always show
         self.page = ScrolledPage(frm)
         self.body = ttk.Frame(self.page.canvas)
+        # the ticks, under the page and never scrolled with it: made after the page and before the buttons, so that
+        # the keyboard reaches them between the two (packed by `_render`, right above the totals, when one is asked)
+        self.ticks = ttk.Frame(frm)
         btns = ttk.Frame(frm)
         btns.pack(side="bottom", fill="x", pady=(12, 0))
         self.go_btn = ttk.Button(btns, command=self._go, default="active")  # (made first: the keyboard reaches it
@@ -168,7 +173,7 @@ class SetupDialog(tk.Toplevel):
         """The page for what translating into the chosen language needs (`package_setup.needs`, looked at afresh), the
         totals, the button."""
         self.needs = package_setup.needs(self.settings, self.language)
-        for child in self.body.winfo_children():
+        for child in (*self.body.winfo_children(), *self.ticks.winfo_children()):
             child.destroy()
         self.ocr_box = self.plamo_box = None
         self.open_btns = []
@@ -177,9 +182,9 @@ class SetupDialog(tk.Toplevel):
         if needs.ocr:
             self._label(self.body, _(OCR_TEXT).format(size=round(needs.ocr_bytes / 1e6)), pady=(10, 0))
             self._address(self.body, package_setup.OCR_LICENCE_URL)
-            self.ocr_box = ttk.Checkbutton(self.body, variable=self.ocr_var, command=self._sync,
+            self.ocr_box = ttk.Checkbutton(self.ticks, variable=self.ocr_var, command=self._sync,
                                            text=in_lines(_(OCR_TICK), width))
-            self.ocr_box.pack(anchor="w", pady=(6, 0))
+            self.ocr_box.pack(anchor="w")
         if needs.fonts:
             self._label(self.body, _(FONTS_TEXT).format(size=max(1, round(needs.font_bytes / 1e6))), pady=(10, 0))
         if needs.switch is not None:
@@ -189,12 +194,16 @@ class SetupDialog(tk.Toplevel):
                 self._label(self.body, _("The full licence, in English and in Japanese:"), pady=(10, 2))
                 for url in tinstall.PLAMO_LICENCE_URLS:
                     self._address(self.body, url)
-                self.plamo_box = ttk.Checkbutton(self.body, variable=self.plamo_var, command=self._sync,
+                self.plamo_box = ttk.Checkbutton(self.ticks, variable=self.plamo_var, command=self._sync,
                                                  text=in_lines(_(PLAMO_TICK), width))
-                self.plamo_box.pack(anchor="w", pady=(6, 0))
+                self.plamo_box.pack(anchor="w", pady=(4 if self.ocr_box is not None else 0, 0))
         else:
             self._label(self.body, _("The translation model for {language} is installed already.").format(
                 language=shown_language(self.language)), pady=(10, 0))
+        if self.ocr_box is not None or self.plamo_box is not None:  # (right above the totals)
+            self.ticks.pack(side="bottom", anchor="w", fill="x", pady=(10, 0), after=self.totals)
+        else:  # (none asked: no room kept for them)
+            self.ticks.pack_forget()
         if needs.empty:
             self.totals.configure(text="")
         else:

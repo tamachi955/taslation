@@ -1209,6 +1209,14 @@ def _driven(tk_root, tmp_path, monkeypatch, anew=False, agreed=True):
         def work_area():
             return (0, 0, 1366, 728)
 
+        def where(self, widget):
+            # (made-up places inside `rect` as the window lays itself out: a withdrawn window has none of its own;
+            # only whether a tick is on the page that scrolls is the window's own)
+            d = self.dialog
+            places = {d: (108, 81, 692, 642), d.page.canvas: (122, 130, 678, 440), d.ocr_box: (122, 470, 610, 491),
+                      d.plamo_box: (122, 495, 650, 531), d.go_btn: (470, 600, 580, 625)}
+            return places.get(widget) if widget is not None else None
+
     run = OffScreen(tmp_path / "pictures")
     try:
         run.go()
@@ -1238,7 +1246,9 @@ def test_the_drive_ticks_downloads_cancels_goes_on_from_the_parts_and_checks_the
         "the setup window is on the screen, titled 'Setting up TASlation'", "all of it on the screen's work area",
         "it offers the three OCR models, the lettering fonts and PLaMo for English",
         "it asks for both licences, the OCR models' and PLaMo's (with their addresses)",
-        "no tick is ticked and the button waits", "with both ticks the button can be pressed",
+        "no tick is ticked and the button waits",
+        "both ticks show in the window with the button, not on the page that scrolls",
+        "with both ticks the button can be pressed",
         "PLaMo's agreement is recorded as given in the window, on the button",
         "the download runs setup_models.py --package-setup with both agreements",
         "the button said Cancel while it downloaded, and Cancel stopped it",
@@ -1257,6 +1267,49 @@ def test_the_drive_ticks_downloads_cancels_goes_on_from_the_parts_and_checks_the
     assert checks["every OCR model's file matches its checksum"]["ok"] is False
     assert checks["PLaMo's file has its pinned size and SHA-256"]["ok"] is False
     assert facts["pictures"] == {"before": "setup-window.png", "during": "setup-window-downloading.png"}
+    assert first["places"]["plamo_box"] == [122, 495, 650, 531] and first["places"]["work_area"] == [0, 0, 1366, 728]
+
+
+def test_the_drive_sees_a_tick_that_does_not_show_with_the_button():
+    drive = _load("store_setup_window", HELPERS / "setup-window.py")
+    good = {"window": (100, 80, 700, 640), "work_area": (0, 0, 1024, 720), "page": (114, 130, 686, 430),
+            "ocr_box": (114, 470, 600, 491), "plamo_box": (114, 495, 640, 531), "go_btn": (480, 600, 590, 625)}
+    neither = {"ocr_box": False, "plamo_box": False}
+    assert drive.out_of_sight(good, neither) == []
+    # the fault a picture from the runner showed: PLaMo's tick on the page, below the part of it that shows
+    fold = dict(good, plamo_box=(114, 900, 640, 936))
+    assert drive.out_of_sight(fold, {"ocr_box": False, "plamo_box": True}) == [
+        "plamo_box at [114, 900, 640, 936] is not all inside the window [100, 80, 700, 640] and the work area "
+        "[0, 0, 1024, 720]", "plamo_box is on the page that scrolls"]
+    # over the part of the page that shows (not in it), and partly beyond the window
+    assert drive.out_of_sight(dict(good, ocr_box=(114, 420, 600, 441)), neither) == [
+        "ocr_box at [114, 420, 600, 441] is over the page that scrolls [114, 130, 686, 430]"]
+    assert drive.out_of_sight(dict(good, ocr_box=(114, 470, 720, 491)), neither)[0].startswith(
+        "ocr_box at [114, 470, 720, 491] is not all inside the window")
+    # a window lower than the work area: what is beyond it does not show
+    low = dict(good, window=(100, 80, 700, 760), plamo_box=(114, 700, 640, 736), go_btn=(480, 730, 590, 755))
+    assert [w.split(" at ")[0] for w in drive.out_of_sight(low, neither)] == ["plamo_box", "go_btn"]
+    assert drive.out_of_sight(dict(good, ocr_box=None), neither) == ["ocr_box does not show"]
+    assert drive.out_of_sight(dict(good, go_btn=None), neither) == ["go_btn does not show"]
+    assert drive.out_of_sight(dict(good, window=None), neither) == ["the window does not show"]
+    assert drive.within((1, 1, 2, 2), (0, 0, 2, 2)) and not drive.within((1, 1, 3, 2), (0, 0, 2, 2))
+    assert drive.overlaps((0, 0, 2, 2), (1, 1, 3, 3)) and not drive.overlaps((0, 0, 2, 2), (2, 0, 4, 2))
+
+
+def test_the_drive_fails_ticks_that_are_on_the_page_that_scrolls(hidden_root, tmp_path, monkeypatch):
+    from taslation.ui.dialogs import fitting
+
+    real = fitting.ScrolledPage.holds
+
+    def holds(page, widget):  # (PLaMo's tick taken for part of the page, as it was before it left it)
+        return real(page, widget) or (widget is not None
+                                      and widget is getattr(page.winfo_toplevel(), "plamo_box", None))
+
+    monkeypatch.setattr(fitting.ScrolledPage, "holds", holds)
+    facts, checks, runs = _driven(hidden_root, tmp_path, monkeypatch, agreed=False)
+    check = checks["both ticks show in the window with the button, not on the page that scrolls"]
+    assert check["ok"] is False and check["detail"] == "plamo_box is on the page that scrolls", check
+    assert runs == [] and facts["window"]["ocr_asked"] and facts["window"]["plamo_asked"]
 
 
 def test_the_drive_names_a_part_that_began_anew(hidden_root, tmp_path, monkeypatch):
