@@ -631,9 +631,21 @@ def sbom_notes(dist_info: Path) -> list[str]:
                     ids.append(str(entry["license"].get("id") or entry["license"].get("name") or "?"))
             stated = " / ".join(ids) or "not stated"
             if TO_LOOK_AT.search(stated):
-                notes.append(f"{c.get('name')} {c.get('version') or ''} ({stated}; scope {c.get('scope') or 'required'})"
-                             .replace("  ", " "))
+                where = source_of(str(c.get("purl") or ""))
+                notes.append(f"{c.get('name')} {c.get('version') or ''} ({stated}; scope {c.get('scope') or 'required'}"
+                             f"{'; source ' + where if where else ''})".replace("  ", " "))
     return notes
+
+
+def source_of(purl: str) -> str:
+    """Where the source of a component an SBOM names by its package URL is published (MPL-2.0 asks a distributor to
+    say it): crates.io for a Rust crate, PyPI for a Python package, else the package URL itself."""
+    m = re.fullmatch(r"pkg:(cargo|pypi)/([^@?#]+)@([^?#]+)(?:[?#].*)?", purl)
+    if m is None:
+        return purl
+    kind, name, version = m.groups()
+    return (f"https://crates.io/crates/{name}/{version}" if kind == "cargo"
+            else f"https://pypi.org/project/{name}/{version}/")
 
 
 def package_licences(layout: Path, engine_tag: str = "") -> tuple[str, dict]:

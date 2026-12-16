@@ -620,7 +620,8 @@ def test_the_licences_file_names_every_component_with_its_texts_and_what_to_look
     _dist(site, "tokenizers", "0.23.3", "Classifier: License :: OSI Approved :: Apache Software License\n")
     _dist(site, "tqdm", "4.70.1", "License-Expression: MPL-2.0 AND MIT\n", {"LICENCE": "tqdm's"})
     _dist(site, "manga", "1.0", "License: Apache License\n  Version 2.0, January 2004\n", {"COPYING": "x"})
-    sbom = {"components": [{"name": "colored", "version": "3.1.1", "licenses": [{"license": {"id": "MPL-2.0"}}]},
+    sbom = {"components": [{"name": "colored", "version": "3.1.1", "licenses": [{"license": {"id": "MPL-2.0"}}],
+                            "purl": "pkg:cargo/colored@3.1.1"},
                            {"name": "serde", "version": "1", "licenses": [{"expression": "MIT OR Apache-2.0"}]}]}
     _dist(site, "hf-xet", "1.8.0", "License-Expression: Apache-2.0\n",
           {"licenses/LICENSE": "hf's", "sboms/hf.cyclonedx.json": json.dumps(sbom)})
@@ -641,8 +642,18 @@ def test_the_licences_file_names_every_component_with_its_texts_and_what_to_look
                                                                    "tokenizers"]
     look = "\n".join(facts["to_look_at"])
     assert "tqdm 4.70.1: MPL-2.0 AND MIT" in look and "colored 3.1.1 (MPL-2.0" in look and "serde" not in look
+    assert "source https://crates.io/crates/colored/3.1.1" in look  # (MPL-2.0 asks where the source is)
     assert "libscipy_openblas64_-abc.dll" in look and "GCC-exception" in look
     assert "numpy 2.5.5" not in look and all(ord(c) < 128 for c in text)
+
+
+@pytest.mark.parametrize("purl, where", [
+    ("pkg:cargo/colored@3.1.1", "https://crates.io/crates/colored/3.1.1"),
+    ("pkg:cargo/option-ext@0.2.0?checksum=x", "https://crates.io/crates/option-ext/0.2.0"),
+    ("pkg:pypi/tqdm@4.70.1", "https://pypi.org/project/tqdm/4.70.1/"),
+    ("pkg:github/a/b@v1", "pkg:github/a/b@v1"), ("", "")])
+def test_an_sbom_component_s_source_is_named_by_its_package_url(build, purl, where):
+    assert build.source_of(purl) == where
 
 
 def test_a_component_without_a_licence_text_stops_the_build(build, tmp_path):
