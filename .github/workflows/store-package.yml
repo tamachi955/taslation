@@ -259,7 +259,7 @@ jobs:
           $tk = { @([StoreTrial.Native]::WindowsOf($gui.Id) | Where-Object { $_.Visible -and $_.Class -eq 'TkTopLevel' -and ($_.Right - $_.Left) -gt 40 -and ($_.Bottom - $_.Top) -gt 40 }) }
           $shown = @()
           while ($shown.Count -eq 0 -and $clock.Elapsed.TotalSeconds -lt 240 -and $null -ne (Get-Process -Id $gui.Id -ErrorAction SilentlyContinue)) {
-            $shown = & $tk
+            $shown = @(& $tk)
             if ($shown.Count -eq 0) { Start-Sleep -Seconds 1 }
           }
           $visible = @([StoreTrial.Native]::WindowsOf($gui.Id) | Where-Object { $_.Visible })
@@ -268,7 +268,7 @@ jobs:
           Add-Check $step 'a window of TASlation is on the screen (a visible Tk top-level window of that process)' ($shown.Count -gt 0) (($visible | ForEach-Object { "'$($_.Title)' ($($_.Class))" }) -join ', ')
           if ($shown.Count -gt 0) {
             Start-Sleep -Seconds 5  # (drawn)
-            $shown = & $tk
+            $shown = @(& $tk)
             $left = [math]::Max(($shown | Measure-Object -Property Left -Minimum).Minimum, [StoreTrial.Native]::GetSystemMetrics(76))
             $top = [math]::Max(($shown | Measure-Object -Property Top -Minimum).Minimum, [StoreTrial.Native]::GetSystemMetrics(77))
             $right = [math]::Min(($shown | Measure-Object -Property Right -Maximum).Maximum, [StoreTrial.Native]::GetSystemMetrics(76) + [StoreTrial.Native]::GetSystemMetrics(78))
@@ -411,13 +411,20 @@ jobs:
 
       - name: Job summary
         if: always()
+        env:
+          STEPS: ${{ toJSON(steps) }}
         run: |
           $folder = Join-Path $env:RUNNER_TEMP 'store-package'
           $null = New-Item -ItemType Directory -Force -Path $folder
           $md = Join-Path $folder 'summary.md'
           & python .github/store-package/summary.py $folder --out $md
+          $code = $LASTEXITCODE
+          # a step that stopped before its checks were said is in none of them: named here by its outcome
+          $steps = $env:STEPS | ConvertFrom-Json -AsHashtable
+          $bad = @($steps.Keys | Where-Object { $steps[$_]['outcome'] -notin @('success', 'skipped') })
+          if ($bad.Count -gt 0) { "`nSteps that did not end well: $($bad -join ', ')" | Add-Content -LiteralPath $md -Encoding utf8 }
           if (Test-Path -LiteralPath $md) { Get-Content -LiteralPath $md -Raw -Encoding utf8 | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8 }
-          exit $LASTEXITCODE
+          exit $code
 
       # The check folder only: the checks, the facts, the counts, the kit's report, the stand-in's numbers and the
       # window's picture. Never the package (RUNNER_TEMP\store-build) nor anything of it.

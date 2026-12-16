@@ -527,3 +527,14 @@ def test_the_summary_lists_the_checks_and_the_kit_s_findings(tmp_path):
 def test_the_probe_says_this_process_has_no_package_identity():
     probe = _load("store_probe", HELPERS / "probe.py")
     assert probe.package_identity() == ""  # (a test run is no packaged process)
+
+
+def test_the_windows_a_step_waits_for_are_counted_as_a_list():
+    # (PowerShell gives $null for a script block that finds none, which has no Count under strict mode)
+    text = (ROOT / ".github" / "workflows" / "store-package.yml").read_text("utf-8")
+    assert "= & $tk" not in text and text.count("= @(& $tk)") == 2
+
+
+def test_the_summary_names_a_step_that_stopped_before_its_checks():
+    text = (ROOT / ".github" / "workflows" / "store-package.yml").read_text("utf-8")
+    assert "STEPS: ${{ toJSON(steps) }}" in text and "Steps that did not end well" in text
