@@ -33,6 +33,10 @@ $PkgDir = $env:PKG_DIR                    # set by an install step for the steps
 # TASlation's state folder as the probe step found it from outside the package (the program names it: the place it
 # writes may be redirected into the package's own data folder); before that, the place it had when it was not
 $StateDir = if ($env:STATE_OUTSIDE) { $env:STATE_OUTSIDE } else { Join-Path $env:USERPROFILE '.taslation' }
+# Microsoft's C++ runtime as its redistributable puts it into System32 (the framework package holds the same names)
+$CppRuntimeFiles = @('msvcp140.dll', 'msvcp140_1.dll', 'msvcp140_2.dll', 'msvcp140_atomic_wait.dll',
+    'msvcp140_codecvt_ids.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'vcruntime140_threads.dll', 'concrt140.dll',
+    'vccorlib140.dll')
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
 
 function ConvertTo-CommandText([string]$Text, [switch]$Property) {
@@ -185,6 +189,27 @@ function Install-Package([string]$Step, [string]$Msix) {
     Add-Member -InputObject $pkg -NotePropertyName Seconds -NotePropertyValue ([math]::Round($clock.Elapsed.TotalSeconds, 1))
     Add-Check $Step 'the marker is in its program folder' (Test-Path -LiteralPath (Join-Path $pkg.InstallLocation 'app\taslation-packaged.txt'))
     return $pkg
+}
+
+# The C++ runtime DLLs a process held (compare-torch.py's inner reading *Seen*: its census), each with where it came
+# from - 'framework' (the framework package in use, VCLIBS_DIR), 'package' (the installed package's own folder),
+# 'System32', or 'other' - and its version; and the versions of the runtime's own names among them (numpy's renamed
+# copy, msvcp140-<hash>.dll, is numpy's own and not counted).
+function Get-RuntimeHeld($Seen) {
+    $held = @()
+    $census = $Seen['census']
+    $paths = if ($census -and $census['vc_runtime']) { @($census['vc_runtime']) } else { @() }
+    foreach ($path in $paths) {
+        $from = 'other'
+        foreach ($pair in @(@($env:VCLIBS_DIR, 'framework'), @($env:PKG_DIR, 'package'), @([Environment]::SystemDirectory, 'System32'))) {
+            if ($pair[0] -and "$path".StartsWith("$($pair[0])".TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) { $from = $pair[1]; break }
+        }
+        $version = '?'
+        try { $v = (Get-Item -LiteralPath $path -ErrorAction Stop).VersionInfo; $version = "$($v.FileMajorPart).$($v.FileMinorPart).$($v.FileBuildPart).$($v.FilePrivatePart)" } catch { }
+        $held += [ordered]@{ name = (Split-Path -Leaf $path).ToLowerInvariant(); from = $from; version = $version; path = "$path" }
+    }
+    $own = @($held | Where-Object { $_['name'] -in $CppRuntimeFiles } | ForEach-Object { $_['version'] } | Sort-Object -Unique)
+    return [ordered]@{ held = $held; versions = $own }
 }
 
 # The installed package removed (Remove-AppxPackage), with checks under *Step*: no longer listed, its folder, its

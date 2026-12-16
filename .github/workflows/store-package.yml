@@ -1,8 +1,9 @@
 # A TRIAL (docs/DEVELOPMENT.md, "A trial MSIX package"): whether TASlation works as an MSIX package, the form the
 # Microsoft Store takes. tools/build_msix.py builds one layout from this commit (python.org's Python 3.13 with tcl/tk,
 # isolated by its ._pth file, the packages with torch's CPU build from conda-forge's packages - LLVM's OpenMP, Intel's
-# MKL; tools/msix-conda-lock.json - less what nothing runs, the program, llama.cpp's Vulkan build, the logos with
-# resources.pri, the licences' file; no model, no font, no CUDA file) and packs it in two
+# MKL whole; tools/msix-conda-lock.json - less what nothing runs, the program, llama.cpp's Vulkan build, the logos with
+# resources.pri, the licences' file; no model, no font, no CUDA file; Microsoft's C++ runtime framework package named
+# as a dependency, whose versions on this runner and what they hold are said before the install) and packs it in two
 # forms with one identity: the trial form, whose second application's alias the checks run through, and the store
 # form, the Start entry alone. A certificate made on this runner and trusted on it alone signs both. The trial form is
 # installed, and then, each in a step of its own: what the package's program sees (its folder read-only to it, its
@@ -12,12 +13,15 @@
 # with install-check.yml's sentences, Cancel, Try again, the end; pictures kept), a synthetic test page translated in
 # the package (counts only; llama-server reading its model from that folder), the window started from its Start entry
 # (one picture kept), the stand-in viewer's scenario c run by the package's Python in the package, the window's
-# low-level hooks there; a second layout, torch from PyPI's wheel, is built (not packed) and both are compared, findings
+# low-level hooks there, where each C++ runtime DLL of the package's process comes from; a second layout, torch from
+# PyPI's wheel, is built (not packed) and both are compared, findings
 # only (the readers' results on the synthetic pages, the page translated, the reading's speed, MKL's documented
 # variations); the trial form is removed, and its models go with it while TASlation's state folder stays. Then the store
 # form is installed (one application, no alias), its window started from its Start entry with no models and a hostile
 # user site planted (the legal notice as before), the Windows App Certification Kit run on it (findings only: they
-# fail nothing), and it is removed, with what stays in the user's folder said. Started by a push to a ci/store-...
+# fail nothing), and it is removed, with what stays in the user's folder said. Last, System32's copies of the C++
+# runtime are moved away and the trial form, installed again, reads the pages with the framework's alone (then they
+# are put back). Started by a push to a ci/store-...
 # branch or by hand. The packages and their folder are never uploaded: only the check folder (the checks, the facts,
 # the counts, the kit's report, the windows' pictures).
 # Called by .github/workflows/lean-torch.yml with torch: lean, the same with the lean torch (tools/lean_torch.py) in
@@ -47,7 +51,7 @@ jobs:
   package:
     name: MSIX package (trial)
     runs-on: windows-2025
-    timeout-minutes: 270
+    timeout-minutes: 300
     defaults:
       run:
         shell: pwsh
@@ -143,8 +147,12 @@ jobs:
           Add-Check $step 'the Visual C++ runtime DLLs the package imports and does not hold (findings)' $null (($outside | ForEach-Object { "$_ (this Windows: $($vc[$_]['windows']))" }) -join ', ')
           $mkl = $torch['mkl']
           if ($mkl) {
-            Add-Check $step 'MKL: every processor''s kernels kept, what nothing can reach left out (findings)' $null "kept $([math]::Round([double]$mkl['kept_bytes'] / 1MB)) MB, left out $([math]::Round([double]$mkl['left_out_bytes'] / 1MB)) MB; loaded in the run: $(@($native['mkl_loaded']) -join ', ')"
+            Add-Check $step 'MKL whole: every DLL of conda-forge''s mkl is in the package' (@($mkl['missing']).Count -eq 0 -and $mkl['dlls_in_mkl'] -gt 0) "$(@($mkl['kept'].Keys).Count) of its $($mkl['dlls_in_mkl']) DLLs, $([math]::Round([double]$mkl['kept_bytes'] / 1MB)) MB; loaded in the run: $(@($native['mkl_loaded']) -join ', ')$(if (@($mkl['missing']).Count) { '; missing: ' + (@($mkl['missing']) -join ', ') })"
           }
+          $unmet = @($native['unmet_by_design'])
+          Add-Check $step 'imports met by nothing: MKL''s parts loaded only on request, named with why, none loaded in the run (findings)' $null (($unmet | ForEach-Object { "$($_['file']) -> $($_['imports'])" }) -join '; ')
+          $tools = $native['vc_toolsets']
+          Add-Check $step 'the newest build tools that linked a file importing the C++ runtime (the runtime must be at least as new; findings)' $null "$($tools['newest']), by $(@($tools['by']) -join ', ')"
           Complete-Step $step
 
       - name: Sign both with a certificate made on this runner and trusted on it alone
@@ -174,8 +182,109 @@ jobs:
           }
           Complete-Step $step
 
+      # Microsoft's C++ runtime framework package, which the manifests name as a dependency (tools/build_msix.py's
+      # VCLIBS_*): what this runner has - installed, and Visual Studio's copy in the Windows Kits' ExtensionSDKs, the
+      # place Microsoft's "C++ Runtime framework packages for Desktop Bridge" names (its signature checked, its
+      # SHA-256 said) -, Visual Studio's copy installed when it is newer, then what the one in use holds and whether
+      # its runtime is as new as the package's files ask. Nothing is downloaded.
+      - name: Microsoft's C++ runtime framework package (what it holds; installed before the package)
+        id: vclibs
+        if: always() && steps.build.outcome == 'success'
+        timeout-minutes: 10
+        run: |
+          . .github/store-package/helpers.ps1
+          $step = 'C++ runtime framework'
+          $ErrorActionPreference = 'Continue'
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $build = Get-Content -LiteralPath $BuildFacts -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable
+          $want = $build['vclibs']
+          $native = $build['torch']['native']
+          $facts = [ordered]@{ name = $want['name']; publisher = $want['publisher']; min_version = $want['min_version'] }
+          $installed = {
+            $r = Invoke-Appx ('Get-AppxPackage -AllUsers -Name ''' + $want['name'] + ''' | Where-Object { [string]$_.Architecture -eq ''X64'' } | Select-Object Version, PackageFullName, InstallLocation, @{n=''SignatureKind'';e={[string]$_.SignatureKind}} | ConvertTo-Json -Compress')
+            if ($r.Code -ne 0 -or -not $r.Output.Trim()) { return @() }
+            try { return @($r.Output | ConvertFrom-Json | Sort-Object { [version]$_.Version }) } catch { return @() }
+          }
+          $dllsOf = { param($folder) $out = [ordered]@{}
+            foreach ($f in @(Get-ChildItem -LiteralPath $folder -Filter *.dll -File -ErrorAction SilentlyContinue)) {
+              $v = $f.VersionInfo; $out[$f.Name.ToLowerInvariant()] = "$($v.FileMajorPart).$($v.FileMinorPart).$($v.FileBuildPart).$($v.FilePrivatePart)" }
+            return $out }
+          $before = & $installed
+          $facts['installed_before'] = @($before | ForEach-Object { [ordered]@{ version = $_.Version; signature = $_.SignatureKind; full_name = $_.PackageFullName } })
+          # Visual Studio's copy, and the MinVersion its SDK manifest names
+          $sdk = Join-Path ${env:ProgramFiles(x86)} 'Microsoft SDKs\Windows Kits\10\ExtensionSDKs\Microsoft.VCLibs.Desktop\14.0'
+          $appx = Join-Path $sdk 'Appx\Retail\x64\Microsoft.VCLibs.x64.14.00.Desktop.appx'
+          $sdkManifest = Join-Path $sdk 'SDKManifest.xml'
+          if (Test-Path -LiteralPath $sdkManifest) {
+            $said = try { ([xml](Get-Content -LiteralPath $sdkManifest -Raw)).DocumentElement.GetAttribute('FrameworkIdentity-Retail') } catch { "unread: $_" }
+            $facts['sdk_manifest'] = $said
+            $sdkMin = if ($said -match 'MinVersion\s*=\s*([\d.]+)') { $Matches[1] } else { '' }
+            Add-Check $step 'the manifests'' MinVersion is the one Visual Studio''s SDK manifest names' $(if ($sdkMin -eq $want['min_version']) { $true } else { $null }) "SDK: $said; the manifests: $($want['min_version'])"
+          }
+          if (Test-Path -LiteralPath $appx) {
+            $copy = [ordered]@{ file = $appx; sha256 = (Get-FileHash -LiteralPath $appx -Algorithm SHA256).Hash; bytes = (Get-Item -LiteralPath $appx).Length }
+            $sig = Get-AuthenticodeSignature -LiteralPath $appx
+            $copy['signature'] = "$($sig.Status)"
+            $copy['signer'] = if ($sig.SignerCertificate) { "$($sig.SignerCertificate.Subject)" } else { '' }
+            $zip = [IO.Compression.ZipFile]::OpenRead($appx)
+            $unpacked = Join-Path $env:RUNNER_TEMP 'vclibs-appx'
+            $null = New-Item -ItemType Directory -Force -Path $unpacked
+            try {
+              $reader = [IO.StreamReader]::new($zip.GetEntry('AppxManifest.xml').Open())
+              $identity = ([xml]$reader.ReadToEnd()).Package.Identity
+              $reader.Dispose()
+              $copy['identity'] = "$($identity.Name) $($identity.Version) $($identity.ProcessorArchitecture); $($identity.Publisher)"
+              $copy['version'] = "$($identity.Version)"
+              foreach ($entry in @($zip.Entries | Where-Object { $_.FullName -like '*.dll' })) {
+                [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, (Join-Path $unpacked $entry.Name), $true) }
+            } finally { $zip.Dispose() }
+            $copy['dlls'] = & $dllsOf $unpacked
+            $facts['visual_studio_copy'] = $copy
+            Add-Check $step 'Visual Studio''s copy is signed by Microsoft (its signature, as Windows checks it)' ("$($sig.Status)" -eq 'Valid' -and $copy['signer'] -match 'O=Microsoft Corporation') "$($sig.Status); $($copy['signer']); SHA-256 $($copy['sha256'])"
+            $kits = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
+            $signtool = Get-ChildItem -Path "$kits\10.*\x64\signtool.exe" -ErrorAction SilentlyContinue |
+              Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1
+            if ($signtool) {
+              $said = & $signtool.FullName verify /pa /q $appx 2>&1 | ForEach-Object { "$_" }
+              $code = $LASTEXITCODE
+              $copy['signtool_verify'] = $code
+              Add-Check $step 'signtool verify /pa: its signature chains to a root this Windows trusts' ($code -eq 0) "exit code $code$(if ($code) { ': ' + (@($said) -join ' | ') })"
+            }
+            $top = @($before | Select-Object -Last 1)
+            if ($copy['version'] -and ($top.Count -eq 0 -or [version]$copy['version'] -gt [version]$top[0].Version)) {
+              $r = Invoke-Appx "Add-AppxPackage -Path '$appx'"
+              if ($r.Output) { Write-Host $r.Output }
+              Add-Check $step "Visual Studio's copy ($($copy['version'])) installed, newer than this runner's" ($r.Code -eq 0) "exit code $($r.Code)"
+            }
+          } else {
+            Add-Check $step 'Visual Studio''s copy is on this runner (ExtensionSDKs\Microsoft.VCLibs.Desktop\14.0)' $null $appx
+          }
+          $after = & $installed
+          $inUse = @($after | Select-Object -Last 1)
+          Add-Check $step "a framework package $($want['name']) x64 of at least $($want['min_version']) is installed (the package's dependency)" ($inUse.Count -eq 1 -and [version]$inUse[0].Version -ge [version]$want['min_version']) "$(@($after | ForEach-Object { "$($_.Version) ($($_.SignatureKind))" }) -join ', ')"
+          if ($inUse.Count -eq 1) {
+            $held = & $dllsOf $inUse[0].InstallLocation
+            $facts['in_use'] = [ordered]@{ version = $inUse[0].Version; full_name = $inUse[0].PackageFullName; install_location = $inUse[0].InstallLocation; signature = $inUse[0].SignatureKind; dlls = $held }
+            "VCLIBS_DIR=$($inUse[0].InstallLocation)" >> $env:GITHUB_ENV
+            $imported = @($native['vc_runtime'].Keys | ForEach-Object { "$_".ToLowerInvariant() })
+            $missing = @($imported | Where-Object { -not $held.Contains($_) })
+            $facts['imported'] = $imported
+            $facts['missing'] = $missing
+            Add-Check $step 'it holds every C++ runtime DLL the package''s files import' ($missing.Count -eq 0) "imported: $($imported -join ', '); not in it: $(if ($missing.Count) { $missing -join ', ' } else { 'none' })"
+            $runtime = "$($held['msvcp140.dll'])"
+            $facts['runtime_version'] = $runtime
+            $condaAsks = '14.44.35211'
+            Add-Check $step "its msvcp140.dll is at least as new as conda-forge's packages ask (vc14_runtime >= $condaAsks)" ($runtime -and [version]$runtime -ge [version]$condaAsks) "msvcp140.dll $runtime; vcruntime140.dll $($held['vcruntime140.dll'])"
+            $newest = "$($native['vc_toolsets']['newest'])"
+            $ok = $runtime -and $newest -and [version]"$(([version]$runtime).Major).$(([version]$runtime).Minor)" -ge [version]$newest
+            Add-Check $step 'its runtime is at least as new as the newest build tools that linked a file of the package importing it (Microsoft''s rule)' $ok "runtime $runtime; build tools $newest, by $(@($native['vc_toolsets']['by']) -join ', ')"
+          }
+          Set-Fact 'vclibs' $facts
+          Complete-Step $step
+
       - name: Install the trial form (Add-AppxPackage)
         id: install
+        if: always() && steps.sign.outcome == 'success'
         timeout-minutes: 15
         run: |
           . .github/store-package/helpers.ps1
@@ -496,6 +605,46 @@ jobs:
           Add-Check $step 'a key (F24) and a wheel tick sent with SendInput reached them' ($seen['keys_seen'] -ge 1 -and $seen['wheel_ticks_seen'] -ge 1) "sent $($seen['sent']) of 3; keys $($seen['keys_seen']), wheel ticks $($seen['wheel_ticks_seen'])"
           Complete-Step $step
 
+      # The package's Python reads the synthetic pages and starts llama-server --version, through its alias (in the
+      # package): where each C++ runtime DLL its process holds comes from - the framework package, the package's own
+      # folder, System32 - and its version. The readers' models are kept outside the package for the last step.
+      - name: Microsoft's C++ runtime in the package's process (where each DLL comes from)
+        id: runtime
+        if: always() && steps.models.outcome == 'success'
+        timeout-minutes: 20
+        run: |
+          . .github/store-package/helpers.ps1
+          $step = 'C++ runtime in the package'
+          $ErrorActionPreference = 'Continue'
+          # the readers' models (not the translation model), outside the package, for the last step
+          $kept = Join-Path $env:RUNNER_TEMP 'store-readers-models'
+          & robocopy $env:MODELS_OUTSIDE $kept /E /XF *.gguf /NFL /NDL /NJH /NJS /NP | Out-Null
+          Add-Check $step 'the readers'' models kept outside the package for the last step' ($LASTEXITCODE -lt 8) "robocopy exit code $LASTEXITCODE, $(Get-FolderMB $kept) MB"
+          $out = Join-Path $CheckDir 'runtime-in-package.json'
+          $pages = @('tests/fixtures/sample_page.png', 'tests/fixtures/sample_page2.png', 'tests/fixtures/slanted/identity-slanted.png', 'tests/fixtures/slanted/ink-slanted.png', 'tests/fixtures/slanted/ink-stacked-slanted.png')
+          $engine = Join-Path $env:PKG_DIR 'app\engine\llama-server.exe'
+          $env:TASLATION_MODELS_DIR = $env:MODELS_OUTSIDE
+          $env:TASLATION_STATE_DIR = Join-Path $env:RUNNER_TEMP 'store-runtime-state'
+          & $AliasPath -u .github/store-package/compare-torch.py --inner --native tools/msix_native.py --repeats 0 --engine $engine --out $out --pages @pages 2>&1 | ForEach-Object { "$_" }
+          $code = $LASTEXITCODE
+          Add-Check $step 'the package''s Python read the synthetic pages through its alias' ($code -eq 0 -and (Test-Path -LiteralPath $out)) "exit code $code"
+          if (-not (Test-Path -LiteralPath $out)) { Complete-Step $step }
+          $seen = Get-Content -LiteralPath $out -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable
+          $facts = Get-RuntimeHeld $seen
+          Set-Fact 'runtime_in_package' $facts
+          $read = if ($seen['pages']) { $seen['pages'] } else { @{} }
+          $errors = @($read.Keys | Where-Object { $read[$_]['error'] })
+          Add-Check $step 'every page read without an error' ($read.Count -gt 0 -and $errors.Count -eq 0) "$($read.Count) pages$(if ($errors.Count) { '; errors: ' + ($errors -join ', ') })"
+          $started = if ($seen['engine']) { $seen['engine'] } else { @{ exit = $null; said = @('not started') } }
+          Add-Check $step 'llama-server --version, started by it, ran in the package' ($started['exit'] -eq 0) "exit code $($started['exit']): $(@($started['said']) -join ' | ')"
+          $msvcp = @($facts['held'] | Where-Object { $_['name'] -eq 'msvcp140.dll' })
+          Add-Check $step 'its msvcp140.dll is the framework package''s' ($msvcp.Count -eq 1 -and $msvcp[0]['from'] -eq 'framework') (($msvcp | ForEach-Object { "$($_['from']) $($_['version']): $($_['path'])" }) -join '; ')
+          $system = @($facts['held'] | Where-Object { $_['from'] -eq 'System32' })
+          Add-Check $step 'no C++ runtime DLL of System32 is in its process' ($system.Count -eq 0) (($system | ForEach-Object { $_['name'] }) -join ', ')
+          Add-Check $step 'the C++ runtime DLLs its process holds, where from and which version (findings)' $null (($facts['held'] | ForEach-Object { "$($_['name']) $($_['version']) ($($_['from']))" }) -join '; ')
+          Add-Check $step 'one runtime version in its process, numpy''s own renamed copy aside (findings)' $(if (@($facts['versions']).Count -eq 1) { $true } else { $null }) (@($facts['versions']) -join ', ')
+          Complete-Step $step
+
       # findings only, these two: the second layout and the comparison fail nothing of the package (with the lean torch
       # the second layout is packed too: both packages' sizes)
       - name: A second layout, torch from PyPI's wheel, to compare (packed with torch lean only)
@@ -688,6 +837,90 @@ jobs:
               Where-Object { $_.Thumbprint -eq $env:CERT_THUMBPRINT } | Remove-Item -ErrorAction SilentlyContinue
           }
           Complete-Step $step
+
+      # LAST: this runner is thrown away after the job. System32's copies of Microsoft's C++ runtime are moved away, so
+      # that the package's process can take it from the framework package alone (a packaged process looks in the
+      # package's dependencies, then the folder of its program, then System32, never PATH); a control shows a plain
+      # process can then not load msvcp140.dll from the system folder. The trial form is installed again and reads the
+      # pages as the runtime step did, with the readers' models kept outside it. The copies are put back at the end of
+      # the step, and by the next one should this one stop.
+      - name: The package with the framework package's C++ runtime alone (System32's copies moved away; last)
+        id: framework_only
+        if: always() && steps.runtime.outcome != 'skipped' && steps.sign.outcome == 'success'
+        timeout-minutes: 30
+        run: |
+          . .github/store-package/helpers.ps1
+          $step = 'Framework runtime alone'
+          $ErrorActionPreference = 'Continue'
+          $system = [Environment]::SystemDirectory
+          $away = Join-Path $env:SystemDrive 'system32-cpp-runtime-away'  # (System32's volume: a DLL in use can be moved there)
+          $null = New-Item -ItemType Directory -Force -Path $away
+          $control = { & python -I -c "import ctypes; ctypes.WinDLL('msvcp140.dll', winmode=0x800)" 2>&1 | Out-Null; return $LASTEXITCODE }
+          $moved = @()
+          $installedAgain = $false
+          try {
+            $null = Import-Certificate -FilePath (Join-Path $BuildDir 'trial.cer') -CertStoreLocation 'Cert:\LocalMachine\TrustedPeople'
+            $pkg = Install-Package $step (Join-Path $BuildDir 'TASlation-trial.msix')
+            $installedAgain = $null -ne $pkg
+            if ($installedAgain) { $env:PKG_DIR = $pkg.InstallLocation }
+            Add-Check $step 'a plain process loads msvcp140.dll from System32 before (the control)' ((& $control) -eq 0)
+            $there = @($CppRuntimeFiles | Where-Object { Test-Path -LiteralPath (Join-Path $system $_) })
+            foreach ($name in $there) {
+              $file = Join-Path $system $name
+              & takeown /F $file /A 2>&1 | Out-Null
+              & icacls $file /grant '*S-1-5-32-544:F' 2>&1 | Out-Null
+              try { Move-Item -LiteralPath $file -Destination (Join-Path $away $name) -Force -ErrorAction Stop; $moved += $name }
+              catch { Write-Host "could not move $($name): $_" }
+            }
+            $left = @($CppRuntimeFiles | Where-Object { Test-Path -LiteralPath (Join-Path $system $_) })
+            Add-Check $step 'System32''s copies of the C++ runtime moved away' ($left.Count -eq 0 -and $moved.Count -gt 0) "moved: $($moved -join ', '); still there: $(if ($left.Count) { $left -join ', ' } else { 'none' })"
+            Add-Check $step 'a plain process can no longer load msvcp140.dll from System32 (the control)' ((& $control) -ne 0)
+            if ($installedAgain -and $left.Count -eq 0) {
+              $out = Join-Path $CheckDir 'runtime-framework-only.json'
+              $env:TASLATION_MODELS_DIR = Join-Path $env:RUNNER_TEMP 'store-readers-models'
+              $env:TASLATION_STATE_DIR = Join-Path $env:RUNNER_TEMP 'store-framework-only-state'
+              $pages = @('tests/fixtures/sample_page.png', 'tests/fixtures/sample_page2.png', 'tests/fixtures/slanted/identity-slanted.png', 'tests/fixtures/slanted/ink-slanted.png', 'tests/fixtures/slanted/ink-stacked-slanted.png')
+              $engine = Join-Path $env:PKG_DIR 'app\engine\llama-server.exe'
+              & $AliasPath -u .github/store-package/compare-torch.py --inner --native tools/msix_native.py --repeats 0 --engine $engine --out $out --pages @pages 2>&1 | ForEach-Object { "$_" }
+              $code = $LASTEXITCODE
+              Add-Check $step 'the package''s Python read the pages with System32''s copies gone' ($code -eq 0 -and (Test-Path -LiteralPath $out)) "exit code $code"
+              if (Test-Path -LiteralPath $out) {
+                $seen = Get-Content -LiteralPath $out -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable
+                $facts = Get-RuntimeHeld $seen
+                $same = Join-Path $CheckDir 'runtime-same.json'
+                & python .github/store-package/compare-torch.py --same (Join-Path $CheckDir 'runtime-in-package.json') $out --out $same | Out-Null
+                $compared = if (Test-Path -LiteralPath $same) { Get-Content -LiteralPath $same -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable } else { @{ pages = @{} } }
+                $facts['same_as_with_system32'] = $compared['same']
+                $facts['moved'] = $moved
+                Set-Fact 'framework_only' $facts
+                Add-Check $step 'the same regions and texts as with System32''s copies there' ($compared['same'] -eq $true) "$(@($compared['pages'].Keys | Where-Object { -not $compared['pages'][$_]['same'] }) -join ', ')"
+                $started = if ($seen['engine']) { $seen['engine'] } else { @{ exit = $null; said = @('not started') } }
+                Add-Check $step 'llama-server --version, started by it, ran' ($started['exit'] -eq 0) "exit code $($started['exit']): $(@($started['said']) -join ' | ')"
+                $foreign = @($facts['held'] | Where-Object { $_['from'] -notin @('framework', 'package') })
+                Add-Check $step 'every C++ runtime DLL its process holds is the framework package''s or the package''s own' ($foreign.Count -eq 0) (($facts['held'] | ForEach-Object { "$($_['name']) $($_['version']) ($($_['from']))" }) -join '; ')
+              }
+            }
+          } finally {
+            foreach ($name in $moved) { Move-Item -LiteralPath (Join-Path $away $name) -Destination (Join-Path $system $name) -Force -ErrorAction SilentlyContinue }
+            $back = @($moved | Where-Object { Test-Path -LiteralPath (Join-Path $system $_) })
+            Add-Check $step 'System32''s copies put back' ($back.Count -eq $moved.Count) "$($back.Count) of $($moved.Count)"
+            if ($installedAgain) { Remove-Package $step }
+            if ($env:CERT_THUMBPRINT) {
+              Get-ChildItem -Path 'Cert:\LocalMachine\TrustedPeople' | Where-Object { $_.Thumbprint -eq $env:CERT_THUMBPRINT } | Remove-Item -ErrorAction SilentlyContinue
+            }
+          }
+          Complete-Step $step
+
+      - name: System32's copies of the C++ runtime put back (should the step before have stopped)
+        if: always() && steps.framework_only.outcome != 'skipped'
+        timeout-minutes: 5
+        run: |
+          $away = Join-Path $env:SystemDrive 'system32-cpp-runtime-away'
+          $system = [Environment]::SystemDirectory
+          foreach ($file in @(Get-ChildItem -LiteralPath $away -File -ErrorAction SilentlyContinue)) {
+            Move-Item -LiteralPath $file.FullName -Destination (Join-Path $system $file.Name) -Force
+            Write-Host "put back: $($file.Name)"
+          }
 
       - name: Job summary
         if: always()

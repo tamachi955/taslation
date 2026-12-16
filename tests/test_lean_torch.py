@@ -359,16 +359,12 @@ def test_its_dlls_are_checked_from_their_headers(lean, store_tests, tmp_path):
     assert any(p.startswith("torch_cpu.dll does not import LLVM's libomp.dll") for p in problems)
 
 
-def test_each_dll_s_linker_version_is_read_from_its_header(store_tests, tmp_path):
+def test_each_dll_s_linker_version_is_read_from_its_header_and_onemkl_by_its_own_strings(store_tests, tmp_path):
     native = _load("msix_native", ROOT / "tools" / "msix_native.py")
-    path = store_tests._pe(tmp_path / "a.dll", {"kernel32.dll": ["x"]})
-    assert native.pe_info(path).linker == "0.0"
-    data = bytearray(path.read_bytes())
-    data[0x58 + 2], data[0x58 + 3] = 14, 40  # (the optional header's MajorLinkerVersion, MinorLinkerVersion)
-    path.write_bytes(bytes(data))
+    path = store_tests._pe(tmp_path / "a.dll", {"kernel32.dll": ["x"]}, linker=(14, 40))
     assert native.pe_info(path).linker == "14.40"
     assert native.mkl_marks(path) == []
-    path.write_bytes(bytes(data) + b"\0MKL_CBWR\0MKL_ENABLE_INSTRUCTIONS\0MKL_NUM_THREADS")
+    path.write_bytes(path.read_bytes() + b"\0MKL_CBWR\0MKL_ENABLE_INSTRUCTIONS\0MKL_NUM_THREADS")
     assert native.mkl_marks(path) == ["MKL_CBWR", "MKL_ENABLE_INSTRUCTIONS"]  # (torch's own MKL_NUM_THREADS is none)
 
 
