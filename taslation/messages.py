@@ -25,7 +25,9 @@ The contract, for a window or anything else that shows them:
   (`english_templates`; the languages' catalogs do the same: `taslation.message_texts.catalog`; one rule for both,
   `taslation.systemtexts.layered`). Those that name a part of Windows (the PC, a Windows user) take
   ``TEMPLATES_WORDS[code]`` there, and ``TEMPLATES_MAC_WORDS[code]`` on macOS where the Mac has its own word. The code
-  and its params are the same on every system.
+  and its params are the same on every system. In an installed package (TRIAL, `taslation.packaged.packaged`:
+  Windows alone), which has no install.cmd, those that send the reader to install.cmd take ``TEMPLATES_PACKAGED[code]``
+  (its setup window at the next start, File > Download model, Windows' repair of the package).
 
 Templates use ``str.format`` fields. Two additions: a format spec with a bar, ``{n:entry|entries}``, renders the
 number and the singular or plural word ("1 entry", "3 entries"); a missing param or one of the wrong type never
@@ -308,6 +310,30 @@ TEMPLATES_MAC_WORDS: dict[str, str] = {
                                 "Pages already translated can still be read."),
 }
 
+# code -> its English text in an installed package (TRIAL, `taslation.packaged.packaged`; Windows alone), for the codes
+# whose Windows text sends the reader to install.cmd, which a package does not have: the models it lacks come from its
+# setup window at the start (`taslation.package_setup`; it offers the translation model the setting names too), the
+# one the target language chose from File > Download model as well (the setup banner's button), a part of the
+# program from Windows' repair or a new install of the package. Each language's module of `taslation.message_texts`
+# has them too (``TEMPLATES_PACKAGED``; `taslation.systemtexts.layered`).
+TEMPLATES_PACKAGED: dict[str, str] = {
+    "ollama.model_missing": ("The translation model {model} is not installed. Close TASlation and start it again: it "
+                             "then offers to download it."),
+    "translator.model_missing": ("The translation model for this language, {name}, is not installed. File > Download "
+                                 "model installs it."),
+    "translator.other_model": ("The translation model for this language, {name}, is not installed; translating with "
+                               "{used} for now. File > Download model installs {name}."),
+    "ocr.model_missing": ("The part that reads Japanese is missing. Close TASlation and start it again: it then offers "
+                          "to download it. Pages already translated still show."),
+    "ocr.one_reader": ("The Japanese reader is running in its basic form. Close TASlation and start it again: it then "
+                       "offers to download what is missing."),
+    "layout.classical": "Lettering on the drawing is looked for in the basic way.",
+    "health.ollama_not_installed": ("The translation program is missing from TASlation's files. Repair or reinstall "
+                                    "TASlation in Settings > Apps."),
+    "health.ocr_missing": ("The part that reads Japanese is missing. Close TASlation and start it again: it then offers "
+                           "to download it. Pages already translated still show."),
+}
+
 # code -> (param, follow-up code): the follow-up's sentence comes after the message when the param is set
 FOLLOW_UPS: dict[str, tuple[tuple[str, str], ...]] = {
     "pipeline.from_cache": (("review", "pipeline.to_review"), ("error", "pipeline.page_error")),
@@ -365,14 +391,18 @@ def _format(template: str, params: Mapping[str, Any], catalog: Mapping[str, str]
 def english_templates(system: str | None = None) -> dict[str, str]:
     """{code: English template} on *system* (`osys.family`'s name; the one that runs when None): `TEMPLATES` on
     Windows, with `TEMPLATES_ELSEWHERE` and `TEMPLATES_WORDS` in place of Windows' texts on every other system and
-    `TEMPLATES_MAC_WORDS` over them on macOS (`systemtexts.layered`). A new dict on every call; as a catalog for
-    `render` it gives one system's English on any system (what the tests compare)."""
-    return dict(layered(TEMPLATES, TEMPLATES_ELSEWHERE, TEMPLATES_WORDS, TEMPLATES_MAC_WORDS, system))
+    `TEMPLATES_MAC_WORDS` over them on macOS (`systemtexts.layered`); `TEMPLATES_PACKAGED` over Windows' in an
+    installed package. A new dict on every call; as a catalog for `render` it gives one system's English on any system
+    (what the tests compare)."""
+    return dict(layered(TEMPLATES, TEMPLATES_ELSEWHERE, TEMPLATES_WORDS, TEMPLATES_MAC_WORDS, system,
+                        TEMPLATES_PACKAGED))
 
 
 def _english(code: str) -> str | None:
-    """*code*'s English template on the system that runs (`english_templates`, without the copy)."""
-    return layered(TEMPLATES, TEMPLATES_ELSEWHERE, TEMPLATES_WORDS, TEMPLATES_MAC_WORDS).get(code)
+    """*code*'s English template on the system that runs (`english_templates`, without the copy; the package's marker
+    looked at only for a code of `TEMPLATES_PACKAGED`)."""
+    return layered(TEMPLATES, TEMPLATES_ELSEWHERE, TEMPLATES_WORDS, TEMPLATES_MAC_WORDS, None,
+                   TEMPLATES_PACKAGED if code in TEMPLATES_PACKAGED else None).get(code)
 
 
 def _own_text(code: str, params: Mapping[str, Any], catalog: Mapping[str, str] | None) -> str:

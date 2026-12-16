@@ -111,3 +111,15 @@ TEMPLATES_MAC_WORDS: dict[str, str] = {
     "ollama.http_error": "翻译程序拒绝了请求（{status}）。请按“翻译”重试；如果反复出现，请重新启动 Mac。",
     "health.ollama_no_answer": "翻译程序没有启动。请重新启动 Mac，然后重新打开 TASlation。已翻译的页面仍可阅读。",
 }
+
+# in an installed package (`taslation.messages.TEMPLATES_PACKAGED`): no install.cmd there
+TEMPLATES_PACKAGED: dict[str, str] = {
+    "ollama.model_missing": "未安装翻译模型 {model}。请关闭 TASlation 后重新启动：届时会提供下载。",
+    "translator.model_missing": "未安装此语言的翻译模型 {name}。可通过“文件 > 下载模型”安装。",
+    "translator.other_model": "未安装此语言的翻译模型 {name}；暂时使用 {used} 翻译。可通过“文件 > 下载模型”安装 {name}。",
+    "ocr.model_missing": "缺少读取日文的部分。请关闭 TASlation 后重新启动：届时会提供下载。已翻译的页面仍可显示。",
+    "ocr.one_reader": "日文读取正以基础方式运行。请关闭 TASlation 后重新启动：届时会提供下载所缺的部分。",
+    "layout.classical": "画面上的文字正以基础方式查找。",
+    "health.ollama_not_installed": "TASlation 的文件中缺少翻译程序。请在“设置 > 应用”中修复或重新安装 TASlation。",
+    "health.ocr_missing": "缺少读取日文的部分。请关闭 TASlation 后重新启动：届时会提供下载。已翻译的页面仍可显示。",
+}

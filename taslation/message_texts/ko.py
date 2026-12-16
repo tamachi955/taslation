@@ -111,3 +111,15 @@ TEMPLATES_MAC_WORDS: dict[str, str] = {
     "ollama.http_error": "번역 프로그램이 거부했습니다 ({status}). 번역을 눌러 다시 시도하세요. 반복되면 Mac을 다시 시작하세요.",
     "health.ollama_no_answer": "번역 프로그램이 시작되지 않았습니다. Mac을 다시 시작한 다음 TASlation을 다시 여세요. 이미 번역한 페이지는 읽을 수 있습니다.",
 }
+
+# in an installed package (`taslation.messages.TEMPLATES_PACKAGED`): no install.cmd there
+TEMPLATES_PACKAGED: dict[str, str] = {
+    "ollama.model_missing": "{model} 번역 모델이 설치되어 있지 않습니다. TASlation을 닫았다가 다시 시작하면 다운로드를 안내합니다.",
+    "translator.model_missing": "이 언어의 번역 모델 {name}이(가) 설치되어 있지 않습니다. 파일 > 모델 다운로드로 설치할 수 있습니다.",
+    "translator.other_model": "이 언어의 번역 모델 {name}이(가) 설치되어 있지 않아 당분간 {used} 모델로 번역합니다. {name} 모델은 파일 > 모델 다운로드로 설치할 수 있습니다.",
+    "ocr.model_missing": "일본어를 읽는 부분이 없습니다. TASlation을 닫았다가 다시 시작하면 다운로드를 안내합니다. 이미 번역한 페이지는 계속 표시됩니다.",
+    "ocr.one_reader": "일본어 읽기가 기본 형태로 실행 중입니다. TASlation을 닫았다가 다시 시작하면 부족한 것의 다운로드를 안내합니다.",
+    "layout.classical": "그림 위의 글자는 기본 방식으로 찾고 있습니다.",
+    "health.ollama_not_installed": "TASlation의 파일에 번역 프로그램이 없습니다. 설정 > 앱에서 TASlation을 복구하거나 다시 설치하세요.",
+    "health.ocr_missing": "일본어를 읽는 부분이 없습니다. TASlation을 닫았다가 다시 시작하면 다운로드를 안내합니다. 이미 번역한 페이지는 계속 표시됩니다.",
+}

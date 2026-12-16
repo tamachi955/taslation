@@ -298,7 +298,8 @@ def ensure_translator(settings: Settings, language: str) -> bool:
               f"{ti.size_text(switch.freed_gb)} GB.")
     missing = f"Translation is off: {language} needs {name}, which is not installed."
     off = (f"{missing} Run the command again and answer y, "
-           f"or run: python setup_models.py --translator-for \"{language}\"")
+           + ("or choose File > Download model in TASlation's window" if in_package() else
+              f"or run: python setup_models.py --translator-for \"{language}\""))
     if not _console_yes("Download it now? [y/N]"):
         print(off)
         return False
@@ -403,6 +404,21 @@ def attach_notes(translator: Any) -> None:
     translator.on_status = _note
 
 
+def in_package() -> bool:
+    """Whether this program runs from an installed package (TRIAL, `packaged.packaged`): it has no install.cmd, so
+    doctor's lines, the "could not start" box and --language's offer name what it has instead (`PACKAGE_REPAIR`, its
+    setup window, File > Download model)."""
+    from .packaged import packaged
+
+    return packaged()
+
+
+# an installed package's remedy for a part of the program that is missing or broken: Windows' repair of the package
+PACKAGE_REPAIR = "repair or reinstall TASlation in Settings > Apps"
+# ... and for the models: its setup window, at the window's next start
+PACKAGE_SETUP = "start TASlation's window again: it offers to download what is missing"
+
+
 def installer(system: str | None = None) -> str:
     """The installer a person runs again where something of the installation lacks, on *system* (`osys.family`'s; the
     one that runs when None): install.cmd on Windows, install.sh in TASlation's folder on Linux and macOS (from a
@@ -421,17 +437,24 @@ DOCTOR_STARTED = "  (it was not running: it was started for this check, and is s
 ENGINE_MISSING = "Translation program: MISSING ({exe} under {folder}) -> run {installer} again"
 MODEL_LINE = "  translation model {model!r} {which}: {state}"
 MODEL_MISSING_HOW = "NOT INSTALLED -> run {installer} again"
+# ... in an installed package (`in_package`)
+ENGINE_MISSING_PACKAGED = "Translation program: MISSING ({exe} under {folder}) -> " + PACKAGE_REPAIR
+MODEL_MISSING_PACKAGED = "NOT INSTALLED -> File > Download model in TASlation's window installs it"
 
 
 def engine_missing(folder: Any, system: str | None = None) -> str:
     """Doctor's line for a translation program not found in *folder*, on *system* (`installer`'s)."""
     from . import llama_server
 
+    if in_package():
+        return ENGINE_MISSING_PACKAGED.format(exe=llama_server.exe_name(system), folder=folder)
     return ENGINE_MISSING.format(exe=llama_server.exe_name(system), folder=folder, installer=installer(system))
 
 
 def model_missing_how(system: str | None = None) -> str:
     """What doctor's line on the translation model says where it is not installed, on *system* (`installer`'s)."""
+    if in_package():
+        return MODEL_MISSING_PACKAGED
     return MODEL_MISSING_HOW.format(installer=installer(system))
 # after "the GPU could not be used: <reason>" where the reason is the graphics driver's matter
 # (`llama_server.driver_fault_kind`): the advice the window's dialog gives (`ui.dialogs.gpu_driver`) - the CUDA
@@ -814,31 +837,37 @@ def cmd_doctor(args: argparse.Namespace, settings: Settings) -> int:
             for line in mpscheck.describe():
                 print(f"  {line}")
     again = installer()  # (install.cmd on Windows, install.sh on Linux and macOS)
+    package = in_package()  # (an installed package has none: its setup window downloads the models)
     missing = check_model_dir(settings.ocr_model_dir)
     if missing:
         ok = False
         print(f"OCR model: NOT INSTALLED in {settings.ocr_model_dir} (missing {', '.join(missing)})")
-        print(f"  -> run {again} again to install it")
+        print(f"  -> {PACKAGE_SETUP}" if package else f"  -> run {again} again to install it")
     else:
         print(f"OCR model: ready in {settings.ocr_model_dir} (non-commercial use only: CC BY-NC-SA 4.0)")
         fewer = missing_readers(settings.models_dir)
         if fewer:
-            print(f"  reading with this model alone: {', '.join(fewer)} not installed -> run {again} again to read "
-                  "better")
+            print(f"  reading with this model alone: {', '.join(fewer)} not installed -> "
+                  + (PACKAGE_SETUP if package else f"run {again} again to read better"))
         else:
             second = reading_models(settings.models_dir)
             print(f"  and {', '.join(m.dirname for m in second)} (the same licence)")
             if second[1] is not OCR_CPT:  # (an earlier version's third reader, until the new one is there)
                 print(f"  {OCR_CPT.dirname}, the third reader of this version, is not installed: {second[1].dirname}, "
-                      f"the one before it, reads in its place -> run {again} again to read better")
-    if page_models_missing(settings):
+                      "the one before it, reads in its place -> "
+                      + (PACKAGE_SETUP if package else f"run {again} again to read better"))
+    if page_models_missing(settings) and package:  # (not offered in a package: it has torch's CPU build only)
+        print(f"Layout and inpainting models: not in {settings.models_dir} (an installed package does not download "
+              "them); pages are read and erased the classical way")
+    elif page_models_missing(settings):
         print(f"Layout and inpainting models: not all in {settings.models_dir} -> run {again} again; "
               "until then pages are read and erased the classical way")
     else:
         print(f"Layout and inpainting models: ready in {settings.models_dir} (or not used here: switched off in the "
               "settings, or art_erase \"auto\" on a computer without a CUDA GPU)")
     font = find_font(settings.font_path, settings.fonts_dir)
-    print(f"Font: {font if font else f'Pillow default (run {again} again, or set font_path)'}")
+    redo = PACKAGE_SETUP if package else f"run {again} again"
+    print(f"Font: {font if font else f'Pillow default ({redo}, or set font_path)'}")
     try:
         ok = doctor_engine(settings) and ok
     except Exception as e:
@@ -1929,7 +1958,8 @@ def _gui(args: argparse.Namespace, settings: Settings) -> int:
         LOG.exception("the window could not start")
         if sys.stderr is not None and not _started_without_terminal():
             raise
-        text = f"TASlation could not start.\n\n{type(e).__name__}: {e}\n\nRun {installer()} again."
+        remedy = PACKAGE_REPAIR[0].upper() + PACKAGE_REPAIR[1:] if in_package() else f"Run {installer()} again"
+        text = f"TASlation could not start.\n\n{type(e).__name__}: {e}\n\n{remedy}."
         _complain(text, details=True)
         if _started_without_terminal():  # (Linux, macOS: TASlation.sh's start; stderr may be nobody's)
             _show_in_a_box(text)

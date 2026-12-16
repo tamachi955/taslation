@@ -113,3 +113,15 @@ TEMPLATES_MAC_WORDS: dict[str, str] = {
     "ollama.http_error": "El programa de traducción se negó ({status}). Pulsa Traducir para volver a intentarlo; si se repite, reinicia el Mac.",
     "health.ollama_no_answer": "El programa de traducción no arrancó. Reinicia el Mac y abre TASlation de nuevo. Las páginas ya traducidas se pueden seguir leyendo.",
 }
+
+# in an installed package (`taslation.messages.TEMPLATES_PACKAGED`): no install.cmd there
+TEMPLATES_PACKAGED: dict[str, str] = {
+    "ollama.model_missing": "El modelo de traducción {model} no está instalado. Cierra TASlation y ábrelo de nuevo: entonces ofrece descargarlo.",
+    "translator.model_missing": "El modelo de traducción para este idioma, {name}, no está instalado. Archivo > Descargar el modelo lo instala.",
+    "translator.other_model": "El modelo de traducción para este idioma, {name}, no está instalado; por ahora se traduce con {used}. Archivo > Descargar el modelo instala {name}.",
+    "ocr.model_missing": "Falta la parte que lee japonés. Cierra TASlation y ábrelo de nuevo: entonces ofrece descargarla. Las páginas ya traducidas se siguen mostrando.",
+    "ocr.one_reader": "La lectura del japonés funciona en su forma básica. Cierra TASlation y ábrelo de nuevo: entonces ofrece descargar lo que falta.",
+    "layout.classical": "El texto sobre el dibujo se busca de la forma básica.",
+    "health.ollama_not_installed": "Falta el programa de traducción entre los archivos de TASlation. Repara o reinstala TASlation en Configuración > Aplicaciones.",
+    "health.ocr_missing": "Falta la parte que lee japonés. Cierra TASlation y ábrelo de nuevo: entonces ofrece descargarla. Las páginas ya traducidas se siguen mostrando.",
+}

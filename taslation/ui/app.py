@@ -27,7 +27,7 @@ from typing import Any, Callable
 import numpy as np
 from PIL import Image
 
-from .. import bookname, jurisdictions, notice, protect, viewerparts
+from .. import bookname, jurisdictions, notice, package_setup, protect, viewerparts
 from ..annotations import AnnotationStore, GlossaryStore
 from ..backlog import backlog_of
 from ..threads import keep_awake, release_awake
@@ -65,6 +65,7 @@ from .dialogs.caches import CachesDialog, PassphraseDialog, import_error_text
 from .dialogs.glossary import GlossaryDialog
 from .dialogs.help import HelpWindow, modal_up
 from .dialogs.notice import NoticeDialog, notice_due
+from .dialogs.package_setup import SetupDialog
 from .dialogs.review import EditBubbleDialog, ReviewDialog, review_rows
 from .dialogs.book_settings import BookSettingsDialog
 from .book_areas import AreaMixin
@@ -240,6 +241,11 @@ class App(StatusMixin, TurnFollowMixin, LiveViewMixin, JobsMixin, TranslatorMixi
         bookname.use(settings.state_dir)  # the books whose Series and Volume the reader split unlike the parser
         settings.target_language = first_target(state_dir, settings.target_language, code, first_start)
         self._target_kept = settings.target_language  # what ui.json holds of the "To:" box, or will
+        # an installed package without what reading needs (it comes with no model): its setup window, before the
+        # viewer is chosen (`package_setup`); Quit there, and nothing starts
+        if package_setup.due(settings, settings.target_language) and not self._set_up_package(settings):
+            self.quit_before_start = True
+            return
         self.store = CacheStore(settings.cache_dir)
         self.profiles = Profiles(Path(settings.state_dir) / "profiles.json")
         self.pipeline: Any = None
@@ -344,6 +350,22 @@ class App(StatusMixin, TurnFollowMixin, LiveViewMixin, JobsMixin, TranslatorMixi
             self._book_before = self.book_var.get()
         elif self.book_var.get() != self._book_before:
             self._book_edited = True
+
+    def _set_up_package(self, settings: Settings) -> bool:
+        """The setup window of an installed package (`dialogs.package_setup.SetupDialog`), the person's to answer as
+        the legal notice is: True once what reading needs is there, with the target language it was downloaded for
+        (kept in ui.json as the "To:" box keeps it); False after Quit."""
+        seethrough.quiet_end(self)
+        self.withdraw()
+        dialog = SetupDialog(self, settings, settings.target_language)  # (its icons and its place of its own)
+        self.wait_window(dialog)
+        if not dialog.done:
+            return False
+        if dialog.language and dialog.language != settings.target_language:
+            settings.target_language = dialog.language
+            self._target_kept = dialog.language
+            save_ui_entry(Path(settings.state_dir), TARGET_TABLE, TARGET_ENTRY, dialog.language)
+        return True
 
     def _target_typed(self) -> None:
         """The "To:" box changed: the target language follows, by its English name."""
@@ -846,7 +868,7 @@ def last_save(pipeline: Any, window: tk.Misc | None = None) -> None:
 
 def run_app(settings: Settings, window_query: str | None = None, book: str | None = None, auto: bool = True) -> int:
     app = App(settings, window_query=window_query, book=book, auto=auto)
-    if app.quit_before_start:  # the reader chose Quit at the legal notice
+    if app.quit_before_start:  # the reader chose Quit at the legal notice (or at an installed package's setup window)
         app.destroy()
         return 0
     # the display and the PC stay on while the window is open: left alone for hours it must go on reading, and a viewer

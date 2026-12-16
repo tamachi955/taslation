@@ -244,9 +244,89 @@ TASlation จัดให้ตามสภาพที่เป็นอยู�
 }
 
 
+# An installed package (TRIAL, `packaged.packaged`) looks for no new version, and downloads the models and fonts it
+# needs itself, at its first start (`package_setup`): its sentence on the network in place of the general part's, by
+# language (the sentence of `TEXTS` it replaces, its own). Without the package's marker the notice is as it always was.
+PACKAGE_NETWORK: dict[str, tuple[str, str]] = {
+    "en": ("The network is used only when you install or update TASlation, when you agree to download a translation "
+           "model, and, only if you turn it on or ask for it in Help, to look for a new version.",
+           "The network is used only when you install or update TASlation, and when you agree to download the models "
+           "and fonts it needs."),
+    "ja": ("ネットワークを使うのは、TASlation のインストールと更新、翻訳モデルのダウンロードに同意したとき、そして、オンにした場合か"
+           "「ヘルプ」から求めた場合に限り、新しいバージョンを確認するときだけです。",
+           "ネットワークを使うのは、TASlation のインストールと更新、そして必要なモデルとフォントのダウンロードに同意したときだけです。"),
+    "es": ("La red solo se usa al instalar o actualizar TASlation, cuando aceptas descargar un modelo de traducción y, "
+           "solo si lo activas o lo pides en Ayuda, para buscar una versión nueva.",
+           "La red solo se usa al instalar o actualizar TASlation y cuando aceptas descargar los modelos y las fuentes "
+           "que necesita."),
+    "pt": ("A rede só é usada ao instalar ou atualizar o TASlation, quando você aceita baixar um modelo de tradução e, "
+           "só se você ativar isso ou pedir em Ajuda, para procurar uma versão nova.",
+           "A rede só é usada ao instalar ou atualizar o TASlation e quando você aceita baixar os modelos e as fontes "
+           "de que ele precisa."),
+    "fr": ("Le réseau n'est utilisé que pour installer ou mettre à jour TASlation, lorsque vous acceptez de télécharger "
+           "un modèle de traduction et, seulement si vous l'activez ou le demandez dans Aide, pour rechercher une "
+           "nouvelle version.",
+           "Le réseau n'est utilisé que pour installer ou mettre à jour TASlation et lorsque vous acceptez de "
+           "télécharger les modèles et les polices dont il a besoin."),
+    "de": ("Das Netzwerk wird nur beim Installieren und Aktualisieren von TASlation genutzt, wenn Sie dem Herunterladen "
+           "eines Übersetzungsmodells zustimmen, und, nur wenn Sie es einschalten oder unter Hilfe danach fragen, um "
+           "nach einer neuen Version zu suchen.",
+           "Das Netzwerk wird nur beim Installieren und Aktualisieren von TASlation genutzt und wenn Sie dem "
+           "Herunterladen der Modelle und Schriften zustimmen, die es braucht."),
+    "it": ("La rete è usata solo per installare o aggiornare TASlation, quando accetti di scaricare un modello di "
+           "traduzione e, solo se lo attivi o lo chiedi da Aiuto, per cercare una nuova versione.",
+           "La rete è usata solo per installare o aggiornare TASlation e quando accetti di scaricare i modelli e i font "
+           "di cui ha bisogno."),
+    "nl": ("Het netwerk wordt alleen gebruikt bij het installeren of bijwerken van TASlation, wanneer u ermee instemt "
+           "een vertaalmodel te downloaden en, alleen als u het inschakelt of erom vraagt in Help, om naar een nieuwe "
+           "versie te zoeken.",
+           "Het netwerk wordt alleen gebruikt bij het installeren of bijwerken van TASlation en wanneer u ermee "
+           "instemt de modellen en lettertypen te downloaden die het nodig heeft."),
+    "pl": ("Z sieci korzysta tylko instalacja i aktualizacja TASlation, pobieranie modelu tłumaczenia, na które się "
+           "zgodzisz, oraz – tylko jeśli to włączysz lub poprosisz o to w menu Pomoc – sprawdzanie nowej wersji.",
+           "Z sieci korzysta tylko instalacja i aktualizacja TASlation oraz pobieranie potrzebnych mu modeli i "
+           "czcionek, na które się zgodzisz."),
+    "ru": ("Сеть используется только при установке и обновлении TASlation, при загрузке модели перевода, на которую вы "
+           "согласились, и — только если вы это включили или запросили в меню «Справка» — для проверки новой версии.",
+           "Сеть используется только при установке и обновлении TASlation и при загрузке нужных ему моделей и "
+           "шрифтов, на которую вы согласились."),
+    "tr": ("Ağ yalnızca TASlation kurulurken ve güncellenirken, onayladığınız bir çeviri modeli indirilirken ve — "
+           "yalnızca siz açtıysanız ya da Yardım altından istediyseniz — yeni bir sürüme bakılırken kullanılır.",
+           "Ağ yalnızca TASlation kurulurken ve güncellenirken ve onayladığınız, gereken modeller ile yazı tipleri "
+           "indirilirken kullanılır."),
+    "id": ("Jaringan hanya dipakai saat memasang atau memperbarui TASlation, saat Anda setuju mengunduh model "
+           "terjemahan, dan, hanya jika Anda menyalakannya atau memintanya di Bantuan, untuk mencari versi baru.",
+           "Jaringan hanya dipakai saat memasang atau memperbarui TASlation dan saat Anda setuju mengunduh model dan "
+           "fon yang diperlukannya."),
+    "vi": ("Mạng chỉ được dùng khi cài đặt hoặc cập nhật TASlation, khi bạn đồng ý tải xuống một mô hình dịch, và, chỉ "
+           "khi bạn bật tính năng này hoặc yêu cầu trong Trợ giúp, để tìm phiên bản mới.",
+           "Mạng chỉ được dùng khi cài đặt hoặc cập nhật TASlation và khi bạn đồng ý tải xuống các mô hình và phông "
+           "chữ mà nó cần."),
+    "zh": ("只有在安装或更新 TASlation、您同意下载翻译模型时，以及（仅在您开启或在「帮助」中要求时）检查新版本时，才会使用网络。",
+           "只有在安装或更新 TASlation，以及您同意下载它所需的模型和字体时，才会使用网络。"),
+    "zh-tw": ("只有在安裝或更新 TASlation、您同意下載翻譯模型時，以及（僅在您開啟或在「說明」中要求時）檢查新版本時，才會使用網路。",
+              "只有在安裝或更新 TASlation，以及您同意下載它所需的模型和字型時，才會使用網路。"),
+    "ko": ("네트워크는 TASlation을 설치하거나 업데이트할 때, 번역 모델 다운로드에 동의했을 때, 그리고 사용자가 켜 두었거나 "
+           "도움말에서 요청한 경우에만 새 버전을 확인할 때 사용합니다.",
+           "네트워크는 TASlation을 설치하거나 업데이트할 때, 그리고 필요한 모델과 글꼴의 다운로드에 동의했을 때만 사용합니다."),
+    "th": ("และใช้เครือข่ายเฉพาะตอนติดตั้งหรืออัปเดต TASlation เมื่อคุณยอมให้ดาวน์โหลดโมเดลแปลภาษา "
+           "และเพื่อตรวจหาเวอร์ชันใหม่เมื่อคุณเปิดใช้หรือสั่งจาก ความช่วยเหลือ เท่านั้น",
+           "และใช้เครือข่ายเฉพาะตอนติดตั้งหรืออัปเดต TASlation และเมื่อคุณยอมให้ดาวน์โหลดโมเดลและฟอนต์ที่จำเป็นเท่านั้น"),
+}
+
+
 def text(code: str | None) -> str:
-    """The general part, in the window's language."""
-    return TEXTS.get(code or DEFAULT, TEXTS[DEFAULT])
+    """The general part, in the window's language (in an installed package with its own sentence on the network:
+    `PACKAGE_NETWORK`)."""
+    lang = code if code and code in TEXTS else DEFAULT
+    general = TEXTS[lang]
+    from .packaged import packaged
+
+    if packaged():
+        old, new = PACKAGE_NETWORK.get(lang, ("", ""))
+        if old:
+            general = general.replace(old, new)
+    return general
 
 
 _LEAD = re.compile(r"^([^.。:：\n]{1,40})[.。]\s*")  # "Japan. Copyright: ..." / "日本。著作権: ..."
