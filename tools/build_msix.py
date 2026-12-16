@@ -548,14 +548,17 @@ def mb(n: int) -> str:
 # ------------------------------------------------------------------------------------------------- the licences
 # Licence texts for components whose wheel or archive carries none, kept beside this tool (tools/msix-licences/),
 # each verbatim from the upstream repository's LICENSE at the version named, and used only for a component whose
-# metadata states one of the licences given
+# metadata states one of the licences given. llama.cpp's is named at the release engine-pin.json pins ({engine}: its
+# tag, `pinned_engine`), so that swapping the release stays an edit of engine-pin.json alone; its text is taken again
+# from there when the release changes and its SHA-256 below with it
 FALLBACK_DIR = ROOT / "tools" / "msix-licences"
 _APACHE = ("Apache-2.0", "Apache Software License")  # (tokenizers states the classifier alone)
 FALLBACK_LICENCES = {
     # component: (the licences it may state, file, where the file was taken from)
     "tokenizers": (_APACHE, "Apache-2.0.txt", "https://raw.githubusercontent.com/huggingface/tokenizers/v0.23.3/LICENSE"),
     "kernels": (_APACHE, "Apache-2.0.txt", "https://raw.githubusercontent.com/huggingface/kernels/v0.19.1/LICENSE"),
-    "llama.cpp": (("MIT",), "llama.cpp-MIT.txt", "https://raw.githubusercontent.com/ggml-org/llama.cpp/b12894/LICENSE"),
+    "llama.cpp": (("MIT",), "llama.cpp-MIT.txt",
+                  "https://raw.githubusercontent.com/ggml-org/llama.cpp/{engine}/LICENSE"),
 }
 FALLBACK_SHA256 = {  # (of the text with LF line ends, as committed)
     "Apache-2.0.txt": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
@@ -603,6 +606,11 @@ def _text(path: Path) -> str:
     return path.read_text("utf-8", errors="replace").replace("\r\n", "\n").strip("\n")
 
 
+def pinned_engine() -> str:
+    """The tag of the llama.cpp release engine-pin.json pins."""
+    return str(json.loads((ROOT / "engine-pin.json").read_text("utf-8")).get("tag", ""))
+
+
 def fallback_text(component: str, stated: str) -> tuple[str, str] | None:
     """(where it came from, the text) of `FALLBACK_LICENCES`' text for *component* whose metadata states *stated*;
     None when there is none for it, or its statement is not one the text is for."""
@@ -610,7 +618,8 @@ def fallback_text(component: str, stated: str) -> tuple[str, str] | None:
     if entry is None or stated.strip().lower() not in {s.lower() for s in entry[0]}:
         return None
     path = FALLBACK_DIR / entry[1]
-    return (entry[2], _text(path)) if path.is_file() else None
+    where = entry[2].format(engine=pinned_engine()) if "{engine}" in entry[2] else entry[2]
+    return (where, _text(path)) if path.is_file() else None
 
 
 def sbom_notes(dist_info: Path) -> list[str]:
@@ -1228,8 +1237,7 @@ def build(out: Path, makeappx: str | None = None, pack: bool = True, identity: I
                          f"{list(PACKAGE_LANGUAGES)}: give each its tag in the Store's list")
 
     step(f"The licences: app\\{LICENCES_FILE}")
-    pin = json.loads((ROOT / "engine-pin.json").read_text("utf-8"))
-    text, licences = package_licences(layout, str(pin.get("tag", "")))
+    text, licences = package_licences(layout, pinned_engine())
     (layout / "app" / LICENCES_FILE).write_text(text, "utf-8")
     licences["pillow_gpl_parts"] = pillow_gpl
     if pillow_gpl:

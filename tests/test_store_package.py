@@ -195,6 +195,11 @@ def test_python_dash_m_taslation_leaves_them_out_before_tkinter_is_imported():
     assert [type(node).__name__ for node in tree.body][:2] == ["ImportFrom", "Expr"]  # (its first two statements)
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason=(
+    "an installed package (MSIX) is Windows' alone, and only there does another Tcl's TCL_LIBRARY stop the Tcl: "
+    "Tcl goes on from a library whose init.tcl fails to the next one it knows, and Python's Tcl on Windows knows none "
+    "but its own folder, which CPython names only without TCL_LIBRARY; a Linux or macOS Tcl goes on to the library "
+    "built into it, so the control starts there"))
 def test_in_a_package_the_program_s_entry_starts_tcl_despite_another_tcl_s_variables(tmp_path):
     # `python -m taslation` as a package runs it (the marker in a program folder of its own), with a TCL_LIBRARY and
     # a TK_LIBRARY whose init.tcl and tk.tcl stop any Tcl that reads them; then the Tcl it would start (no window)
@@ -650,9 +655,13 @@ def test_the_fallback_licence_texts_are_the_upstream_files_as_committed(build):
         data = (build.FALLBACK_DIR / name).read_bytes().replace(b"\r\n", b"\n")
         assert hashlib.sha256(data).hexdigest() == digest, name
         assert all(b < 128 for b in data), name
+    pin = json.loads((ROOT / "engine-pin.json").read_text("utf-8"))
+    assert build.pinned_engine() == pin["tag"]
     for component, (stated, _name, url) in build.FALLBACK_LICENCES.items():
         assert url.startswith("https://raw.githubusercontent.com/") and url.endswith("/LICENSE")
-        assert build.fallback_text(component, stated[0])[0] == url
+        assert build.fallback_text(component, stated[0])[0] == url.replace("{engine}", pin["tag"])
+    assert build.fallback_text("llama.cpp", "MIT")[0] == (  # (at the release engine-pin.json pins)
+        f"https://raw.githubusercontent.com/ggml-org/llama.cpp/{pin['tag']}/LICENSE")
     assert "Apache License" in build.fallback_text("tokenizers", "Apache Software License")[1]
     assert "The ggml authors" in build.fallback_text("llama.cpp", "MIT")[1]
     assert build.fallback_text("tokenizers", "MIT") is None  # (a text only for the licence it is)
@@ -687,10 +696,10 @@ def test_the_licences_file_names_every_component_with_its_texts_and_what_to_look
     (site / "numpy.libs" / "libscipy_openblas64_-abc.dll").write_bytes(b"x")
     (layout / "app" / "engine").mkdir(parents=True)
     (layout / "app" / "engine" / "LICENSE-LLVM-OpenMP").write_text("LLVM's", "utf-8")
-    text, facts = build.package_licences(layout, "b12894")
+    text, facts = build.package_licences(layout, "b1")  # (a release's tag, as engine-pin.json gives it)
     assert facts["components"] == 1 + 5 + 1  # (Python, the five, llama.cpp)
     for line in ("- Python ", "- numpy 2.5.5: BSD-3-Clause AND 0BSD", "- tokenizers 0.23.3: Apache Software License",
-                 "- manga 1.0: Apache License", "- llama.cpp (the translation program, app\\engine) b12894: MIT"):
+                 "- manga 1.0: Apache License", "- llama.cpp (the translation program, app\\engine) b1: MIT"):
         assert line in text, line
     assert "PSF LICENSE AGREEMENT" in text and "numpy's" in text and "LLVM's" in text
     assert "python/Lib/site-packages/numpy-2.5.5.dist-info/licenses/LICENSE.txt" in text  # (its place in the package)
@@ -1351,6 +1360,9 @@ def test_the_drive_knows_a_part_and_where_a_whole_file_of_a_part_folder_goes():
     assert drive.plain("a\n  b ") == "a b"
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason=(
+    "the probe starts the package's python.exe at its Python's prefix, a layout of Windows' Python alone (an "
+    "installed package, MSIX, is Windows' alone; elsewhere a Python is bin/python3)"))
 def test_the_probe_s_models_folder_is_written_read_by_a_python_it_starts_and_read_back(tmp_path, monkeypatch):
     probe = _load("store_probe", HELPERS / "probe.py")
     models = tmp_path / "data" / "models"

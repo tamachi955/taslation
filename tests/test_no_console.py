@@ -59,6 +59,9 @@ MEANT_TO_SHOW = {
         "the cache folder opened in Explorer, at the person's click (Open folder)",
     ("ui/measure.py", "open_folder", "os.startfile"):
         "the folder of the developer measuring's sessions opened in Explorer, at the person's click",
+    ("ui/dialogs/package_setup.py", "open_address", "os.startfile"):
+        "a licence's address handed to the person's browser, the program Windows has for it, at the person's click "
+        "(Open, in an installed package's setup window)",
     ("ui/updates.py", "launch_update", "subprocess.Popen"):
         "update.cmd in a console window of its own on purpose (CREATE_NEW_CONSOLE), after the person's Update now: it "
         "shows the update's progress and outlives the window",

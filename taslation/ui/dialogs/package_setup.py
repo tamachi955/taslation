@@ -69,15 +69,19 @@ def shown_language(language: str) -> str:
 
 
 def open_address(url: str) -> None:
-    """*url* handed to the person's own browser (Windows' default program for it): TASlation's process makes no
-    connection."""
+    """*url* handed to the person's own browser (the program the system has for it), at their click on Open:
+    TASlation's process makes no connection. On Windows the browser's window is meant to show (os.startfile, listed
+    in tests/test_no_console.py's MEANT_TO_SHOW); elsewhere ``open`` or ``xdg-open`` hands it on with nothing of its
+    own to show (its standard handles to nowhere)."""
     try:
         if sys.platform == "win32":
             os.startfile(url)  # type: ignore[attr-defined]  # noqa: S606 - a licence's address, at a click
         else:
             import subprocess
 
-            subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", url])
+            subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", url], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except OSError:
         pass
 

@@ -72,6 +72,7 @@ def _wait(root, dialog, until, seconds=10.0):
 
 
 def _texts(widget) -> str:
+    """Every text under *widget* as one line: where a text wraps depends on the system's font."""
     said = []
     for child in widget.winfo_children():
         try:
@@ -79,7 +80,7 @@ def _texts(widget) -> str:
         except tk.TclError:
             pass
         said.append(_texts(child))
-    return "\n".join(said)
+    return " ".join(" ".join(said).split())
 
 
 def _install_all(settings, monkeypatch, translator=PLAMO):
@@ -120,7 +121,7 @@ def test_the_ticks_show_with_the_button_and_the_licences_stay_on_the_page(hidden
     for box in (d.ocr_box, d.plamo_box):
         assert box.master is d.ticks and not d.page.holds(box)
     assert len(d.open_btns) == 1 + len(tinstall.PLAMO_LICENCE_URLS) and all(d.page.holds(b) for b in d.open_btns)
-    page = " ".join(_texts(d.body).split())
+    page = _texts(d.body)
     assert "CC BY-NC-SA 4.0" in page and "PLaMo Community License" in page
     assert "CC BY-NC-SA 4.0" in " ".join(d.ocr_box.cget("text").split())  # (each tick names its licence)
     assert "PLaMo Community License" in " ".join(d.plamo_box.cget("text").split())
