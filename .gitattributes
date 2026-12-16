@@ -14,6 +14,9 @@
 *.command text eol=lf
 # read as bytes by a test and by two languages: the same on every computer
 engine-pin.json text eol=lf
+# patches to llama.cpp's files, whose line ends are LF: LF in every checkout, the runner's too, or they would not
+# apply (.github/workflows/engine-trial.yml)
+.github/engine-trial/*.patch text eol=lf
 # an export made on one system for the test that reads it on another (tests/test_cross_system_export.py): its bytes
 # as that system wrote them, never a line ending changed
 *.taslation-cache binary

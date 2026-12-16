@@ -1,0 +1,129 @@
+# A trial build of llama.cpp's CUDA backend for Turing GPUs without tensor cores (TU11x: GTX 16xx, MX450, MX550),
+# for measurements on the developer's computer: is a pass of several tokens on such a GPU faster when the part of
+# ggml-cuda that costs its time is written for it, with the same translations? Nothing TASlation installs comes from
+# here; the translator stays the release engine-pin.json pins.
+#
+# It runs for a push to a branch named ci/engine-... and when started by hand. Four legs in parallel, each llama.cpp's
+# source fetched by its pinned commit (commit and tree checked), built on windows-2022 with the CUDA 13.5 parts of
+# .github/engine-trial/cuda-13.5.0-windows-x86_64.json (each checked by size and SHA-256) for compute capability 7.5
+# alone (75-virtual: PTX the driver compiles, as it compiles the release's), with the patches of the leg:
+#   b12894-plain  the release TASlation installs, unpatched: the reference for everything built here
+#   b12894-prof   + 01-profiler.patch: timers (GGML_CUDA_PROF) and two switches (GGML_CUDA_TRIAL_MMVQ_MAX, _FA)
+#   b12894-trial  + 02-mmq-dp4a.patch on top: MMQ's dp4a kernels on such a GPU (GGML_CUDA_TRIAL_MMQ=dp4a)
+#   b13378-plain  upstream's newest release when this was written, unpatched: a second reference
+# Every switch is off unless set, and applies only to a GPU upstream's own list names as a Turing GPU without tensor
+# cores; the patches say what they change. Each leg keeps an artifact for 7 days: the programs and libraries built,
+# llama.cpp's licence texts and BUILD-INFO.txt (sources, patches, toolkit, options, every file's SHA-256), never a
+# file of NVIDIA's (the developer's computer has CUDA's runtime from the release); and its logs, also when it fails.
+# No cache is read or written (a ci/ branch is new each push, and the repository's 10 GB are gpu-checks.yml's).
+name: Engine trial build
+
+on:
+  push:
+    branches: ['ci/engine-**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-trial-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: build (${{ matrix.leg }})
+    runs-on: windows-2022
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - leg: b12894-plain
+            tag: b12894
+            number: '12894'
+            commit: ba16f3f8c9ba560657c211d507039c3856d38d05
+            tree: bfe6e2d9d3d8fafdbfa5670c48b2a77757bda291
+            patches: ''
+          - leg: b12894-prof
+            tag: b12894
+            number: '12894'
+            commit: ba16f3f8c9ba560657c211d507039c3856d38d05
+            tree: bfe6e2d9d3d8fafdbfa5670c48b2a77757bda291
+            patches: '01-profiler.patch'
+          - leg: b12894-trial
+            tag: b12894
+            number: '12894'
+            commit: ba16f3f8c9ba560657c211d507039c3856d38d05
+            tree: bfe6e2d9d3d8fafdbfa5670c48b2a77757bda291
+            patches: '01-profiler.patch 02-mmq-dp4a.patch'
+          - leg: b13378-plain
+            tag: b13378
+            number: '13378'
+            commit: db1abdd89d154a3cdd3261c233529c86267b123e
+            tree: 1ed6631c146ab738292de2421de379b7ee06a426
+            patches: ''
+    env:
+      CUDA_ROOT: C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.5
+    steps:
+      - name: Line endings as committed (the patches apply to upstream's LF files), the build's folder
+        shell: pwsh
+        run: |
+          git config --global core.autocrlf false
+          "WORK=$env:RUNNER_TEMP\engine-trial" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: CUDA 13.5 parts
+        id: cuda
+        shell: pwsh
+        run: .github/engine-trial/install-cuda.ps1 -Root "$env:CUDA_ROOT"
+
+      - name: Source, patches and build
+        id: build
+        shell: pwsh
+        run: >-
+          .github/engine-trial/build.ps1 -Commit '${{ matrix.commit }}' -Tree '${{ matrix.tree }}'
+          -BuildNumber '${{ matrix.number }}' -Patches '${{ matrix.patches }}' -Work "$env:WORK"
+
+      - name: Artifact
+        id: pack
+        shell: pwsh
+        run: >-
+          .github/engine-trial/pack.ps1 -Work "$env:WORK" -Out "$env:WORK\out\engine-trial-${{ matrix.leg }}"
+          -Leg '${{ matrix.leg }}' -Commit '${{ matrix.commit }}' -Tree '${{ matrix.tree }}' -Patches '${{ matrix.patches }}'
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: engine-trial-${{ matrix.leg }}
+          path: ${{ env.WORK }}\out\engine-trial-${{ matrix.leg }}
+          retention-days: 7
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: engine-trial-${{ matrix.leg }}-logs
+          path: ${{ env.WORK }}\logs
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Summary
+        if: always()
+        shell: pwsh
+        env:
+          LEG: ${{ matrix.leg }}
+          CUDA: ${{ steps.cuda.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+          PACK: ${{ steps.pack.outcome }}
+        run: |
+          $lines = @("### $env:LEG", '', "CUDA parts: $env:CUDA, build: $env:BUILD, artifact: $env:PACK", '')
+          $log = Join-Path $env:WORK 'logs\build.log'
+          if (Test-Path -LiteralPath $log) {
+            $errors = @(Select-String -LiteralPath $log -Pattern ' error[ :]|error C\d+|FAILED:' | Select-Object -First 40)
+            if ($errors.Count -gt 0) { $lines += '```'; $lines += $errors.Line; $lines += '```' }
+            $lines += (Get-Content -LiteralPath $log -Tail 1)
+          }
+          $lines | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append

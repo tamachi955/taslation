@@ -1,0 +1,744 @@
+Trial build of llama.cpp's CUDA backend (ggml/src/ggml-cuda) for Turing GPUs without tensor cores (TU11x: GTX 16xx,
+MX450, MX550), part 1 of 2: timers and two switches. Applies to llama.cpp b12894 (ba16f3f8c9ba560657c211d507039c3856d38d05).
+Never part of what TASlation installs; built only by .github/workflows/engine-trial.yml.
+
+- ggml-cuda/trial.cuh, trial.cu (new): GGML_CUDA_PROF=pass|nodes writes timings as JSON lines to GGML_CUDA_PROF_FILE
+  (pass: per graph computation its GPU time between two events, the host's time in it, whether a CUDA graph was
+  captured or replayed, the tokens, and per synchronization the time the host waited; nodes: per computation, without
+  CUDA graphs and after a spin kernel that lets the host queue the work first, the GPU time of every launched node or
+  fused group, summed by ops, kernel, types and shapes); GGML_CUDA_TRIAL_MMVQ_MAX=N (MMVQ for at most N columns) and
+  GGML_CUDA_TRIAL_FA=tile (FlashAttention's FP16 tile kernel where the MMA kernel would run), both only on a device
+  with compute capability 7.5 that upstream's own list names as a Turing GPU without tensor cores.
+- ggml-cuda.cu: the timers' calls around a graph computation, each node and a synchronization; the kernel chosen for a
+  matrix multiplication named for the timers.
+- mmq.cu, mmvq.cu, fattn.cu: the kernel chosen named for the timers; the two switches.
+Unset, every switch leaves the release's behaviour; the timers cost one test per call when off.
+
+diff --git a/ggml/src/ggml-cuda/fattn.cu b/ggml/src/ggml-cuda/fattn.cu
+index 3f2fb01..1af80aa 100644
+--- a/ggml/src/ggml-cuda/fattn.cu
++++ b/ggml/src/ggml-cuda/fattn.cu
+@@ -4,6 +4,7 @@
+ #include "fattn-tile.cuh"
+ #include "fattn-vec.cuh"
+ #include "fattn.cuh"
++#include "trial.cuh"
+ 
+ #if !defined(GGML_USE_MUSA)
+ 
+@@ -641,7 +642,7 @@ static bool ggml_cuda_fattn_kv_type_supported(const ggml_type type) {
+     }
+ }
+ 
+-static best_fattn_kernel ggml_cuda_get_best_fattn_kernel(const int device, const ggml_tensor * dst) {
++static best_fattn_kernel ggml_cuda_get_best_fattn_kernel_release(const int device, const ggml_tensor * dst) {
+ #ifndef FLASH_ATTN_AVAILABLE
+     GGML_UNUSED(device); GGML_UNUSED(dst);
+     return BEST_FATTN_KERNEL_NONE;
+@@ -877,6 +878,21 @@ static best_fattn_kernel ggml_cuda_get_best_fattn_kernel(const int device, const
+     return tile_kernel;
+ }
+ 
++// trial (see trial.cuh): on a Turing device without tensor cores, the FP16 tile kernel where the MMA kernel would run
++static best_fattn_kernel ggml_cuda_get_best_fattn_kernel(const int device, const ggml_tensor * dst) {
++    const best_fattn_kernel kernel = ggml_cuda_get_best_fattn_kernel_release(device, dst);
++    if (kernel != BEST_FATTN_KERNEL_MMA_F16 || !ggml_cuda_trial_fa_tile(device)) {
++        return kernel;
++    }
++    const ggml_tensor * Q = dst->src[0];
++    const ggml_tensor * V = dst->src[2];
++    const int64_t D = Q->ne[0];
++    if (dst->src[5] == nullptr && V->ne[0] == D && (D == 64 || D == 128 || D == 256)) {
++        return BEST_FATTN_KERNEL_TILE;
++    }
++    return kernel;
++}
++
+ size_t ggml_cuda_flash_attn_ext_get_alloc_size(int device, const ggml_tensor * dst) {
+     GGML_ASSERT(dst->op == GGML_OP_FLASH_ATTN_EXT);
+ 
+@@ -919,12 +935,15 @@ void ggml_cuda_flash_attn_ext(ggml_backend_cuda_context & ctx, ggml_tensor * dst
+         case BEST_FATTN_KERNEL_NONE:
+             GGML_ABORT("fatal error");
+         case BEST_FATTN_KERNEL_TILE:
++            ggml_cuda_prof_tag("fa-tile");
+             ggml_cuda_flash_attn_ext_tile(ctx, dst);
+             break;
+         case BEST_FATTN_KERNEL_VEC:
++            ggml_cuda_prof_tag("fa-vec");
+             ggml_cuda_flash_attn_ext_vec(ctx, dst);
+             break;
+         case BEST_FATTN_KERNEL_MMA_F16:
++            ggml_cuda_prof_tag("fa-mma");
+             ggml_cuda_flash_attn_ext_mma_f16(ctx, dst);
+             break;
+     }
+diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
+index 8bae601..c56192d 100644
+--- a/ggml/src/ggml-cuda/ggml-cuda.cu
++++ b/ggml/src/ggml-cuda/ggml-cuda.cu
+@@ -72,6 +72,7 @@
+ #include "ggml-cuda/fill.cuh"
+ #include "ggml-cuda/lightning-indexer.cuh"
+ #include "ggml-cuda/top-k-mask.cuh"
++#include "ggml-cuda/trial.cuh"
+ #include "ggml.h"
+ 
+ #include <algorithm>
+@@ -2245,6 +2246,7 @@ static bool ggml_cuda_mul_mat(ggml_backend_cuda_context & ctx, const ggml_tensor
+     if (ggml_cuda_should_use_mmvf(src0, src1->type, cc, warp_size, ne11, /*mul_mat_id =*/ false)) {
+         // The custom vector kernel can be used over batched cuBLAS GEMM.
+         // But this is only faster for GPUs without tensor cores or with a thin src0 matrix (particularly KQV in attention)
++        ggml_cuda_prof_tag("mmvf");
+         ggml_cuda_mul_mat_vec_f(ctx, src0, src1, nullptr, dst);
+         return false;
+     }
+@@ -2259,10 +2261,12 @@ static bool ggml_cuda_mul_mat(ggml_backend_cuda_context & ctx, const ggml_tensor
+         dst_vec.nb[1] = dst_vec.nb[0]*ne11;
+         dst_vec.nb[2] = dst_vec.nb[1];
+         dst_vec.nb[3] = dst_vec.nb[1];
++        ggml_cuda_prof_tag("mmvf transposed");
+         ggml_cuda_mul_mat_vec_f(ctx, src1, src0, nullptr, &dst_vec);
+         return false;
+     }
+     if (src1->type == GGML_TYPE_F32 && ggml_cuda_should_use_mmf(src0->type, cc, warp_size, src0->ne, src0->nb, ne11, /*mul_mat_id =*/ false)) {
++        ggml_cuda_prof_tag("mmf");
+         ggml_cuda_mul_mat_f(ctx, src0, src1, nullptr, dst);
+         return false;
+     }
+@@ -2274,6 +2278,7 @@ static bool ggml_cuda_mul_mat(ggml_backend_cuda_context & ctx, const ggml_tensor
+         return fold;
+     }
+     if (use_mmq_few) {
++        ggml_cuda_prof_tag("mmq-few");
+         ggml_cuda_mul_mat_q_few(ctx, src0, src1, nullptr, dst);
+         return false;
+     }
+@@ -2288,6 +2293,7 @@ static bool ggml_cuda_mul_mat(ggml_backend_cuda_context & ctx, const ggml_tensor
+             return weight_scale != nullptr;
+         }
+     }
++    ggml_cuda_prof_tag("cublas");
+     ggml_cuda_mul_mat_cublas(ctx, src0, src1, dst);
+     return false;
+ }
+@@ -3079,7 +3085,9 @@ static bool ggml_backend_cuda_cpy_tensor_async(ggml_backend_t backend_src, ggml_
+ static void ggml_backend_cuda_synchronize(ggml_backend_t backend) {
+     ggml_backend_cuda_context * cuda_ctx = (ggml_backend_cuda_context *)backend->context;
+ 
++    ggml_cuda_prof_sync_begin();
+     CUDA_CHECK(cudaStreamSynchronize(cuda_ctx->stream()));
++    ggml_cuda_prof_sync_end();
+ 
+     GGML_UNUSED(backend);
+ }
+@@ -3430,6 +3438,7 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
+                     continue;
+                 }
+ 
++                ggml_cuda_prof_node_begin();
+                 int nodes_to_skip = ggml_cuda_fusion_disabled() ? 0 : ggml_cuda_try_fuse(cuda_ctx, cgraph, i);
+ 
+                 if (nodes_to_skip != 0) {
+@@ -3439,6 +3448,7 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
+                             nodes_to_skip + 1, ggml_op_name(node->op), node->name,
+                             ggml_op_name(cgraph->nodes[last_fused]->op), cgraph->nodes[last_fused]->name);
+ #endif
++                    ggml_cuda_prof_node_end(cuda_ctx->stream(), cgraph, i, i + nodes_to_skip);
+                     i += nodes_to_skip;
+                     continue;
+                 }
+@@ -3464,6 +3474,7 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
+                     GGML_LOG_ERROR("%s: op not supported %s (%s)\n", __func__, node->name, ggml_op_name(node->op));
+                 }
+                 GGML_ASSERT(ok);
++                ggml_cuda_prof_node_end(cuda_ctx->stream(), cgraph, i, i);
+ 
+                 if (!is_concurrent_event_active) {
+                     try_launch_concurrent_event(node);
+@@ -3524,6 +3535,7 @@ static enum ggml_status ggml_backend_cuda_graph_compute(ggml_backend_t backend,
+     ggml_backend_cuda_context * cuda_ctx = (ggml_backend_cuda_context *) backend->context;
+ 
+     ggml_cuda_set_device(cuda_ctx->device);
++    ggml_cuda_prof_compute_begin(cuda_ctx->stream(), cgraph);
+ 
+     bool use_cuda_graph             = false;
+     bool cuda_graph_update_required = false;
+@@ -3535,7 +3547,8 @@ static enum ggml_status ggml_backend_cuda_graph_compute(ggml_backend_t backend,
+     ggml_cuda_graph_set_enabled(cuda_ctx, graph_key);
+ 
+     ggml_cuda_graph * graph = cuda_ctx->cuda_graph(graph_key);
+-    if (graph->is_enabled()) {
++    // (trial, see trial.cuh: GGML_CUDA_PROF=nodes times each node, which a CUDA graph would hide)
++    if (graph->is_enabled() && ggml_cuda_prof_mode() != GGML_CUDA_PROF_NODES) {
+         // graph->uid is set only for a compatible graph (see ggml_cuda_graph_update_required), so a reused graph needs no new check
+         const bool graph_reused     = cgraph->uid != 0 && cgraph->uid == graph->uid;
+         const bool graph_compatible = graph_reused || ggml_cuda_graph_check_compability(cgraph);
+@@ -3570,6 +3583,8 @@ static enum ggml_status ggml_backend_cuda_graph_compute(ggml_backend_t backend,
+     }
+ #endif // USE_CUDA_GRAPH
+ 
++    ggml_cuda_prof_compute_state(!use_cuda_graph ? "eager" : cuda_graph_update_required ? "capture" : "replay", graph_key);
++
+     if (use_cuda_graph && cuda_graph_update_required) {
+         // Start CUDA graph capture
+         {
+@@ -3581,6 +3596,7 @@ static enum ggml_status ggml_backend_cuda_graph_compute(ggml_backend_t backend,
+     }
+ 
+     ggml_cuda_graph_evaluate_and_capture(cuda_ctx, cgraph, use_cuda_graph, cuda_graph_update_required, graph_key);
++    ggml_cuda_prof_compute_end(cuda_ctx->stream());
+ 
+     return GGML_STATUS_SUCCESS;
+ }
+diff --git a/ggml/src/ggml-cuda/mmq.cu b/ggml/src/ggml-cuda/mmq.cu
+index ecdeb34..c2ea1ea 100644
+--- a/ggml/src/ggml-cuda/mmq.cu
++++ b/ggml/src/ggml-cuda/mmq.cu
+@@ -2,6 +2,7 @@
+ #include "mmq.cuh"
+ #include "quantize.cuh"
+ #include "mmid.cuh"
++#include "trial.cuh"
+ 
+ #include <cstdint>
+ 
+@@ -258,6 +259,7 @@ void ggml_cuda_mul_mat_q(
+         J_best = ggml_cuda_mmq_get_J_best(src0->type, ncols_opt, fallback, cc, smpbo, prec_src1, &nthreads_best);
+     }
+     GGML_ASSERT(J_best > 0);
++    ggml_cuda_prof_tag("mmq J=%d", J_best);
+ 
+     // A tile of size J can read in at most J - 1 extra columns.
+     // For simplicity, round up the padding of a full tile to a multiple of the number of bytes that nthreads can load in parallel.
+diff --git a/ggml/src/ggml-cuda/mmvq.cu b/ggml/src/ggml-cuda/mmvq.cu
+index fad806d..17ef3ab 100644
+--- a/ggml/src/ggml-cuda/mmvq.cu
++++ b/ggml/src/ggml-cuda/mmvq.cu
+@@ -1,5 +1,6 @@
+ #include "mmvq.cuh"
+ #include "quantize.cuh"
++#include "trial.cuh"
+ #include "unary.cuh"
+ #include "vecdotq.cuh"
+ 
+@@ -328,6 +329,13 @@ bool ggml_cuda_should_use_mmvq(enum ggml_type type, int cc, int64_t ne11) {
+     if (!ggml_is_quantized(type)) {
+         return false;
+     }
++    // trial (see trial.cuh): on a Turing device without tensor cores, MMVQ for at most GGML_CUDA_TRIAL_MMVQ_MAX columns
++    if (GGML_CUDA_CC_IS_NVIDIA(cc) && cc == GGML_CUDA_CC_TURING) {
++        const int trial_max = ggml_cuda_trial_mmvq_max(ggml_cuda_get_device());
++        if (trial_max > 0) {
++            return ne11 <= trial_max;
++        }
++    }
+     // k-quants cost more to decode and mvq redoes that per column, so MMQ wins sooner.
+     // Only list quant-types MMQ supports, others would fall back to cuBLAS.
+     if (GGML_CUDA_CC_IS_NVIDIA(cc) && cc == GGML_CUDA_CC_ADA_LOVELACE) {
+@@ -1543,6 +1551,8 @@ void ggml_cuda_mul_mat_vec_q(
+     GGML_ASSERT(        dst->type  == GGML_TYPE_F32);
+     GGML_ASSERT(!ids || ids->type  == GGML_TYPE_I32); // Optional, used for batched GGML_MUL_MAT_ID.
+ 
++    ggml_cuda_prof_tag("%s", fusion ? "mmvq fused" : "mmvq");
++
+     GGML_TENSOR_BINARY_OP_LOCALS;
+ 
+     cudaStream_t stream = ctx.stream();
+diff --git a/ggml/src/ggml-cuda/trial.cu b/ggml/src/ggml-cuda/trial.cu
+new file mode 100644
+index 0000000..11b507a
+--- /dev/null
++++ b/ggml/src/ggml-cuda/trial.cu
+@@ -0,0 +1,440 @@
++// Trial switches and timers for Turing GPUs without tensor cores, see trial.cuh. Not part of upstream llama.cpp.
++
++#include "trial.cuh"
++#include "ggml-impl.h"
++
++#include <chrono>
++#include <cstdarg>
++#include <cstdint>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <map>
++#include <mutex>
++#include <string>
++#include <utility>
++#include <vector>
++
++// ---------------------------------------------------------------------------------------------------------------------
++// The device check and the switches
++
++// the same names as upstream's list in ggml_cuda_init (turing_devices_without_mma)
++static bool ggml_cuda_trial_name_is_tu11x(const std::string & name) {
++    return name == "NVIDIA GeForce MX450" || name == "NVIDIA GeForce MX550" || name.rfind("NVIDIA GeForce GTX 16", 0) == 0;
++}
++
++bool ggml_cuda_trial_is_tu11x(const int device) {
++    static bool is_tu11x[GGML_CUDA_MAX_DEVICES] = {};
++    static std::once_flag once;
++    std::call_once(once, []() {
++        const ggml_cuda_device_info & info = ggml_cuda_info();
++        for (int id = 0; id < info.device_count && id < GGML_CUDA_MAX_DEVICES; ++id) {
++            if (info.devices[id].cc != GGML_CUDA_CC_TURING) {
++                continue;
++            }
++            cudaDeviceProp prop;
++            if (cudaGetDeviceProperties(&prop, info.devices[id].physical_device) != cudaSuccess) {
++                (void) cudaGetLastError();
++                continue;
++            }
++            is_tu11x[id] = ggml_cuda_trial_name_is_tu11x(prop.name);
++            if (is_tu11x[id]) {
++                GGML_LOG_INFO("%s: device %d (%s): trial switches GGML_CUDA_TRIAL_* apply\n", __func__, id, prop.name);
++            }
++        }
++    });
++    return device >= 0 && device < GGML_CUDA_MAX_DEVICES && is_tu11x[device];
++}
++
++static std::string ggml_cuda_trial_env(const char * name) {
++    const char * value = getenv(name);
++    return value ? std::string(value) : std::string();
++}
++
++bool ggml_cuda_trial_mmq_dp4a(const int device) {
++    static const bool on = ggml_cuda_trial_env("GGML_CUDA_TRIAL_MMQ") == "dp4a";
++    return on && ggml_cuda_trial_is_tu11x(device);
++}
++
++int ggml_cuda_trial_mmvq_max(const int device) {
++    static const int n = []() {
++        const int value = atoi(ggml_cuda_trial_env("GGML_CUDA_TRIAL_MMVQ_MAX").c_str());
++        return value >= 1 && value <= 8 ? value : 0; // 8: MMVQ_MAX_BATCH_SIZE
++    }();
++    return n > 0 && ggml_cuda_trial_is_tu11x(device) ? n : 0;
++}
++
++bool ggml_cuda_trial_fa_tile(const int device) {
++    static const bool on = ggml_cuda_trial_env("GGML_CUDA_TRIAL_FA") == "tile";
++    return on && ggml_cuda_trial_is_tu11x(device);
++}
++
++// ---------------------------------------------------------------------------------------------------------------------
++// The timers
++
++namespace {
++
++struct prof_pending {
++    int64_t     t_us;
++    int64_t     enqueue_us;
++    int         tokens;
++    int         n_nodes;
++    std::string state;
++    const void * key;
++    cudaEvent_t begin;
++    cudaEvent_t end;
++};
++
++struct prof_state {
++    int     mode    = GGML_CUDA_PROF_OFF;
++    FILE  * out     = nullptr;
++    int64_t lead_ns = 30000000;
++    std::chrono::steady_clock::time_point t0;
++
++    std::vector<cudaEvent_t> free_events;
++
++    // the graph computation under way
++    int64_t      t_enter_us = 0;
++    int          tokens     = 0;
++    int          n_nodes    = 0;
++    std::string  state;
++    const void * key        = nullptr;
++    cudaEvent_t  ev_begin   = nullptr;
++
++    // pass mode: finished computations whose GPU time is read once their events are done
++    std::vector<prof_pending> pending;
++
++    // nodes mode
++    std::vector<cudaEvent_t> node_events;
++    size_t                   n_node_events = 0;
++    std::vector<std::string> node_keys;
++    char                     tag[128] = {0};
++
++    int64_t  sync_t_us = 0;
++    uint64_t n_compute = 0;
++};
++
++} // namespace
++
++static prof_state & ggml_cuda_prof() {
++    static prof_state s;
++    static std::once_flag once;
++    std::call_once(once, []() {
++        const std::string mode = ggml_cuda_trial_env("GGML_CUDA_PROF");
++        if (mode == "pass") {
++            s.mode = GGML_CUDA_PROF_PASS;
++        } else if (mode == "nodes") {
++            s.mode = GGML_CUDA_PROF_NODES;
++        } else if (!mode.empty()) {
++            GGML_LOG_WARN("%s: unknown GGML_CUDA_PROF '%s' (pass, nodes)\n", __func__, mode.c_str());
++        }
++        if (s.mode == GGML_CUDA_PROF_OFF) {
++            return;
++        }
++        const std::string lead = ggml_cuda_trial_env("GGML_CUDA_PROF_LEAD_US");
++        if (!lead.empty()) {
++            s.lead_ns = (int64_t) atoll(lead.c_str()) * 1000;
++        }
++        const std::string path = ggml_cuda_trial_env("GGML_CUDA_PROF_FILE");
++        s.out = path.empty() ? stderr : fopen(path.c_str(), "a");
++        if (s.out == nullptr) {
++            GGML_LOG_WARN("%s: cannot open GGML_CUDA_PROF_FILE '%s', timings go to stderr\n", __func__, path.c_str());
++            s.out = stderr;
++        }
++        s.t0 = std::chrono::steady_clock::now();
++        GGML_LOG_INFO("%s: GGML_CUDA_PROF=%s\n", __func__, mode.c_str());
++    });
++    return s;
++}
++
++int ggml_cuda_prof_mode() {
++    return ggml_cuda_prof().mode;
++}
++
++static int64_t ggml_cuda_prof_now_us(const prof_state & s) {
++    return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - s.t0).count();
++}
++
++static cudaEvent_t ggml_cuda_prof_take_event(prof_state & s) {
++    if (!s.free_events.empty()) {
++        cudaEvent_t ev = s.free_events.back();
++        s.free_events.pop_back();
++        return ev;
++    }
++    cudaEvent_t ev = nullptr;
++    CUDA_CHECK(cudaEventCreate(&ev));
++    return ev;
++}
++
++static bool ggml_cuda_prof_capturing(cudaStream_t stream) {
++    cudaStreamCaptureStatus status = cudaStreamCaptureStatusNone;
++    if (cudaStreamIsCapturing(stream, &status) != cudaSuccess) {
++        (void) cudaGetLastError();
++        return true;
++    }
++    return status != cudaStreamCaptureStatusNone;
++}
++
++static std::string ggml_cuda_prof_json_string(const std::string & text) {
++    std::string out = "\"";
++    for (const char c : text) {
++        if (c == '"' || c == '\\') {
++            out += '\\';
++            out += c;
++        } else if ((unsigned char) c < 0x20) {
++            out += ' ';
++        } else {
++            out += c;
++        }
++    }
++    return out + "\"";
++}
++
++// the tokens of a pass: src1 columns of the first matrix multiplication with a weight
++static int ggml_cuda_prof_tokens(const ggml_cgraph * cgraph) {
++    for (int i = 0; i < cgraph->n_nodes; ++i) {
++        const ggml_tensor * node = cgraph->nodes[i];
++        if (node->op != GGML_OP_MUL_MAT || node->src[0] == nullptr || node->src[1] == nullptr || node->src[0]->buffer == nullptr) {
++            continue;
++        }
++        if (ggml_backend_buffer_get_usage(node->src[0]->buffer) == GGML_BACKEND_BUFFER_USAGE_WEIGHTS) {
++            return (int) node->src[1]->ne[1];
++        }
++    }
++    return -1;
++}
++
++static std::string ggml_cuda_prof_shape(const ggml_tensor * t) {
++    if (t == nullptr) {
++        return "-";
++    }
++    char buf[96];
++    snprintf(buf, sizeof(buf), "%s[%lld,%lld,%lld,%lld]", ggml_type_name(t->type),
++        (long long) t->ne[0], (long long) t->ne[1], (long long) t->ne[2], (long long) t->ne[3]);
++    return buf;
++}
++
++static std::string ggml_cuda_prof_node_key(const ggml_cgraph * cgraph, const int i_first, const int i_last, const char * tag) {
++    std::string ops;
++    for (int i = i_first; i <= i_last; ++i) {
++        const ggml_tensor * node = cgraph->nodes[i];
++        if (node->op == GGML_OP_NONE || node->op == GGML_OP_VIEW || node->op == GGML_OP_RESHAPE ||
++                node->op == GGML_OP_PERMUTE || node->op == GGML_OP_TRANSPOSE) {
++            continue;
++        }
++        if (!ops.empty()) {
++            ops += "+";
++        }
++        ops += ggml_op_desc(node);
++    }
++    const ggml_tensor * first = cgraph->nodes[i_first];
++    const ggml_tensor * last  = cgraph->nodes[i_last];
++    return ops + " | " + (tag[0] ? tag : "-") + " | " + ggml_cuda_prof_shape(first->src[0]) + " x " +
++        ggml_cuda_prof_shape(first->src[1]) + " -> " + ggml_cuda_prof_shape(last);
++}
++
++// pass mode: write the computations whose events are done (all of them after a synchronization)
++static void ggml_cuda_prof_flush(prof_state & s, const bool all_done) {
++    size_t n_done = 0;
++    for (; n_done < s.pending.size(); ++n_done) {
++        prof_pending & p = s.pending[n_done];
++        if (!all_done && p.end != nullptr) {
++            const cudaError_t err = cudaEventQuery(p.end);
++            if (err == cudaErrorNotReady) {
++                (void) cudaGetLastError();
++                break;
++            }
++            CUDA_CHECK(err);
++        }
++        float gpu_ms = -1.0f;
++        if (p.begin != nullptr && p.end != nullptr) {
++            CUDA_CHECK(cudaEventSynchronize(p.end));
++            CUDA_CHECK(cudaEventElapsedTime(&gpu_ms, p.begin, p.end));
++        }
++        fprintf(s.out, "{\"ev\":\"compute\",\"t_us\":%lld,\"enqueue_us\":%lld,\"gpu_us\":%.1f,\"state\":%s,\"tokens\":%d,"
++            "\"nodes\":%d,\"key\":\"%p\"}\n", (long long) p.t_us, (long long) p.enqueue_us, gpu_ms*1000.0f,
++            ggml_cuda_prof_json_string(p.state).c_str(), p.tokens, p.n_nodes, p.key);
++        if (p.begin != nullptr) {
++            s.free_events.push_back(p.begin);
++        }
++        if (p.end != nullptr) {
++            s.free_events.push_back(p.end);
++        }
++    }
++    if (n_done > 0) {
++        s.pending.erase(s.pending.begin(), s.pending.begin() + n_done);
++        fflush(s.out);
++    }
++}
++
++static __global__ void ggml_cuda_prof_spin(const unsigned long long ns) {
++#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
++    unsigned long long t_start;
++    unsigned long long t_now;
++    asm volatile("mov.u64 %0, %%globaltimer;" : "=l"(t_start));
++    do {
++        asm volatile("mov.u64 %0, %%globaltimer;" : "=l"(t_now));
++    } while (t_now - t_start < ns);
++#else
++    GGML_UNUSED(ns);
++#endif // !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
++}
++
++void ggml_cuda_prof_tag(const char * fmt, ...) {
++    prof_state & s = ggml_cuda_prof();
++    if (s.mode != GGML_CUDA_PROF_NODES) {
++        return;
++    }
++    va_list args;
++    va_start(args, fmt);
++    vsnprintf(s.tag, sizeof(s.tag), fmt, args);
++    va_end(args);
++}
++
++void ggml_cuda_prof_compute_begin(cudaStream_t stream, const ggml_cgraph * cgraph) {
++    prof_state & s = ggml_cuda_prof();
++    if (s.mode == GGML_CUDA_PROF_OFF) {
++        return;
++    }
++    if (s.mode == GGML_CUDA_PROF_PASS) {
++        ggml_cuda_prof_flush(s, false);
++    }
++    s.t_enter_us = ggml_cuda_prof_now_us(s);
++    s.tokens     = ggml_cuda_prof_tokens(cgraph);
++    s.n_nodes    = cgraph->n_nodes;
++    s.state      = "";
++    s.key        = nullptr;
++    s.ev_begin   = nullptr;
++    if (ggml_cuda_prof_capturing(stream)) {
++        return;
++    }
++    if (s.mode == GGML_CUDA_PROF_NODES) {
++        s.node_keys.clear();
++        s.n_node_events = 0;
++        s.tag[0] = 0;
++        if (s.lead_ns > 0) {
++            ggml_cuda_prof_spin<<<1, 1, 0, stream>>>((unsigned long long) s.lead_ns);
++            CUDA_CHECK(cudaGetLastError());
++        }
++    }
++    s.ev_begin = ggml_cuda_prof_take_event(s);
++    CUDA_CHECK(cudaEventRecord(s.ev_begin, stream));
++}
++
++void ggml_cuda_prof_compute_state(const char * state, const void * graph_key) {
++    prof_state & s = ggml_cuda_prof();
++    if (s.mode == GGML_CUDA_PROF_OFF) {
++        return;
++    }
++    s.state = state;
++    s.key   = graph_key;
++}
++
++void ggml_cuda_prof_node_begin() {
++    prof_state & s = ggml_cuda_prof();
++    if (s.mode != GGML_CUDA_PROF_NODES) {
++        return;
++    }
++    s.tag[0] = 0;
++}
++
++void ggml_cuda_prof_node_end(cudaStream_t stream, const ggml_cgraph * cgraph, const int i_first, const int i_last) {
++    prof_state & s = ggml_cuda_prof();
++    if (s.mode != GGML_CUDA_PROF_NODES || s.ev_begin == nullptr) {
++        return;
++    }
++    if (s.n_node_events == s.node_events.size()) {
++        cudaEvent_t ev = nullptr;
++        CUDA_CHECK(cudaEventCreate(&ev));
++        s.node_events.push_back(ev);
++    }
++    CUDA_CHECK(cudaEventRecord(s.node_events[s.n_node_events++], stream));
++    s.node_keys.push_back(ggml_cuda_prof_node_key(cgraph, i_first, i_last, s.tag));
++}
++
++void ggml_cuda_prof_compute_end(cudaStream_t stream) {
++    prof_state & s = ggml_cuda_prof();
++    if (s.mode == GGML_CUDA_PROF_OFF) {
++        return;
++    }
++    s.n_compute++;
++    cudaEvent_t ev_end = nullptr;
++    if (s.ev_begin != nullptr && !ggml_cuda_prof_capturing(stream)) {
++        ev_end = ggml_cuda_prof_take_event(s);
++        CUDA_CHECK(cudaEventRecord(ev_end, stream));
++    }
++    const int64_t enqueue_us = ggml_cuda_prof_now_us(s) - s.t_enter_us;
++
++    if (s.mode == GGML_CUDA_PROF_PASS) {
++        s.pending.push_back({s.t_enter_us, enqueue_us, s.tokens, s.n_nodes, s.state, s.key, s.ev_begin, ev_end});
++        s.ev_begin = nullptr;
++        return;
++    }
++
++    // nodes mode: wait for the computation, then the time of each node or fused group, summed by key
++    if (s.ev_begin == nullptr || ev_end == nullptr) {
++        if (s.ev_begin != nullptr) {
++            s.free_events.push_back(s.ev_begin);
++            s.ev_begin = nullptr;
++        }
++        return;
++    }
++    CUDA_CHECK(cudaEventSynchronize(ev_end));
++    float total_ms = 0.0f;
++    CUDA_CHECK(cudaEventElapsedTime(&total_ms, s.ev_begin, ev_end));
++
++    std::map<std::string, std::pair<int, double>> sums;
++    std::vector<std::string> order;
++    cudaEvent_t prev = s.ev_begin;
++    for (size_t k = 0; k < s.n_node_events; ++k) {
++        float ms = 0.0f;
++        CUDA_CHECK(cudaEventElapsedTime(&ms, prev, s.node_events[k]));
++        prev = s.node_events[k];
++        auto it = sums.find(s.node_keys[k]);
++        if (it == sums.end()) {
++            order.push_back(s.node_keys[k]);
++            sums[s.node_keys[k]] = {1, ms};
++        } else {
++            it->second.first  += 1;
++            it->second.second += ms;
++        }
++    }
++    float tail_ms = 0.0f;
++    CUDA_CHECK(cudaEventElapsedTime(&tail_ms, prev, ev_end));
++
++    fprintf(s.out, "{\"ev\":\"nodes\",\"n\":%llu,\"t_us\":%lld,\"enqueue_us\":%lld,\"gpu_us\":%.1f,\"tail_us\":%.1f,"
++        "\"tokens\":%d,\"nodes\":%d,\"launches\":%zu,\"items\":[",
++        (unsigned long long) s.n_compute, (long long) s.t_enter_us, (long long) enqueue_us, total_ms*1000.0f,
++        tail_ms*1000.0f, s.tokens, s.n_nodes, s.n_node_events);
++    for (size_t k = 0; k < order.size(); ++k) {
++        const std::pair<int, double> & v = sums[order[k]];
++        fprintf(s.out, "%s[%s,%d,%.1f]", k == 0 ? "" : ",", ggml_cuda_prof_json_string(order[k]).c_str(), v.first, v.second*1000.0);
++    }
++    fprintf(s.out, "]}\n");
++    fflush(s.out);
++
++    s.free_events.push_back(s.ev_begin);
++    s.free_events.push_back(ev_end);
++    s.ev_begin = nullptr;
++}
++
++void ggml_cuda_prof_sync_begin() {
++    prof_state & s = ggml_cuda_prof();
++    if (s.mode == GGML_CUDA_PROF_OFF) {
++        return;
++    }
++    s.sync_t_us = ggml_cuda_prof_now_us(s);
++}
++
++void ggml_cuda_prof_sync_end() {
++    prof_state & s = ggml_cuda_prof();
++    if (s.mode == GGML_CUDA_PROF_OFF) {
++        return;
++    }
++    const int64_t t_us = ggml_cuda_prof_now_us(s);
++    if (s.mode == GGML_CUDA_PROF_PASS) {
++        ggml_cuda_prof_flush(s, true);
++    }
++    fprintf(s.out, "{\"ev\":\"sync\",\"t_us\":%lld,\"wait_us\":%lld}\n", (long long) s.sync_t_us, (long long) (t_us - s.sync_t_us));
++    fflush(s.out);
++}
+diff --git a/ggml/src/ggml-cuda/trial.cuh b/ggml/src/ggml-cuda/trial.cuh
+new file mode 100644
+index 0000000..df667af
+--- /dev/null
++++ b/ggml/src/ggml-cuda/trial.cuh
+@@ -0,0 +1,45 @@
++#pragma once
++
++// Trial switches and timers for Turing GPUs without tensor cores (TU11x: GTX 16xx, MX450, MX550).
++// Not part of upstream llama.cpp; a local trial build only.
++//
++// Off unless set in the environment:
++//   GGML_CUDA_TRIAL_MMQ=dp4a     MMQ runs the dp4a kernels (those of Pascal) instead of the int8 MMA kernels.
++//   GGML_CUDA_TRIAL_MMVQ_MAX=N   MMVQ is used for at most N src1 columns (1..8) instead of upstream's 8.
++//   GGML_CUDA_TRIAL_FA=tile      FlashAttention runs the FP16 tile kernel where the MMA kernel would run.
++// These three apply only to a device that reports compute capability 7.5 and whose name is in upstream's list of
++// Turing devices without tensor cores (ggml_cuda_init); every other device runs the code of the release.
++//
++//   GGML_CUDA_PROF=pass          per graph computation: GPU time (events), host time, CUDA graph use, tokens;
++//                                per synchronization: time the host waited.
++//   GGML_CUDA_PROF=nodes         per graph computation: GPU time of each launched node or fused group, summed by
++//                                (ops, kernel, type, shapes). CUDA graphs are not used in this mode, and a spin
++//                                kernel of GGML_CUDA_PROF_LEAD_US (default 30000) leads each computation so that the
++//                                host has queued its work before the GPU starts it.
++//   GGML_CUDA_PROF_FILE=path     where the JSON lines go (appended), default stderr.
++
++#include "common.cuh"
++
++bool ggml_cuda_trial_is_tu11x(int device);
++bool ggml_cuda_trial_mmq_dp4a(int device);
++int  ggml_cuda_trial_mmvq_max(int device);   // 0: upstream's rule
++bool ggml_cuda_trial_fa_tile(int device);
++
++enum ggml_cuda_prof_mode_t {
++    GGML_CUDA_PROF_OFF   = 0,
++    GGML_CUDA_PROF_PASS  = 1,
++    GGML_CUDA_PROF_NODES = 2,
++};
++
++int  ggml_cuda_prof_mode();
++
++// the kernel a node launches, named by the code that chooses it (nodes mode only, otherwise nothing is done)
++void ggml_cuda_prof_tag(const char * fmt, ...);
++
++void ggml_cuda_prof_compute_begin(cudaStream_t stream, const ggml_cgraph * cgraph);
++void ggml_cuda_prof_compute_state(const char * state, const void * graph_key);
++void ggml_cuda_prof_node_begin();
++void ggml_cuda_prof_node_end(cudaStream_t stream, const ggml_cgraph * cgraph, int i_first, int i_last);
++void ggml_cuda_prof_compute_end(cudaStream_t stream);
++void ggml_cuda_prof_sync_begin();
++void ggml_cuda_prof_sync_end();

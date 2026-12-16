@@ -5,7 +5,8 @@
 # released yet; it is public like everything here, and is deleted once its run was read. The same push starts
 # gpu-checks.yml, the GPU computer's two checks on these runners, with its own jobs (at most 12 at a time beside these
 # 8: GitHub's 20), and linux-core.yml and macos-core.yml, the suite on Linux and macOS (their jobs wait for a place).
-# A branch named ci/promo-... is the one exception: it only records the promotional video (promo-record.yml).
+# A branch named ci/promo-... is the one exception: it only records the promotional video (promo-record.yml); and one
+# named ci/engine-... only builds the trial engine (engine-trial.yml).
 #
 # It keeps nothing between runs: the models and pip's downloads come from the caches a run of gpu-checks.yml on main
 # makes (a branch may read the default branch's caches), and are downloaded here where main has none.
@@ -16,7 +17,7 @@ name: Tests
 
 on:
   push:
-    branches: ['ci/**', '!ci/promo-**']
+    branches: ['ci/**', '!ci/promo-**', '!ci/engine-**']
   workflow_dispatch:
 
 permissions:

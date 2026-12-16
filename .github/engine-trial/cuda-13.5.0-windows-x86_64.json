@@ -1,0 +1,17 @@
+{
+  "comment": "The CUDA 13.5.0 parts the trial build compiles with: those upstream's release workflow installs for its Windows x64 CUDA 13.5 build (.github/actions/windows-setup-cuda at b12894), without cuda_nvrtc, which nothing built here uses. Versions, paths and SHA-256 from NVIDIA's redistrib_13.5.0.json (SHA-256 401529e951b845788177f999c0756c520c4d0db1cd4cd05c0a295e331884b596, release date 2026-11-04). None of it is kept in an artifact.",
+  "base_url": "https://developer.download.nvidia.com/compute/cuda/redist/",
+  "toolkit": "13.5",
+  "components": [
+    {"name": "cuda_crt", "version": "13.5.37", "path": "cuda_crt/windows-x86_64/cuda_crt-windows-x86_64-13.5.37-archive.zip", "sha256": "acf9730a9731f08fab5719684ed3e64f16cb592571c700bfa342fe32d3ca2047", "size": 176318},
+    {"name": "cuda_cudart", "version": "13.5.37", "path": "cuda_cudart/windows-x86_64/cuda_cudart-windows-x86_64-13.5.37-archive.zip", "sha256": "ef9747b13bd2c2c199a5f2756b56c94d0b5acf04556ce95ef4649122ee9b752a", "size": 2742330},
+    {"name": "cuda_nvcc", "version": "13.5.37", "path": "cuda_nvcc/windows-x86_64/cuda_nvcc-windows-x86_64-13.5.37-archive.zip", "sha256": "daf9ea2304917ea6426be5fbe0e86c34cccc07c4f593cbc9070da54a8f7f4b27", "size": 34186683},
+    {"name": "libnvvm", "version": "13.5.37", "path": "libnvvm/windows-x86_64/libnvvm-windows-x86_64-13.5.37-archive.zip", "sha256": "0cb16fa041acd156b3654b66f182f65373a4ebfd4c2353ce7303f4d1b1eb88b2", "size": 62714896},
+    {"name": "libcublas", "version": "13.10.0.20", "path": "libcublas/windows-x86_64/libcublas-windows-x86_64-13.10.0.20-archive.zip", "sha256": "468d90ff5680fd08fd9130e6e443c6e0c934f2f98b6ae4189960b9d9039e8969", "size": 426404439},
+    {"name": "cccl", "version": "13.3.5.0.6", "path": "cccl/windows-x86_64/cccl-windows-x86_64-13.3.5.0.6-archive.zip", "sha256": "33b31a28db58aff9bd0a60a53e8424086b65da0684dade8f3c81ff2ff6f6a563", "size": 4220625},
+    {"name": "cuda_nvml_dev", "version": "13.5.37", "path": "cuda_nvml_dev/windows-x86_64/cuda_nvml_dev-windows-x86_64-13.5.37-archive.zip", "sha256": "d924e700d70099215e0319e9df61403f0c268a14aaebc1354ff5b6ed5dea8f90", "size": 198626},
+    {"name": "cuda_nvtx", "version": "13.5.25", "path": "cuda_nvtx/windows-x86_64/cuda_nvtx-windows-x86_64-13.5.25-archive.zip", "sha256": "99240a67356b4a237146e740be5e77cbed978546844e1046a0e1c9290e937419", "size": 195499},
+    {"name": "cuda_profiler_api", "version": "13.5.25", "path": "cuda_profiler_api/windows-x86_64/cuda_profiler_api-windows-x86_64-13.5.25-archive.zip", "sha256": "af57c44ed06758ae8767dd6a0ff4ceaa85da2a037894981a59c1a9a18e81dfe6", "size": 21250},
+    {"name": "visual_studio_integration", "version": "13.5.25", "path": "visual_studio_integration/windows-x86_64/visual_studio_integration-windows-x86_64-13.5.25-archive.zip", "sha256": "3ff42d78433262fac385eb264c16b202b8c8b1fc6b3840ac44ac5c2f0bfb35b8", "size": 890649}
+  ]
+}

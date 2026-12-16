@@ -1,0 +1,346 @@
+Trial build of llama.cpp's CUDA backend for Turing GPUs without tensor cores, part 2 of 2 (on top of part 1): the
+quantized matrix multiplication (MMQ) with the dp4a kernels. Applies to llama.cpp b12894 after 01-profiler.patch.
+Never part of what TASlation installs; built only by .github/workflows/engine-trial.yml.
+
+On compute capability 7.5 upstream runs MMQ with int8 tensor-core instructions (mma.sync), which TU11x GPUs execute
+without tensor cores, far slower than the dp4a kernels upstream compiles for Pascal; with CUDA 13 the Pascal code
+cannot be built any more (no compute_61), so it is not reachable on these GPUs.
+- mmq-dp4a.cu and template-instances/mmq-dp4a-instance-*.cu (new): MMQ compiled a second time with
+  GGML_CUDA_MMQ_DP4A_VARIANT: TURING_MMA_AVAILABLE undefined, the Pascal dp4a tile configuration on the host and on
+  the device, and its functions and config struct under other names (mmq.cuh), so that both sets live in one library.
+- mmq.cu: with GGML_CUDA_TRIAL_MMQ=dp4a on such a device, ggml_cuda_mul_mat_q hands the work to the dp4a set.
+- fusion.cu: no fused gate/up/GLU matrix multiplication with the dp4a set (it has no fused write-back).
+Unset, the release's kernels run.
+
+diff --git a/ggml/src/ggml-cuda/fusion.cu b/ggml/src/ggml-cuda/fusion.cu
+index 3438575..fd321dc 100644
+--- a/ggml/src/ggml-cuda/fusion.cu
++++ b/ggml/src/ggml-cuda/fusion.cu
+@@ -7,6 +7,7 @@
+ #include "inkling2.cuh"
+ #include "mmq.cuh"
+ #include "mmq-few.cuh"
++#include "trial.cuh"
+ #include "mmvf.cuh"
+ #include "mmvq.cuh"
+ #include "moe-weighted-reduction.cuh"
+@@ -265,7 +266,8 @@ static bool ggml_cuda_mul_mat_q_fusion_matches(const ggml_tensor * up, const ggm
+     }
+ 
+     // NVIDIA only: the fused write-back relies on the MMA accumulator layout.
+-    return turing_mma_available(ggml_cuda_info().devices[device].cc);
++    // (trial, see trial.cuh: the dp4a kernels of GGML_CUDA_TRIAL_MMQ=dp4a have no fused write-back)
++    return turing_mma_available(ggml_cuda_info().devices[device].cc) && !ggml_cuda_trial_mmq_dp4a(device);
+ }
+ 
+ static bool ggml_cuda_should_fuse_mul_mat_q(const ggml_tensor * up, const ggml_tensor * gate, const ggml_tensor * glu) {
+diff --git a/ggml/src/ggml-cuda/mmq-dp4a.cu b/ggml/src/ggml-cuda/mmq-dp4a.cu
+new file mode 100644
+index 0000000..df2b679
+--- /dev/null
++++ b/ggml/src/ggml-cuda/mmq-dp4a.cu
+@@ -0,0 +1,4 @@
++// Trial (not upstream): MMQ compiled a second time with the dp4a kernels of Pascal, under other names, for Turing
++// devices without tensor cores. See trial.cuh and the GGML_CUDA_MMQ_DP4A_VARIANT part of mmq.cuh.
++#define GGML_CUDA_MMQ_DP4A_VARIANT
++#include "mmq.cu"
+diff --git a/ggml/src/ggml-cuda/mmq.cu b/ggml/src/ggml-cuda/mmq.cu
+index c2ea1ea..d27117a 100644
+--- a/ggml/src/ggml-cuda/mmq.cu
++++ b/ggml/src/ggml-cuda/mmq.cu
+@@ -165,6 +165,14 @@ static int ggml_cuda_mmq_get_J_best(
+ void ggml_cuda_mul_mat_q(
+         ggml_backend_cuda_context & ctx, const ggml_tensor * src0, const ggml_tensor * src1, const ggml_tensor * ids, ggml_tensor * dst,
+         const ggml_cuda_mm_fusion_args_host * fusion) {
++#ifndef GGML_CUDA_MMQ_DP4A_VARIANT
++    // trial (see trial.cuh): the dp4a kernels on a Turing device without tensor cores
++    if (ggml_cuda_trial_mmq_dp4a(ggml_cuda_get_device())) {
++        ggml_cuda_mul_mat_q_dp4a(ctx, src0, src1, ids, dst, fusion);
++        return;
++    }
++#endif // GGML_CUDA_MMQ_DP4A_VARIANT
++
+     GGML_ASSERT(        src1->type == GGML_TYPE_F32 || src1->type == GGML_TYPE_BF16);
+     GGML_ASSERT(        dst->type  == GGML_TYPE_F32);
+     GGML_ASSERT(!ids || ids->type  == GGML_TYPE_I32); // Optional, used for batched GGML_MUL_MAT_ID.
+@@ -259,7 +267,11 @@ void ggml_cuda_mul_mat_q(
+         J_best = ggml_cuda_mmq_get_J_best(src0->type, ncols_opt, fallback, cc, smpbo, prec_src1, &nthreads_best);
+     }
+     GGML_ASSERT(J_best > 0);
++#ifdef GGML_CUDA_MMQ_DP4A_VARIANT
++    ggml_cuda_prof_tag("mmq-dp4a J=%d", J_best);
++#else
+     ggml_cuda_prof_tag("mmq J=%d", J_best);
++#endif // GGML_CUDA_MMQ_DP4A_VARIANT
+ 
+     // A tile of size J can read in at most J - 1 extra columns.
+     // For simplicity, round up the padding of a full tile to a multiple of the number of bytes that nthreads can load in parallel.
+diff --git a/ggml/src/ggml-cuda/mmq.cuh b/ggml/src/ggml-cuda/mmq.cuh
+index 637e913..1d6739e 100644
+--- a/ggml/src/ggml-cuda/mmq.cuh
++++ b/ggml/src/ggml-cuda/mmq.cuh
+@@ -7,6 +7,18 @@
+ #include <climits>
+ #include <cstdint>
+ 
++// Trial (not upstream): mmq-dp4a.cu and template-instances/mmq-dp4a-instance-*.cu compile MMQ a second time, with the
++// dp4a kernels of Pascal and under other names, for Turing devices without tensor cores (see trial.cuh).
++#ifdef GGML_CUDA_MMQ_DP4A_VARIANT
++#undef TURING_MMA_AVAILABLE
++#define ggml_cuda_mmq_config              ggml_cuda_mmq_config_dp4a
++#define mul_mat_q_switch_J                mul_mat_q_switch_J_dp4a
++#define mul_mat_q_case                    mul_mat_q_case_dp4a
++#define ggml_cuda_mul_mat_q               ggml_cuda_mul_mat_q_dp4a
++#define ggml_cuda_should_use_mmq          ggml_cuda_should_use_mmq_dp4a
++#define ggml_cuda_mmq_fusion_is_efficient ggml_cuda_mmq_fusion_is_efficient_dp4a
++#endif // GGML_CUDA_MMQ_DP4A_VARIANT
++
+ #define MMQ_DP4A_MAX_BATCH_SIZE 64 // Max. batch size to use for dp4a MMQ kernels when FP16 tensor cores are available.
+ #define MMQ_ITER_K             256
+ #define MMQ_ITER_K_FP4         512
+@@ -190,6 +202,11 @@ struct ggml_cuda_mmq_config {
+ 
+     // TODO transition all combinations of GPUs and quantizations to the MMA data layout.
+     __host__ int use_mma_data_layout(const int cc) const {
++#ifdef GGML_CUDA_MMQ_DP4A_VARIANT
++        if (GGML_CUDA_CC_IS_NVIDIA(cc)) {
++            return false;
++        }
++#endif // GGML_CUDA_MMQ_DP4A_VARIANT
+         if (amd_mfma_available(cc) || amd_wmma_available(cc) || turing_mma_available(cc)) {
+             return true;
+         }
+@@ -231,6 +248,12 @@ struct ggml_cuda_mmq_config {
+ #undef CASE
+ 
+ static __host__ ggml_cuda_mmq_config ggml_cuda_mmq_get_config(const ggml_type type, const int J, const bool fallback, const int cc, const ggml_prec prec_src1) {
++#ifdef GGML_CUDA_MMQ_DP4A_VARIANT
++    if (GGML_CUDA_CC_IS_NVIDIA(cc)) {
++        GGML_UNUSED(prec_src1);
++        return ggml_cuda_mmq_get_config_pascal_dp4a(type, J, fallback);
++    }
++#endif // GGML_CUDA_MMQ_DP4A_VARIANT
+     if (GGML_CUDA_CC_IS_AMD(cc)) {
+         if (GGML_CUDA_CC_IS_GCN(cc)) {
+             return ggml_cuda_mmq_get_config_gcn(type, J, fallback);
+@@ -292,7 +315,7 @@ static constexpr __device__ ggml_cuda_mmq_config ggml_cuda_mmq_get_config(ggml_t
+         return ggml_cuda_mmq_get_config_ampere(type, J, fallback);
+     }
+     return ggml_cuda_mmq_get_config_blackwell(type, J, fallback);
+-#elif !defined(GGML_USE_MUSA) && __CUDA_ARCH__ >= GGML_CUDA_CC_VOLTA
++#elif !defined(GGML_USE_MUSA) && !defined(GGML_CUDA_MMQ_DP4A_VARIANT) && __CUDA_ARCH__ >= GGML_CUDA_CC_VOLTA
+     return ggml_cuda_mmq_get_config_ampere(type, J, fallback);
+ #elif !defined(GGML_USE_MUSA) && __CUDA_ARCH__ >= GGML_CUDA_CC_DP4A
+     return ggml_cuda_mmq_get_config_pascal_dp4a(type, J, fallback);
+@@ -1725,6 +1748,13 @@ void ggml_cuda_mul_mat_q(
+         ggml_backend_cuda_context & ctx, const ggml_tensor * src0, const ggml_tensor * src1, const ggml_tensor * ids, ggml_tensor * dst,
+         const ggml_cuda_mm_fusion_args_host * fusion = nullptr);
+ 
++#ifndef GGML_CUDA_MMQ_DP4A_VARIANT
++// Trial (not upstream): MMQ with the dp4a kernels, defined by mmq-dp4a.cu (GGML_CUDA_TRIAL_MMQ=dp4a, see trial.cuh).
++void ggml_cuda_mul_mat_q_dp4a(
++        ggml_backend_cuda_context & ctx, const ggml_tensor * src0, const ggml_tensor * src1, const ggml_tensor * ids, ggml_tensor * dst,
++        const ggml_cuda_mm_fusion_args_host * fusion);
++#endif // GGML_CUDA_MMQ_DP4A_VARIANT
++
+ bool ggml_cuda_should_use_mmq(enum ggml_type type, int cc, int64_t ne11, int64_t n_experts);
+ 
+ // prec_requested: the src1 precision requested by the fused MUL_MATs.
+diff --git a/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-iq1_s.cu b/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-iq1_s.cu
+new file mode 100644
+index 0000000..325b947
+--- /dev/null
++++ b/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-iq1_s.cu
+@@ -0,0 +1,3 @@
++// Trial (not upstream): mmq-instance-iq1_s.cu compiled with the dp4a kernels, see ../mmq-dp4a.cu.
++#define GGML_CUDA_MMQ_DP4A_VARIANT
++#include "mmq-instance-iq1_s.cu"
+diff --git a/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-iq2_s.cu b/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-iq2_s.cu
+new file mode 100644
+index 0000000..e5a732c
+--- /dev/null
++++ b/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-iq2_s.cu
+@@ -0,0 +1,3 @@
++// Trial (not upstream): mmq-instance-iq2_s.cu compiled with the dp4a kernels, see ../mmq-dp4a.cu.
++#define GGML_CUDA_MMQ_DP4A_VARIANT
++#include "mmq-instance-iq2_s.cu"
+diff --git a/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-iq2_xs.cu b/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-iq2_xs.cu
+new file mode 100644
+index 0000000..9c8aae5
+--- /dev/null
++++ b/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-iq2_xs.cu
+@@ -0,0 +1,3 @@
++// Trial (not upstream): mmq-instance-iq2_xs.cu compiled with the dp4a kernels, see ../mmq-dp4a.cu.
++#define GGML_CUDA_MMQ_DP4A_VARIANT
++#include "mmq-instance-iq2_xs.cu"
+diff --git a/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-iq2_xxs.cu b/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-iq2_xxs.cu
+new file mode 100644
+index 0000000..49df80d
+--- /dev/null
++++ b/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-iq2_xxs.cu
+@@ -0,0 +1,3 @@
++// Trial (not upstream): mmq-instance-iq2_xxs.cu compiled with the dp4a kernels, see ../mmq-dp4a.cu.
++#define GGML_CUDA_MMQ_DP4A_VARIANT
++#include "mmq-instance-iq2_xxs.cu"
+diff --git a/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-iq3_s.cu b/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-iq3_s.cu
+new file mode 100644
+index 0000000..bf3d7d8
+--- /dev/null
++++ b/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-iq3_s.cu
+@@ -0,0 +1,3 @@
++// Trial (not upstream): mmq-instance-iq3_s.cu compiled with the dp4a kernels, see ../mmq-dp4a.cu.
++#define GGML_CUDA_MMQ_DP4A_VARIANT
++#include "mmq-instance-iq3_s.cu"
+diff --git a/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-iq3_xxs.cu b/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-iq3_xxs.cu
+new file mode 100644
+index 0000000..a8930e9
+--- /dev/null
++++ b/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-iq3_xxs.cu
+@@ -0,0 +1,3 @@
++// Trial (not upstream): mmq-instance-iq3_xxs.cu compiled with the dp4a kernels, see ../mmq-dp4a.cu.
++#define GGML_CUDA_MMQ_DP4A_VARIANT
++#include "mmq-instance-iq3_xxs.cu"
+diff --git a/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-iq4_nl.cu b/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-iq4_nl.cu
+new file mode 100644
+index 0000000..2b53a6b
+--- /dev/null
++++ b/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-iq4_nl.cu
+@@ -0,0 +1,3 @@
++// Trial (not upstream): mmq-instance-iq4_nl.cu compiled with the dp4a kernels, see ../mmq-dp4a.cu.
++#define GGML_CUDA_MMQ_DP4A_VARIANT
++#include "mmq-instance-iq4_nl.cu"
+diff --git a/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-iq4_xs.cu b/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-iq4_xs.cu
+new file mode 100644
+index 0000000..3cfe139
+--- /dev/null
++++ b/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-iq4_xs.cu
+@@ -0,0 +1,3 @@
++// Trial (not upstream): mmq-instance-iq4_xs.cu compiled with the dp4a kernels, see ../mmq-dp4a.cu.
++#define GGML_CUDA_MMQ_DP4A_VARIANT
++#include "mmq-instance-iq4_xs.cu"
+diff --git a/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-mxfp4.cu b/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-mxfp4.cu
+new file mode 100644
+index 0000000..999a16c
+--- /dev/null
++++ b/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-mxfp4.cu
+@@ -0,0 +1,3 @@
++// Trial (not upstream): mmq-instance-mxfp4.cu compiled with the dp4a kernels, see ../mmq-dp4a.cu.
++#define GGML_CUDA_MMQ_DP4A_VARIANT
++#include "mmq-instance-mxfp4.cu"
+diff --git a/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-nvfp4.cu b/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-nvfp4.cu
+new file mode 100644
+index 0000000..3ce3431
+--- /dev/null
++++ b/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-nvfp4.cu
+@@ -0,0 +1,3 @@
++// Trial (not upstream): mmq-instance-nvfp4.cu compiled with the dp4a kernels, see ../mmq-dp4a.cu.
++#define GGML_CUDA_MMQ_DP4A_VARIANT
++#include "mmq-instance-nvfp4.cu"
+diff --git a/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-q1_0.cu b/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-q1_0.cu
+new file mode 100644
+index 0000000..b1d8f70
+--- /dev/null
++++ b/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-q1_0.cu
+@@ -0,0 +1,3 @@
++// Trial (not upstream): mmq-instance-q1_0.cu compiled with the dp4a kernels, see ../mmq-dp4a.cu.
++#define GGML_CUDA_MMQ_DP4A_VARIANT
++#include "mmq-instance-q1_0.cu"
+diff --git a/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-q2_0.cu b/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-q2_0.cu
+new file mode 100644
+index 0000000..02016b2
+--- /dev/null
++++ b/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-q2_0.cu
+@@ -0,0 +1,3 @@
++// Trial (not upstream): mmq-instance-q2_0.cu compiled with the dp4a kernels, see ../mmq-dp4a.cu.
++#define GGML_CUDA_MMQ_DP4A_VARIANT
++#include "mmq-instance-q2_0.cu"
+diff --git a/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-q2_k.cu b/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-q2_k.cu
+new file mode 100644
+index 0000000..9fa44b8
+--- /dev/null
++++ b/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-q2_k.cu
+@@ -0,0 +1,3 @@
++// Trial (not upstream): mmq-instance-q2_k.cu compiled with the dp4a kernels, see ../mmq-dp4a.cu.
++#define GGML_CUDA_MMQ_DP4A_VARIANT
++#include "mmq-instance-q2_k.cu"
+diff --git a/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-q3_k.cu b/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-q3_k.cu
+new file mode 100644
+index 0000000..a6da328
+--- /dev/null
++++ b/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-q3_k.cu
+@@ -0,0 +1,3 @@
++// Trial (not upstream): mmq-instance-q3_k.cu compiled with the dp4a kernels, see ../mmq-dp4a.cu.
++#define GGML_CUDA_MMQ_DP4A_VARIANT
++#include "mmq-instance-q3_k.cu"
+diff --git a/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-q4_0.cu b/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-q4_0.cu
+new file mode 100644
+index 0000000..bce3fe8
+--- /dev/null
++++ b/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-q4_0.cu
+@@ -0,0 +1,3 @@
++// Trial (not upstream): mmq-instance-q4_0.cu compiled with the dp4a kernels, see ../mmq-dp4a.cu.
++#define GGML_CUDA_MMQ_DP4A_VARIANT
++#include "mmq-instance-q4_0.cu"
+diff --git a/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-q4_1.cu b/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-q4_1.cu
+new file mode 100644
+index 0000000..1bd1ca3
+--- /dev/null
++++ b/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-q4_1.cu
+@@ -0,0 +1,3 @@
++// Trial (not upstream): mmq-instance-q4_1.cu compiled with the dp4a kernels, see ../mmq-dp4a.cu.
++#define GGML_CUDA_MMQ_DP4A_VARIANT
++#include "mmq-instance-q4_1.cu"
+diff --git a/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-q4_k.cu b/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-q4_k.cu
+new file mode 100644
+index 0000000..3389105
+--- /dev/null
++++ b/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-q4_k.cu
+@@ -0,0 +1,3 @@
++// Trial (not upstream): mmq-instance-q4_k.cu compiled with the dp4a kernels, see ../mmq-dp4a.cu.
++#define GGML_CUDA_MMQ_DP4A_VARIANT
++#include "mmq-instance-q4_k.cu"
+diff --git a/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-q5_0.cu b/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-q5_0.cu
+new file mode 100644
+index 0000000..5191b30
+--- /dev/null
++++ b/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-q5_0.cu
+@@ -0,0 +1,3 @@
++// Trial (not upstream): mmq-instance-q5_0.cu compiled with the dp4a kernels, see ../mmq-dp4a.cu.
++#define GGML_CUDA_MMQ_DP4A_VARIANT
++#include "mmq-instance-q5_0.cu"
+diff --git a/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-q5_1.cu b/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-q5_1.cu
+new file mode 100644
+index 0000000..cb6ca43
+--- /dev/null
++++ b/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-q5_1.cu
+@@ -0,0 +1,3 @@
++// Trial (not upstream): mmq-instance-q5_1.cu compiled with the dp4a kernels, see ../mmq-dp4a.cu.
++#define GGML_CUDA_MMQ_DP4A_VARIANT
++#include "mmq-instance-q5_1.cu"
+diff --git a/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-q5_k.cu b/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-q5_k.cu
+new file mode 100644
+index 0000000..0f41d04
+--- /dev/null
++++ b/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-q5_k.cu
+@@ -0,0 +1,3 @@
++// Trial (not upstream): mmq-instance-q5_k.cu compiled with the dp4a kernels, see ../mmq-dp4a.cu.
++#define GGML_CUDA_MMQ_DP4A_VARIANT
++#include "mmq-instance-q5_k.cu"
+diff --git a/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-q6_k.cu b/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-q6_k.cu
+new file mode 100644
+index 0000000..5f3a88c
+--- /dev/null
++++ b/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-q6_k.cu
+@@ -0,0 +1,3 @@
++// Trial (not upstream): mmq-instance-q6_k.cu compiled with the dp4a kernels, see ../mmq-dp4a.cu.
++#define GGML_CUDA_MMQ_DP4A_VARIANT
++#include "mmq-instance-q6_k.cu"
+diff --git a/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-q8_0.cu b/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-q8_0.cu
+new file mode 100644
+index 0000000..41e0991
+--- /dev/null
++++ b/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-q8_0.cu
+@@ -0,0 +1,3 @@
++// Trial (not upstream): mmq-instance-q8_0.cu compiled with the dp4a kernels, see ../mmq-dp4a.cu.
++#define GGML_CUDA_MMQ_DP4A_VARIANT
++#include "mmq-instance-q8_0.cu"

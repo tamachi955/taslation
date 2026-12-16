@@ -17,10 +17,10 @@
 #
 # It runs for a push to any ci/ branch (ci/see-..., ci/linux-..., ci/mac-..., as tests.yml does: TASlation is released
 # for Linux and macOS too, so every push meant for a release is checked there) but ci/promo-... (promo-record.yml's
-# alone, as for tests.yml and gpu-checks.yml), and when started by hand. The same push
-# starts tests.yml, gpu-checks.yml and linux-core.yml: it is checked on Windows and Linux as well. No Intel leg:
-# PyTorch publishes no build for macOS on Intel processors since its version 2.3, and the Intel runners are being
-# retired.
+# alone, as for tests.yml and gpu-checks.yml) and ci/engine-... (engine-trial.yml's alone), and when started by hand.
+# The same push starts tests.yml, gpu-checks.yml and linux-core.yml: it is checked on Windows and Linux as well. No
+# Intel leg: PyTorch publishes no build for macOS on Intel processors since its version 2.3, and the Intel runners are
+# being retired.
 #
 # It keeps nothing between runs: the models are downloaded (a cache made on Windows does not open here), pip's
 # downloads are not kept, and the translation program's macOS build (the pin's macos-arm64 archive, about 17 MB) is
@@ -39,7 +39,7 @@ name: macOS core
 
 on:
   push:
-    branches: ['ci/**', '!ci/promo-**']
+    branches: ['ci/**', '!ci/promo-**', '!ci/engine-**']
   workflow_dispatch:
 
 permissions:
