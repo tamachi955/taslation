@@ -1,0 +1,431 @@
+# A TRIAL (docs/DEVELOPMENT.md, "A trial MSIX package"): whether TASlation works as an MSIX package, the form the
+# Microsoft Store takes. tools/build_msix.py builds it from this commit (python.org's Python 3.13 with tcl/tk, the
+# packages with torch's CPU build, the program, llama.cpp's Vulkan build; no model, no font, no CUDA file), a
+# certificate made on this runner and trusted on it alone signs it, Add-AppxPackage installs it, and then, each in a
+# step of its own: what the package's program sees (its folder read-only to it, where its models and state go, its
+# package identity), the models put into the user's folder as install-check.yml puts them, a synthetic test page
+# translated in the package (counts only), the window started from its Start entry (one picture of it kept), the
+# stand-in viewer's scenario c run by the package's Python in the package, the window's low-level hooks there, the
+# Windows App Certification Kit's report (findings only: they fail nothing), and the package removed, with what stays
+# in the user's folder said. Started by a push to a ci/store-... branch or by hand. The package and its folder are never
+# uploaded: only the check folder (the checks, the facts, the counts, the kit's report, the window's picture).
+name: Store package (trial)
+
+on:
+  push:
+    branches: ['ci/store-**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: store-package-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    name: MSIX package (trial)
+    runs-on: windows-2025
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: 'Set up: Python 3.13 (copied into the package)'
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Build the package (tools/build_msix.py)
+        id: build
+        timeout-minutes: 45
+        run: |
+          . .github/store-package/helpers.ps1
+          $step = 'Build'
+          $ErrorActionPreference = 'Continue'
+          & python -u tools/build_msix.py --out $BuildDir
+          $code = $LASTEXITCODE
+          Add-Check $step 'tools/build_msix.py made the package' ($code -eq 0) "exit code $code"
+          $made = Join-Path $BuildDir 'build.json'
+          if (Test-Path -LiteralPath $made) {
+            Set-Fact 'build' (Get-Content -LiteralPath $made -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable)
+          }
+          Complete-Step $step
+
+      - name: Sign it with a certificate made on this runner and trusted on it alone
+        id: sign
+        timeout-minutes: 5
+        run: |
+          . .github/store-package/helpers.ps1
+          $step = 'Sign'
+          $msix = Join-Path $BuildDir 'TASlation-trial.msix'
+          $kits = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
+          $signtool = Get-ChildItem -Path "$kits\10.*\x64\signtool.exe" -ErrorAction SilentlyContinue |
+            Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1
+          Add-Check $step 'signtool.exe of the Windows SDK is on this runner' ($null -ne $signtool) "$signtool"
+          if (-not $signtool) { Complete-Step $step }
+          # The subject is the manifest's Publisher (tools/build_msix.py's PUBLISHER), as signing a package asks; the
+          # key stays in this runner's store, the certificate is trusted here alone (removed again at the end).
+          $cert = New-SelfSignedCertificate -Type Custom -Subject 'CN=TASlation trial' -KeyUsage DigitalSignature `
+            -FriendlyName 'TASlation trial package, this runner only' -CertStoreLocation 'Cert:\CurrentUser\My' `
+            -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}') -NotAfter (Get-Date).AddDays(2)
+          $cer = Join-Path $BuildDir 'trial.cer'
+          $null = Export-Certificate -Cert $cert -FilePath $cer
+          $null = Import-Certificate -FilePath $cer -CertStoreLocation 'Cert:\LocalMachine\TrustedPeople'
+          "CERT_THUMBPRINT=$($cert.Thumbprint)" >> $env:GITHUB_ENV
+          & $signtool.FullName sign /fd SHA256 /sha1 $cert.Thumbprint $msix
+          $code = $LASTEXITCODE
+          Add-Check $step 'signtool signed the package' ($code -eq 0) "exit code $code"
+          Complete-Step $step
+
+      - name: Install it (Add-AppxPackage)
+        id: install
+        timeout-minutes: 15
+        run: |
+          . .github/store-package/helpers.ps1
+          $step = 'Install'
+          $msix = Join-Path $BuildDir 'TASlation-trial.msix'
+          $unlock = Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock' -ErrorAction SilentlyContinue
+          $developerMode = $null
+          if ($unlock -and $unlock.PSObject.Properties['AllowDevelopmentWithoutDevLicense']) { $developerMode = $unlock.AllowDevelopmentWithoutDevLicense }
+          $clock = [Diagnostics.Stopwatch]::StartNew()
+          $r = Invoke-Appx "Add-AppxPackage -Path '$msix'"
+          if ($r.Output) { Write-Host $r.Output }
+          Add-Check $step 'Add-AppxPackage installed the package' ($r.Code -eq 0) "exit code $($r.Code), $([math]::Round($clock.Elapsed.TotalSeconds)) s"
+          $pkg = Get-TrialPackage
+          Add-Check $step "Get-AppxPackage lists $PackageName" ($null -ne $pkg)
+          if ($pkg) {
+            "PKG_DIR=$($pkg.InstallLocation)" >> $env:GITHUB_ENV
+            "PKG_FULL=$($pkg.PackageFullName)" >> $env:GITHUB_ENV
+            "PKG_FAMILY=$($pkg.PackageFamilyName)" >> $env:GITHUB_ENV
+            Set-Fact 'package' ([ordered]@{
+              full_name = $pkg.PackageFullName; family = $pkg.PackageFamilyName; install_location = $pkg.InstallLocation
+              signature = "$($pkg.SignatureKind)"; status = "$($pkg.Status)"; installed_mb = (Get-FolderMB $pkg.InstallLocation)
+              seconds = [math]::Round($clock.Elapsed.TotalSeconds, 1); developer_mode = $developerMode })
+            Add-Check $step 'the marker is in its program folder' (Test-Path -LiteralPath (Join-Path $pkg.InstallLocation 'app\taslation-packaged.txt'))
+            Add-Check $step "its alias $Alias is there" (Test-Path -LiteralPath $AliasPath) $AliasPath
+          }
+          Complete-Step $step
+
+      - name: What the package's program sees (its folder read-only to it, its models and state, its identity)
+        id: probe
+        if: always() && steps.install.outcome == 'success'
+        timeout-minutes: 10
+        run: |
+          . .github/store-package/helpers.ps1
+          $step = 'In the package'
+          $out = Join-Path $CheckDir 'probe-paths.json'
+          $ErrorActionPreference = 'Continue'
+          & $AliasPath -I -u .github/store-package/probe.py paths --out $out 2>&1 | ForEach-Object { "$_" }
+          $code = $LASTEXITCODE
+          Add-Check $step 'the probe ran by the package''s Python through its alias' (Test-Path -LiteralPath $out) "exit code $code"
+          if (-not (Test-Path -LiteralPath $out)) { Complete-Step $step }
+          $seen = Get-Content -LiteralPath $out -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable
+          Set-Fact 'in_package' $seen
+          $inside = { param($p) "$p".StartsWith($env:PKG_DIR.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase) }
+          Add-Check $step 'that Python runs with the package identity' ($seen['package'] -eq $env:PKG_FULL) "$($seen['package'])"
+          Add-Check $step 'taslation comes from the package''s app folder' (& $inside $seen['taslation']) $seen['taslation']
+          Add-Check $step 'taslation sees the marker (taslation.packaged)' ($seen['packaged'] -eq $true)
+          foreach ($folder in $seen['writes_in_package'].Keys) {
+            $said = $seen['writes_in_package'][$folder]
+            Add-Check $step "no file can be made in the package's $folder" ($said.StartsWith('refused')) $said
+          }
+          Add-Check $step 'its models folder is the user''s (~\.taslation\models)' ($seen['models_dir_is_users'] -eq $true) $seen['models_dir']
+          Add-Check $step 'its settings file is not looked for in its program folder' (-not ($seen['config_file'] -and (& $inside $seen['config_file']))) "$($seen['config_file'])"
+          Add-Check $step 'its translation program is the package''s Vulkan build' ($seen['engine_kind'] -eq 'vulkan' -and (& $inside $seen['engine'])) $seen['engine']
+          Add-Check $step 'its window installs a translation model with the package''s setup_models.py' ($seen['setup_script_there'] -eq $true -and (& $inside $seen['setup_script'])) $seen['setup_script']
+          Add-Check $step 'no look for a new version is offered (the start''s look, Help > Check for updates...)' (-not $seen['update_check_due'] -and -not ($seen['help_entries'] -contains 'Check for updates...')) ($seen['help_entries'] -join ', ')
+          # where the files it made outside the package landed, looked at from outside it: TASlation's data folder must
+          # be where the user's files are (not redirected); LocalAppData and the temporary folder are facts
+          $outside = [ordered]@{}
+          $own = Join-Path $env:LOCALAPPDATA "Packages\$($env:PKG_FAMILY)"
+          $redirected = @(Get-ChildItem -LiteralPath $own -Recurse -File -Filter 'written-in-package.txt' -ErrorAction SilentlyContinue |
+            ForEach-Object { $_.FullName.Substring($own.Length + 1) })
+          foreach ($pair in @(@('state folder', (Join-Path $StateDir 'taslation-store-probe')),
+                              @('LocalAppData', (Join-Path $env:LOCALAPPDATA 'taslation-store-probe')),
+                              @('temporary folder', (Join-Path $env:TEMP 'taslation-store-probe')))) {
+            $outside[$pair[0]] = Test-Path -LiteralPath (Join-Path $pair[1] 'written-in-package.txt')
+            Remove-Item -LiteralPath $pair[1] -Recurse -Force -ErrorAction SilentlyContinue
+          }
+          Set-Fact 'written_outside' ([ordered]@{ at_their_own_place = $outside; in_the_package_s_data_folder = $redirected })
+          Write-Host "made by the package's Python, seen at their own place: $(($outside.GetEnumerator() | ForEach-Object { "$($_.Key) $($_.Value)" }) -join ', '); in LocalAppData\Packages\<family>: $($redirected -join ', ')"
+          Add-Check $step 'a file it makes in TASlation''s data folder (~\.taslation) is there for every program, not redirected' ($outside['state folder'] -eq $true)
+          foreach ($r in $redirected) { Remove-Item -LiteralPath (Join-Path $own $r) -Force -ErrorAction SilentlyContinue }
+          Complete-Step $step
+
+      - name: The models, into the user's folder (the licences agreed as install-check.yml agrees them)
+        id: models
+        if: always() && steps.install.outcome == 'success'
+        timeout-minutes: 40
+        env:
+          # The repository owner has read the two licences below and agrees to them. The models are used here only
+          # to check that TASlation installs and works, which is non-commercial use; nothing they make leaves the
+          # runner, and the runner is deleted after the job.
+          #   the three OCR models: CC BY-NC-SA 4.0, https://creativecommons.org/licenses/by-nc-sa/4.0/
+          #   PLaMo 3 Translate 2B: the PLaMo Community License,
+          #     https://plamo.preferredai.jp/info/plamo-community-license-en
+          # As install.ps1 counts them, a licence is agreed only when its variable holds this exact sentence (this
+          # step checks it before anything is downloaded); setting it is that agreement.
+          TASLATION_AGREE_OCR_LICENCE: "I agree to CC BY-NC-SA 4.0"
+          TASLATION_AGREE_PLAMO_LICENCE: "I agree to the PLaMo Community License"
+        run: |
+          . .github/store-package/helpers.ps1
+          $step = 'Models'
+          $ocr = $env:TASLATION_AGREE_OCR_LICENCE -ceq 'I agree to CC BY-NC-SA 4.0'
+          Add-Check $step 'the OCR licence agreed through TASLATION_AGREE_OCR_LICENCE' $ocr
+          $plamo = $env:TASLATION_AGREE_PLAMO_LICENCE -ceq 'I agree to the PLaMo Community License'
+          Add-Check $step 'the PLaMo licence agreed through TASLATION_AGREE_PLAMO_LICENCE' $plamo
+          if (-not ($ocr -and $plamo)) { Complete-Step $step }
+          Write-Host 'The OCR models'' licence (CC BY-NC-SA 4.0) is agreed to through TASLATION_AGREE_OCR_LICENCE, and the'
+          Write-Host 'PLaMo Community License through TASLATION_AGREE_PLAMO_LICENCE, by whoever set those variables.'
+          # the package's own setup_models.py, run by its Python in the package as its window runs it (the models go
+          # where the packaged program puts them: the user's folder, ~\.taslation\models)
+          $setup = Join-Path $env:PKG_DIR 'app\setup_models.py'
+          $ErrorActionPreference = 'Continue'
+          $clock = [Diagnostics.Stopwatch]::StartNew()
+          & $AliasPath -u $setup --agreed --brief --font --fonts --skip-page-models 2>&1 | ForEach-Object { "$_" }
+          $code = $LASTEXITCODE
+          Add-Check $step 'the OCR models and the fonts: setup_models.py ended with exit code 0' ($code -eq 0) "exit code $code"
+          & $AliasPath -u $setup --translator-for English --brief --keep-partial --plamo-agreed TASLATION_AGREE_PLAMO_LICENCE 2>&1 | ForEach-Object { "$_" }
+          $code = $LASTEXITCODE
+          Add-Check $step 'the translation model for English: setup_models.py ended with exit code 0' ($code -eq 0) "exit code $code"
+          $models = Join-Path $StateDir 'models'
+          Add-Check $step 'they are in the user''s folder (~\.taslation\models)' (Test-Path -LiteralPath $models) "$(Get-FolderMB $models) MB"
+          Add-Check $step 'nothing was put into the package''s folder' (-not (Test-Path -LiteralPath (Join-Path $env:PKG_DIR 'app\models')))
+          Set-Fact 'models' ([ordered]@{ seconds = [math]::Round($clock.Elapsed.TotalSeconds, 1); mb = (Get-FolderMB $models) })
+          Complete-Step $step
+
+      - name: Translate a synthetic test page in the package (counts only)
+        id: translate
+        if: always() && steps.models.outcome == 'success'
+        timeout-minutes: 30
+        run: |
+          . .github/store-package/helpers.ps1
+          $step = 'Translate'
+          $counts = Join-Path $CheckDir 'translate-counts.json'
+          $seenFile = Join-Path $CheckDir 'translate-processes.json'
+          Add-Check $step 'no process of the package runs before the translation' (@(Get-PackageProcesses).Count -eq 0)
+          $ErrorActionPreference = 'Continue'
+          & python -u .github/store-package/translate-in-package.py tests/fixtures/sample_page.png --alias $AliasPath `
+            --package-dir $env:PKG_DIR --cwd (Join-Path $env:RUNNER_TEMP 'store-translate') --out $counts --seen $seenFile 2>&1 |
+            ForEach-Object { "$_" }
+          $code = $LASTEXITCODE
+          Add-Check $step 'taslation translate in the package read and translated the page (translate-page.py''s counts)' ($code -eq 0) "exit code $code"
+          if (Test-Path -LiteralPath $counts) { Set-Fact 'translate' (Get-Content -LiteralPath $counts -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable) }
+          if (Test-Path -LiteralPath $seenFile) {
+            $seen = @(Get-Content -LiteralPath $seenFile -Raw -Encoding utf8 | ConvertFrom-Json)
+            Set-Fact 'translate_processes' $seen
+            $py = @($seen | Where-Object { $_.program -eq 'python\python.exe' })
+            Add-Check $step 'the Python of the translation ran with the package identity' ($py.Count -gt 0 -and @($py | Where-Object { $_.package -ne $env:PKG_FULL }).Count -eq 0) (($py | ForEach-Object { Format-Identity $_.package }) -join ', ')
+            $engine = @($seen | Where-Object { $_.program -like 'app\engine\*' })
+            Add-Check $step 'the translation program it started ran from the package (app\engine)' ($engine.Count -gt 0) (($engine | ForEach-Object { "$($_.program) from $($_.parent), package identity: $(Format-Identity $_.package)" }) -join '; ')
+          }
+          $left = @(Get-PackageProcesses)
+          Add-Check $step 'no process of the package is left running after it' ($left.Count -eq 0) (($left | ForEach-Object { "$($_.Program) (pid $($_.Id))" }) -join ', ')
+          foreach ($p in $left) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+          Complete-Step $step
+
+      - name: Start the window from its Start entry (one picture of it kept)
+        id: gui
+        if: always() && steps.install.outcome == 'success'
+        timeout-minutes: 10
+        run: |
+          . .github/store-package/helpers.ps1
+          $step = 'Window'
+          $null = [StoreTrial.Native]::SetProcessDPIAware()
+          foreach ($p in @(Get-PackageProcesses)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+          # as a click on the Start menu's entry starts it: the shell activates the package's application TASlation
+          $entry = "shell:AppsFolder\$($env:PKG_FAMILY)!TASlation"
+          Write-Host "activating $entry"
+          Start-Process -FilePath 'explorer.exe' -ArgumentList $entry
+          $clock = [Diagnostics.Stopwatch]::StartNew()
+          $gui = $null
+          while (-not $gui -and $clock.Elapsed.TotalSeconds -lt 120) {
+            $gui = @(Get-PackageProcesses | Where-Object { $_.Program -eq 'python\pythonw.exe' }) | Select-Object -First 1
+            if (-not $gui) { Start-Sleep -Seconds 1 }
+          }
+          Add-Check $step 'the Start entry started python\pythonw.exe from the installed package' ($null -ne $gui) "$([math]::Round($clock.Elapsed.TotalSeconds)) s"
+          if (-not $gui) { Complete-Step $step }
+          Add-Check $step 'with the manifest''s parameters, -m taslation gui' ($gui.CommandLine -match '-m taslation gui') $gui.CommandLine
+          Add-Check $step 'and the package identity' ($gui.Package -eq $env:PKG_FULL) (Format-Identity $gui.Package)
+          # TASlation's window: a visible Tk top-level window of that process (a message box of its own, class
+          # #32770, would be the start failing)
+          $tk = { @([StoreTrial.Native]::WindowsOf($gui.Id) | Where-Object { $_.Visible -and $_.Class -eq 'TkTopLevel' -and ($_.Right - $_.Left) -gt 40 -and ($_.Bottom - $_.Top) -gt 40 }) }
+          $shown = @()
+          while ($shown.Count -eq 0 -and $clock.Elapsed.TotalSeconds -lt 240 -and $null -ne (Get-Process -Id $gui.Id -ErrorAction SilentlyContinue)) {
+            $shown = & $tk
+            if ($shown.Count -eq 0) { Start-Sleep -Seconds 1 }
+          }
+          $visible = @([StoreTrial.Native]::WindowsOf($gui.Id) | Where-Object { $_.Visible })
+          Set-Fact 'window' ([ordered]@{ seconds = [math]::Round($clock.Elapsed.TotalSeconds, 1)
+            windows = @($visible | ForEach-Object { [ordered]@{ title = $_.Title; class = $_.Class; width = $_.Right - $_.Left; height = $_.Bottom - $_.Top } }) })
+          Add-Check $step 'a window of TASlation is on the screen (a visible Tk top-level window of that process)' ($shown.Count -gt 0) (($visible | ForEach-Object { "'$($_.Title)' ($($_.Class))" }) -join ', ')
+          if ($shown.Count -gt 0) {
+            Start-Sleep -Seconds 5  # (drawn)
+            $shown = & $tk
+            $left = [math]::Max(($shown | Measure-Object -Property Left -Minimum).Minimum, [StoreTrial.Native]::GetSystemMetrics(76))
+            $top = [math]::Max(($shown | Measure-Object -Property Top -Minimum).Minimum, [StoreTrial.Native]::GetSystemMetrics(77))
+            $right = [math]::Min(($shown | Measure-Object -Property Right -Maximum).Maximum, [StoreTrial.Native]::GetSystemMetrics(76) + [StoreTrial.Native]::GetSystemMetrics(78))
+            $bottom = [math]::Min(($shown | Measure-Object -Property Bottom -Maximum).Maximum, [StoreTrial.Native]::GetSystemMetrics(77) + [StoreTrial.Native]::GetSystemMetrics(79))
+            $picture = Join-Path $CheckDir 'window.png'
+            try { Save-ScreenPart $left $top ($right - $left) ($bottom - $top) $picture } catch { Write-Host "no picture: $_" }
+            Add-Check $step 'a picture of it is kept (window.png)' (Test-Path -LiteralPath $picture) "$($right - $left) x $($bottom - $top)"
+          } else {
+            # TASlation's own log of the window's start (what went wrong and on what, never what it read)
+            $log = Join-Path $StateDir 'log.txt'
+            if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 40 -Encoding utf8 | ForEach-Object { "  | $_" } }
+          }
+          # what the window started besides, with the identity each has (the translation program, when it loads its
+          # model at the start)
+          $others = @(Get-PackageProcesses | Where-Object { $_.Id -ne $gui.Id })
+          Set-Fact 'window_processes' @($others | ForEach-Object { [ordered]@{ program = $_.Program; parent = $_.Parent; package = (Format-Identity $_.Package) } })
+          # closed as its close boxes close it, then whatever is left ended
+          foreach ($w in $shown) { $null = [StoreTrial.Native]::Close($w.Handle) }
+          $ended = $false
+          for ($i = 0; $i -lt 30 -and -not $ended; $i++) { $ended = $null -eq (Get-Process -Id $gui.Id -ErrorAction SilentlyContinue); if (-not $ended) { Start-Sleep -Seconds 1 } }
+          Write-Host "the window's process ended within 30 s of its windows' close: $ended"
+          foreach ($p in @(Get-PackageProcesses)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+          Start-Sleep -Seconds 2
+          Add-Check $step 'no process of the package is left running after it' (@(Get-PackageProcesses).Count -eq 0)
+          Complete-Step $step
+
+      - name: The stand-in viewer's scenario c, run by the package's Python in the package
+        id: standin
+        if: always() && steps.models.outcome == 'success'
+        timeout-minutes: 30
+        run: |
+          . .github/store-package/helpers.ps1
+          $step = 'Stand-in'
+          foreach ($p in @(Get-PackageProcesses)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+          # The tool runs taslation from this checkout (it refuses any other: tools/standin_e2e.py), the same commit,
+          # with the package's Python and packages, in the package's context: what it shows is window capture, the
+          # see-through layer and the window's work there - not the package's own copy of the program. The canned
+          # engine answers (no translation program), the repository's two test pages are the stand-in's.
+          $env:PYTHONPATH = $env:GITHUB_WORKSPACE
+          $scratch = Join-Path $env:RUNNER_TEMP 'store-standin'
+          $console = Join-Path $CheckDir 'standin-console.txt'
+          $arguments = @('-u', 'tools/standin_e2e.py', '--out', $scratch, '--scenario', 'c', '--synthetic', '--canned',
+                         '--models', (Join-Path $StateDir 'models'), '--seed', '1', '--timeout', '300', '--wait-done', '60',
+                         '--tidy-runner-desktop')
+          Write-Host "$Alias $($arguments -join ' ')"
+          $ErrorActionPreference = 'Continue'
+          $clock = [Diagnostics.Stopwatch]::StartNew()
+          & $AliasPath @arguments 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $console
+          $code = $LASTEXITCODE
+          $runFacts = Join-Path $CheckDir 'standin-facts.json'
+          @{ run = [ordered]@{ exit_code = $code; seconds = [math]::Round($clock.Elapsed.TotalSeconds, 1) } } | ConvertTo-Json | Set-Content -LiteralPath $runFacts -Encoding utf8
+          $report = Join-Path $scratch 'report.json'
+          if (Test-Path -LiteralPath $report) { Copy-Item -LiteralPath $report -Destination (Join-Path $CheckDir 'standin-report.json') }
+          $verdictDir = Join-Path $CheckDir 'standin'
+          & python .github/gpu-checks/summarise.py standin $report --console $console --facts $runFacts --group store-c --role reader --out $verdictDir --timeout 300 --check
+          $verdict = $LASTEXITCODE
+          Add-Check $step 'scenario c passed (summarise.py''s verdict on the stand-in''s report)' ($verdict -eq 0) "the tool's exit code $code, the verdict's $verdict"
+          $md = Join-Path $verdictDir 'summary.md'
+          if (Test-Path -LiteralPath $md) { Get-Content -LiteralPath $md -Raw -Encoding utf8 | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8 }
+          foreach ($p in @(Get-PackageProcesses)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+          Complete-Step $step
+
+      - name: The window's low-level keyboard and mouse hooks in the package
+        id: hooks
+        if: always() && steps.install.outcome == 'success'
+        timeout-minutes: 5
+        run: |
+          . .github/store-package/helpers.ps1
+          $step = 'Hooks'
+          $out = Join-Path $CheckDir 'probe-hooks.json'
+          $ErrorActionPreference = 'Continue'
+          & $AliasPath -I -u .github/store-package/probe.py hooks --out $out 2>&1 | ForEach-Object { "$_" }
+          $code = $LASTEXITCODE
+          Add-Check $step 'the probe ran by the package''s Python through its alias' (Test-Path -LiteralPath $out) "exit code $code"
+          if (-not (Test-Path -LiteralPath $out)) { Complete-Step $step }
+          $seen = Get-Content -LiteralPath $out -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable
+          Set-Fact 'hooks' $seen
+          Add-Check $step 'it ran with the package identity' ($seen['package'] -eq $env:PKG_FULL) "$($seen['package'])"
+          Add-Check $step 'Windows installed both hooks (WH_KEYBOARD_LL, WH_MOUSE_LL) in the package' ($seen['hooked'] -eq $true -and $seen['refused'] -eq 0) "installs $($seen['installs']), refused $($seen['refused'])"
+          Add-Check $step 'a key (F24) and a wheel tick sent with SendInput reached them' ($seen['keys_seen'] -ge 1 -and $seen['wheel_ticks_seen'] -ge 1) "sent $($seen['sent']) of 3; keys $($seen['keys_seen']), wheel ticks $($seen['wheel_ticks_seen'])"
+          Complete-Step $step
+
+      - name: The Windows App Certification Kit (findings only)
+        id: appcert
+        if: always() && steps.install.outcome == 'success'
+        timeout-minutes: 45
+        run: |
+          . .github/store-package/helpers.ps1
+          $step = 'App Certification Kit'
+          foreach ($p in @(Get-PackageProcesses)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+          $kit = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\App Certification Kit\appcert.exe'
+          if (-not (Test-Path -LiteralPath $kit)) {
+            Add-Check $step 'appcert.exe is on this runner' $null $kit
+            Set-Fact 'appcert' ([ordered]@{ said = "appcert.exe is not on this runner ($kit)." })
+            exit 0
+          }
+          # the installed package, as the kit's documentation has it for an installed app; its findings fail nothing
+          $report = Join-Path $CheckDir 'appcert.xml'
+          $ErrorActionPreference = 'Continue'
+          & $kit reset 2>&1 | ForEach-Object { "$_" }
+          $clock = [Diagnostics.Stopwatch]::StartNew()
+          & $kit test -packagefullname $env:PKG_FULL -reportoutputpath $report 2>&1 | ForEach-Object { "$_" }
+          $code = $LASTEXITCODE
+          Set-Fact 'appcert' ([ordered]@{ exit_code = $code; seconds = [math]::Round($clock.Elapsed.TotalSeconds, 1)
+            report = (Test-Path -LiteralPath $report); said = "appcert.exe test ended with exit code $code." })
+          Write-Host "appcert.exe test: exit code $code after $([math]::Round($clock.Elapsed.TotalSeconds)) s; report: $(Test-Path -LiteralPath $report)"
+          foreach ($p in @(Get-PackageProcesses)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+          exit 0
+
+      - name: Remove the package (Remove-AppxPackage) and say what stays in the user's folder
+        id: remove
+        if: always() && steps.install.outcome == 'success'
+        timeout-minutes: 10
+        run: |
+          . .github/store-package/helpers.ps1
+          $step = 'Remove'
+          foreach ($p in @(Get-PackageProcesses)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+          $r = Invoke-Appx "Remove-AppxPackage -Package '$($env:PKG_FULL)'"
+          if ($r.Output) { Write-Host $r.Output }
+          Add-Check $step 'Remove-AppxPackage removed it' ($r.Code -eq 0) "exit code $($r.Code)"
+          Add-Check $step "Get-AppxPackage no longer lists $PackageName" ($null -eq (Get-TrialPackage))
+          $gone = $false
+          for ($i = 0; $i -lt 60 -and -not $gone; $i++) { $gone = -not (Test-Path -LiteralPath $env:PKG_DIR); if (-not $gone) { Start-Sleep -Seconds 1 } }
+          Add-Check $step 'its installed folder is gone' $gone $env:PKG_DIR
+          Add-Check $step 'its alias is gone' (-not (Test-Path -LiteralPath $AliasPath)) $AliasPath
+          $own = Join-Path $env:LOCALAPPDATA "Packages\$($env:PKG_FAMILY)"
+          Add-Check $step 'its own data folder (LocalAppData\Packages\<family>) is gone' (-not (Test-Path -LiteralPath $own)) $own
+          # what stays: TASlation's data folder in the user's folder, which no package owns (the models, the
+          # settings, the logs, the translations kept); names and sizes only
+          $entries = @(Get-ChildItem -LiteralPath $StateDir -Force -ErrorAction SilentlyContinue | ForEach-Object {
+            $size = if ($_.PSIsContainer) { Get-FolderMB $_.FullName } else { [math]::Round($_.Length / 1MB, 1) }
+            [ordered]@{ name = $_.Name; mb = $size } })
+          Set-Fact 'stays_after_removal' ([ordered]@{ folder = $StateDir; mb = (Get-FolderMB $StateDir); entries = $entries })
+          Write-Host "What stays in $StateDir after the removal ($(Get-FolderMB $StateDir) MB): $(($entries | ForEach-Object { "$($_.name) ($($_.mb) MB)" }) -join ', ')"
+          if ($env:CERT_THUMBPRINT) {
+            Get-ChildItem -Path 'Cert:\CurrentUser\My', 'Cert:\LocalMachine\TrustedPeople' |
+              Where-Object { $_.Thumbprint -eq $env:CERT_THUMBPRINT } | Remove-Item -ErrorAction SilentlyContinue
+          }
+          Complete-Step $step
+
+      - name: Job summary
+        if: always()
+        run: |
+          $folder = Join-Path $env:RUNNER_TEMP 'store-package'
+          $null = New-Item -ItemType Directory -Force -Path $folder
+          $md = Join-Path $folder 'summary.md'
+          & python .github/store-package/summary.py $folder --out $md
+          if (Test-Path -LiteralPath $md) { Get-Content -LiteralPath $md -Raw -Encoding utf8 | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8 }
+          exit $LASTEXITCODE
+
+      # The check folder only: the checks, the facts, the counts, the kit's report, the stand-in's numbers and the
+      # window's picture. Never the package (RUNNER_TEMP\store-build) nor anything of it.
+      - name: Keep the check folder
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: store-package-check
+          path: ${{ runner.temp }}/store-package/
+          retention-days: 14
+          if-no-files-found: warn

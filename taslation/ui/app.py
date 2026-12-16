@@ -757,9 +757,13 @@ class App(StatusMixin, TurnFollowMixin, LiveViewMixin, JobsMixin, TranslatorMixi
 
     def open_updates(self) -> None:
         """Help > Check for updates...: asks GitHub for the newest version now, in a process of its own
-        (`dialogs.updates.UpdateDialog`); its Update now closes the window for update.cmd (`updates.update_now`)."""
+        (`dialogs.updates.UpdateDialog`); its Update now closes the window for update.cmd (`updates.update_now`).
+        Nothing in an installed package (TRIAL, `packaged.packaged`): its updates come with the package."""
+        from ..packaged import packaged
         from .dialogs.updates import UpdateDialog
 
+        if packaged():
+            return
         UpdateDialog(self, self, on_update=lambda version: updates.update_now(self, version))
 
     def _on_close(self) -> None:

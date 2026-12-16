@@ -2296,6 +2296,42 @@ desktop session and macOS's two permissions, the questions, the real secret stor
 distributions, 64-bit Arm Linux and Intel Macs); the output is kept as `install-check-output-Linux` and `-macOS`. A
 weekly run where an upstream file or package broke install.sh is red, with the failed step in the run's annotations.
 
+## A trial MSIX package
+
+A TRIAL, not a release and not a way to install TASlation: whether the program works as an MSIX package, the form the
+Microsoft Store takes. Nothing a person installs changes for it, and no README, manual or installer mentions it.
+
+`tools/build_msix.py --out DIR` (on Windows, run by python.org's Python 3.13 x64, with the Windows SDK's makeappx)
+makes `DIR\TASlation-trial.msix` from the checkout: that Python copied whole (tcl/tk included; its tests, headers and
+scripts left out), the requirements of pyproject.toml in its site-packages with PyTorch's CPU build, a `.pth` file
+that puts `app\` on its path, the program in `app\` (the taslation package, setup_models.py, engine-pin.json,
+installer-texts.json, the example settings file, README.md, docs/THIRD_PARTY.md, LICENSE and docs/licenses; no
+install, update or uninstall script), llama.cpp's Vulkan build put into `app\engine` by `setup_models.py --engine
+vulkan` itself, every .py byte-compiled, and a manifest under a name that is plainly a trial's (`TASlation.Trial`,
+publisher `CN=TASlation trial`, the version pyproject.toml's as A.B.C.0): a full-trust desktop program whose Start entry
+starts `python\pythonw.exe -m taslation gui`, and a second entry without a Start entry whose alias
+`taslation-trial-python.exe` runs the package's `python.exe` in the package (the check's way in). No model, no font,
+no CUDA file and no NVIDIA library is in it; the build fails on any. The build writes a marker,
+`app\taslation-packaged.txt`, and `taslation/packaged.py` is the one place that asks for it: with it, the models
+folder is the state folder's (`~\.taslation\models`), no taslation.toml is looked for in the program folder, and no
+look for a new version is offered (Help > Check for updates..., the start's daily look and its box in Tools >
+System... are not there). Without it nothing changes.
+
+`.github/workflows/store-package.yml` (a push to a `ci/store-...` branch, or by hand) builds it on `windows-2025`,
+signs it with a certificate made on the runner and trusted there alone, installs it with Add-AppxPackage and then
+checks, a step each: what the package's Python sees through the alias (`.github/store-package/probe.py paths`: its
+package identity, no file can be made in the installed folders, the models folder the user's, the engine the
+package's Vulkan build, where a file it makes outside the package lands), the models put into `~\.taslation\models` by
+the package's setup_models.py with install-check.yml's licence sentences and the owner's agreement beside them, the
+test page translated in the package (counted by install-check's `translate-page.py`, the processes of the package seen
+with their identity), the window started from its Start entry (a visible Tk window of the package's `pythonw.exe`,
+one picture kept), the stand-in viewer's scenario c run by the package's Python (with the checkout's taslation, as the
+tool insists: window capture and the see-through layer in the package's context), the window's low-level hooks there
+(`probe.py hooks`), the Windows App Certification Kit's report (findings only, never a failure), and the removal, with
+what stays in `~\.taslation` said. Only the check folder is kept as the artifact; the package never is. A push to a
+`ci/store-...` branch starts the other `ci/**` workflows as well. `tests/test_store_package.py` checks the build's
+pure parts, the marker's effects and the workflow without running them.
+
 ## The experimental Intel GPU
 
 PyTorch's build for Intel GPUs (`whl/xpu`, torch's device "xpu") is an EXPERIMENTAL choice: install.cmd offers it

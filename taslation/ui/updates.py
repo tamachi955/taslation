@@ -168,9 +168,12 @@ def newer_known(state: dict[str, Any], installed: str) -> tuple[str, str] | None
 
 
 def start_check_due(settings: Any, state: dict[str, Any], now: float, root: Path | None = None) -> bool:
-    """Whether the start's look is due: turned on (``update_check = "daily"``), not a git clone, and the last look,
-    whoever asked for it, a day ago or more (a time ahead of the clock counts as none)."""
-    if getattr(settings, "update_check", "off") != "daily" or is_clone(root):
+    """Whether the start's look is due: turned on (``update_check = "daily"``), not a git clone nor an installed package
+    (TRIAL, `packaged.packaged`: its updates come with the package), and the last look, whoever asked for it, a day ago
+    or more (a time ahead of the clock counts as none)."""
+    from ..packaged import packaged
+
+    if getattr(settings, "update_check", "off") != "daily" or is_clone(root) or packaged():
         return False
     since = now - float(state.get("checked", 0.0) or 0.0)
     return not 0.0 <= since < DAY_S

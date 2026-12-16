@@ -143,9 +143,13 @@ DEFAULT_FIT_TRIES = ("turn", "condense", "hyphenate")
 
 
 def default_models_dir() -> Path:
+    from .packaged import packaged
+
     env = os.environ.get("TASLATION_MODELS_DIR") or os.environ.get("SELFTRANS_MODELS_DIR")  # the old name is still read
     if env:
         return Path(env).expanduser()
+    if packaged():  # (an installed package, TRIAL: its program folder is read-only - the state folder's, as below)
+        return default_state_dir() / "models"
     if (REPO_DIR / "setup_models.py").exists():  # running from a checkout / editable install
         return REPO_DIR / "models"
     return Path.home() / ".taslation" / "models"
@@ -597,7 +601,11 @@ class Settings:
             if not Path(path).is_file():
                 raise ConfigError(f"config file not found: {path}")
             return Path(path)
-        for cand in (Path.cwd() / CONFIG_FILENAME, REPO_DIR / CONFIG_FILENAME, default_state_dir() / CONFIG_FILENAME):
+        from .packaged import packaged
+
+        # (an installed package's program folder, TRIAL, is read-only and holds none: never looked in)
+        program = () if packaged() else (REPO_DIR / CONFIG_FILENAME,)
+        for cand in (Path.cwd() / CONFIG_FILENAME, *program, default_state_dir() / CONFIG_FILENAME):
             if cand.is_file():
                 return cand
         return None

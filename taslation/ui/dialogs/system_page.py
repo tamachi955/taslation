@@ -30,7 +30,8 @@ name, a model's or a longer language's words then take another line instead of b
 Under it, two settings: what a start short of GPU memory does (``gpu_short``, a checkbox with its line: `gpu_short`,
 from the next start; the start's dialog's Do not ask again on this computer ticks it), and whether the window looks
 for a new version when it starts (``update_check``, "daily" or "off": `ui.updates`), a checkbox with its line on what
-is asked of whom (`update_check`, from the next start). The other settings of where the work runs
+is asked of whom (`update_check`, from the next start; not in an installed package, TRIAL: `packaged.packaged`). The
+other settings of where the work runs
 (``load_model_at_start``, ``translator_device``, ``ocr_runs_on``, ``translator_window_cache``) are in taslation.toml
 alone."""
 
@@ -46,6 +47,7 @@ from typing import Any, Callable
 from ... import devices, torchdev
 from ...devices import STAGE_NAMES
 from ...i18n import _
+from ...packaged import packaged
 from .. import theme
 from ..tooltip import tip
 from .caches import in_lines
@@ -172,8 +174,10 @@ class SystemPage(ttk.Frame):
         below.pack(fill="x", anchor="w", pady=(12, 0))
         self.gpu_short = tk.BooleanVar(self, value=str(getattr(settings, "gpu_short", "ask")) == "processor")
         self.update_check = tk.BooleanVar(self, value=str(getattr(settings, "update_check", "off")) == "daily")
-        for n, (label, text, var) in enumerate(((GPU_SHORT_LABEL, GPU_SHORT_TEXT, self.gpu_short),
-                                                (UPDATE_CHECK_LABEL, UPDATE_CHECK_TEXT, self.update_check))):
+        rows = [(GPU_SHORT_LABEL, GPU_SHORT_TEXT, self.gpu_short)]
+        if not packaged():  # (an installed package, TRIAL: no look for a new version - its updates come with it)
+            rows.append((UPDATE_CHECK_LABEL, UPDATE_CHECK_TEXT, self.update_check))
+        for n, (label, text, var) in enumerate(rows):
             check = ttk.Checkbutton(below, text=in_lines(_(label), width), variable=var)
             check.grid(row=2 * n, column=0, sticky="w", pady=(10 if n else 0, 0))
             line = ttk.Label(below, text=in_lines(_(text), width), justify="left", foreground=theme.colour("note"))
@@ -203,7 +207,8 @@ class SystemPage(ttk.Frame):
         return "processor" if self.gpu_short.get() else "ask"
 
     def update_check_value(self) -> str:
-        """What the checkbox says, as ``update_check`` keeps it ("daily" or "off")."""
+        """What the checkbox says, as ``update_check`` keeps it ("daily" or "off"); in an installed package, which has
+        no such checkbox, the setting as it was (nothing changed by a Save)."""
         return "daily" if self.update_check.get() else "off"
 
     # ------------------------------------------------------------------ looking
