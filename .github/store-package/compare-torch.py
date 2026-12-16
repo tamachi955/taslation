@@ -19,6 +19,12 @@ installed (the same files, started from their folder), on one runner, interleave
 
 Run by the runner's Python. Each round runs this file again, by the layout's python with -I (`inner`): it imports
 nothing of this checkout but tools/msix_native.py, by its path, for its census of the process's libraries.
+
+The workflow's steps on Microsoft's C++ runtime run `inner` too, by the installed package's Python through its alias
+(in the package), with --engine (llama-server --version, started by that Python: in the package as well), and
+compare two such readings:
+
+    python compare-torch.py --same A.json B.json --out SAME.json
 """
 
 from __future__ import annotations
@@ -89,6 +95,13 @@ def inner(args: argparse.Namespace) -> int:
     exec(native.CENSUS, space)  # (its function, run in this process)
     held = space["census"]()
     out["census"] = {"openmp": held.get("openmp"), "mkl": held.get("mkl"), "vc_runtime": held.get("vc_runtime")}
+    if args.engine:  # (a process this one starts: in the package when this one is)
+        try:
+            r = subprocess.run([str(args.engine), "--version"], capture_output=True, timeout=120)
+            said = (r.stdout + r.stderr).decode("utf-8", "replace").strip().splitlines()
+            out["engine"] = {"exit": r.returncode, "said": said[-3:]}
+        except (OSError, subprocess.TimeoutExpired) as e:
+            out["engine"] = {"exit": None, "said": [str(e)]}
     Path(args.out).write_text(json.dumps(out, indent=1), "utf-8")
     sys.stdout.flush()
     os._exit(0)  # (the pipeline's threads do not hold the round)
@@ -207,6 +220,21 @@ def results(runs: dict[str, list[dict]]) -> dict:
     return out
 
 
+def same_readings(a: dict, b: dict) -> dict:
+    """Two `inner` readings of the same pages compared: whether each page's regions are the same, and what differs."""
+    pages, same = {}, True
+    for name, page in (a.get("pages") or {}).items():
+        other = (b.get("pages") or {}).get(name)
+        if other is None:
+            pages[name], same = {"same": False, "differences": ["not read in the second"]}, False
+            continue
+        alike, notes, most = same_regions(page["regions"], other["regions"])
+        same = same and alike and not page.get("error") and not other.get("error")
+        pages[name] = {"same": alike, "regions": len(page["regions"]), "differences": notes[:20],
+                       "confidence_max_difference": most, "errors": [page.get("error"), other.get("error")]}
+    return {"same": same and bool(pages), "pages": pages}
+
+
 def translate_counts(layout: Path, work: Path, label: str) -> dict:
     spec = importlib.util.spec_from_file_location("translate_page", HERE.parent / "install-check" / "translate-page.py")
     module = importlib.util.module_from_spec(spec)
@@ -226,6 +254,8 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="torch from conda-forge against torch from PyPI (findings only)")
     ap.add_argument("--inner", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--native", type=Path, default=NATIVE, help=argparse.SUPPRESS)
+    ap.add_argument("--engine", type=Path, help="inner: llama-server.exe, started with --version")
+    ap.add_argument("--same", nargs=2, type=Path, metavar="READING", help="compare two inner readings")
     ap.add_argument("--pages", nargs="+", default=[])
     ap.add_argument("--conda", type=Path)
     ap.add_argument("--pypi", type=Path)
@@ -237,6 +267,12 @@ def main() -> int:
     args = ap.parse_args()
     if args.inner:
         return inner(args)
+    if args.same:
+        a, b = (json.loads(path.read_text("utf-8")) for path in args.same)
+        found = same_readings(a, b)
+        args.out.write_text(json.dumps(found, indent=1), "utf-8")
+        print(json.dumps(found, indent=1)[:4000])
+        return 0
     layouts = {"conda": args.conda.resolve(), "pypi": args.pypi.resolve()}
     work = args.work.resolve()
     work.mkdir(parents=True, exist_ok=True)

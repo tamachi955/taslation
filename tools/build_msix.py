@@ -4,7 +4,7 @@ of .github/workflows/store-package.yml - from this checkout:
 
     python tools/build_msix.py --out DIR [--identity FILE] [--package-name NAME] [--publisher DN]
         [--publisher-display-name TEXT] [--display-name TEXT] [--makeappx PATH] [--makepri PATH] [--no-pack]
-        [--torch conda|pypi] [--mkl-whole] [--conda-cache DIR]
+        [--torch conda|pypi] [--conda-cache DIR]
 
 Run by a full Python 3.13 x64 with tcl/tk (python.org's, as actions/setup-python puts it on a runner; not a virtual
 environment's, nor the embeddable one, which has no tkinter): that Python is copied into the package. ONE folder,
@@ -35,8 +35,8 @@ outside the checkout: Partner Center's values are never committed) and the optio
                        conda-forge's packages (`conda`, the default: built against LLVM's OpenMP, with Intel's MKL;
                        tools/msix_native.py, the lock tools/msix-conda-lock.json) - their Python part in
                        site-packages, MKL's DLLs beside python.exe and the others' in torch\\lib (where torch's
-                       start loads them, and Windows then finds MKL's import of them), less MKL's parts nothing can
-                       reach (`msix_native.mkl_left_out`, or none with --mkl-whole) and the DLLs nothing imports;
+                       start loads them, and Windows then finds MKL's import of them), MKL whole (every DLL of
+                       conda-forge's mkl as it is), less the other packages' DLLs nothing imports;
                        no file of Intel's OpenMP runtime may be in it, and its run holds
                        one OpenMP runtime (`native_checks`) - or from PyPI's wheel (`pypi`, `TORCH_INDEX`, which
                        carries Intel's OpenMP runtime), so that both can be built and compared
@@ -190,6 +190,16 @@ ALIAS = "taslation-trial-python.exe"
 GUI_PARAMETERS = "-I -m taslation gui"
 MIN_VERSION = "10.0.19041.0"  # Windows 10 2004: uap10:Parameters came with it
 MAX_VERSION_TESTED = "10.0.26100.0"
+# Microsoft's C++ runtime for packaged desktop programs (Microsoft's "C++ Runtime framework packages for Desktop
+# Bridge"): the files of torch, numpy, OpenCV and llama.cpp import msvcp140.dll and the others, and a packaged program
+# names this framework package as a dependency instead of carrying them; Windows installs it with the package (from the
+# Microsoft Store). Name and Publisher as that page gives them; MinVersion is the newest version Visual Studio ships
+# (its SDKManifest.xml's FrameworkIdentity-Retail, which the workflow reads): the older the framework, the older its
+# runtime, and Microsoft's rule is that the runtime must be at least as new as the newest build tools that linked any
+# part of the program (build.json's vc_toolsets says which those are)
+VCLIBS_NAME = "Microsoft.VCLibs.140.00.UWPDesktop"
+VCLIBS_PUBLISHER = "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US"
+VCLIBS_MIN_VERSION = "14.0.33728.0"
 MARKER_TEXT = ("Written by tools/build_msix.py: this program folder is that of an installed package (a trial), "
                "read-only; see taslation/packaged.py.\n")
 # The window's languages (taslation.i18n.UI_LANGUAGES) as the manifest lists them: the codes of the Store's list of
@@ -424,6 +434,8 @@ def manifest(version: str, identity: Identity = PLACEHOLDER, form: str = "store"
         "  <Dependencies>\n"
         f'    <TargetDeviceFamily Name="Windows.Desktop" MinVersion={q(MIN_VERSION)} '
         f"MaxVersionTested={q(MAX_VERSION_TESTED)} />\n"
+        f"    <PackageDependency Name={q(VCLIBS_NAME)} MinVersion={q(VCLIBS_MIN_VERSION)}\n"
+        f"      Publisher={q(VCLIBS_PUBLISHER)} />\n"
         "  </Dependencies>\n"
         "  <Capabilities>\n"
         '    <rescap:Capability Name="runFullTrust" />\n'
@@ -613,6 +625,12 @@ BUNDLED = (
     ("app/engine/libomp.dll", "LLVM's OpenMP runtime, in llama.cpp's release",
      "Apache-2.0 WITH LLVM-exception (the release's LICENSE-LLVM-OpenMP)"),
 )
+# What the package names as a dependency and does not hold (the manifest's PackageDependency)
+NOT_IN_PACKAGE = (
+    (VCLIBS_NAME, "Microsoft's C++ runtime for packaged desktop programs (msvcp140.dll, vcruntime140.dll and the "
+     "others the files above import). The package's manifest names it as a dependency, and Windows installs it, from "
+     "Microsoft, with the package; none of its files is in this package, and its terms are Microsoft's."),
+)
 TO_LOOK_AT = re.compile(r"\b(A?GPL|LGPL|MPL|EPL|CDDL|EUPL|CC-BY-SA|proprietary|not stated|LicenseRef)", re.I)
 
 
@@ -756,6 +774,9 @@ def package_licences(layout: Path, engine_tag: str = "", conda: list[dict] | Non
         lines += ["", "The files of the conda-forge packages in this package", "-" * 54]
         for row in held:
             lines.append(f"- {row['name']}: {', '.join(row['files'])}")
+    lines += ["", "Not in this package", "-" * 19]
+    for name, what in NOT_IN_PACKAGE:
+        lines.append(f"- {name}: {what}")
     lines += ["", "Libraries bundled inside the components above", "-" * 46]
     for b in bundled:
         lines.append(f"- {b['file']}: {b['what']}; {b['licence']}")
@@ -768,7 +789,8 @@ def package_licences(layout: Path, engine_tag: str = "", conda: list[dict] | Non
     facts = {"components": len(rows), "texts": sum(len(r["texts"]) for r in rows), "to_look_at": look,
              "conda": [f"{r['name']} {r['version']}: {r['licence']}" for r in rows if r.get("files") is not None],
              "bundled": bundled, "fallbacks": [f"{r['name']}: {w}" for r in rows for w, _ in r["texts"]
-                                               if w.startswith("(not in")]}
+                                               if w.startswith("(not in")],
+             "not_in_package": [name for name, _what in NOT_IN_PACKAGE]}
     return "\n".join(lines) + "\n", facts
 
 
@@ -1189,12 +1211,12 @@ def version_tuple(text: str) -> tuple[int, ...]:
     return tuple(int(x) for x in re.findall(r"\d+", text or "")[:4])
 
 
-def conda_left_out(layout: Path, torch: dict, mkl_whole: bool = False) -> dict[str, dict]:
-    """conda-forge's DLLs that nothing loads (`msix_native.native_left_out`) deleted from the package's python folder,
-    before any run (torch loads every DLL in torch\\lib, needed or not): each one's path in that folder, with /, its
-    bytes and why it went."""
+def conda_left_out(layout: Path, torch: dict) -> dict[str, dict]:
+    """conda-forge's DLLs that nothing loads (`msix_native.native_left_out`: never MKL's, never torch's) deleted from
+    the package's python folder, before any run (torch loads every DLL in torch\\lib, needed or not): each one's path
+    in that folder, with /, its bytes and why it went."""
     python = layout / "python"
-    found = native.native_left_out(native.read_native(layout), torch["placed"], mkl_rules=not mkl_whole)
+    found = native.native_left_out(native.read_native(layout), torch["placed"])
     out = {}
     for rel, why in sorted(found.items()):
         path = layout / rel
@@ -1209,18 +1231,23 @@ def conda_left_out(layout: Path, torch: dict, mkl_whole: bool = False) -> dict[s
 def native_checks(layout: Path, census: dict, strict: bool, says=None) -> tuple[list[str], dict]:
     """The python folder's program files read (`msix_native`): (the problems, the facts). Problems: a file of Intel's
     OpenMP runtime, an import of the `_vcomp_` functions nothing in it provides (`openmp_problems`), a DLL imported
-    that is neither in it nor Windows' (`import_problems`; one that only an MKL part loaded on request alone imports
-    is a fact), and a run (*census*, `EXERCISE`'s) that held other than one OpenMP runtime. *strict* (conda-forge's
-    torch): they stop the build; else (PyPI's) they are facts alone. The facts: the OpenMP files and what each says
-    of itself, the runtimes the run held, MKL's libraries it loaded, the Visual C++ runtime's DLLs imported - held in
-    the package or not, Windows' version of each - and python.org's vcruntime140.dll against what conda-forge asks."""
+    that is neither in it nor Windows' (`import_problems`; but those `msix_native.UNMET_BY_DESIGN` names, by file and
+    DLL), a run (*census*, `EXERCISE`'s) that loaded one of the files whose import is met by nothing, and a run that
+    held other than one OpenMP runtime. *strict* (conda-forge's torch): they stop the build; else (PyPI's) they are
+    facts alone. The facts: the OpenMP files and what each says of itself, the runtimes the run held, MKL's libraries
+    it loaded, the imports met by nothing and why, the Visual C++ runtime's DLLs imported - held in the package or
+    not, Windows' version of each -, the newest build tools that linked a file importing them (the python folder's
+    and app\\engine's: `msix_native.toolsets`), and python.org's vcruntime140.dll against what conda-forge asks."""
     found = native.read_native(layout, says=says or native.file_says)
     openmp = native.openmp_problems(found)
-    imports, vc = native.import_problems(found, native.system_has)
-    on_request = [p for p in imports if native.mkl_left_out(PurePosixPath(p.split(" imports ")[0]).name)]
-    imports = [p for p in imports if p not in on_request]
+    imports, vc, unmet = native.import_problems(found, native.system_has)
     runtimes = list(census.get("openmp") or [])
     problems = [*openmp, *imports]
+    loaded = {str(m).replace("/", "\\").rsplit("\\", 1)[-1].lower() for m in census.get("modules") or []}
+    for entry in unmet:
+        if PurePosixPath(entry["file"]).name.lower() in loaded:
+            problems.append(f"{entry['file']} was loaded in the program's run, but its import of {entry['imports']} "
+                            "is met by nothing in the package")
     if "error" in census:
         problems.append(f"the run could not count the OpenMP runtimes it held: {census['error']}")
     elif len(runtimes) != 1:
@@ -1240,30 +1267,41 @@ def native_checks(layout: Path, census: dict, strict: bool, says=None) -> tuple[
         windows = (native.file_says(system / dll).get("version") or "?") if (system / dll).is_file() else "not there"
         vc_facts[dll] = {"importers": len(importers), "first": importers[:3],
                          "in_package": sorted({h for h in held if h}), "windows": windows}
+    engine = native.read_native(layout, "app/engine", says=lambda path: {}) if (layout / "app" / "engine").is_dir() \
+        else native.Native({}, {})
+    _engine_problems, engine_vc, _engine_unmet = native.import_problems(engine, native.system_has)
+    for dll, importers in sorted(engine_vc.items()):  # (llama.cpp's: started by the program, in the package too)
+        entry = vc_facts.setdefault(dll, {"importers": 0, "first": [], "in_package": [],
+                                          "windows": (native.file_says(system / dll).get("version") or "?")
+                                          if (system / dll).is_file() else "not there"})
+        entry["importers"] += len(importers)
+        entry["first"] = (entry["first"] + importers)[:3]
+    every = native.Native({**found.info, **engine.info}, {})
+    merged = {dll: [*vc.get(dll, []), *engine_vc.get(dll, [])] for dll in {*vc, *engine_vc}}
     ours = layout / "python" / "vcruntime140.dll"
     version = (native.file_says(ours).get("version") or "?") if ours.is_file() else "not there"
-    facts = {"openmp_problems": openmp, "import_problems": imports, "on_request_only": on_request,
+    facts = {"openmp_problems": openmp, "import_problems": imports, "unmet_by_design": unmet,
              "openmp_files": files, "openmp_runtimes_held": runtimes, "mkl_loaded": census.get("mkl") or [],
              "vc_runtime_held": census.get("vc_runtime") or [], "vc_runtime": vc_facts,
+             "vc_toolsets": native.toolsets(every, merged),
              "python_vcruntime140": {"version": version, "conda_forge_asks": f">= {CONDA_VC_RUNTIME}",
                                      "meets": version_tuple(version) >= version_tuple(CONDA_VC_RUNTIME)}}
     return (problems if strict else []), {**facts, "problems": problems}
 
 
-def mkl_sizes(layout: Path, torch: dict, left_out: dict[str, dict]) -> dict:
-    """MKL's DLLs kept and left out, with their bytes, and the bytes each conda package holds in the package once
-    pruned (not counting the byte-compiled files the build adds)."""
+def mkl_sizes(layout: Path, torch: dict) -> dict:
+    """MKL's DLLs in the package with their bytes - every one conda-forge's mkl has (`missing`: those that are not,
+    which the build does not let pass) - and the bytes each conda package holds in the package once pruned (not
+    counting the byte-compiled files the build adds)."""
     python = layout / "python"
-    kept = {n: (python / n).stat().st_size for n, package in torch["placed"].items()
-            if package == "mkl" and n.lower().endswith(".dll") and (python / n).is_file()}
-    gone = {n: entry for n, entry in left_out.items() if torch["placed"].get(n) == "mkl"}
+    dlls = [n for n, package in torch["placed"].items() if package == "mkl" and n.lower().endswith(".dll")]
+    kept = {n: (python / n).stat().st_size for n in dlls if (python / n).is_file()}
     held = {}
     for package in torch["packages"]:
         held[package["name"]] = sum((python / n).stat().st_size for n, owner in torch["placed"].items()
                                     if owner == package["name"] and (python / n).is_file())
-    return {"kept": dict(sorted(kept.items())), "left_out": dict(sorted(gone.items())),
-            "kept_bytes": sum(kept.values()), "left_out_bytes": sum(e["bytes"] for e in gone.values()),
-            "held_by_package": held}
+    return {"kept": dict(sorted(kept.items())), "kept_bytes": sum(kept.values()), "dlls_in_mkl": len(dlls),
+            "missing": sorted(n for n in dlls if n not in kept), "held_by_package": held}
 
 
 def torch_facts(torch: dict) -> dict:
@@ -1392,13 +1430,12 @@ def plain_logos(layout: Path) -> None:
 
 
 def build(out: Path, makeappx: str | None = None, pack: bool = True, identity: Identity = PLACEHOLDER,
-          makepri: str | None = None, torch_route: str = "conda", mkl_whole: bool = False,
-          conda_cache: Path | None = None) -> dict:
+          makepri: str | None = None, torch_route: str = "conda", conda_cache: Path | None = None) -> dict:
     meta = project()
     version = meta["version"]
     print(f"TASlation {version}: the package {identity.name} {package_version(version)}, publisher "
           f"{identity.publisher}{' (the trial placeholders)' if identity.placeholder else ''}; torch from "
-          f"{'conda-forge' if torch_route == 'conda' else 'PyPI'}{', MKL whole' if mkl_whole else ''}")
+          f"{'conda-forge' if torch_route == 'conda' else 'PyPI'}")
     if torch_route not in TORCH_ROUTES:
         raise BuildError(f"--torch {torch_route}: one of {', '.join(TORCH_ROUTES)}")
     lock = native.read_lock()
@@ -1476,13 +1513,10 @@ def build(out: Path, makeappx: str | None = None, pack: bool = True, identity: I
     print(f"{pth.name}: {', '.join(PTH_LINES)} (no site: site-packages' {', '.join(KNOWN_PTH)} is not read)")
 
     if torch_route == "conda":
-        step("conda-forge's DLLs nothing loads, left out (read from their headers; MKL's parts by "
-             + ("nothing: --mkl-whole)" if mkl_whole else "msix_native.MKL_LEFT_OUT)"))
-        torch["left_out"] = conda_left_out(layout, torch, mkl_whole)
+        step("conda-forge's DLLs nothing loads, left out (read from their headers; MKL whole, torch's own whole)")
+        torch["left_out"] = conda_left_out(layout, torch)
         for rel, entry in torch["left_out"].items():
             print(f"  python/{rel} ({mb(entry['bytes'])}): {entry['why']}")
-        torch["mkl"] = mkl_sizes(layout, torch, torch["left_out"])
-        print(f"  MKL kept {mb(torch['mkl']['kept_bytes'])}, left out {mb(torch['mkl']['left_out_bytes'])}")
 
     step("torch imports in the package's Python")
     r = subprocess.run([str(py), "-c", "import torch; print(torch.__version__, torch.__file__)"], cwd=scratch,
@@ -1520,7 +1554,15 @@ def build(out: Path, makeappx: str | None = None, pack: bool = True, identity: I
 
     step("The native libraries: no file of Intel's OpenMP, every import there, one OpenMP runtime in the run")
     problems, torch["native"] = native_checks(layout, after.get("census") or {}, strict=torch_route == "conda")
-    for key in ("openmp_files", "openmp_runtimes_held", "mkl_loaded", "vc_runtime", "python_vcruntime140"):
+    if torch_route == "conda":
+        torch["mkl"] = mkl_sizes(layout, torch)
+        print(f"  MKL: {len(torch['mkl']['kept'])} of its {torch['mkl']['dlls_in_mkl']} DLLs, "
+              f"{mb(torch['mkl']['kept_bytes'])}")
+        if torch["mkl"]["missing"]:
+            problems.append("MKL goes whole, but these of its DLLs are not in the package: "
+                            + ", ".join(torch["mkl"]["missing"]))
+    for key in ("openmp_files", "openmp_runtimes_held", "mkl_loaded", "unmet_by_design", "vc_runtime", "vc_toolsets",
+                "python_vcruntime140"):
         print(f"  {key}: {json.dumps(torch['native'][key])}")
     for line in torch["native"]["problems"]:
         print(f"  {'problem' if torch_route == 'conda' else 'fact (PyPI torch)'}: {line}")
@@ -1617,6 +1659,7 @@ def build(out: Path, makeappx: str | None = None, pack: bool = True, identity: I
                       "exercised": after["exercised"], "pillow": after["pillow"]},
              "logos": {"files": len(logos), "largest_bytes": max(logos.values())}, "resources_pri": pri,
              "licences": licences, "findings": found, "torch": torch_facts(torch),
+             "vclibs": {"name": VCLIBS_NAME, "publisher": VCLIBS_PUBLISHER, "min_version": VCLIBS_MIN_VERSION},
              "forms": {form: {"file": PACKAGE_FILES[form], "applications": manifest_applications(manifests[form])}
                        for form in FORMS}}
     if appx is not None:
@@ -1649,15 +1692,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--torch", choices=TORCH_ROUTES, default="conda",
                     help="where torch comes from: conda-forge's packages (tools/msix-conda-lock.json, the default) "
                          "or PyPI's CPU wheel")
-    ap.add_argument("--mkl-whole", action="store_true",
-                    help="with --torch conda, keep every file of MKL (none of msix_native.MKL_LEFT_OUT left out)")
     ap.add_argument("--conda-cache", type=Path, help="where the conda packages are kept (default: OUT\\conda)")
     args = ap.parse_args(argv)
     try:
         identity = read_identity(args.identity, name=args.package_name, publisher=args.publisher,
                                  publisher_display_name=args.publisher_display_name, display_name=args.display_name)
         build(args.out, args.makeappx, pack=not args.no_pack, identity=identity, makepri=args.makepri,
-              torch_route=args.torch, mkl_whole=args.mkl_whole, conda_cache=args.conda_cache)
+              torch_route=args.torch, conda_cache=args.conda_cache)
     except (BuildError, native.NativeError) as e:
         print(f"::error title=MSIX build::{str(e).splitlines()[0]}")
         print(f"The build stopped: {e}", file=sys.stderr)

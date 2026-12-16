@@ -13,6 +13,7 @@ from __future__ import annotations
 import ast
 import importlib.util
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -279,8 +280,15 @@ def test_the_store_form_is_one_full_trust_desktop_program_under_the_trial_s_plac
     assert visual.get("AppListEntry") is None  # (the Start menu's entry)
     assert visual.get("DisplayName") == root.find(f"{FOUNDATION}Properties/{FOUNDATION}DisplayName").text
     assert "AppExecutionAlias" not in text and build.ALIAS not in text and "python.exe\"" not in text
+    # Microsoft's C++ runtime: its framework package named as Microsoft's page names it, with the version Visual
+    # Studio ships as the least
+    (vclibs,) = root.findall(f"{FOUNDATION}Dependencies/{FOUNDATION}PackageDependency")
+    assert vclibs.attrib == {"Name": "Microsoft.VCLibs.140.00.UWPDesktop", "MinVersion": build.VCLIBS_MIN_VERSION,
+                             "Publisher": "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, "
+                                          "S=Washington, C=US"}
+    assert re.fullmatch(r"14\.0\.\d+\.0", build.VCLIBS_MIN_VERSION)
     # (a name of a person nowhere: the placeholder names only)
-    assert not re.search(r"tamachi|@|O=|L=|S=|C=", text)
+    assert not re.search(r"tamachi|@|O=|L=|S=|C=", text.replace(build.VCLIBS_PUBLISHER, ""))
 
 
 def test_the_trial_form_is_the_store_form_and_the_checks_second_application(build):
@@ -742,7 +750,7 @@ def native(build):
 
 
 def _pe(path: Path, imports: dict | None = None, delay: dict | None = None, exports=(),
-        forwards: dict | None = None) -> Path:
+        forwards: dict | None = None, linker: tuple[int, int] = (14, 44)) -> Path:
     """A minimal PE32+ file at *path*: one section at RVA 0x1000 holding its import, delay-import and export tables
     (*forwards*: exported names forwarded, 'module.name')."""
     import struct
@@ -783,7 +791,7 @@ def _pe(path: Path, imports: dict | None = None, delay: dict | None = None, expo
         export_dir, export_size = header, base + len(data) - header
     raw = bytes(data) + b"\0" * (-len(data) % 0x200)
     optional = bytearray(240)
-    struct.pack_into("<H", optional, 0, 0x20B)
+    struct.pack_into("<HBB", optional, 0, 0x20B, *linker)
     struct.pack_into("<I", optional, 108, 16)
     for i, (rva, size) in {0: (export_dir, export_size), 1: (import_dir, 20 * (len(descriptors) + 1)),
                            13: (delay_dir, 32 * (len(delays) + 1))}.items():
@@ -800,10 +808,10 @@ def _pe(path: Path, imports: dict | None = None, delay: dict | None = None, expo
     return path
 
 
-def _info(native, imports=None, delay=None, exports=(), forwards=None):
+def _info(native, imports=None, delay=None, exports=(), forwards=None, linker="14.44"):
     return native.PEInfo(0x8664, {k.lower(): set(v) for k, v in (imports or {}).items()},
                          {k.lower(): set(v) for k, v in (delay or {}).items()}, set(exports) | set(forwards or {}),
-                         dict(forwards or {}))
+                         dict(forwards or {}), linker)
 
 
 LLVM_SAYS = {"CompanyName": "LLVM", "ProductName": "LLVM* OpenMP* Runtime Library",
@@ -934,13 +942,17 @@ def _untar(archive: Path, dest: Path) -> None:
 def test_a_conda_package_is_unpacked_and_placed_in_site_packages_torch_lib_or_beside_python(native, tmp_path):
     python = tmp_path / "python"
     python.mkdir()
-    files = {"Lib/site-packages/torch/__init__.py": b"x", "Lib/site-packages/torch/__pycache__/a.cpython-313.pyc": b"c",
+    files = {"share/doc/libtorch/licensing/third-party-programs.txt": b"tpp",
+             "share/doc/libtorch/licensing/same.txt": b"BSD",
+             "Lib/site-packages/torch/__init__.py": b"x", "Lib/site-packages/torch/__pycache__/a.cpython-313.pyc": b"c",
              "Library/bin/torch_cpu.dll": b"dll", "Library/bin/protoc.exe": b"exe", "Library/include/a.h": b"h",
              "Library/lib/torch.lib": b"lib", "Scripts/torchrun.exe": b"exe"}
     folder = native.unpack(_conda(tmp_path / "libtorch-1-h_0.conda", files, {"name": "libtorch"}, {"LICENSE": "BSD"}),
                            tmp_path / "unpacked", _untar)
     assert native.index_of(folder) == {"name": "libtorch"} and len(native.paths_of(folder)) == len(files)
-    assert native.licence_files(folder) == [("info/licenses/LICENSE", "BSD")]
+    # (MKL's package keeps its third-party notices among its files; a text given twice is given once)
+    assert native.licence_files(folder) == [("info/licenses/LICENSE", "BSD"),
+                                            ("share/doc/libtorch/licensing/third-party-programs.txt", "tpp")]
     placed = native.place(folder, python, "libtorch")
     assert placed == {"Lib/site-packages/torch/__init__.py": "libtorch",
                       "Lib/site-packages/torch/lib/torch_cpu.dll": "libtorch"}
@@ -978,16 +990,24 @@ def test_where_each_file_of_a_conda_package_goes(native, rel, package, to):
     assert native.placement(rel, package) == to
 
 
-@pytest.mark.parametrize("name, out", [
-    ("mkl_scalapack_lp64.2.dll", "cluster"), ("mkl_blacs_msmpi_ilp64.2.dll", "cluster"),
-    ("mkl_cdft_core.2.dll", "cluster"), ("mkl_tbb_thread.2.dll", "TBB"), ("mkl_sycl_blas.5.dll", "SYCL"),
-    ("mkl_rt.2.dll", None), ("mkl_core.2.dll", None), ("mkl_intel_thread.2.dll", None), ("mkl_sequential.2.dll", None),
-    ("mkl_def.2.dll", None), ("mkl_mc3.2.dll", None), ("mkl_avx2.2.dll", None), ("mkl_avx512.2.dll", None),
-    ("mkl_avx10.2.dll", None), ("mkl_vml_def.2.dll", None), ("mkl_vml_avx512.2.dll", None),
-    ("mkl_vml_cmpt.2.dll", None), ("libimalloc.dll", None)])
-def test_mkl_s_parts_nothing_can_reach_go_and_every_processor_s_kernels_stay(native, name, out):
-    why = native.mkl_left_out(name)
-    assert (why is None) if out is None else (out.lower() in why.lower()), why
+@pytest.mark.parametrize("importer, dll, said", [
+    ("python/mkl_tbb_thread.3.dll", "tbb12.dll", "TBB"), ("python/mkl_tbb_thread.dll", "TBB12.dll", "TBB"),
+    ("python/mkl_blacs_msmpi_lp64.2.dll", "msmpi.dll", "Microsoft MPI"),
+    ("python/mkl_blacs_msmpi_ilp64.2.dll", "msmpi.dll", "Microsoft MPI"),
+    ("python/mkl_blacs_intelmpi_ilp64.2.dll", "impi.dll", "Intel MPI"),
+    # nothing else: another file, another DLL, another file of MKL
+    ("python/mkl_tbb_thread.3.dll", "msmpi.dll", None), ("python/mkl_core.3.dll", "tbb12.dll", None),
+    ("python/Lib/site-packages/torch/lib/torch_cpu.dll", "tbb12.dll", None),
+    ("python/mkl_blacs_msmpi_lp64.2.dll", "impi.dll", None), ("python/tbb12.dll", "tbb12.dll", None)])
+def test_only_mkl_s_parts_loaded_on_request_may_import_what_nothing_has_and_each_says_why(native, importer, dll, said):
+    why = native.unmet_by_design(importer, dll)
+    assert (why is None) if said is None else (said in why), why
+
+
+def test_mkl_goes_whole(native):
+    assert not hasattr(native, "MKL_LEFT_OUT") and not hasattr(native, "mkl_left_out")
+    for _file, _dll, why in native.UNMET_BY_DESIGN:
+        assert "only" in why and "nothing" in why or "MKL_THREADING_LAYER=TBB" in why
 
 
 def test_the_pe_reader_reads_imports_delayed_imports_exports_and_forwarders(native, tmp_path):
@@ -995,7 +1015,8 @@ def test_the_pe_reader_reads_imports_delayed_imports_exports_and_forwarders(nati
                delay={"nvcuda.dll": ["cuInit"]}, exports=["omp_in_parallel"],
                forwards={"omp_get_max_threads": "libomp.omp_get_max_threads"})
     info = native.pe_info(path)
-    assert info.machine == 0x8664
+    assert info.machine == 0x8664 and info.linker == "14.44"
+    assert native.pe_info(_pe(tmp_path / "c.dll", linker=(14, 51))).linker == "14.51"
     assert info.imports == {"libomp.dll": {"__kmpc_fork_call"}, "kernel32.dll": {"GetProcAddress"}}
     assert info.delay_imports == {"nvcuda.dll": {"cuInit"}}
     assert info.exports == {"omp_in_parallel", "omp_get_max_threads"}
@@ -1031,36 +1052,32 @@ def test_intel_s_openmp_is_known_by_what_the_file_says_of_itself_not_by_its_name
     assert ["vcomp140.dll, which is not in the package" in p for p in native.openmp_problems(elsewhere)] == [True]
 
 
-def test_what_nothing_imports_is_left_out_and_what_mkl_loads_itself_stays(native):
+def test_what_nothing_imports_is_left_out_and_mkl_stays_whole(native):
     placed = {"Lib/site-packages/torch/lib/torch_cpu.dll": "libtorch", "Lib/site-packages/torch/lib/libomp.dll":
               "llvm-openmp", "Lib/site-packages/torch/lib/libiomp5md.dll": "llvm-openmp",
               "Lib/site-packages/torch/lib/sleef.dll": "sleef", "Lib/site-packages/torch/lib/sleefquad.dll": "sleef",
               "Lib/site-packages/torch/lib/libprotoc.dll": "libprotobuf", "mkl_rt.2.dll": "mkl",
               "mkl_intel_thread.2.dll": "mkl", "mkl_avx512.2.dll": "mkl", "mkl_scalapack_lp64.2.dll": "mkl",
-              "mkl_tbb_thread.2.dll": "mkl", "Lib/site-packages/torch/__init__.py": "pytorch"}
+              "mkl_tbb_thread.2.dll": "mkl", "Lib/site-packages/torch/lib/tbbbind.dll": "libtorch",
+              "Lib/site-packages/torch/__init__.py": "pytorch"}
     info = {"python/Lib/site-packages/torch/_C.pyd": _info(native, imports={"torch_cpu.dll": ["x"]}),
             f"{TORCH_LIB}/torch_cpu.dll": _info(native, imports={"libomp.dll": ["__kmpc_fork_call"],
                                                                  "mkl_rt.2.dll": ["dgemm"], "sleef.dll": ["s"]}),
             f"{TORCH_LIB}/libomp.dll": _info(native, exports=["omp_get_max_threads"]),
             f"{TORCH_LIB}/libiomp5md.dll": _info(native, forwards={"omp_get_max_threads": "libomp.omp_get_max_threads"}),
             f"{TORCH_LIB}/sleef.dll": _info(native), f"{TORCH_LIB}/sleefquad.dll": _info(native),
-            f"{TORCH_LIB}/libprotoc.dll": _info(native),
+            f"{TORCH_LIB}/libprotoc.dll": _info(native), f"{TORCH_LIB}/tbbbind.dll": _info(native),
             "python/mkl_rt.2.dll": _info(native), "python/mkl_avx512.2.dll": _info(native),
             "python/mkl_intel_thread.2.dll": _info(native, imports={"libiomp5md.dll": ["omp_get_max_threads"]}),
             "python/mkl_scalapack_lp64.2.dll": _info(native),
             "python/mkl_tbb_thread.2.dll": _info(native, imports={"tbb12.dll": ["x"]})}
-    nat = native.Native(info, {})
-    out = native.native_left_out(nat, placed)
-    assert set(out) == {f"{TORCH_LIB}/sleefquad.dll", f"{TORCH_LIB}/libprotoc.dll",
-                        "python/mkl_scalapack_lp64.2.dll", "python/mkl_tbb_thread.2.dll"}
-    assert out[f"{TORCH_LIB}/sleefquad.dll"] == native.NOT_IMPORTED
-    assert "cluster" in out["python/mkl_scalapack_lp64.2.dll"]
-    # (the forwarder stays: MKL's threading layer imports it, found in torch\lib, where torch loads it first)
-    whole = native.native_left_out(nat, placed, mkl_rules=False)
-    assert set(whole) == {f"{TORCH_LIB}/sleefquad.dll", f"{TORCH_LIB}/libprotoc.dll"}
-    info["python/mkl_core.2.dll"] = _info(native, imports={"mkl_scalapack_lp64.2.dll": ["x"]})
-    with pytest.raises(native.NativeError, match="mkl_scalapack_lp64.2.dll is left out"):
-        native.native_left_out(native.Native(info, {}), {**placed, "mkl_core.2.dll": "mkl"})
+    out = native.native_left_out(native.Native(info, {}), placed)
+    # (MKL's all stay, the cluster's and TBB's layer too; torch's own stay, imported or not)
+    assert out == {f"{TORCH_LIB}/sleefquad.dll": native.NOT_IMPORTED, f"{TORCH_LIB}/libprotoc.dll": native.NOT_IMPORTED}
+    # (an MKL file's import keeps what it imports)
+    info["python/mkl_core.2.dll"] = _info(native, imports={"sleefquad.dll": ["x"]})
+    out = native.native_left_out(native.Native(info, {}), {**placed, "mkl_core.2.dll": "mkl"})
+    assert set(out) == {f"{TORCH_LIB}/libprotoc.dll"}
 
 
 def test_an_import_is_found_beside_its_file_or_python_or_in_windows_and_microsoft_s_runtime_is_said_apart(native):
@@ -1070,17 +1087,39 @@ def test_an_import_is_found_beside_its_file_or_python_or_in_windows_and_microsof
                 delay={"nvcuda.dll": ["e"]}),
             f"{TORCH_LIB}/c10.dll": _info(native), "python/vcruntime140.dll": _info(native),
             "python/Lib/site-packages/numpy.libs/libscipy_openblas.dll": _info(native)}
-    problems, vc = native.import_problems(native.Native(info, {}), lambda dll: dll == "kernel32.dll")
-    assert problems == [f"{TORCH_LIB}/torch_cpu.dll imports gone.dll, which is neither in the package nor Windows'"]
+    info["python/mkl_tbb_thread.3.dll"] = _info(native, imports={"tbb12.dll": ["x"], "gone.dll": ["y"]})
+    info["python/mkl_blacs_msmpi_lp64.2.dll"] = _info(native, imports={"msmpi.dll": ["MPI_Init"]})
+    problems, vc, unmet = native.import_problems(native.Native(info, {}), lambda dll: dll == "kernel32.dll")
+    # (MKL's TBB layer may import tbb12.dll, not gone.dll: it is no blind spot)
+    assert problems == [f"{TORCH_LIB}/torch_cpu.dll imports gone.dll, which is neither in the package nor Windows'",
+                        "python/mkl_tbb_thread.3.dll imports gone.dll, which is neither in the package nor Windows'"]
+    assert [(u["file"], u["imports"]) for u in unmet] == [("python/mkl_blacs_msmpi_lp64.2.dll", "msmpi.dll"),
+                                                          ("python/mkl_tbb_thread.3.dll", "tbb12.dll")]
+    assert all(u["why"] for u in unmet)
     assert vc == {"msvcp140.dll": [f"{TORCH_LIB}/torch_cpu.dll"], "vcruntime140.dll": [f"{TORCH_LIB}/torch_cpu.dll"]}
     found = native.resolve(native.Native(info, {}), f"{TORCH_LIB}/torch_cpu.dll", "vcruntime140.dll")
     assert found == "python/vcruntime140.dll"
 
 
+def test_the_newest_build_tools_that_linked_a_file_importing_the_c_runtime_are_named(native):
+    info = {"python/python313.dll": _info(native, imports={"vcruntime140.dll": ["a"]}, linker="14.42"),
+            f"{TORCH_LIB}/c10.dll": _info(native, imports={"msvcp140.dll": ["b"], "vcruntime140.dll": ["c"]},
+                                          linker="14.44"),
+            "python/numpy/_core/x.pyd": _info(native, imports={"vcruntime140.dll": ["d"]}, linker="14.9"),
+            "python/other.dll": _info(native, imports={"kernel32.dll": ["e"]}, linker="14.51")}
+    _problems, vc, _unmet = native.import_problems(native.Native(info, {}), lambda dll: True)
+    found = native.toolsets(native.Native(info, {}), vc)
+    # (14.44 is newer than 14.9: the minor numbers are numbers; a file importing no runtime does not count)
+    assert found["newest"] == "14.44" and found["by"] == [f"{TORCH_LIB}/c10.dll"]
+    assert found["per_dll"]["vcruntime140.dll"] == {"newest": "14.44", "by": [f"{TORCH_LIB}/c10.dll"], "importers": 3}
+    assert native.toolsets(native.Native({}, {}), {}) == {"newest": "", "by": [], "per_dll": {}}
+
+
 def test_the_native_checks_stop_the_conda_build_and_are_facts_with_pypi_s_torch(build, tmp_path):
     layout = tmp_path / "layout"
     lib = layout / "python" / "Lib" / "site-packages" / "torch" / "lib"
-    _pe(lib / "torch_cpu.dll", imports={"libiomp5md.dll": VCOMP_FIVE, "api-ms-win-crt-heap-l1-1-0.dll": ["malloc"]})
+    _pe(lib / "torch_cpu.dll", imports={"libiomp5md.dll": VCOMP_FIVE, "api-ms-win-crt-heap-l1-1-0.dll": ["malloc"],
+                                        "vcruntime140.dll": ["memcpy"]})
     _pe(lib / "libiomp5md.dll", exports=VCOMP_FIVE + ["omp_get_max_threads"])
 
     def says(path):
@@ -1096,6 +1135,21 @@ def test_the_native_checks_stop_the_conda_build_and_are_facts_with_pypi_s_torch(
     assert loose == [] and facts["problems"] == problems  # (PyPI's torch: facts alone)
     two = {**census, "openmp": census["openmp"] * 2}
     assert any("held 2 OpenMP runtimes" in p for p in build.native_checks(layout, two, strict=True, says=says)[0])
+    assert facts["vc_toolsets"]["newest"] == "14.44" and facts["unmet_by_design"] == []
+    # MKL's TBB layer imports tbb12.dll, which nothing has: a fact, unless the run loaded it
+    _pe(layout / "python" / "mkl_tbb_thread.3.dll", imports={"tbb12.dll": ["x"]})
+    _problems, facts = build.native_checks(layout, census, strict=True, says=says)
+    assert [u["file"] for u in facts["unmet_by_design"]] == ["python/mkl_tbb_thread.3.dll"]
+    assert not any("mkl_tbb_thread" in p for p in facts["problems"])
+    loaded = {**census, "modules": ["C:\\Windows\\System32\\kernel32.dll",
+                                    "D:\\a\\layout\\python\\MKL_TBB_THREAD.3.dll"]}
+    found = build.native_checks(layout, loaded, strict=True, says=says)[0]
+    assert any("mkl_tbb_thread.3.dll was loaded in the program's run" in p and "tbb12.dll" in p for p in found)
+    # llama.cpp's files count among those importing the C++ runtime
+    _pe(layout / "app" / "engine" / "llama-server.exe", imports={"msvcp140.dll": ["x"]}, linker=(14, 50))
+    facts = build.native_checks(layout, census, strict=True, says=says)[1]
+    assert facts["vc_toolsets"]["newest"] == "14.50" and facts["vc_toolsets"]["by"] == ["app/engine/llama-server.exe"]
+    assert facts["vc_runtime"]["msvcp140.dll"]["importers"] == 1
     assert build.version_tuple("14.44.35211.0") >= build.version_tuple(build.CONDA_VC_RUNTIME)
 
 
@@ -1112,13 +1166,16 @@ def test_conda_s_dlls_nothing_loads_are_deleted_before_any_run(build, tmp_path):
               "mkl_cdft_core.2.dll": "mkl"}
     torch = {"placed": placed, "packages": [{"name": n} for n in ("libtorch", "libprotobuf", "mkl")]}
     gone = build.conda_left_out(layout, torch)
-    assert set(gone) == {"Lib/site-packages/torch/lib/libprotoc.dll", "mkl_cdft_core.2.dll"}
-    assert not (lib / "libprotoc.dll").exists() and not (python / "mkl_cdft_core.2.dll").exists()
+    assert set(gone) == {"Lib/site-packages/torch/lib/libprotoc.dll"}
+    assert not (lib / "libprotoc.dll").exists()
     assert (lib / "torch_cpu.dll").exists() and (python / "mkl_rt.2.dll").exists()
-    sizes = build.mkl_sizes(layout, torch, gone)
-    assert list(sizes["kept"]) == ["mkl_rt.2.dll"] and list(sizes["left_out"]) == ["mkl_cdft_core.2.dll"]
-    assert sizes["left_out_bytes"] == gone["mkl_cdft_core.2.dll"]["bytes"] > 0
+    assert (python / "mkl_cdft_core.2.dll").exists()  # (MKL whole: its cluster part, which nothing imports, too)
+    sizes = build.mkl_sizes(layout, torch)
+    assert list(sizes["kept"]) == ["mkl_cdft_core.2.dll", "mkl_rt.2.dll"] and sizes["missing"] == []
+    assert sizes["dlls_in_mkl"] == 2 and sizes["kept_bytes"] > 0
     assert sizes["held_by_package"]["libprotobuf"] == 0
+    (python / "mkl_cdft_core.2.dll").unlink()
+    assert build.mkl_sizes(layout, torch)["missing"] == ["mkl_cdft_core.2.dll"]
 
 
 def test_the_census_counts_the_libraries_that_implement_openmp(native):
@@ -1197,6 +1254,8 @@ def test_the_licences_file_holds_each_conda_package_s_own_texts_and_no_intel_ope
     assert ("- llvm-openmp (conda-forge's llvm-openmp-23.1.7-h_0.conda): "
             "python/Lib/site-packages/torch/lib/libiomp5md.dll") in text
     assert "Intel's OpenMP" not in text and facts["bundled"] == []
+    assert "\nNot in this package\n" in text and "- Microsoft.VCLibs.140.00.UWPDesktop: Microsoft's C++ runtime" in text
+    assert facts["not_in_package"] == ["Microsoft.VCLibs.140.00.UWPDesktop"]
     assert any(line.startswith("mkl (conda-forge's") for line in facts["to_look_at"])  # (LicenseRef: to look at)
     assert facts["conda"] == ["mkl (conda-forge's mkl-2026.2.1-h_12.conda) 2026.2.1: "
                               "LicenseRef-IntelSimplifiedSoftwareOct2022",
@@ -1217,7 +1276,9 @@ def test_the_build_takes_torch_from_conda_forge_unless_told_and_its_exercise_rea
         assert needed in build.VERIFY, needed
     source = TOOL.read_text("utf-8")
     before = source.index('exercise(py, layout, scratch, "before")')
-    assert source.index("conda_left_out(layout, torch, mkl_whole)") < before
+    assert source.index("conda_left_out(layout, torch)") < before
+    assert "--mkl-whole" not in source and "mkl_whole" not in source
+    assert 'problems.append("MKL goes whole' in source
     assert source.index('step("torch imports in the package') < before
 
 
@@ -1315,8 +1376,10 @@ def test_the_licences_are_agreed_in_the_models_step_only_with_install_ps1s_exact
 @pytestmark_workflow
 def test_each_fact_has_a_step_of_its_own_and_the_kit_runs_on_the_store_form():
     ids = [s.get("id") for s in _steps() if s.get("id")]
-    assert ids == ["build", "sign", "install", "probe", "isolation", "models", "translate", "gui", "standin", "hooks",
-                   "build_pypi", "compare", "remove_trial", "install_store", "store_gui", "appcert", "remove"]
+    assert ids == ["build", "sign", "vclibs", "install", "probe", "isolation", "models", "translate", "gui", "standin",
+                   "hooks", "runtime", "build_pypi", "compare", "remove_trial", "install_store", "store_gui",
+                   "appcert", "remove", "framework_only"]
+    assert _step("install")["if"] == "always() && steps.sign.outcome == 'success'"  # (the framework's findings aside)
     for step_id in ("probe", "isolation", "models", "gui", "hooks", "remove_trial"):
         assert _step(step_id)["if"] == "always() && steps.install.outcome == 'success'", step_id
     for step_id in ("translate", "standin"):
@@ -1404,6 +1467,125 @@ def test_the_comparison_says_what_differs_between_two_readings(tmp_path):
     assert found["equal"] is True and found["stable"] == {"conda": True, "pypi": True}
     assert [p for p in compare.PAGES if not (ROOT / p).is_file()] == []
     assert "MKL_DEBUG" not in (HELPERS / "compare-torch.py").read_text("utf-8")
+
+
+@pytestmark_workflow
+def test_microsoft_s_c_runtime_framework_package_is_shown_on_the_runner_before_the_install():
+    ids = [s.get("id") for s in _steps() if s.get("id")]
+    assert ids.index("sign") < ids.index("vclibs") < ids.index("install")
+    step = _step("vclibs")
+    assert step["if"] == "always() && steps.build.outcome == 'success'"
+    run = step["run"]
+    for needed in ("Get-AppxPackage -AllUsers -Name", "''X64''", "$build['vclibs']",
+                   "ExtensionSDKs\\Microsoft.VCLibs.Desktop\\14.0",
+                   "Appx\\Retail\\x64\\Microsoft.VCLibs.x64.14.00.Desktop.appx", "SDKManifest.xml",
+                   "FrameworkIdentity-Retail", "Get-AuthenticodeSignature", "O=Microsoft Corporation",
+                   "verify /pa", "Get-FileHash -LiteralPath $appx -Algorithm SHA256", "AppxManifest.xml",
+                   "Add-AppxPackage -Path '$appx'", "VCLIBS_DIR=", "$native['vc_runtime'].Keys", "'14.44.35211'",
+                   "$native['vc_toolsets']['newest']", "Set-Fact 'vclibs'", "Complete-Step $step"):
+        assert needed in run, needed
+    # nothing is downloaded: Visual Studio's copy on the runner, or what Windows has
+    for never in ("Invoke-WebRequest", "Invoke-RestMethod", "curl", "http", "aka.ms", "Start-BitsTransfer"):
+        assert never not in run, never
+    # the newer copy is installed, never an older one over a newer
+    assert "[version]$copy['version'] -gt [version]$top[0].Version" in run
+
+
+@pytestmark_workflow
+def test_the_package_s_process_says_where_its_c_runtime_comes_from_then_runs_with_system32_s_copies_gone():
+    compare = _load("compare_torch", HELPERS / "compare-torch.py")
+    ids = [s.get("id") for s in _steps() if s.get("id")]
+    assert ids.index("hooks") < ids.index("runtime") < ids.index("build_pypi")
+    assert ids[-1] == "framework_only"  # (last: System32's copies are moved away)
+    runtime, alone = _step("runtime"), _step("framework_only")
+    assert runtime["if"] == "always() && steps.models.outcome == 'success'"
+    assert alone["if"] == "always() && steps.runtime.outcome != 'skipped' && steps.sign.outcome == 'success'"
+    pages = "$pages = @(" + ", ".join(f"'{p}'" for p in compare.PAGES) + ")"
+    for run in (runtime["run"], alone["run"]):
+        assert pages in run  # (the comparison's pages)
+        assert ("& $AliasPath -u .github/store-package/compare-torch.py --inner --native tools/msix_native.py "
+                "--repeats 0 --engine $engine") in run
+        assert "Join-Path $env:PKG_DIR 'app\\engine\\llama-server.exe'" in run and "Get-RuntimeHeld $seen" in run
+    run = runtime["run"]
+    for needed in ("its msvcp140.dll is the framework package''s", "no C++ runtime DLL of System32 is in its process",
+                   "$env:TASLATION_MODELS_DIR = $env:MODELS_OUTSIDE", "Set-Fact 'runtime_in_package'",
+                   "robocopy $env:MODELS_OUTSIDE $kept /E /XF *.gguf", "$LASTEXITCODE -lt 8"):
+        assert needed in run, needed
+    run = alone["run"]
+    control = "& python -I -c \"import ctypes; ctypes.WinDLL('msvcp140.dll', winmode=0x800)\""
+    assert control in run  # (LOAD_LIBRARY_SEARCH_SYSTEM32: System32 alone)
+    order = ["Import-Certificate -FilePath (Join-Path $BuildDir 'trial.cer')",
+             "Install-Package $step (Join-Path $BuildDir 'TASlation-trial.msix')",
+             "a plain process loads msvcp140.dll from System32 before (the control)", "takeown /F $file /A",
+             "icacls $file /grant '*S-1-5-32-544:F'",
+             "Move-Item -LiteralPath $file -Destination (Join-Path $away $name)",
+             "a plain process can no longer load msvcp140.dll from System32 (the control)",
+             "$env:TASLATION_MODELS_DIR = Join-Path $env:RUNNER_TEMP 'store-readers-models'",
+             "compare-torch.py --same (Join-Path $CheckDir 'runtime-in-package.json') $out",
+             "Set-Fact 'framework_only'", "} finally {",
+             "Move-Item -LiteralPath (Join-Path $away $name) -Destination (Join-Path $system $name)",
+             "System32''s copies put back", "Remove-Package $step",
+             "Get-ChildItem -Path 'Cert:\\LocalMachine\\TrustedPeople'",
+             "Complete-Step $step"]
+    assert [run.index(x) for x in order] == sorted(run.index(x) for x in order)
+    body = run[run.index("try {"):run.index("} finally {")]
+    assert not re.search(r"(?m)(^|[;{])\s*exit\b(?!\s*=)", body) and "Complete-Step" not in body  # (put back always)
+    assert "$away = Join-Path $env:SystemDrive 'system32-cpp-runtime-away'" in run  # (System32's volume)
+    put_back = [s for s in _steps() if s.get("name", "").startswith("System32's copies of the C++ runtime put back")]
+    assert len(put_back) == 1 and put_back[0]["if"] == "always() && steps.framework_only.outcome != 'skipped'"
+    names = [s.get("name") for s in _steps()]
+    assert names.index(put_back[0]["name"]) == names.index(alone["name"]) + 1 < names.index("Job summary")
+    assert "$away = Join-Path $env:SystemDrive 'system32-cpp-runtime-away'" in put_back[0]["run"]
+    # the runtime's files as its redistributable puts them into System32; never .NET's own
+    files = re.search(r"\$CppRuntimeFiles = @\(([^)]*)\)", _helpers()).group(1)
+    named = re.findall(r"'([\w.]+)'", files)
+    assert {"msvcp140.dll", "msvcp140_atomic_wait.dll", "vcruntime140.dll", "vcruntime140_1.dll",
+            "vcruntime140_threads.dll", "concrt140.dll"} <= set(named) and not [n for n in named if "clr" in n]
+    assert "takeown" not in _helpers() and "Move-Item" not in _helpers()
+
+
+@pytest.mark.skipif(not shutil.which("pwsh"), reason="PowerShell 7 (the runner's shell) is not installed")
+def test_each_runtime_dll_a_process_held_is_said_to_come_from_the_framework_the_package_or_system32(tmp_path):
+    seen = tmp_path / "seen.json"
+    framework, package = tmp_path / "Microsoft.VCLibs_x64", tmp_path / "TASlation_x64"
+    system = os.environ.get("SystemRoot", r"C:\Windows") + r"\System32"
+    paths = [str(framework / "msvcp140.dll"), str(package / "python" / "vcruntime140.dll"),
+             str(package / "python" / "numpy.libs" / "msvcp140-a4c2.dll"), system + r"\VCRUNTIME140_1.dll",
+             r"D:\elsewhere\concrt140.dll"]
+    seen.write_text(json.dumps({"census": {"vc_runtime": paths}}), "utf-8")
+    env = {**os.environ, "RUNNER_TEMP": str(tmp_path), "VCLIBS_DIR": str(framework) + "\\", "PKG_DIR": str(package)}
+    command = (f". '{HELPERS / 'helpers.ps1'}'; $s = Get-Content -LiteralPath '{seen}' -Raw | ConvertFrom-Json "
+               "-AsHashtable; Get-RuntimeHeld $s | ConvertTo-Json -Depth 4")
+    r = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", command], capture_output=True, text=True,
+                       timeout=120, stdin=subprocess.DEVNULL, env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    out = json.loads(r.stdout)
+    assert [(e["name"], e["from"]) for e in out["held"]] == [
+        ("msvcp140.dll", "framework"), ("vcruntime140.dll", "package"), ("msvcp140-a4c2.dll", "package"),
+        ("vcruntime140_1.dll", "System32"), ("concrt140.dll", "other")]
+    assert out["held"][0]["version"] == "?"  # (no such file here)
+
+
+def test_two_readings_of_the_same_pages_are_compared_region_by_region(tmp_path):
+    compare = _load("compare_torch", HELPERS / "compare-torch.py")
+    region = {"order": 0, "unit": 0, "kind": "bubble", "bbox": [10, 10, 50, 80], "text_box": [12, 12, 48, 78],
+              "source_text": "x", "status": "untranslated", "ocr_confidence": 0.91}
+    a = {"pages": {"p.png": {"regions": [region], "error": ""}, "q.png": {"regions": [], "error": ""}}}
+    assert compare.same_readings(a, a)["same"] is True
+    other = {"pages": {"p.png": {"regions": [dict(region, source_text="y")], "error": ""}}}
+    found = compare.same_readings(a, other)
+    assert found["same"] is False and found["pages"]["p.png"]["same"] is False
+    assert found["pages"]["q.png"] == {"same": False, "differences": ["not read in the second"]}
+    failed = {"pages": {"p.png": {"regions": [region], "error": "boom"}, "q.png": {"regions": [], "error": ""}}}
+    assert compare.same_readings(a, failed)["same"] is False
+    assert compare.same_readings({"pages": {}}, {"pages": {}})["same"] is False  # (nothing read is not the same)
+    (tmp_path / "a.json").write_text(json.dumps(a), "utf-8")
+    r = subprocess.run([sys.executable, str(HELPERS / "compare-torch.py"), "--same", str(tmp_path / "a.json"),
+                        str(tmp_path / "a.json"), "--out", str(tmp_path / "same.json")], capture_output=True,
+                       timeout=120, stdin=subprocess.DEVNULL)
+    assert r.returncode == 0 and json.loads((tmp_path / "same.json").read_text("utf-8"))["same"] is True
+    script = (HELPERS / "compare-torch.py").read_text("utf-8")
+    assert 'subprocess.run([str(args.engine), "--version"]' in script and 'out["engine"]' in script
 
 
 @pytestmark_workflow
@@ -1564,13 +1746,16 @@ def test_the_summary_lists_the_checks_the_forms_the_savings_the_licences_and_the
     build["torch"] = {"route": "conda", "version": "2.15.0", "zstd": "zstandard 0.26.0",
                       "packages": [{"name": "mkl", "version": "2026.2.1", "build": "h_12", "download_bytes": 117.9e6,
                                     "licence": "LicenseRef-IntelSimplifiedSoftwareOct2022"}],
-                      "mkl": {"kept": {"mkl_rt.2.dll": 1}, "kept_bytes": 502e6, "left_out_bytes": 74e6,
-                              "left_out": {"mkl_tbb_thread.2.dll": {"bytes": 1, "why": "MKL's TBB threading layer"}}},
+                      "mkl": {"kept": {"mkl_rt.2.dll": 1}, "kept_bytes": 576e6, "dlls_in_mkl": 2,
+                              "missing": ["mkl_cdft_core.2.dll"]},
                       "left_out": {"Lib/site-packages/torch/lib/libprotoc.dll": {"bytes": 1, "why": "nothing imports"}},
                       "native": {"openmp_files": {"python/Lib/site-packages/torch/lib/libiomp5md.dll": {
                                      "whose": "LLVM", "forwards_to": ["libomp.dll"]}},
                                  "openmp_runtimes_held": [{"path": "C:\\x\\libomp.dll"}], "mkl_loaded": ["mkl_avx2.2.dll"],
                                  "vc_runtime": {"msvcp140.dll": {"in_package": [], "windows": "14.44.35211.0"}},
+                                 "unmet_by_design": [{"file": "python/mkl_tbb_thread.3.dll", "imports": "tbb12.dll",
+                                                      "why": "MKL's TBB threading layer"}],
+                                 "vc_toolsets": {"newest": "14.44", "by": ["python/numpy/x.pyd"]},
                                  "python_vcruntime140": {"version": "14.44.35211.0", "conda_forge_asks": ">= 14.44.35211",
                                                          "meets": True}, "problems": []}}
     compare = {"cpu": {"name": "AMD EPYC", "vendor": "AMD", "cores": 4}, "rounds": 5, "repeats": 2,
@@ -1587,8 +1772,21 @@ def test_the_summary_lists_the_checks_the_forms_the_savings_the_licences_and_the
                                                                          "all_pages_warm_s": 5.0, "mkl_loaded": []},
                                "pypi": {"error": "exit code 1"}}],
                "variations_not_run": "MKL_ENABLE_INSTRUCTIONS: not on AMD's"}
+    vclibs = {"name": "Microsoft.VCLibs.140.00.UWPDesktop", "min_version": "14.0.33728.0",
+              "installed_before": [{"version": "14.0.30704.0", "signature": "Store"}],
+              "sdk_manifest": "Microsoft.VCLibs.140.00.UWPDesktop, MinVersion = 14.0.33728.0",
+              "visual_studio_copy": {"identity": "Microsoft.VCLibs.140.00.UWPDesktop 14.0.33728.0 x64", "sha256": "AB",
+                                     "signature": "Valid", "signer": "CN=Microsoft Corporation"},
+              "in_use": {"version": "14.0.33728.0", "signature": "Developer",
+                         "dlls": {"msvcp140.dll": "14.40.33728.0", "vcruntime140.dll": "14.40.33728.0"}},
+              "missing": ["msvcp140_atomic_wait.dll"]}
+    held = [{"name": "msvcp140.dll", "from": "framework", "version": "14.40.33728.0", "path": "C:\\x"},
+            {"name": "vcruntime140.dll", "from": "package", "version": "14.51.36247.0", "path": "C:\\y"}]
     (tmp_path / "facts.json").write_text(json.dumps({"build": build, "setup_window": setup, "compare_torch": compare,
-                                                     "build_pypi": {"sizes": {"total": 9e8}}}), "utf-8")
+                                                     "build_pypi": {"sizes": {"total": 9e8}}, "vclibs": vclibs,
+                                                     "runtime_in_package": {"held": held},
+                                                     "framework_only": {"held": held, "same_as_with_system32": True,
+                                                                        "moved": ["msvcp140.dll"]}}), "utf-8")
     (tmp_path / "appcert.xml").write_text(
         '<?xml version="1.0"?><REPORT OVERALL_RESULT="FAIL"><REQUIREMENTS><REQUIREMENT>'
         '<TEST NAME="Blocked executables"><RESULT><![CDATA[PASS]]></RESULT></TEST>'
@@ -1609,7 +1807,19 @@ def test_the_summary_lists_the_checks_the_forms_the_savings_the_licences_and_the
     assert "### The first-run window" in text and "600 x 640 on a work area of 1024 x 728" in text
     assert "- torch 2.15.0 from conda-forge (zstd read by zstandard 0.26.0)" in text
     assert "  - mkl 2026.2.1 (h_12): LicenseRef-IntelSimplifiedSoftwareOct2022; downloaded 117.9 MB" in text
-    assert "- MKL kept 502.0 MB (1 DLLs), left out 74.0 MB: mkl_tbb_thread.2.dll" in text
+    assert "- MKL whole: 1 of its 2 DLLs, 576.0 MB; MISSING: mkl_cdft_core.2.dll" in text
+    assert ("- met by nothing, by design: python/mkl_tbb_thread.3.dll imports tbb12.dll "
+            "(MKL's TBB threading layer)") in text
+    assert "- the newest build tools that linked a file importing the C++ runtime: 14.44 (python/numpy/x.pyd)" in text
+    assert "### Microsoft's C++ runtime" in text
+    assert "- the manifests: Microsoft.VCLibs.140.00.UWPDesktop >= 14.0.33728.0" in text
+    assert "- on this runner before: 14.0.30704.0 (Store)" in text and "SHA-256 AB" in text
+    assert "- in use: 14.0.33728.0 (Developer): msvcp140.dll 14.40.33728.0, vcruntime140.dll 14.40.33728.0" in text
+    assert "- imported by the package and NOT in it: msvcp140_atomic_wait.dll" in text
+    assert ("- the package's process, with System32's copies there: msvcp140.dll 14.40.33728.0 (framework); "
+            "vcruntime140.dll 14.51.36247.0 (package)") in text
+    assert "- the package's process, with System32's copies moved away:" in text
+    assert "  - the same regions and texts as with them: True; moved: msvcp140.dll" in text
     assert "libiomp5md.dll (LLVM, forwards to libomp.dll)" in text and "runtimes the run held: 1" in text
     assert "msvcp140.dll (this Windows: 14.44.35211.0)" in text and "the PyPI layout beside it: total 900.0 MB" in text
     assert "### torch from conda-forge against torch from PyPI (findings)" in text

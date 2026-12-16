@@ -1,7 +1,9 @@
 """The trial MSIX package's job summary (.github/workflows/store-package.yml): its checks (results.jsonl), its facts
 (facts.json: the build's - both forms, what was left out and what it saved, the licences to look at, what the kit
 would flag, where torch came from and its native libraries -, the first-run window's download - its stop, its going
-on, its end -, torch from conda-forge against torch from PyPI, and the steps'), and what the Windows App
+on, its end -, torch from conda-forge against torch from PyPI, Microsoft's C++ runtime framework package and where
+the package's process takes the runtime from, with System32's copies and without, and the steps'), and what the
+Windows App
 Certification Kit's report on the store form says (appcert.xml), from the check folder, as Markdown.
 
     python summary.py CHECK_DIR [--out SUMMARY.md]
@@ -126,11 +128,10 @@ def torch_source(torch: dict, other: dict | None = None) -> list[str]:
                    f"{package.get('licence')}; downloaded {(package.get('download_bytes') or 0) / 1e6:,.1f} MB")
     mkl = torch.get("mkl") or {}
     if mkl:
-        out.append(f"- MKL kept {(mkl.get('kept_bytes') or 0) / 1e6:,.1f} MB ({len(mkl.get('kept') or {})} DLLs), "
-                   f"left out {(mkl.get('left_out_bytes') or 0) / 1e6:,.1f} MB: "
-                   f"{', '.join(mkl.get('left_out') or {}) or 'nothing'}")
-    others = [f"{rel} ({e.get('why')})" for rel, e in (torch.get("left_out") or {}).items()
-              if "MKL" not in str(e.get("why"))]
+        out.append(f"- MKL whole: {len(mkl.get('kept') or {})} of its {mkl.get('dlls_in_mkl')} DLLs, "
+                   f"{(mkl.get('kept_bytes') or 0) / 1e6:,.1f} MB"
+                   + (f"; MISSING: {', '.join(mkl['missing'])}" if mkl.get("missing") else ""))
+    others = [f"{rel} ({e.get('why')})" for rel, e in (torch.get("left_out") or {}).items()]
     if others:
         out.append(f"- other DLLs left out: {_cell('; '.join(others))[:900]}")
     native = torch.get("native") or {}
@@ -148,6 +149,13 @@ def torch_source(torch: dict, other: dict | None = None) -> list[str]:
         outside = [f"{dll} (this Windows: {e.get('windows')})" for dll, e in vc.items() if not e.get("in_package")]
         if outside:
             out.append(f"- the Visual C++ runtime's DLLs imported and not in the package: {', '.join(outside)}")
+        for entry in native.get("unmet_by_design") or []:
+            out.append(f"- met by nothing, by design: {entry.get('file')} imports {entry.get('imports')} "
+                       f"({_cell(entry.get('why'))[:200]})")
+        tools = native.get("vc_toolsets") or {}
+        if tools:
+            out.append(f"- the newest build tools that linked a file importing the C++ runtime: {tools.get('newest')} "
+                       f"({', '.join(tools.get('by') or [])})")
         ours = native.get("python_vcruntime140") or {}
         if ours:
             out.append(f"- python.org's vcruntime140.dll: {ours.get('version')} (conda-forge asks "
@@ -157,6 +165,38 @@ def torch_source(torch: dict, other: dict | None = None) -> list[str]:
     if other:
         sizes = other.get("sizes") or {}
         out.append(f"- the PyPI layout beside it: {', '.join(f'{k} {v / 1e6:,.1f} MB' for k, v in sizes.items())}")
+    return out
+
+
+def cpp_runtime(vclibs: dict, in_package: dict, alone: dict) -> list[str]:
+    """Microsoft's C++ runtime framework package on the runner and what it holds (*vclibs*), and the runtime DLLs the
+    package's process held, where from (*in_package*: System32's copies there; *alone*: moved away)."""
+    out = []
+    if vclibs:
+        out.append(f"- the manifests: {vclibs.get('name')} >= {vclibs.get('min_version')}")
+        installed = ", ".join(f"{e.get('version')} ({e.get('signature')})"
+                              for e in vclibs.get("installed_before") or [])
+        out.append(f"- on this runner before: {installed or 'none'}")
+        if vclibs.get("sdk_manifest"):
+            out.append(f"- Visual Studio's SDK manifest: {vclibs['sdk_manifest']}")
+        copy = vclibs.get("visual_studio_copy") or {}
+        if copy:
+            out.append(f"- Visual Studio's copy: {copy.get('identity')}; signature {copy.get('signature')} "
+                       f"({copy.get('signer')}); SHA-256 {copy.get('sha256')}")
+        use = vclibs.get("in_use") or {}
+        if use:
+            dlls = ", ".join(f"{k} {v}" for k, v in (use.get("dlls") or {}).items())
+            out.append(f"- in use: {use.get('version')} ({use.get('signature')}): {dlls}")
+        if vclibs.get("missing"):
+            out.append(f"- imported by the package and NOT in it: {', '.join(vclibs['missing'])}")
+    for title, seen in (("with System32's copies there", in_package), ("with System32's copies moved away", alone)):
+        if not seen:
+            continue
+        held = "; ".join(f"{e.get('name')} {e.get('version')} ({e.get('from')})" for e in seen.get("held") or [])
+        out.append(f"- the package's process, {title}: {held or 'none held'}")
+        if "same_as_with_system32" in seen:
+            out.append(f"  - the same regions and texts as with them: {seen.get('same_as_with_system32')}; moved: "
+                       f"{', '.join(seen.get('moved') or [])}")
     return out
 
 
@@ -282,6 +322,10 @@ def markdown(folder: Path) -> str:
     found = known.get("compare_torch") or {}
     if found:
         out += ["### torch from conda-forge against torch from PyPI (findings)", ""] + comparison(found) + [""]
+    if known.get("vclibs") or known.get("runtime_in_package") or known.get("framework_only"):
+        out += ["### Microsoft's C++ runtime", ""] + cpp_runtime(known.get("vclibs") or {},
+                                                                  known.get("runtime_in_package") or {},
+                                                                  known.get("framework_only") or {}) + [""]
     setup = known.get("setup_window") or {}
     if setup:
         out += ["### The first-run window", ""] + setup_window(setup) + [""]

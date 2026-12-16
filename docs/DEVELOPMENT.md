@@ -2382,12 +2382,19 @@ have, so LLVM's runtime cannot simply take its place. conda-forge builds torch f
   searches any folder). The program's thread limit of the pass after the page
   (`taslation.render.artwork.openmp_libraries`, `torch\lib\libiomp5md.dll` on Windows) finds that file as before and
   so sets LLVM's runtime's count;
-* what is left out before any run (torch loads every DLL in `torch\lib`, needed or not): MKL's cluster functions
-  (ScaLAPACK, BLACS, cluster FFT: they need MPI), its TBB threading layer, SYCL and GPU parts when a version has them
-  (`MKL_LEFT_OUT`; `--mkl-whole` keeps MKL whole), and a dependency's DLL no program file of the python folder imports
-  - directly, delay-loaded or through an export forwarder, read from their headers -, MKL's kept files counted as
-  importers. Every processor's kernels (`mkl_def`, `mc3`, `avx2`, `avx512`, `avx10`, the `vml` ones) and the
-  sequential and OpenMP threading layers stay;
+* MKL goes whole: every DLL of conda-forge's mkl, as it is, with its `license.txt` (Intel Simplified Software
+  License, which allows redistribution "without modification") and its third-party notices (`tpp.txt` and
+  `share/doc/mkl/licensing`, whose item on Microsoft's HPC Pack SDK says its Distributable Code may not be removed
+  from the Software Package); the build fails when one of its DLLs is not in the package (build.json's
+  `torch.mkl.missing`). Some of its parts import what nothing in the package has and are loaded only on request:
+  the TBB threading layer (`tbb12.dll`; only `MKL_THREADING_LAYER=TBB` asks for it, and TBB is not taken) and the
+  BLACS for MPI (`msmpi.dll`, `impi.dll`; only a cluster program that has MPI loads them). The import check accepts
+  exactly those, by file and DLL, each with its reason (`msix_native.UNMET_BY_DESIGN`, build.json's
+  `unmet_by_design`); any other import met by nothing, MKL's own included, still fails, and so does a run that
+  loaded one of those files;
+* what is left out before any run (torch loads every DLL in `torch\lib`, needed or not): a dependency's DLL, other
+  than torch's and MKL's own, that no program file of the python folder imports - directly, delay-loaded or through
+  an export forwarder, read from their headers -;
 * pip installs the requirements and torch's own (its METADATA's Requires-Dist without extras, and the lock's
   `python_requirements`) beside conda-forge's torch, after its dry run showed that it would install no other torch;
   `pip check` must pass and torch's dist-info must still be conda's;
@@ -2401,10 +2408,23 @@ have, so LLVM's runtime cannot simply take its place. conda-forge builds torch f
 Microsoft's Visual C++ runtime is not taken from conda-forge (vc14_runtime, vcomp14): its files there carry the
 runtime's end-user terms, which do not allow passing them on, and Microsoft's redistribution list allows its files to
 "licensed Visual Studio users". python.org's Python brings `vcruntime140.dll` and `vcruntime140_1.dll` beside
-`python.exe` under its own licence; `msvcp140.dll` and the others torch imports (`msvcp140_atomic_wait.dll`,
-`vcruntime140_threads.dll` in PyPI's wheel) are Windows' own, as with PyPI's torch before: build.json lists each one
-imported, whether the package holds it and the runner's version; python.org's `vcruntime140.dll` is compared with the
-version conda-forge's packages ask for. Whether a person's Windows has them is the same question as before.
+`python.exe` under its own licence (its LICENSE.txt's "Additional Conditions for this Windows binary build").
+`msvcp140.dll`, `msvcp140_atomic_wait.dll` and the others torch, numpy, OpenCV and llama.cpp import come from
+Microsoft's framework package for packaged desktop programs: the manifest names `Microsoft.VCLibs.140.00.UWPDesktop`
+as a `PackageDependency` with the Publisher Microsoft's "C++ Runtime framework packages for Desktop Bridge" gives and
+a MinVersion (`tools/build_msix.py`'s `VCLIBS_*`), Windows installs it with the package from the Store (a
+sideloaded package needs it installed first), and PACKAGE_LICENSES.txt says under "Not in this package" that its
+files are not in the package and its terms are Microsoft's. A packaged process looks for a DLL by name in the
+package's dependency graph (the package, then its PackageDependency entries in order) before the folder of its
+program and System32, never PATH (Microsoft's "Dynamic-link library search order"); whether the same holds for the
+LOAD_LIBRARY_SEARCH flags Python and torch use is not said there, so the workflow shows where each comes from.
+Microsoft's rule for mixed binaries is that the runtime must be at least as new as the newest build tools that linked
+any part of the program: build.json's `vc_toolsets` names those tools (each file's linker version, from its header,
+the python folder's and `app\engine`'s), and `vc_runtime` lists each runtime DLL imported, whether the package holds
+it and the runner's version; python.org's `vcruntime140.dll` is compared with the version conda-forge's packages ask
+for. Visual Studio ships the framework package (its ExtensionSDKs' `Microsoft.VCLibs.Desktop\14.0`); Microsoft's
+documentation gives no download address for it, and its Q&A says the newest Visual Studio ships holds an older
+runtime than conda-forge's packages ask for: the workflow says what the runner's holds.
 
 `--torch pypi` builds as before from PyPI's CPU index, torch pinned to the lock's version; the Intel OpenMP checks are
 then facts, not failures. The workflow builds that second layout (not packed) after the hooks' step and compares the
@@ -2463,12 +2483,24 @@ failure naming what the window said); the test page translated in the package (c
 at the path the runner finds it); the window started from its Start entry (a visible Tk window of the package's
 `pythonw.exe`, the legal notice, its DPI awareness, one picture kept); the stand-in viewer's scenario c run by the
 package's Python (with the checkout's taslation, as the tool insists: window capture and the see-through layer in the
-package's context); the window's low-level hooks there (`probe.py hooks`). It removes the trial form - its models
+package's context); the window's low-level hooks there (`probe.py hooks`); where each C++ runtime DLL of the
+package's process comes from - the framework package, the package's own folder or System32 - and its version, the
+synthetic pages read and `llama-server --version` started by the package's Python. Before the install, the framework
+package: what the runner has installed and what Visual Studio's copy in the Windows Kits' ExtensionSDKs is (its
+signature checked by Windows and by `signtool verify /pa`, its SHA-256, its manifest's identity, the MinVersion its
+SDK manifest names), that copy installed when it is newer, then which DLLs and versions the one in use holds, against
+the DLLs the package's files import, conda-forge's `vc14_runtime >= 14.44.35211` and the newest build tools; nothing
+is downloaded. It removes the trial form - its models
 folder must be gone with it, and TASlation's state folder stay with all it held -, installs the store form (no alias,
 one application in its installed manifest, resources.pri in it), starts its window from its Start entry with no
 models and a usercustomize and the rest planted in the user site Python 3.13 looks in (none may be taken; the legal
 notice comes, as before), runs the Windows App Certification Kit on it (findings only, never a failure), and removes
-it, with what stays in the user's folder said. Only the check folder is kept as the artifact (with the windows'
+it, with what stays in the user's folder said. Last (the runner is thrown away after the job), System32's copies of
+the C++ runtime are moved away - a plain process's `LoadLibrary` of `msvcp140.dll` from System32 succeeding before
+and failing after is the control -, the trial form is installed again and reads the pages as before with the
+readers' models kept outside it, the same regions and texts and every runtime DLL from the framework package or the
+package; the copies are put back in the step's `finally`, and by the next step should it stop. Only the check folder
+is kept as the artifact (with the windows'
 pictures); the packages never are. `tests/test_store_package.py` checks the build's pure parts, the marker's effects,
 the first-run window's drive off the screen with a stand-in download (its stop, a part begun anew named, nothing
 ticked without the sentences) and the workflow without running it.

@@ -17,10 +17,13 @@ OpenMP runtime, libiomp5md.dll, whose terms are Intel's. What is here:
   nothing else (`place`);
 - `pe_info`: a program file's imports, delay-loaded imports, exports and export forwarders, read from its headers
   (nothing is disassembled); `file_says`: what a file says of itself in its version resource (Windows' version API);
-- what nothing loads (`native_left_out`: MKL's parts by `mkl_left_out`, a dependency's DLL nothing imports), and the
-  checks: `openmp_problems` (no file of Intel's OpenMP; no import of the `VCOMP` functions that nothing in the package
-  provides), `import_problems` (every DLL the package's files import found; the Visual C++ runtime's named apart,
-  `VC_RUNTIME`), `CENSUS` (the OpenMP runtimes and MKL libraries a process holds: one OpenMP runtime only).
+- what nothing loads (`native_left_out`: a dependency's DLL nothing imports; MKL stays whole, every DLL of it as
+  conda-forge's package has it: its licence allows passing it on without modification, and the Microsoft code in it
+  may not be removed from it), and the checks: `openmp_problems` (no file of Intel's OpenMP; no import of the `VCOMP`
+  functions that nothing in the package provides), `import_problems` (every DLL the package's files import found but
+  those `UNMET_BY_DESIGN` names, by file and DLL, with why; the Visual C++ runtime's named apart, `VC_RUNTIME`, with
+  the build tools that linked each importer, `PEInfo.linker`), `CENSUS` (the OpenMP runtimes, MKL libraries and C++
+  runtime DLLs a process holds: one OpenMP runtime only).
 
 How the DLLs are found, with no PATH, no variable and nothing in taslation/ knowing of it:
 
@@ -283,41 +286,53 @@ def place(unpacked: Path, python_dir: Path, package: str) -> dict[str, str]:
 
 
 def licence_files(unpacked: Path) -> list[tuple[str, str]]:
-    """(its path in the package, its text) of each licence file a conda package carries (info/licenses)."""
+    """(its path in the package, its text) of each licence file a conda package carries: info/licenses, and the
+    licensing texts some keep among their files (share/doc/<name>/licensing: MKL's third-party notices); a text
+    already there once (MKL's tpp.txt is its third-party-programs.txt) is not given twice."""
+    found = []
     folder = unpacked / "info" / "licenses"
-    out = []
-    for path in sorted(folder.rglob("*")) if folder.is_dir() else []:
+    found += sorted(folder.rglob("*")) if folder.is_dir() else []
+    found += sorted((unpacked / "share" / "doc").glob("*/licensing/*"))
+    out, seen = [], set()
+    for path in found:
         if path.is_file():
             data = path.read_bytes()
             if path.suffix.lower() in (".docx", ".rtf", ".pdf") or b"\0" in data[:4096]:
                 continue  # (a document's other form of a text that is there as text)
-            rel = path.relative_to(unpacked).as_posix()
-            out.append((rel, data.decode("utf-8", errors="replace").replace("\r\n", "\n").strip("\n")))
+            text = data.decode("utf-8", errors="replace").replace("\r\n", "\n").strip("\n")
+            if text in seen:
+                continue
+            seen.add(text)
+            out.append((path.relative_to(unpacked).as_posix(), text))
     return out
 
 
 # ------------------------------------------------------------------------------------------------- MKL
-# MKL's libraries are loaded by MKL itself at run time (its threading layer, its kernels for the processor it finds),
-# so no import names them: each stays unless its reason below says nothing in the package can reach it. Every
-# processor's kernels (mkl_def, mkl_mc3, mkl_avx2, mkl_avx512, mkl_avx10 and the mkl_vml_* ones) and the threading
-# layers that need nothing else (intel_thread with the OpenMP runtime, sequential) stay.
-MKL_LEFT_OUT = (
-    (r"mkl_(scalapack|blacs|cdft)[\w.]*\.dll",
-     "MKL's cluster functions (ScaLAPACK, BLACS, cluster FFT): they need an MPI library the package does not have, "
-     "and nothing in it calls them"),
-    (r"mkl_tbb_thread[\w.]*\.dll",
-     "MKL's TBB threading layer, chosen only by MKL_THREADING_LAYER=TBB: TBB is not in the package (conda's tbb "
-     "would bring hwloc, libxml2, ICU and libiconv, LGPL-2.1-only, with it)"),
-    (r"mkl_(sycl|\w*_sycl|\w*gpu)[\w.]*\.dll", "MKL's SYCL and GPU parts: the package runs on the processor"),
-    (r"mkl_pgi_thread[\w.]*\.dll", "MKL's threading layer for another compiler's OpenMP"),
+# MKL is in the package whole, every DLL of conda-forge's mkl as it is: Intel's licence allows passing it on without
+# modification, and its third-party file (tpp.txt, item 11) says the Microsoft code in it may not be removed from it.
+# MKL loads its threading layer and the processor's kernels itself, by name, at run time. A few of its files import a
+# library the package does not have, and are loaded only on a request nothing in the package makes: each is named here
+# - the file, by its name, and the DLL it imports - with why; `import_problems` takes no other file's unmet import,
+# and `native_checks` (tools/build_msix.py) fails when a run loaded one of these files.
+UNMET_BY_DESIGN = (
+    (r"mkl_tbb_thread(\.\d+)?\.dll", r"tbb12\.dll",
+     "MKL's TBB threading layer, which MKL loads only when MKL_THREADING_LAYER=TBB asks for it: TBB is not in the "
+     "package (conda-forge's tbb would bring hwloc, libxml2, ICU and libiconv, LGPL-2.1-only, with it)"),
+    (r"mkl_blacs_msmpi_(lp64|ilp64)(\.\d+)?\.dll", r"msmpi\.dll",
+     "MKL's BLACS for Microsoft MPI, which only MKL's cluster functions (ScaLAPACK, cluster FFT) load, when an MPI "
+     "program asks for them: nothing in the package calls them, and no MPI is in it"),
+    (r"mkl_blacs_intelmpi_(lp64|ilp64)(\.\d+)?\.dll", r"impi\.dll",
+     "MKL's BLACS for Intel MPI, which only MKL's cluster functions (ScaLAPACK, cluster FFT) load, when an MPI "
+     "program asks for them: nothing in the package calls them, and no MPI is in it"),
 )
 
 
-def mkl_left_out(name: str) -> str | None:
-    """Why the MKL file *name* (a DLL of the mkl package) is left out, or None when it stays."""
-    low = name.lower()
-    for pattern, why in MKL_LEFT_OUT:
-        if re.fullmatch(pattern, low):
+def unmet_by_design(importer: str, dll: str) -> str | None:
+    """Why the program file *importer* (a path, with /) may import *dll* that nothing in the package or Windows has
+    (`UNMET_BY_DESIGN`), or None."""
+    name = PurePosixPath(importer).name.lower()
+    for file_pattern, dll_pattern, why in UNMET_BY_DESIGN:
+        if re.fullmatch(file_pattern, name) and re.fullmatch(dll_pattern, dll.lower()):
             return why
     return None
 
@@ -329,6 +344,7 @@ class PEInfo(NamedTuple):
     delay_imports: dict[str, set[str]]
     exports: set[str]
     forwards: dict[str, str]  # exported name -> 'module.name' it forwards to
+    linker: str = ""  # the linker's version in its header (major.minor: 14.44 for Visual Studio 2022 17.14's)
 
 
 def _cstr(view, offset: int, limit: int = 512) -> str:
@@ -355,7 +371,7 @@ def _pe_info(view, name: str) -> PEInfo:
         raise NativeError(f"{name}: not a PE file")
     machine, sections, _t, _p, _n, opt_size, _c = struct.unpack_from("<HHIIIHH", view, pe + 4)
     opt = pe + 24
-    magic = struct.unpack_from("<H", view, opt)[0]
+    magic, major, minor = struct.unpack_from("<HBB", view, opt)
     if magic == 0x20B:
         count_at, dirs_at, thunk, high = opt + 108, opt + 112, 8, 1 << 63
     elif magic == 0x10B:
@@ -416,7 +432,7 @@ def _pe_info(view, name: str) -> PEInfo:
             exports.add(export)
             if rva <= target < rva + span:
                 forwards[export] = _cstr(view, at(target))
-    return PEInfo(machine, imports, delay, exports, forwards)
+    return PEInfo(machine, imports, delay, exports, forwards, f"{major}.{minor}")
 
 
 def forward_module(forward: str) -> str:
@@ -582,13 +598,16 @@ def describe(says: dict[str, str]) -> str:
     return told or "no version resource"
 
 
-def import_problems(native: Native, system: Callable[[str], bool]) -> tuple[list[str], dict[str, list[str]]]:
-    """(the problems, the Visual C++ runtime's DLLs the package's files import with who imports each): each DLL a
-    program file of the layout imports (not delay-loaded: those may be missing by design) is in the layout - in its
-    folder or beside python.exe -, an API set, or a system DLL (*system*: whether Windows has it); the Visual C++
-    runtime's (`VC_RUNTIME`) are said apart, whether or not this Windows has them (a person's may not)."""
+def import_problems(native: Native, system: Callable[[str], bool]
+                    ) -> tuple[list[str], dict[str, list[str]], list[dict[str, str]]]:
+    """(the problems, the Visual C++ runtime's DLLs the package's files import with who imports each, the imports
+    met by nothing that `UNMET_BY_DESIGN` names): each DLL a program file of the layout imports (not delay-loaded:
+    those may be missing by design) is in the layout - in its folder or beside python.exe -, an API set, or a system
+    DLL (*system*: whether Windows has it); the Visual C++ runtime's (`VC_RUNTIME`) are said apart, whether or not
+    this Windows has them (a person's may not: Microsoft's framework package brings them, `VCLIBS` in build_msix)."""
     problems: list[str] = []
     vc: dict[str, list[str]] = {}
+    unmet: list[dict[str, str]] = []
     for rel, info in sorted(native.info.items()):
         for dll in sorted(info.imports):
             if VC_RUNTIME.fullmatch(dll):
@@ -597,8 +616,35 @@ def import_problems(native: Native, system: Callable[[str], bool]) -> tuple[list
                 continue
             if VC_RUNTIME.fullmatch(dll):
                 continue  # (said apart)
+            why = unmet_by_design(rel, dll)
+            if why:
+                unmet.append({"file": rel, "imports": dll, "why": why})
+                continue
             problems.append(f"{rel} imports {dll}, which is neither in the package nor Windows'")
-    return problems, vc
+    return problems, vc, unmet
+
+
+def toolsets(native: Native, vc: dict[str, list[str]]) -> dict:
+    """The newest build tools (their linker's version, `PEInfo.linker`) that linked a file importing the Visual C++
+    runtime: Microsoft's rule is that the runtime a process uses must be at least as new as the newest build tools
+    used by any of its parts. {"newest": "14.44", "by": [the files], "per_dll": {dll: {"newest", "by"}}}."""
+
+    def key(version: str) -> tuple[int, ...]:
+        return tuple(int(x) for x in version.split(".") if x.isdigit()) or (0,)
+
+    per_dll, everyone = {}, set()
+    for dll, importers in sorted(vc.items()):
+        versions = {rel: native.info[rel].linker for rel in importers if rel in native.info}
+        everyone.update(importers)
+        if versions:
+            top = max(versions.values(), key=key)
+            per_dll[dll] = {"newest": top, "by": sorted(r for r, v in versions.items() if v == top)[:5],
+                            "importers": len(importers)}
+    linkers = {rel: native.info[rel].linker for rel in everyone if rel in native.info}
+    if not linkers:
+        return {"newest": "", "by": [], "per_dll": per_dll}
+    top = max(linkers.values(), key=key)
+    return {"newest": top, "by": sorted(r for r, v in linkers.items() if v == top)[:5], "per_dll": per_dll}
 
 
 def system_has(dll: str) -> bool:
@@ -628,31 +674,18 @@ def import_closure(native: Native, roots: list[str]) -> set[str]:
 NOT_IMPORTED = "a dependency's DLL nothing in the package imports (every program file's imports, read from its headers)"
 
 
-def native_left_out(native: Native, placed: dict[str, str], mkl_rules: bool = True) -> dict[str, str]:
+def native_left_out(native: Native, placed: dict[str, str]) -> dict[str, str]:
     """Of the conda packages' DLLs (*placed*: their paths in the python folder -> the package), those nothing in the
-    package loads, as paths in the layout ("python/...") with why each goes: MKL's by `mkl_left_out` (*mkl_rules*;
-    without them MKL stays whole); another dependency's when no program file of the python folder but those imports
-    it, directly, delay-loaded or by an export forwarder, through another or not - MKL's that stay count, as MKL loads
-    them itself (torch's loading of every DLL in torch\\lib is no need of one). Every DLL of torch's own packages
-    stays. NativeError when a file left out by MKL's rules is imported by one that stays."""
+    package loads, as paths in the layout ("python/...") with why each goes: a dependency's DLL when no program file of
+    the python folder but those imports it, directly, delay-loaded or by an export forwarder, through another or not
+    (torch's loading of every DLL in torch\\lib is no need of one). Every DLL of torch's own packages and of MKL stays
+    (MKL loads its own by name, and goes whole: `UNMET_BY_DESIGN`); MKL's count as importers."""
     dlls = {rel: package for rel, package in placed.items() if rel.lower().endswith(".dll")}
-    out: dict[str, str] = {}
-    for rel, package in dlls.items():
-        why = mkl_left_out(PurePosixPath(rel).name) if package == "mkl" and mkl_rules else None
-        if why:
-            out[f"python/{rel}"] = why
     candidates = {f"python/{rel}" for rel, package in dlls.items()
                   if package not in TORCH_PACKAGES and package != "mkl"}
-    roots = [rel for rel in native.info if rel not in candidates and rel not in out]
+    roots = [rel for rel in native.info if rel not in candidates]
     reached = import_closure(native, roots)
-    for rel in sorted(set(out) & reached):
-        users = [r for r in roots if any(resolve(native, r, d) == rel for d in
-                                         (*native.info[r].imports, *native.info[r].delay_imports))]
-        raise NativeError(f"{rel} is left out as {out[rel]!r}, but {', '.join(users[:3]) or 'a file that stays'} "
-                          "imports it")
-    for rel in sorted(candidates - reached):
-        out[rel] = NOT_IMPORTED
-    return out
+    return {rel: NOT_IMPORTED for rel in sorted(candidates - reached)}
 
 
 # What a process holds, run inside it (its last lines put CENSUS_RESULT into its JSON): every module with its path;
@@ -699,7 +732,7 @@ def census():
             out["openmp"].append({"path": path, "entry_points": own})
         if name.startswith(("mkl_", "libimalloc")):
             out["mkl"].append(name)
-        if name.startswith(("msvcp140", "vcruntime140", "concrt140", "vcomp140")):
+        if name.startswith(("msvcp140", "vcruntime140", "concrt140", "vcomp140", "vccorlib140")):
             out["vc_runtime"].append(path)
     return out
 '''
