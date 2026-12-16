@@ -76,6 +76,14 @@ ON = {"1", "on", "true", "yes", "y"}
 OFF = {"0", "off", "false", "no", "n", ""}
 NO_MKL_ENV = ("MKLROOT", "MKL_", "INTEL_MKL", "ONEAPI_ROOT")  # (a runner's oneAPI never reaches the build)
 # what no DLL of the wheel may import: Microsoft's OpenMP runtimes (vcomp, VS's LLVM build), Intel's, oneMKL's, TBB
+# What the licences' list says of torch\lib\libiomp5md.dll in the lean wheel (`complete`): a name of Intel's runtime on
+# a file of LLVM's, so that nobody takes it for Intel's. Nothing in the wheel imports it (`check_wheel` refuses an
+# import of that name); TASlation loads it by that name for its thread limit
+# (taslation.render.artwork.openmp_libraries).
+FORWARDER_SAYS = ("LLVM's OpenMP, not Intel's OpenMP runtime: a file of LLVM's that holds no runtime of its own and "
+                  "forwards every OpenMP function to libomp.dll beside it; it has the name of Intel's runtime only so "
+                  "that what loads OpenMP by that name - TASlation's thread limit for LaMa's fill after the page "
+                  "(taslation.render.artwork.openmp_libraries) - reaches LLVM's runtime")
 FORBIDDEN_IMPORT = re.compile(r"(vcomp\d*d?|libomp140\.\w+|libiomp5md|libiompstubs5md|mkl_[\w.]+|tbb[\w.]*)\.dll", re.I)
 KNOWN_ELSEWHERE = re.compile(r"python3\d*\.dll", re.I)  # (Python's own, beside python.exe)
 
@@ -859,6 +867,7 @@ def complete(recipe: dict, work: Path, logs: Path) -> dict:
         path = work / "omp" / rel
         add[f"torch/lib/{path.name}"] = path.read_bytes()
         what = ("LLVM's OpenMP runtime" if path.name.lower() == "libomp.dll" else
+                FORWARDER_SAYS if path.name.lower() == "libiomp5md.dll" else
                 "LLVM's file that forwards every OpenMP function to libomp.dll")
         added.append({"file": f"torch/lib/{path.name}", "what": f"{what} (conda-forge's llvm-openmp {omp['version']})",
                       "licence": f"{omp['licence']} ({info}/licenses/llvm-openmp/)"})
@@ -893,17 +902,46 @@ def complete(recipe: dict, work: Path, logs: Path) -> dict:
 
 
 SMOKE = r'''
-import json, sys, time
+import ctypes, json, os, sys, time
+
+
+def commit_mib():
+    """This process's commit charge (its private bytes) in MiB: what OpenBLAS's buffers take, touched or not."""
+    from ctypes import wintypes
+
+    class Counters(ctypes.Structure):
+        _fields_ = [("cb", wintypes.DWORD), ("faults", wintypes.DWORD)] + [
+            (n, ctypes.c_size_t) for n in ("peak_ws", "ws", "peak_paged", "paged", "peak_np", "np", "commit", "peak")]
+
+    c = Counters()
+    c.cb = ctypes.sizeof(Counters)
+    kernel, psapi = ctypes.WinDLL("kernel32"), ctypes.WinDLL("psapi")
+    kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    psapi.GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.POINTER(Counters), wintypes.DWORD]
+    psapi.GetProcessMemoryInfo(kernel.GetCurrentProcess(), ctypes.byref(c), c.cb)
+    return round(c.commit / 2 ** 20, 1)
+
+
+before = commit_mib()
 t = time.perf_counter()
 import torch
-out = {"import_s": round(time.perf_counter() - t, 3), "version": torch.__version__, "file": torch.__file__,
+out = {"import_s": round(time.perf_counter() - t, 3), "commit_mib": {"before_import": before,
+                                                                     "after_import": commit_mib()},
+       "version": torch.__version__, "file": torch.__file__,
        "mkl": torch.backends.mkl.is_available(), "openmp": torch.backends.openmp.is_available(),
        "mkldnn": torch.backends.mkldnn.is_available(), "lapack": bool(torch._C.has_lapack),
        "cuda": torch.version.cuda, "threads": torch.get_num_threads(),
        "config": torch.__config__.show().splitlines(), "parallel": torch.__config__.parallel_info().splitlines()}
+blas = os.path.join(os.path.dirname(torch.__file__), "lib", "openblas.dll")
+if os.path.isfile(blas):  # (OpenBLAS's own word on how it was built and how many threads it keeps buffers for)
+    lib = ctypes.CDLL(blas)
+    lib.openblas_get_config.restype = ctypes.c_char_p
+    out["openblas"] = {"config": lib.openblas_get_config().decode("ascii", "replace").strip(),
+                       "threads": int(lib.openblas_get_num_threads())}
 g = torch.Generator().manual_seed(0)
 a, b = torch.rand(1024, 1024, generator=g), torch.rand(1024, 1024, generator=g)
 c = a @ b
+out["commit_mib"]["after_matmul"] = commit_mib()
 t = time.perf_counter()
 for _ in range(5):
     c = a @ b
@@ -1010,6 +1048,8 @@ def check_wheel(recipe: dict, work: Path, logs: Path) -> tuple[list[str], dict]:
                 problems.append(f"wrong numbers: matmul {ran['matmul_max_error']}, FFT {ran['fft_round_trip_max_error']}")
             if ran["threads_after_set_2"] != 2:
                 problems.append("torch.set_num_threads(2) did not hold")
+            size = (recipe["openblas"]["cmake"].get("BUFFERSIZE") or [""])[0]
+            ran["openblas_buffer_mib"] = (32 << int(size)) >> 20 if str(size).isdigit() else 128
     facts["problems"] = problems
     (logs / "check.json").write_text(json.dumps(facts, indent=1), "utf-8")
     return problems, facts
@@ -1138,6 +1178,12 @@ def summary(logs: Path, title: str = "Lean torch") -> str:
             out.append(f"- torch ran: import {run.get('import_s')} s, matmul 1024 {run.get('matmul_1024_s')} s, "
                        f"conv {run.get('conv_s')} s; MKL {run.get('mkl')}, OpenMP {run.get('openmp')}, oneDNN "
                        f"{run.get('mkldnn')}, LAPACK {run.get('lapack')}, threads {run.get('threads')}")
+        commit, blas = run.get("commit_mib") or {}, run.get("openblas") or {}
+        if commit:
+            out.append(f"- commit charge: {commit.get('before_import')} MiB before `import torch`, "
+                       f"{commit.get('after_import')} after it, {commit.get('after_matmul')} after a matrix product; "
+                       f"OpenBLAS keeps buffers for {blas.get('threads')} threads, "
+                       f"{run.get('openblas_buffer_mib')} MiB each ({blas.get('config', '')})")
         largest = check.get("largest") or {}
         if largest:
             out.append("- largest files: " + ", ".join(f"{k} {v / 1e6:,.1f} MB" for k, v in list(largest.items())[:8]))

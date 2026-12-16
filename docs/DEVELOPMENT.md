@@ -2490,21 +2490,26 @@ synthetic pages read and `llama-server --version` started by the package's Pytho
 package: what the runner has installed and what Visual Studio's copy in the Windows Kits' ExtensionSDKs is (its
 signature checked by Windows and by `signtool verify /pa`, its SHA-256, its manifest's identity, the MinVersion its
 SDK manifest names), that copy installed when it is newer, then which DLLs and versions the one in use holds, against
-the DLLs the package's files import, conda-forge's `vc14_runtime >= 14.44.35211` and the newest build tools; nothing
-is downloaded. It removes the trial form - its models
-folder must be gone with it, and TASlation's state folder stay with all it held -, installs the store form (no alias,
-one application in its installed manifest, resources.pri in it), starts its window from its Start entry with no
-models and a usercustomize and the rest planted in the user site Python 3.13 looks in (none may be taken; the legal
-notice comes, as before), runs the Windows App Certification Kit on it (findings only, never a failure), and removes
-it, with what stays in the user's folder said. Last (the runner is thrown away after the job), System32's copies of
-the C++ runtime are moved away - a plain process's `LoadLibrary` of `msvcp140.dll` from System32 succeeding before
-and failing after is the control -, the trial form is installed again and reads the pages as before with the
-readers' models kept outside it, the same regions and texts and every runtime DLL from the framework package or the
-package; the copies are put back in the step's `finally`, and by the next step should it stop. Only the check folder
-is kept as the artifact (with the windows'
-pictures); the packages never are. `tests/test_store_package.py` checks the build's pure parts, the marker's effects,
-the first-run window's drive off the screen with a stand-in download (its stop, a part begun anew named, nothing
-ticked without the sentences) and the workflow without running it.
+the DLLs the package's files import (a check); every name each file imports from them exported by the framework's copy
+(a check, `tools/msix_native.py runtime-names`: for every file, loaded in a run or not - a DLL loaded on request, such
+as a backend of the translation program, would otherwise fail only then); and as findings, per runtime DLL, the files
+linked by build tools newer than the framework's copy, named (decided: the framework's runtime is used all the same;
+the package's processes take every runtime DLL from the framework, python.org's copies beside python.exe included, as
+the runs show), and with conda-forge's torch `vc14_runtime >= 14.44.35211`; nothing is downloaded. It removes the trial
+form - its models folder must be gone with it, and TASlation's state folder stay with all it held -, installs the store
+form (no alias, one application in its installed manifest, resources.pri in it), starts its window from its Start entry
+with no models and a usercustomize and the rest planted in the user site Python 3.13 looks in (none may be taken; the
+legal notice comes, as before), runs the Windows App Certification Kit on it (findings only, never a failure), and
+removes it, with what stays in the user's folder said. Last (the runner is thrown away after the job), System32's copies
+of the C++ runtime are moved away - a plain process's `LoadLibrary` of `msvcp140.dll` from System32 succeeding before
+and failing after is the control -, the trial form is installed again and reads the pages as before with the models kept
+outside it (the readers' and the translation model), the same regions and texts and every runtime DLL from the framework
+package or the package, then translates the test page as the translate step does (its counts, the translation program
+started from `app\engine`); the copies are put back in the step's `finally`, and by the next step should it stop. Only
+the check folder is kept as the artifact (with the windows' pictures); the packages never are.
+`tests/test_store_package.py` checks the build's pure parts, the marker's effects, the first-run window's drive off the
+screen with a stand-in download (its stop, a part begun anew named, nothing ticked without the sentences) and the
+workflow without running it.
 
 What the kit said of the trial's first form, and of the store form since (the run of 2026-12-16):
 
@@ -2550,13 +2555,21 @@ runs them on `windows-2025` runners (a push to a `ci/torch-...` branch, or by ha
 * BLAS is OpenBLAS 0.3.34 (BSD-3-Clause), built with clang-cl for every x86-64 processor family (`DYNAMIC_ARCH`, AVX-512
   off as conda-forge builds it on Windows), without LAPACK and without Fortran, so no Fortran runtime comes with it.
   torch then has no LAPACK (`torch._C.has_lapack` false); the build's exercise inverts its matrix only where it has.
+  Its work buffer is 32 MiB a thread (`BUFFERSIZE` 20, as numpy's own OpenBLAS is built), not x86-64's 128 MiB: at its
+  load OpenBLAS's OpenMP server commits one buffer for each processor thread and the first matrix product one for the
+  calling thread (`VirtualAlloc` with `MEM_COMMIT`, never touched), which the first package's run showed as 500 MiB more
+  commit charge than PyPI's torch after `import torch` on four threads (2.1 GiB on sixteen). The buffer bounds only the
+  columns one block of a matrix product takes, far more than any product here; the wheel's check records the commit
+  charge before and after `import torch` and after a product, and OpenBLAS's own word on its build and threads.
 * OpenMP is LLVM's runtime (Apache-2.0 WITH LLVM-exception), conda-forge's llvm-openmp as `tools/msix-conda-lock.json`
   pins it. MSVC compiles torch and oneDNN with `-openmp:llvm` (the recipe's patch of torch's `FindOpenMP.cmake`, as
   conda-forge's patch 0013 but with no way back to `vcomp`) and links LLVM's `libomp.lib`, first on LIB; OpenBLAS uses
   the same runtime, so a process has one pool of threads. Microsoft's own runtime for `/openmp:llvm`
   (`libomp140.x86_64.dll`) is not redistributable, and `vcomp140.dll` is not used. The wheel carries `libomp.dll` and
   LLVM's `libiomp5md.dll`, which forwards every function to it, so the program's thread limit after a page
-  (`taslation.render.artwork.openmp_libraries`, `torch\lib\libiomp5md.dll`) reaches LLVM's runtime unchanged.
+  (`taslation.render.artwork.openmp_libraries`, `torch\lib\libiomp5md.dll`) reaches LLVM's runtime unchanged. That
+  is all the name is for: nothing in the wheel imports it (its check refuses an import of it), and the licences' list
+  says it is LLVM's file, not Intel's runtime (`tools/lean_torch.py`'s `FORWARDER_SAYS`).
 * The MSVC toolset is the recipe's `msvc_toolset` (14.40 now, installed by Visual Studio's own installer where the image
   lacks it; empty means the image's newest): Microsoft asks that the Visual C++ runtime be at least as new as the
   newest build tools of any part, and the Store's framework package Microsoft.VCLibs.140.00.UWPDesktop holds 14.40's.
@@ -2572,9 +2585,14 @@ runs them on `windows-2025` runners (a push to a `ci/torch-...` branch, or by ha
   `libomp140`, Intel's OpenMP, oneMKL or TBB; none of oneMKL's own strings; torch run once) and kept in the branch's
   cache under the recipe's key. Then `store-package.yml` runs with `torch: lean`: the package built with it
   (`--torch lean --lean-wheel DIR`, the checks of conda-forge's torch and no oneMKL string in torch's files), the PyPI
-  layout beside it, both packed, and `compare-torch.py --lean` (results, translation counts, speed, LaMa's fill time
-  and how far its pictures lie apart, memory). The wheel is never uploaded or published; the artifacts are the logs and
-  the facts.
+  layout beside it, both packed, and `compare-torch.py --lean`: results, translation counts, speed, memory (working set
+  and commit charge) and every model the program can run on the processor, each loaded as the program loads it - LaMa
+  (the window and tiled 2 x 2, cold and warm; its FFTs are pocketfft here), the layout model (every query) and the three
+  readers (every region of the synthetic pages) - judged by `taslation.mpscheck`'s own comparisons and bounds (LaMa
+  within `LAMA_LEVELS`, the layout model within `LAYOUT_PX` and `LAYOUT_SCORE`) and the readers by their texts: with the
+  lean torch a model missing or apart fails the job. LaMa and the layout model come from main's models cache, as
+  tests.yml takes it, or from `setup_models.py --skip-ocr` at its pins. The wheel is never uploaded or published; the
+  artifacts are the logs and the facts.
 * GitHub keeps a branch's caches for that branch: a following run on it (a new commit pushed, or the run re-run) goes
   on from the last compiler cache, and one that finds the recipe's wheel builds nothing; a new `ci/torch-...` branch
   starts from nothing. Each build job deletes the compiler cache it went on from once its own is saved.

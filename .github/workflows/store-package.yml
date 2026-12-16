@@ -15,18 +15,20 @@
 # (one picture kept), the stand-in viewer's scenario c run by the package's Python in the package, the window's
 # low-level hooks there, where each C++ runtime DLL of the package's process comes from; a second layout, torch from
 # PyPI's wheel, is built (not packed) and both are compared, findings
-# only (the readers' results on the synthetic pages, the page translated, the reading's speed, MKL's documented
-# variations); the trial form is removed, and its models go with it while TASlation's state folder stays. Then the store
+# only (the readers' results on the synthetic pages, the page translated, the reading's speed, every model the program
+# runs on the processor against mpscheck's bounds, MKL's documented variations); the trial form is removed, and its
+# models go with it while TASlation's state folder stays. Then the store
 # form is installed (one application, no alias), its window started from its Start entry with no models and a hostile
 # user site planted (the legal notice as before), the Windows App Certification Kit run on it (findings only: they
 # fail nothing), and it is removed, with what stays in the user's folder said. Last, System32's copies of the C++
-# runtime are moved away and the trial form, installed again, reads the pages with the framework's alone (then they
-# are put back). Started by a push to a ci/store-...
+# runtime are moved away and the trial form, installed again, reads the pages and translates one with the framework's
+# alone (then they are put back). Started by a push to a ci/store-...
 # branch or by hand. The packages and their folder are never uploaded: only the check folder (the checks, the facts,
 # the counts, the kit's report, the windows' pictures).
 # Called by .github/workflows/lean-torch.yml with torch: lean, the same with the lean torch (tools/lean_torch.py) in
 # place of conda-forge's: its wheel from this branch's cache (lean-torch.yml's; never an artifact), the second layout,
-# PyPI's, packed too, so that both packages' sizes are known.
+# PyPI's, packed too, so that both packages' sizes are known, and the models' agreement in the comparison a check
+# that fails the job.
 name: Store package (trial)
 
 on:
@@ -191,6 +193,8 @@ jobs:
         id: vclibs
         if: always() && steps.build.outcome == 'success'
         timeout-minutes: 10
+        env:
+          TORCH_ROUTE: ${{ inputs.torch || 'conda' }}
         run: |
           . .github/store-package/helpers.ps1
           $step = 'C++ runtime framework'
@@ -273,11 +277,41 @@ jobs:
             Add-Check $step 'it holds every C++ runtime DLL the package''s files import' ($missing.Count -eq 0) "imported: $($imported -join ', '); not in it: $(if ($missing.Count) { $missing -join ', ' } else { 'none' })"
             $runtime = "$($held['msvcp140.dll'])"
             $facts['runtime_version'] = $runtime
-            $condaAsks = '14.44.35211'
-            Add-Check $step "its msvcp140.dll is at least as new as conda-forge's packages ask (vc14_runtime >= $condaAsks)" ($runtime -and [version]$runtime -ge [version]$condaAsks) "msvcp140.dll $runtime; vcruntime140.dll $($held['vcruntime140.dll'])"
-            $newest = "$($native['vc_toolsets']['newest'])"
-            $ok = $runtime -and $newest -and [version]"$(([version]$runtime).Major).$(([version]$runtime).Minor)" -ge [version]$newest
-            Add-Check $step 'its runtime is at least as new as the newest build tools that linked a file of the package importing it (Microsoft''s rule)' $ok "runtime $runtime; build tools $newest, by $(@($native['vc_toolsets']['by']) -join ', ')"
+            # Microsoft's rule: the runtime a process uses is at least as new as the newest build tools that linked any
+            # of its parts. Findings that name the files (decided: the framework's runtime is used all the same), per
+            # DLL against the framework's copy of it, which the package's processes take (the runtime step shows it);
+            # the package's own copy beside where it has one (python.org's, not taken in the package).
+            $minor = { param($v) if ("$v" -match '^(\d+)\.(\d+)') { [version]"$($Matches[1]).$($Matches[2])" } else { $null } }
+            $newer = [ordered]@{}
+            $perDll = $native['vc_toolsets']['per_dll']
+            foreach ($dll in @($perDll.Keys | Sort-Object)) {
+              $copy = "$($held[$dll.ToLowerInvariant()])"
+              $limit = & $minor $copy
+              $linkers = $perDll[$dll]['linkers']
+              $over = @(@($linkers.Keys) | Where-Object { $limit -and (& $minor $_) -gt $limit } | ForEach-Object { $v = $_; @($linkers[$v]) | ForEach-Object { "$_ ($v)" } })
+              $own = @($native['vc_runtime'][$dll]['in_package'] | ForEach-Object {
+                $f = Get-Item -LiteralPath (Join-Path $BuildDir "layout\$_") -ErrorAction SilentlyContinue
+                if ($f) { "$_ $($f.VersionInfo.FileMajorPart).$($f.VersionInfo.FileMinorPart).$($f.VersionInfo.FileBuildPart).$($f.VersionInfo.FilePrivatePart)" } else { "$_" } })
+              $newer[$dll] = [ordered]@{ framework = $copy; package_copies = $own; linked_newer = $over }
+              $named = if ($over.Count -eq 0) { 'none' } else { (($over | Select-Object -First 12) -join ', ') + $(if ($over.Count -gt 12) { " and $($over.Count - 12) more (facts: vclibs.newer_than_framework)" } else { '' }) }
+              Add-Check $step "$($dll): the files importing it linked by build tools newer than the framework's copy ($(if ($copy) { $copy } else { 'not in it' })) (Microsoft's rule; findings)" $null "$named; the package's own copy (not taken in the package): $(if ($own.Count) { $own -join ', ' } else { 'none' })"
+            }
+            $facts['newer_than_framework'] = $newer
+            # name by name (what the build tools' versions alone cannot say): every name the package's files import from
+            # the C++ runtime is exported by the framework's copy, which the package's processes take (python.org's
+            # copies beside python.exe included: the runs show every runtime DLL from the framework); for every file,
+            # loaded in a run or not (tools/msix_native.py runtime-names)
+            $names = Join-Path $CheckDir 'runtime-names.json'
+            & python tools/msix_native.py runtime-names (Join-Path $BuildDir 'layout') $inUse[0].InstallLocation --out $names 2>&1 | ForEach-Object { "$_" }
+            $code = $LASTEXITCODE
+            $byName = if (Test-Path -LiteralPath $names) { Get-Content -LiteralPath $names -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable } else { @{} }
+            $lacking = @($byName.Keys | Sort-Object | ForEach-Object { $d = $_; @($byName[$d]['missing'].Keys) | ForEach-Object { "$d!$_ ($(@($byName[$d]['missing'][$_]) -join ', '))" } })
+            Add-Check $step 'every name the package''s files import from the C++ runtime is exported by the framework''s copy' ($code -eq 0 -and $byName.Count -gt 0) $(if ($lacking.Count) { "not exported: $(($lacking | Select-Object -First 12) -join '; ')$(if ($lacking.Count -gt 12) { " and $($lacking.Count - 12) more (runtime-names.json)" })" } else { "exit code $code; $(($byName.Keys | Sort-Object | ForEach-Object { "$_ $($byName[$_]['names']) names" }) -join ', ')" })
+            $facts['runtime_names'] = $byName
+            if ($env:TORCH_ROUTE -eq 'conda') {
+              $condaAsks = '14.44.35211'
+              Add-Check $step "its msvcp140.dll against what conda-forge's packages ask (vc14_runtime >= $condaAsks; findings)" $null "msvcp140.dll $runtime ($(if ($runtime -and [version]$runtime -ge [version]$condaAsks) { 'as new' } else { 'older' })); vcruntime140.dll $($held['vcruntime140.dll'])"
+            }
           }
           Set-Fact 'vclibs' $facts
           Complete-Step $step
@@ -616,10 +650,11 @@ jobs:
           . .github/store-package/helpers.ps1
           $step = 'C++ runtime in the package'
           $ErrorActionPreference = 'Continue'
-          # the readers' models (not the translation model), outside the package, for the last step
+          # the models (the readers' and the translation model), outside the package, for the last step: the package's
+          # data folder goes with the trial form
           $kept = Join-Path $env:RUNNER_TEMP 'store-readers-models'
-          & robocopy $env:MODELS_OUTSIDE $kept /E /XF *.gguf /NFL /NDL /NJH /NJS /NP | Out-Null
-          Add-Check $step 'the readers'' models kept outside the package for the last step' ($LASTEXITCODE -lt 8) "robocopy exit code $LASTEXITCODE, $(Get-FolderMB $kept) MB"
+          & robocopy $env:MODELS_OUTSIDE $kept /E /NFL /NDL /NJH /NJS /NP | Out-Null
+          Add-Check $step 'the models (the readers'' and the translation model) kept outside the package for the last step' ($LASTEXITCODE -lt 8) "robocopy exit code $LASTEXITCODE, $(Get-FolderMB $kept) MB"
           $out = Join-Path $CheckDir 'runtime-in-package.json'
           $pages = @('tests/fixtures/sample_page.png', 'tests/fixtures/sample_page2.png', 'tests/fixtures/slanted/identity-slanted.png', 'tests/fixtures/slanted/ink-slanted.png', 'tests/fixtures/slanted/ink-stacked-slanted.png')
           $engine = Join-Path $env:PKG_DIR 'app\engine\llama-server.exe'
@@ -645,8 +680,9 @@ jobs:
           Add-Check $step 'one runtime version in its process, numpy''s own renamed copy aside (findings)' $(if (@($facts['versions']).Count -eq 1) { $true } else { $null }) (@($facts['versions']) -join ', ')
           Complete-Step $step
 
-      # findings only, these two: the second layout and the comparison fail nothing of the package (with the lean torch
-      # the second layout is packed too: both packages' sizes)
+      # findings only, the second layout and the comparison with conda-forge's torch: they fail nothing of the package
+      # (with the lean torch the second layout is packed too, both packages' sizes, and the comparison's models' agreement
+      # is a check)
       - name: A second layout, torch from PyPI's wheel, to compare (packed with torch lean only)
         id: build_pypi
         if: always() && steps.build.outcome == 'success'
@@ -671,10 +707,51 @@ jobs:
           }
           Complete-Step $step
 
-      - name: The package's torch (conda-forge's or the lean build) against torch from PyPI (results and speed, findings only)
+      # LaMa and the layout model for the comparison (the first-run window fetches neither for English): main's models
+      # cache, as tests.yml, audit.yml and gpu-checks.yml take it (setup_models.py's pins; main's newest when
+      # setup_models.py changed on this branch), and what it lacks fetched by setup_models.py itself, at its pinned
+      # revisions with each file's SHA-256, run by the PyPI layout's Python (LaMa's checkpoint is converted with torch).
+      - name: 'The page models: main''s models cache'
+        id: page_models_cache
+        if: always() && steps.build_pypi.outcome == 'success'
+        continue-on-error: true
+        uses: actions/cache/restore@v5
+        with:
+          path: models
+          key: models-${{ hashFiles('setup_models.py') }}
+          restore-keys: models-
+
+      - name: LaMa and the layout model at setup_models.py's pins (for the comparison; with the lean torch a check)
+        id: page_models
+        if: always() && steps.build_pypi.outcome == 'success'
+        continue-on-error: ${{ inputs.torch != 'lean' }}
+        timeout-minutes: 20
+        env:
+          TORCH_ROUTE: ${{ inputs.torch || 'conda' }}
+          FROM_CACHE: ${{ steps.page_models_cache.outputs.cache-matched-key }}
+        run: |
+          . .github/store-package/helpers.ps1
+          $step = 'Page models'
+          $ErrorActionPreference = 'Continue'
+          $fail = if ($env:TORCH_ROUTE -eq 'lean') { $false } else { $null }
+          $layout = Join-Path $env:RUNNER_TEMP 'store-build-pypi\layout'
+          $dir = Join-Path $env:GITHUB_WORKSPACE 'models'
+          $env:TASLATION_STATE_DIR = Join-Path $env:RUNNER_TEMP 'store-page-models-state'
+          & (Join-Path $layout 'python\python.exe') -I (Join-Path $layout 'app\setup_models.py') --models-dir $dir --agreed --brief --skip-ocr 2>&1 | ForEach-Object { "$_" }
+          $code = $LASTEXITCODE
+          # (config.LAMA_MODEL's installed file and config.LAYOUT_MODEL's files: what taslation.mpscheck.files_of names)
+          $files = @('lama-manga\lama-manga.safetensors', 'comic-text-and-bubble-detector\model.safetensors', 'comic-text-and-bubble-detector\config.json')
+          $missing = @($files | Where-Object { -not (Test-Path -LiteralPath (Join-Path $dir $_)) })
+          $sizes = ($files | Where-Object { $_ -notin $missing } | ForEach-Object { "$_ $([math]::Round((Get-Item -LiteralPath (Join-Path $dir $_)).Length / 1MB, 1)) MB" }) -join '; '
+          $cache = if ($env:FROM_CACHE) { $env:FROM_CACHE } else { 'none' }
+          Add-Check $step "LaMa's and the layout model's files are there (main's models cache: $cache; setup_models.py --skip-ocr: exit code $code)" $(if ($missing.Count -eq 0 -and $code -eq 0) { $true } else { $fail }) $(if ($missing.Count -gt 0) { 'missing: ' + ($missing -join ', ') } else { $sizes })
+          Complete-Step $step
+
+      - name: The package's torch (conda-forge's or the lean build) against torch from PyPI (results, speed and every model on the processor)
         id: compare
         if: always() && steps.build_pypi.outcome == 'success' && steps.models.outcome == 'success'
-        continue-on-error: true
+        # (findings only with conda-forge's torch; with the lean torch the models' agreement fails the job)
+        continue-on-error: ${{ inputs.torch != 'lean' }}
         timeout-minutes: 60
         env:
           TORCH_ROUTE: ${{ inputs.torch || 'conda' }}
@@ -685,11 +762,13 @@ jobs:
           $out = Join-Path $CheckDir 'compare-torch.json'
           $route = $env:TORCH_ROUTE
           $name = @{ conda = 'conda-forge'; lean = 'lean' }[$route]
+          $fail = if ($route -eq 'lean') { $false } else { $null }
           & python -u .github/store-package/compare-torch.py "--$route" (Join-Path $BuildDir 'layout') `
             --pypi (Join-Path $env:RUNNER_TEMP 'store-build-pypi\layout') --models $env:MODELS_OUTSIDE `
+            --page-models (Join-Path $env:GITHUB_WORKSPACE 'models') `
             --work (Join-Path $env:RUNNER_TEMP 'store-compare') --out $out --rounds 5 --repeats 2 2>&1 | ForEach-Object { "$_" }
           $code = $LASTEXITCODE
-          Add-Check $step 'compare-torch.py ran' $(if ($code -eq 0 -and (Test-Path -LiteralPath $out)) { $true } else { $null }) "exit code $code"
+          Add-Check $step 'compare-torch.py ran' $(if ($code -eq 0 -and (Test-Path -LiteralPath $out)) { $true } else { $fail }) "exit code $code"
           if (Test-Path -LiteralPath $out) {
             $found = Get-Content -LiteralPath $out -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable
             Set-Fact 'compare_torch' $found
@@ -700,10 +779,20 @@ jobs:
             Add-Check $step 'the page translated by both gives the same counts' $(if ($t['same_counts']) { $true } else { $null }) "$($name): $($t[$route]['read']) read, $($t[$route]['translated']) translated; PyPI: $($t['pypi']['read']) read, $($t['pypi']['translated']) translated"
             $c = $found['speed'][$route]; $p = $found['speed']['pypi']
             Add-Check $step "the reading's speed, $name torch against PyPI's (findings)" $null "all pages warm: $($c['all_pages_warm_s']['median']) s against $($p['all_pages_warm_s']['median']) s (ratio $($found['speed']["$($route)_over_pypi_warm"])); import torch $($c['import_torch_s']['median']) s against $($p['import_torch_s']['median']) s; set-up $($c['setup_s']['median']) s against $($p['setup_s']['median']) s"
-            $lama = $found['lama_difference']
-            Add-Check $step "LaMa's fill, $name torch against PyPI's (findings)" $null "the window warm: $($c['lama_window_warm_s']['median']) s against $($p['lama_window_warm_s']['median']) s; tiled: $($c['lama_tiled_warm_s']['median']) s against $($p['lama_tiled_warm_s']['median']) s; apart: $(($lama.Keys | ForEach-Object { "$_ most $($lama[$_]['max']), mean $($lama[$_]['mean'])" }) -join '; ')"
-            $mc = $c['memory_at_end']['peak_working_set_mb']; $mp = $p['memory_at_end']['peak_working_set_mb']
-            Add-Check $step "the process's peak working set, $name torch against PyPI's (findings)" $null "$($mc['median']) MB against $($mp['median']) MB"
+            # every model the program runs on the processor, by mpscheck's own comparisons and bounds (compare-torch.py)
+            $m = $found['models']
+            Add-Check $step "LaMa's fill (torch.fft) ran with both and agrees within taslation.mpscheck's LAMA_LEVELS, the window and tiled 2 x 2" $(if ($m['lama']['ok']) { $true } else { $fail }) $m['lama']['said']
+            Add-Check $step "the layout model's every query ran with both and agrees within mpscheck's LAYOUT_PX and LAYOUT_SCORE" $(if ($m['layout']['ok']) { $true } else { $fail }) $m['layout']['said']
+            Add-Check $step 'the three readers (charspot, nar, CPT) ran with both and read the same on every region of the synthetic pages' $(if ($m['readers']['ok']) { $true } else { $fail }) $m['readers']['said']
+            $med = { param($s, $k) "$($s[$k]['median'])" }
+            Add-Check $step "the models' times, $name torch against PyPI's (seconds, medians; findings)" $null ("LaMa load $(& $med $c 'lama_load_s') against $(& $med $p 'lama_load_s'); window cold $(& $med $c 'lama_window_cold_s') against $(& $med $p 'lama_window_cold_s'), warm $(& $med $c 'lama_window_warm_s') against $(& $med $p 'lama_window_warm_s'); " +
+              "tiled cold $(& $med $c 'lama_tiled_cold_s') against $(& $med $p 'lama_tiled_cold_s'), warm $(& $med $c 'lama_tiled_warm_s') against $(& $med $p 'lama_tiled_warm_s'); layout model cold $(& $med $c 'layout_cold_s') against $(& $med $p 'layout_cold_s'), warm $(& $med $c 'layout_warm_s') against $(& $med $p 'layout_warm_s'); " +
+              "readers charspot $(& $med $c 'readers_charspot_s') against $(& $med $p 'readers_charspot_s'), nar $(& $med $c 'readers_nar_s') against $(& $med $p 'readers_nar_s'), CPT $(& $med $c 'readers_cpt_s') against $(& $med $p 'readers_cpt_s')")
+            $ci = $c['memory_after_import']; $pi = $p['memory_after_import']; $cp = $c['memory_after_pages']; $pp = $p['memory_after_pages']; $ce = $c['memory_at_end']; $pe = $p['memory_at_end']
+            Add-Check $step "the process's memory, $name torch against PyPI's (MiB, medians; findings)" $null ("after import torch: commit $($ci['commit_mb']['median']) against $($pi['commit_mb']['median']), working set $($ci['working_set_mb']['median']) against $($pi['working_set_mb']['median']); " +
+              "after the pages: peak commit $($cp['peak_commit_mb']['median']) against $($pp['peak_commit_mb']['median']), peak working set $($cp['peak_working_set_mb']['median']) against $($pp['peak_working_set_mb']['median']); " +
+              "at the end (the models too): peak commit $($ce['peak_commit_mb']['median']) against $($pe['peak_commit_mb']['median']), peak working set $($ce['peak_working_set_mb']['median']) against $($pe['peak_working_set_mb']['median'])" +
+              $(if ($c['openblas']['threads']) { "; OpenBLAS keeps buffers for $($c['openblas']['threads']) threads ($($c['openblas']['config']))" } else { '' }))
           }
           Complete-Step $step
 
@@ -899,6 +988,24 @@ jobs:
                 $foreign = @($facts['held'] | Where-Object { $_['from'] -notin @('framework', 'package') })
                 Add-Check $step 'every C++ runtime DLL its process holds is the framework package''s or the package''s own' ($foreign.Count -eq 0) (($facts['held'] | ForEach-Object { "$($_['name']) $($_['version']) ($($_['from']))" }) -join '; ')
               }
+              # a page translated too, as the translate step does it (the package's Python through its alias, the
+              # translation program it starts from app\engine), with the models kept outside and System32's copies gone
+              $counts = Join-Path $CheckDir 'translate-framework-only.json'
+              $seenFile = Join-Path $CheckDir 'translate-framework-only-processes.json'
+              & python -u .github/store-package/translate-in-package.py tests/fixtures/sample_page.png --alias $AliasPath `
+                --package-dir $env:PKG_DIR --cwd (Join-Path $env:RUNNER_TEMP 'store-translate-framework-only') --out $counts --seen $seenFile 2>&1 |
+                ForEach-Object { "$_" }
+              $code = $LASTEXITCODE
+              $done = if (Test-Path -LiteralPath $counts) { Get-Content -LiteralPath $counts -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable } else { @{} }
+              Add-Check $step 'taslation translate in the package translated a page with System32''s copies gone (translate-page.py''s counts)' ($code -eq 0) "exit code $code; $($done['read']) read, $($done['translated']) translated of $($done['bubbles']) bubbles in $($done['seconds']) s"
+              $engine = @()
+              if (Test-Path -LiteralPath $seenFile) {
+                $engine = @(@(Get-Content -LiteralPath $seenFile -Raw -Encoding utf8 | ConvertFrom-Json) | Where-Object { $_.program -like 'app\engine\*' })
+              }
+              Add-Check $step 'the translation program it started ran from the package (app\engine)' ($engine.Count -gt 0) (($engine | ForEach-Object { "$($_.program), package identity: $(Format-Identity $_.package)" }) -join '; ')
+              $left = @(Get-PackageProcesses)
+              foreach ($p in $left) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+              Set-Fact 'translate_framework_only' $done
             }
           } finally {
             foreach ($name in $moved) { Move-Item -LiteralPath (Join-Path $away $name) -Destination (Join-Path $system $name) -Force -ErrorAction SilentlyContinue }

@@ -189,9 +189,10 @@ def torch_source(torch: dict, other: dict | None = None) -> list[str]:
     return out
 
 
-def cpp_runtime(vclibs: dict, in_package: dict, alone: dict) -> list[str]:
-    """Microsoft's C++ runtime framework package on the runner and what it holds (*vclibs*), and the runtime DLLs the
-    package's process held, where from (*in_package*: System32's copies there; *alone*: moved away)."""
+def cpp_runtime(vclibs: dict, in_package: dict, alone: dict, translated: dict | None = None) -> list[str]:
+    """Microsoft's C++ runtime framework package on the runner and what it holds (*vclibs*) - with the files linked by
+    build tools newer than its copy of a DLL they import - and the runtime DLLs the package's process held, where from
+    (*in_package*: System32's copies there; *alone*: moved away), and the page translated then (*translated*)."""
     out = []
     if vclibs:
         out.append(f"- the manifests: {vclibs.get('name')} >= {vclibs.get('min_version')}")
@@ -210,6 +211,12 @@ def cpp_runtime(vclibs: dict, in_package: dict, alone: dict) -> list[str]:
             out.append(f"- in use: {use.get('version')} ({use.get('signature')}): {dlls}")
         if vclibs.get("missing"):
             out.append(f"- imported by the package and NOT in it: {', '.join(vclibs['missing'])}")
+        for dll, seen in (vclibs.get("newer_than_framework") or {}).items():
+            newer = seen.get("linked_newer") or []
+            own = ", ".join(seen.get("package_copies") or []) or "none"
+            out.append(f"- {dll} (the framework's {seen.get('framework') or 'none'}; the package's own: {own}): "
+                       + (f"{len(newer)} files linked by newer build tools: {_cell(', '.join(newer[:8]))}"
+                          + (" ..." if len(newer) > 8 else "") if newer else "no file linked by newer build tools"))
     for title, seen in (("with System32's copies there", in_package), ("with System32's copies moved away", alone)):
         if not seen:
             continue
@@ -218,6 +225,10 @@ def cpp_runtime(vclibs: dict, in_package: dict, alone: dict) -> list[str]:
         if "same_as_with_system32" in seen:
             out.append(f"  - the same regions and texts as with them: {seen.get('same_as_with_system32')}; moved: "
                        f"{', '.join(seen.get('moved') or [])}")
+    if translated:
+        out.append(f"  - a page translated with them moved away: {translated.get('read')} read, "
+                   f"{translated.get('translated')} translated of {translated.get('bubbles')} bubbles in "
+                   f"{translated.get('seconds')} s (exit code {translated.get('exit_code')})")
     return out
 
 
@@ -248,23 +259,23 @@ def comparison(found: dict) -> list[str]:
         out.append(f"- the page translated: the same counts: {t.get('same_counts')} ({name} {mine.get('read')} "
                    f"read, {mine.get('translated')} translated; PyPI {pypi.get('read')} read, "
                    f"{pypi.get('translated')} translated)")
-    lama = found.get("lama_difference") or {}
-    if lama:
-        said = []
-        for shape, d in lama.items():
-            if not isinstance(d, dict):
-                said.append(f"{shape}: {d}")
-            elif d.get("error"):
-                said.append(f"{shape}: {d['error']}")
-            else:
-                said.append(f"{shape}: most {d.get('max')}, mean {d.get('mean')} levels, "
-                            f"{d.get('over_levels')} of the values more than {d.get('levels')} apart")
-        out.append("- LaMa's filled pictures, the two layouts apart: " + _cell("; ".join(said))[:400])
+    models = found.get("models") or {}
+    for key, label in (("lama", "LaMa's fill"), ("layout", "the layout model's queries"),
+                       ("readers", "the three readers")):
+        if key in models:
+            m = models[key]
+            verdict = "agree" if m.get("ok") else "do NOT agree or did not run"
+            out.append(f"- {label}, the two layouts: {verdict} ({_cell(str(m.get('said', '')))[:600]})")
     speed = found.get("speed") or {}
     rows = [("the process", "process_s"), ("its start to the script", "start_to_script_s"),
             ("import torch", "import_torch_s"), ("the pipeline built", "setup_s"),
             ("all pages, warm", "all_pages_warm_s"), ("LaMa's load", "lama_load_s"),
-            ("LaMa, the window, warm", "lama_window_warm_s"), ("LaMa, tiled 2 x 2, warm", "lama_tiled_warm_s")]
+            ("LaMa, the window, cold", "lama_window_cold_s"), ("LaMa, the window, warm", "lama_window_warm_s"),
+            ("LaMa, tiled 2 x 2, cold", "lama_tiled_cold_s"), ("LaMa, tiled 2 x 2, warm", "lama_tiled_warm_s"),
+            ("the layout model's load", "layout_load_s"), ("the layout model, cold", "layout_cold_s"),
+            ("the layout model, warm", "layout_warm_s"), ("the readers' load", "readers_load_s"),
+            ("charspot, every crop", "readers_charspot_s"), ("nar, every crop", "readers_nar_s"),
+            ("CPT, every crop", "readers_cpt_s")]
     if speed.get(ours) and speed.get("pypi"):
         out += ["", f"| seconds (median, least - most) | {name} | PyPI |", "|---|---|---|"]
         for label, key in rows:
@@ -272,7 +283,7 @@ def comparison(found: dict) -> list[str]:
             for route in (ours, "pypi"):
                 st = speed[route].get(key) or {}
                 cells.append(f"{st.get('median')} ({st.get('least')} - {st.get('most')})" if st.get("n") else "-")
-            if key.startswith("lama_") and cells == ["-", "-"]:
+            if key.startswith(("lama_", "layout_", "readers_")) and cells == ["-", "-"]:
                 continue
             out.append(f"| {label} | {cells[0]} | {cells[1]} |")
         for page in speed[ours].get("warm_s") or {}:
@@ -283,14 +294,16 @@ def comparison(found: dict) -> list[str]:
                 cells.append(f"cold {cold.get('median')}, warm {warm.get('median')} "
                              f"({warm.get('least')} - {warm.get('most')})")
             out.append(f"| {page} | {cells[0]} | {cells[1]} |")
-        for label, key in (("MB after import torch", "memory_after_import"), ("MB at the end", "memory_at_end")):
+        for label, key in (("MiB after import torch", "memory_after_import"),
+                           ("MiB after the pages", "memory_after_pages"),
+                           ("MiB at the end (the models too)", "memory_at_end")):
             cells = []
             for route in (ours, "pypi"):
                 m = speed[route].get(key) or {}
-                ws, peak, commit = (m.get(k) or {} for k in ("working_set_mb", "peak_working_set_mb",
-                                                             "peak_commit_mb"))
-                cells.append(f"working set {ws.get('median')}, peak {peak.get('median')}, peak commit "
-                             f"{commit.get('median')}" if ws.get("n") else "-")
+                ws, peak, now, commit = (m.get(k) or {} for k in ("working_set_mb", "peak_working_set_mb",
+                                                                  "commit_mb", "peak_commit_mb"))
+                cells.append(f"working set {ws.get('median')}, peak {peak.get('median')}, commit {now.get('median')}, "
+                             f"peak commit {commit.get('median')}" if ws.get("n") else "-")
             if cells != ["-", "-"]:
                 out.append(f"| {label} | {cells[0]} | {cells[1]} |")
         out.append("")
@@ -298,8 +311,12 @@ def comparison(found: dict) -> list[str]:
         for route in (ours, "pypi"):
             if speed[route].get("failed"):
                 out.append(f"- {route} rounds that failed: {_cell('; '.join(speed[route]['failed']))[:600]}")
-            if speed[route].get("lama_errors"):
-                out.append(f"- {route}: LaMa not measured: {_cell('; '.join(speed[route]['lama_errors']))[:300]}")
+            for model, errors in (speed[route].get("models_errors") or {}).items():
+                out.append(f"- {route}: {model} not measured: {_cell('; '.join(errors))[:300]}")
+        blas = speed[ours].get("openblas") or {}
+        if blas.get("threads"):
+            out.append(f"- OpenBLAS in the {name} torch keeps work buffers for {blas['threads']} threads "
+                       f"({_cell(blas.get('config', ''))})")
     for v in found.get("variations") or []:
         parts = []
         for route in routes:
@@ -377,7 +394,8 @@ def markdown(folder: Path) -> str:
     if known.get("vclibs") or known.get("runtime_in_package") or known.get("framework_only"):
         out += ["### Microsoft's C++ runtime", ""] + cpp_runtime(known.get("vclibs") or {},
                                                                   known.get("runtime_in_package") or {},
-                                                                  known.get("framework_only") or {}) + [""]
+                                                                  known.get("framework_only") or {},
+                                                                  known.get("translate_framework_only") or {}) + [""]
     setup = known.get("setup_window") or {}
     if setup:
         out += ["### The first-run window", ""] + setup_window(setup) + [""]

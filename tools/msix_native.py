@@ -23,7 +23,9 @@ OpenMP runtime, libiomp5md.dll, whose terms are Intel's. What is here:
   functions that nothing in the package provides), `import_problems` (every DLL the package's files import found but
   those `UNMET_BY_DESIGN` names, by file and DLL, with why; the Visual C++ runtime's named apart, `VC_RUNTIME`, with
   the build tools that linked each importer, `PEInfo.linker`), `CENSUS` (the OpenMP runtimes, MKL libraries and C++
-  runtime DLLs a process holds: one OpenMP runtime only).
+  runtime DLLs a process holds: one OpenMP runtime only), `runtime_names` (every name the package's files import from
+  the C++ runtime, against the framework package's copy, by name: what the build tools' versions alone cannot say;
+  `python tools/msix_native.py runtime-names`, for the store workflow).
 
 How the DLLs are found, with no PATH, no variable and nothing in taslation/ knowing of it:
 
@@ -642,7 +644,9 @@ def import_problems(native: Native, system: Callable[[str], bool]
 def toolsets(native: Native, vc: dict[str, list[str]]) -> dict:
     """The newest build tools (their linker's version, `PEInfo.linker`) that linked a file importing the Visual C++
     runtime: Microsoft's rule is that the runtime a process uses must be at least as new as the newest build tools
-    used by any of its parts. {"newest": "14.44", "by": [the files], "per_dll": {dll: {"newest", "by"}}}."""
+    used by any of its parts. {"newest": "14.44", "by": [the files], "per_dll": {dll: {"newest", "by", "importers",
+    "linkers"}}}: *linkers* every importer of that DLL by its linker's version ({"14.40": [files]}), so that a runtime
+    older than some of them can name them (the store workflow's findings)."""
 
     def key(version: str) -> tuple[int, ...]:
         return tuple(int(x) for x in version.split(".") if x.isdigit()) or (0,)
@@ -653,13 +657,46 @@ def toolsets(native: Native, vc: dict[str, list[str]]) -> dict:
         everyone.update(importers)
         if versions:
             top = max(versions.values(), key=key)
+            by_version: dict[str, list[str]] = {}
+            for rel, version in sorted(versions.items()):
+                by_version.setdefault(version, []).append(rel)
             per_dll[dll] = {"newest": top, "by": sorted(r for r, v in versions.items() if v == top)[:5],
-                            "importers": len(importers)}
+                            "importers": len(importers),
+                            "linkers": {v: by_version[v] for v in sorted(by_version, key=key)}}
     linkers = {rel: native.info[rel].linker for rel in everyone if rel in native.info}
     if not linkers:
         return {"newest": "", "by": [], "per_dll": per_dll}
     top = max(linkers.values(), key=key)
     return {"newest": top, "by": sorted(r for r, v in linkers.items() if v == top)[:5], "per_dll": per_dll}
+
+
+def runtime_names(native: Native, framework: Path | None) -> dict:
+    """Every name the program files of *native* import from a DLL of the Visual C++ runtime (`VC_RUNTIME`), looked for
+    by name among the exports of that DLL in *framework* (the framework package's installed folder): per DLL how many
+    names, the framework's copy (None where it has none), the package's own copies of that name (python.org's beside
+    python.exe: the package's processes do not take them - Windows searches the package's dependency graph before the
+    program's folder, and the runs show every runtime DLL from the framework) and the names the framework's copy does
+    not export, each with up to five files importing it. Microsoft's rule asks for a runtime as new as the newest build
+    tools of any part because newer tools may call what only a newer runtime exports: this says, name by name, whether
+    that is so here - for every file, loaded in a run or not (a DLL loaded on request, such as a backend of the
+    translation program, would otherwise fail only then)."""
+    held = {}
+    if framework is not None and Path(framework).is_dir():
+        held = {path.name.lower(): path for path in Path(framework).iterdir() if path.suffix.lower() == ".dll"}
+    wanted: dict[str, dict[str, list[str]]] = {}
+    for rel, info in sorted(native.info.items()):
+        for dll, names in sorted(info.imports.items()):
+            if VC_RUNTIME.fullmatch(dll):
+                for name in sorted(names):
+                    wanted.setdefault(dll, {}).setdefault(name, []).append(rel)
+    out = {}
+    for dll, names in sorted(wanted.items()):
+        exports = pe_info(held[dll]).exports if dll in held else set()
+        copies = sorted(rel for rel in native.info if PurePosixPath(rel).name.lower() == dll)
+        out[dll] = {"names": len(names), "framework": str(held[dll]) if dll in held else None,
+                    "package_copies": copies,
+                    "missing": {name: files[:5] for name, files in sorted(names.items()) if name not in exports}}
+    return out
 
 
 def system_has(dll: str) -> bool:
@@ -751,3 +788,31 @@ def census():
             out["vc_runtime"].append(path)
     return out
 '''
+
+
+def main(argv: list[str] | None = None) -> int:
+    """`runtime-names LAYOUT FRAMEWORK --out JSON`: `runtime_names` of the layout's python folder and app\\engine
+    against the framework package's installed folder, written as JSON; exit code 1 when the framework's copy does not
+    export a name a file imports."""
+    import argparse
+
+    ap = argparse.ArgumentParser(description="the C++ runtime's names the package imports, against the framework's")
+    sub = ap.add_subparsers(dest="command", required=True)
+    names = sub.add_parser("runtime-names")
+    names.add_argument("layout", type=Path)
+    names.add_argument("framework", type=Path)
+    names.add_argument("--out", type=Path, required=True)
+    args = ap.parse_args(argv)
+    python = read_native(args.layout, "python", says=lambda path: {})
+    engine = read_native(args.layout, "app/engine", says=lambda path: {}) if (args.layout / "app" / "engine").is_dir() \
+        else Native({}, {})
+    found = runtime_names(Native({**python.info, **engine.info}, {}), args.framework)
+    args.out.write_text(json.dumps(found, indent=1), "utf-8")
+    for dll, seen in found.items():
+        print(f"{dll}: {seen['names']} names imported; not exported by the framework's copy "
+              f"({seen['framework'] or 'none'}): {', '.join(seen['missing']) or 'none'}")
+    return 1 if any(seen["missing"] for seen in found.values()) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

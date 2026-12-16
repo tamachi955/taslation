@@ -1101,6 +1101,38 @@ def test_an_import_is_found_beside_its_file_or_python_or_in_windows_and_microsof
     assert found == "python/vcruntime140.dll"
 
 
+def test_each_name_imported_from_the_c_runtime_is_looked_for_in_the_framework_s_copy(native, tmp_path):
+    framework = tmp_path / "Microsoft.VCLibs.140.00.UWPDesktop_x64"
+    framework.mkdir()
+    _pe(framework / "msvcp140.dll", exports=["?a@std", "?b@std"])
+    _pe(framework / "VCRUNTIME140.dll", exports=["memcpy", "__C_specific_handler"])
+    layout = tmp_path / "layout"
+    # python.org's copy beside python.exe exports more, but the package's processes take the framework's (the runs)
+    _pe(layout / "python" / "vcruntime140.dll", exports=["memcpy", "__C_specific_handler", "__std_new_one"])
+    _pe(layout / "python" / "Lib" / "site-packages" / "torch" / "lib" / "c10.dll",
+        imports={"msvcp140.dll": ["?a@std"], "VCRUNTIME140.dll": ["memcpy", "__std_new_one"]}, linker=(14, 40))
+    _pe(layout / "python" / "Lib" / "site-packages" / "torch" / "lib" / "libomp.dll",
+        imports={"vcruntime140.dll": ["memcpy"]})
+    _pe(layout / "app" / "engine" / "ggml-vulkan.dll", imports={"msvcp140.dll": ["?c@std"]}, linker=(14, 52))
+    out = tmp_path / "names.json"
+    assert native.main(["runtime-names", str(layout), str(framework), "--out", str(out)]) == 1  # (a name missing)
+    found = json.loads(out.read_text("utf-8"))
+    torch_lib = "python/Lib/site-packages/torch/lib"
+    assert found["msvcp140.dll"] == {"names": 2, "framework": str(framework / "msvcp140.dll"), "package_copies": [],
+                                     "missing": {"?c@std": ["app/engine/ggml-vulkan.dll"]}}
+    assert found["vcruntime140.dll"] == {"names": 2, "framework": str(framework / "VCRUNTIME140.dll"),
+                                         "package_copies": ["python/vcruntime140.dll"],
+                                         "missing": {"__std_new_one": [f"{torch_lib}/c10.dll"]}}
+    _pe(framework / "msvcp140.dll", exports=["?a@std", "?b@std", "?c@std"])
+    _pe(framework / "VCRUNTIME140.dll", exports=["memcpy", "__C_specific_handler", "__std_new_one"])
+    assert native.main(["runtime-names", str(layout), str(framework), "--out", str(out)]) == 0
+    # a DLL the framework does not hold: every name it is asked for is missing
+    (framework / "msvcp140.dll").unlink()
+    assert native.runtime_names(native.read_native(layout), framework)["msvcp140.dll"]["missing"] == {
+        "?a@std": [f"{torch_lib}/c10.dll"]}
+    assert native.runtime_names(native.Native({}, {}), None) == {}
+
+
 def test_the_newest_build_tools_that_linked_a_file_importing_the_c_runtime_are_named(native):
     info = {"python/python313.dll": _info(native, imports={"vcruntime140.dll": ["a"]}, linker="14.42"),
             f"{TORCH_LIB}/c10.dll": _info(native, imports={"msvcp140.dll": ["b"], "vcruntime140.dll": ["c"]},
@@ -1111,7 +1143,11 @@ def test_the_newest_build_tools_that_linked_a_file_importing_the_c_runtime_are_n
     found = native.toolsets(native.Native(info, {}), vc)
     # (14.44 is newer than 14.9: the minor numbers are numbers; a file importing no runtime does not count)
     assert found["newest"] == "14.44" and found["by"] == [f"{TORCH_LIB}/c10.dll"]
-    assert found["per_dll"]["vcruntime140.dll"] == {"newest": "14.44", "by": [f"{TORCH_LIB}/c10.dll"], "importers": 3}
+    assert found["per_dll"]["vcruntime140.dll"] == {
+        "newest": "14.44", "by": [f"{TORCH_LIB}/c10.dll"], "importers": 3,
+        # every importer by its linker's version, oldest first (a runtime older than some names them)
+        "linkers": {"14.9": ["python/numpy/_core/x.pyd"], "14.42": ["python/python313.dll"],
+                    "14.44": [f"{TORCH_LIB}/c10.dll"]}}
     assert native.toolsets(native.Native({}, {}), {}) == {"newest": "", "by": [], "per_dll": {}}
 
 
@@ -1329,10 +1365,12 @@ def test_it_is_started_by_a_ci_store_push_or_by_hand_and_may_only_read_the_repos
     assert checkout["uses"].startswith("actions/checkout@") and checkout["with"]["persist-credentials"] is False
     uses = [s["uses"] for s in _steps() if "uses" in s]
     assert all(u.split("/")[0] == "actions" for u in uses)
-    # one cache read, the lean torch's wheel (torch: lean only), and none written
+    # two caches read - the lean torch's wheel (torch: lean only) and main's models (LaMa and the layout model for the
+    # comparison) - and none written
     caches = [s for s in _steps() if s.get("uses", "").startswith("actions/cache")]
-    assert [s["uses"].split("@")[0] for s in caches] == ["actions/cache/restore"]
+    assert [s["uses"].split("@")[0] for s in caches] == ["actions/cache/restore"] * 2
     assert caches[0]["id"] == "lean_wheel" and caches[0]["if"] == "inputs.torch == 'lean'"
+    assert caches[1]["id"] == "page_models_cache"
     for step in _steps():
         if "run" in step:
             assert 1 <= step.get("timeout-minutes", 0) <= 60 or step["name"] == "Job summary", step["name"]
@@ -1388,8 +1426,8 @@ def test_the_licences_are_agreed_in_the_models_step_only_with_install_ps1s_exact
 def test_each_fact_has_a_step_of_its_own_and_the_kit_runs_on_the_store_form():
     ids = [s.get("id") for s in _steps() if s.get("id")]
     assert ids == ["lean_wheel", "build", "sign", "vclibs", "install", "probe", "isolation", "models", "translate",
-                   "gui", "standin", "hooks", "runtime", "build_pypi", "compare", "remove_trial", "install_store",
-                   "store_gui", "appcert", "remove", "framework_only"]
+                   "gui", "standin", "hooks", "runtime", "build_pypi", "page_models_cache", "page_models", "compare",
+                   "remove_trial", "install_store", "store_gui", "appcert", "remove", "framework_only"]
     assert _step("install")["if"] == "always() && steps.sign.outcome == 'success'"  # (the framework's findings aside)
     for step_id in ("probe", "isolation", "models", "gui", "hooks", "remove_trial"):
         assert _step(step_id)["if"] == "always() && steps.install.outcome == 'success'", step_id
@@ -1448,20 +1486,57 @@ def test_torch_comes_from_conda_forge_and_is_compared_with_pypi_s_findings_only(
     assert pypi["if"] == "always() && steps.build.outcome == 'success'" and pypi["continue-on-error"] is True
     assert "tools/build_msix.py --out $pypiDir --torch pypi @pack" in pypi["run"] and "$pack = @('--no-pack')" in pypi["run"]
     assert compare["if"] == "always() && steps.build_pypi.outcome == 'success' && steps.models.outcome == 'success'"
-    assert compare["continue-on-error"] is True
+    # findings only with conda-forge's torch; with the lean torch the models' agreement is a check that fails the job
+    assert compare["continue-on-error"] == "${{ inputs.torch != 'lean' }}"
     run = compare["run"]
     assert ".github/store-package/compare-torch.py \"--$route\" (Join-Path $BuildDir 'layout')" in run
     assert "--models $env:MODELS_OUTSIDE" in run and "--rounds 5" in run and "Set-Fact 'compare_torch'" in run
-    # findings: a difference is said, never a failure
-    assert "$false" not in run and "$false" not in pypi["run"]
+    assert "--page-models (Join-Path $env:GITHUB_WORKSPACE 'models')" in run
+    assert "$fail = if ($route -eq 'lean') { $false } else { $null }" in run
+    for model in ("lama", "layout", "readers"):  # (missing or apart: $fail - never a finding with the lean torch)
+        assert f"$(if ($m['{model}']['ok']) {{ $true }} else {{ $fail }}) $m['{model}']['said']" in run, model
+    for said in ("LaMa load", "window cold", "tiled cold", "layout model cold", "readers charspot",
+                 "after import torch: commit", "peak commit", "OpenBLAS keeps buffers for"):
+        assert said in run, said
+    assert "$false" not in pypi["run"]  # (the second layout: findings only)
     ids = [s.get("id") for s in _steps() if s.get("id")]
-    assert ids.index("hooks") < ids.index("build_pypi") < ids.index("compare") < ids.index("remove_trial")
+    assert ids.index("hooks") < ids.index("build_pypi") < ids.index("page_models") < ids.index("compare") < \
+        ids.index("remove_trial")
     script = (HELPERS / "compare-torch.py").read_text("utf-8")
     for needed in ('"MKL_CBWR": "COMPATIBLE"', '"MKL_ENABLE_INSTRUCTIONS": "AVX2"', 'found["cpu"]["vendor"] == "Intel"',
                    "routes if i % 2 == 0 else routes[::-1]", "translate_page", "tests/fixtures/sample_page.png",
-                   "the lean torch has no MKL", "lama_input", "GetProcessMemoryInfo"):
+                   "the lean torch has no MKL", "lama_input", "GetProcessMemoryInfo", "mpscheck.compare_lama",
+                   "mpscheck.compare_layout", "mpscheck._maker(mpscheck.LAMA", "mpscheck._maker(mpscheck.LAYOUT",
+                   "CharspotEngine(", "NarEngine(", "CptEngine(", "openblas_get_config"):
         assert needed in script, needed
     assert "MKL_DEBUG_CPU_TYPE" not in script and "MKL_DEBUG_CPU_TYPE" not in WORKFLOW.read_text("utf-8")
+
+
+@pytestmark_workflow
+def test_lama_and_the_layout_model_come_from_main_s_models_cache_or_setup_models_py_at_its_pins():
+    from taslation.config import LAMA_MODEL, LAYOUT_MODEL
+    from taslation.mpscheck import LAMA, LAYOUT, files_of
+
+    cache, step = _step("page_models_cache"), _step("page_models")
+    # the models cache as tests.yml, audit.yml and gpu-checks.yml take it (main's newest by its prefix)
+    assert cache["uses"] == "actions/cache/restore@v5" and cache["with"]["path"] == "models"
+    assert cache["with"]["key"] == "models-${{ hashFiles('setup_models.py') }}"
+    assert cache["with"]["restore-keys"] == "models-"
+    assert step["if"] == cache["if"] == "always() && steps.build_pypi.outcome == 'success'"
+    assert step["continue-on-error"] == "${{ inputs.torch != 'lean' }}"
+    run = step["run"]
+    # what the cache lacks: setup_models.py itself (its pins and SHA-256), by the PyPI layout's Python (with torch)
+    assert ("& (Join-Path $layout 'python\\python.exe') -I (Join-Path $layout 'app\\setup_models.py') "
+            "--models-dir $dir --agreed --brief --skip-ocr") in run
+    assert "$fail = if ($env:TORCH_ROUTE -eq 'lean') { $false } else { $null }" in run
+    # the files named are those mpscheck loads, as config pins them
+    models = Path("M")
+    named = [str(f.relative_to(models)) for part in (LAMA, LAYOUT) for f in files_of(part, models)]
+    assert named == [f"{LAMA_MODEL.dirname}\\{LAMA_MODEL.installed[0]}",
+                     *(f"{LAYOUT_MODEL.dirname}\\{n}" for n, _sha in LAYOUT_MODEL.files)]
+    assert "$files = @(" + ", ".join(f"'{n}'" for n in named) + ")" in run
+    for never in ("Invoke-WebRequest", "curl", "huggingface.co"):
+        assert never not in run, never
 
 
 def test_the_comparison_says_what_differs_between_two_readings(tmp_path):
@@ -1485,20 +1560,87 @@ def test_the_comparison_says_what_differs_between_two_readings(tmp_path):
     assert found["equal"] is True and found["stable"] == {"conda": True, "pypi": True}
     lean = compare.results({"lean": [run], "pypi": [run]}, ("lean", "pypi"))
     assert lean["equal"] is True and lean["stable"] == {"lean": True, "pypi": True}
-    # LaMa's filled pictures compared byte by byte (levels of 255), and its times counted apart
-    assert compare.lama_difference(bytes([10, 20, 30, 40]), bytes([10, 23, 30, 41])) == \
-        {"max": 3, "mean": 1.0, "over_levels": 0.25, "levels": 2}
-    assert "error" in compare.lama_difference(b"ab", b"abc")
-    timed = dict(run, lama={"load": 2.0, "window": {"cold": 0.9, "warm": [0.5, 0.7]},
-                            "tiled": {"cold": 3.0, "warm": [2.0, 2.2]}},
-                 memory_at_end={"working_set_mb": 900.0, "peak_working_set_mb": 1500.0, "peak_commit_mb": 2000.0})
-    timed_speed = compare.speed([timed, dict(run, lama={"error": "no model"})])
+    # every model's times counted apart, cold and warm; a model that did not run is named
+    models = {"lama": {"load": 2.0, "window": {"cold": 0.9, "warm": [0.5, 0.7]},
+                       "tiled": {"cold": 3.0, "warm": [2.0, 2.2]}},
+              "layout": {"load": 1.0, "cold": 0.8, "warm": [0.4, 0.6]},
+              "readers": {"load": 3.0, "seconds": {"charspot": 0.2, "nar": 0.3, "cpt": 0.9}, "crops": {}}}
+    timed = dict(run, models=models, memory_after_import={"working_set_mb": 190.0, "commit_mb": 390.0},
+                 memory_at_end={"working_set_mb": 900.0, "peak_working_set_mb": 1500.0, "peak_commit_mb": 2000.0},
+                 openblas={"threads": 4, "config": "OpenBLAS 0.3.34 DYNAMIC_ARCH"})
+    none = {"lama": {"error": "no model"}, "layout": {"error": "no model"}, "readers": {"error": "no model"}}
+    timed_speed = compare.speed([timed, dict(run, models=none)])
     assert timed_speed["lama_window_warm_s"]["median"] == 0.6 and timed_speed["lama_tiled_cold_s"]["n"] == 1
-    assert timed_speed["lama_errors"] == ["no model"]
+    assert timed_speed["layout_warm_s"]["median"] == 0.5 and timed_speed["readers_cpt_s"]["median"] == 0.9
+    assert timed_speed["models_errors"] == {"lama": ["no model"], "layout": ["no model"], "readers": ["no model"]}
     assert timed_speed["memory_at_end"]["peak_working_set_mb"] == {"n": 1, "median": 1500.0, "least": 1500.0,
                                                                    "most": 1500.0}
+    assert timed_speed["memory_after_import"]["commit_mb"]["median"] == 390.0
+    assert timed_speed["openblas"]["threads"] == 4
+    assert compare.speed([run])["models_errors"] == {}  # (a round without models: nothing said of them)
     assert [p for p in compare.PAGES if not (ROOT / p).is_file()] == []
     assert "MKL_DEBUG" not in (HELPERS / "compare-torch.py").read_text("utf-8")
+
+
+def test_every_model_s_outputs_are_judged_by_mpscheck_s_own_bounds(tmp_path, monkeypatch):
+    import numpy as np
+
+    compare = _load("compare_torch", HELPERS / "compare-torch.py")
+    picture = np.full((4, 5, 3), 0.4, np.float32)
+    scores, ids = np.array([0.9, 0.2, 0.01]), np.array([0, 1, 2])
+    boxes = np.array([[1.0, 2.0, 30.0, 40.0]] * 3)
+    for prefix, levels, px in (("a", 1, 0.01), ("b", 0, 0.0)):  # (a: the one judged, b: PyPI's, the reference)
+        for shape in compare.LAMA_SHAPES:
+            np.save(tmp_path / f"{prefix}-lama-{shape}.npy", picture + np.float32(levels / 255))
+        np.savez(tmp_path / f"{prefix}-layout.npz", scores=scores, ids=ids, boxes=boxes + px)
+    judged = compare.judge(str(tmp_path / "a"), str(tmp_path / "b"))
+    assert judged["lama"]["window"]["ok"] and judged["lama"]["tiled"]["ok"] and judged["layout"]["ok"]
+    assert "at most 1 of 255 levels apart" in judged["lama"]["window"]["found"]
+    np.save(tmp_path / "a-lama-tiled.npy", picture + np.float32(3 / 255))  # (beyond LAMA_LEVELS)
+    np.savez(tmp_path / "a-layout.npz", scores=scores, ids=np.array([1, 1, 2]), boxes=boxes)  # (another class)
+    judged = compare.judge(str(tmp_path / "a"), str(tmp_path / "b"))
+    assert judged["lama"]["window"]["ok"] and not judged["lama"]["tiled"]["ok"] and not judged["layout"]["ok"]
+    (tmp_path / "a-lama-window.npy").unlink()
+    assert compare.judge(str(tmp_path / "a"), str(tmp_path / "b"))["lama"]["window"] == \
+        {"ok": False, "found": "no picture of both"}
+    # the readers: the same texts from each, charspot's score within CONFIDENCE_SLACK
+    crops = {"p.png#0": {"charspot": "x", "charspot_score": 0.9, "nar": "x", "cpt": "x"}}
+    same = compare.same_readers({"crops": crops}, {"crops": crops})
+    assert same["ok"] and same["crops"] == 1 and same["differences"] == []
+    other = {"p.png#0": dict(crops["p.png#0"], cpt="y", charspot_score=0.85)}
+    found = compare.same_readers({"crops": other}, {"crops": crops})
+    assert not found["ok"] and found["differences"][0] == "p.png#0: cpt 'y' against 'x'"
+    assert "charspot's score up to 0.0500 apart" in found["differences"]
+    assert not compare.same_readers({"crops": {}}, {"crops": {}})["ok"]  # (nothing read is not the same)
+    # the outside: the first good round of each layout judged by the reference layout's Python; a model missing in
+    # either is not the same, whatever the other gave
+    for route, src in (("lean", "a"), ("pypi", "b")):
+        for f in tmp_path.glob(f"{src}-*"):
+            shutil.copy(f, tmp_path / f.name.replace(f"{src}-", f"models-{route}-1-", 1))
+    np.save(tmp_path / "models-lean-1-lama-window.npy", picture)
+    readers = {"crops": crops, "seconds": {}}
+    good = {"models": {"lama": {"load": 1.0}, "layout": {"load": 1.0}, "readers": readers}}
+    runs = {"lean": [{"error": "exit code 1"}, good], "pypi": [{"error": "no result"}, good]}
+    real = subprocess.run
+
+    def here(command, **kwargs):  # (the reference layout's python.exe: this one)
+        assert command[0].endswith("python.exe") and command[2:4] == [command[2], "--judge"]
+        return real([sys.executable, *command[1:]], **kwargs)
+
+    monkeypatch.setattr(compare.subprocess, "run", here)
+    judged = compare.models_judged(tmp_path / "pypi-layout", tmp_path, runs, ("lean", "pypi"))
+    assert judged["lama"]["ok"] is False and "tiled: at most 3 of 255 levels apart" in judged["lama"]["said"]
+    assert judged["layout"]["ok"] is False and judged["readers"]["ok"] is True
+    missing = {"models": {"lama": {"error": "no model: lama-manga.safetensors"}, "layout": {"load": 1.0},
+                          "readers": readers}}
+    judged = compare.models_judged(tmp_path / "pypi-layout", tmp_path, {"lean": [missing], "pypi": [good]},
+                                   ("lean", "pypi"))
+    assert judged["lama"] == {"ok": False, "error": {"lean": "no model: lama-manga.safetensors"},
+                              "said": "lean: no model: lama-manga.safetensors"}
+    # a round without the models (or none at all) is not the same either
+    judged = compare.models_judged(tmp_path / "pypi-layout", tmp_path, {"lean": [{"pages": {}}], "pypi": []},
+                                   ("lean", "pypi"))
+    assert judged["readers"]["said"] == "lean: not run; pypi: no round" and not judged["layout"]["ok"]
 
 
 @pytestmark_workflow
@@ -1514,8 +1656,22 @@ def test_microsoft_s_c_runtime_framework_package_is_shown_on_the_runner_before_t
                    "FrameworkIdentity-Retail", "Get-AuthenticodeSignature", "O=Microsoft Corporation",
                    "verify /pa", "Get-FileHash -LiteralPath $appx -Algorithm SHA256", "AppxManifest.xml",
                    "Add-AppxPackage -Path '$appx'", "VCLIBS_DIR=", "$native['vc_runtime'].Keys", "'14.44.35211'",
-                   "$native['vc_toolsets']['newest']", "Set-Fact 'vclibs'", "Complete-Step $step"):
+                   "$native['vc_toolsets']['per_dll']", "$perDll[$dll]['linkers']", "$facts['newer_than_framework']",
+                   "Set-Fact 'vclibs'", "Complete-Step $step"):
         assert needed in run, needed
+    # every DLL it holds that the package imports is a check; how new it is against the files' linkers, and against
+    # what conda-forge's packages ask (with conda-forge's torch alone), are findings that name the files (decided:
+    # the framework's runtime is used all the same)
+    assert "Add-Check $step 'it holds every C++ runtime DLL the package''s files import' ($missing.Count -eq 0)" in run
+    assert ("Add-Check $step \"$($dll): the files importing it linked by build tools newer than the framework's copy "
+            "($(if ($copy) { $copy } else { 'not in it' })) (Microsoft's rule; findings)\" $null") in run
+    assert "if ($env:TORCH_ROUTE -eq 'conda') {" in run and "(vc14_runtime >= $condaAsks; findings)\" $null" in run
+    # name by name, for every file: a check (tools/msix_native.py runtime-names)
+    assert ("& python tools/msix_native.py runtime-names (Join-Path $BuildDir 'layout') $inUse[0].InstallLocation "
+            "--out $names") in run
+    assert ("Add-Check $step 'every name the package''s files import from the C++ runtime is exported by the "
+            "framework''s copy' ($code -eq 0 -and $byName.Count -gt 0)") in run
+    assert step["env"]["TORCH_ROUTE"] == "${{ inputs.torch || 'conda' }}"
     # nothing is downloaded: Visual Studio's copy on the runner, or what Windows has
     for never in ("Invoke-WebRequest", "Invoke-RestMethod", "curl", "http", "aka.ms", "Start-BitsTransfer"):
         assert never not in run, never
@@ -1541,8 +1697,9 @@ def test_the_package_s_process_says_where_its_c_runtime_comes_from_then_runs_wit
     run = runtime["run"]
     for needed in ("its msvcp140.dll is the framework package''s", "no C++ runtime DLL of System32 is in its process",
                    "$env:TASLATION_MODELS_DIR = $env:MODELS_OUTSIDE", "Set-Fact 'runtime_in_package'",
-                   "robocopy $env:MODELS_OUTSIDE $kept /E /XF *.gguf", "$LASTEXITCODE -lt 8"):
+                   "robocopy $env:MODELS_OUTSIDE $kept /E /NFL", "$LASTEXITCODE -lt 8"):
         assert needed in run, needed
+    assert "/XF" not in run  # (the translation model kept too: the last step translates a page)
     run = alone["run"]
     control = "& python -I -c \"import ctypes; ctypes.WinDLL('msvcp140.dll', winmode=0x800)\""
     assert control in run  # (LOAD_LIBRARY_SEARCH_SYSTEM32: System32 alone)
@@ -1554,7 +1711,13 @@ def test_the_package_s_process_says_where_its_c_runtime_comes_from_then_runs_wit
              "a plain process can no longer load msvcp140.dll from System32 (the control)",
              "$env:TASLATION_MODELS_DIR = Join-Path $env:RUNNER_TEMP 'store-readers-models'",
              "compare-torch.py --same (Join-Path $CheckDir 'runtime-in-package.json') $out",
-             "Set-Fact 'framework_only'", "} finally {",
+             "Set-Fact 'framework_only'",
+             # a page translated as the translate step does it, with System32's copies still away
+             ("& python -u .github/store-package/translate-in-package.py tests/fixtures/sample_page.png "
+              "--alias $AliasPath"),
+             "taslation translate in the package translated a page with System32''s copies gone",
+             "the translation program it started ran from the package (app\\engine)",
+             "Stop-Process -Id $p.Id", "Set-Fact 'translate_framework_only' $done", "} finally {",
              "Move-Item -LiteralPath (Join-Path $away $name) -Destination (Join-Path $system $name)",
              "System32''s copies put back", "Remove-Package $step",
              "Get-ChildItem -Path 'Cert:\\LocalMachine\\TrustedPeople'",
@@ -1803,7 +1966,9 @@ def test_the_summary_lists_the_checks_the_forms_the_savings_the_licences_and_the
                "variations": [{"name": "MKL_CBWR=COMPATIBLE", "conda": {"same_as_its_first": True,
                                                                          "all_pages_warm_s": 5.0, "mkl_loaded": []},
                                "pypi": {"error": "exit code 1"}}],
-               "variations_not_run": "MKL_ENABLE_INSTRUCTIONS: not on AMD's"}
+               "variations_not_run": "MKL_ENABLE_INSTRUCTIONS: not on AMD's",
+               "models": {"lama": {"ok": True, "said": "window: at most 1 of 255 levels apart"},
+                          "layout": {"ok": False, "said": "conda: no model: model.safetensors not there"}}}
     vclibs = {"name": "Microsoft.VCLibs.140.00.UWPDesktop", "min_version": "14.0.33728.0",
               "installed_before": [{"version": "14.0.30704.0", "signature": "Store"}],
               "sdk_manifest": "Microsoft.VCLibs.140.00.UWPDesktop, MinVersion = 14.0.33728.0",
@@ -1811,14 +1976,23 @@ def test_the_summary_lists_the_checks_the_forms_the_savings_the_licences_and_the
                                      "signature": "Valid", "signer": "CN=Microsoft Corporation"},
               "in_use": {"version": "14.0.33728.0", "signature": "Developer",
                          "dlls": {"msvcp140.dll": "14.40.33728.0", "vcruntime140.dll": "14.40.33728.0"}},
-              "missing": ["msvcp140_atomic_wait.dll"]}
+              "missing": ["msvcp140_atomic_wait.dll"],
+              "newer_than_framework": {
+                  "msvcp140.dll": {"framework": "14.40.33728.0", "package_copies": [], "linked_newer": []},
+                  "vcruntime140.dll": {"framework": "14.40.33728.0",
+                                       "package_copies": ["python/vcruntime140.dll 14.51.36247.0"],
+                                       "linked_newer": ["python/python313.dll (14.44)",
+                                                        "torch/lib/libomp.dll (14.44)"]}}}
     held = [{"name": "msvcp140.dll", "from": "framework", "version": "14.40.33728.0", "path": "C:\\x"},
             {"name": "vcruntime140.dll", "from": "package", "version": "14.51.36247.0", "path": "C:\\y"}]
     (tmp_path / "facts.json").write_text(json.dumps({"build": build, "setup_window": setup, "compare_torch": compare,
                                                      "build_pypi": {"sizes": {"total": 9e8}}, "vclibs": vclibs,
                                                      "runtime_in_package": {"held": held},
                                                      "framework_only": {"held": held, "same_as_with_system32": True,
-                                                                        "moved": ["msvcp140.dll"]}}), "utf-8")
+                                                                        "moved": ["msvcp140.dll"]},
+                                                     "translate_framework_only": {"bubbles": 6, "read": 6,
+                                                                                  "translated": 6, "seconds": 41.5,
+                                                                                  "exit_code": 0}}), "utf-8")
     (tmp_path / "appcert.xml").write_text(
         '<?xml version="1.0"?><REPORT OVERALL_RESULT="FAIL"><REQUIREMENTS><REQUIREMENT>'
         '<TEST NAME="Blocked executables"><RESULT><![CDATA[PASS]]></RESULT></TEST>'
@@ -1852,6 +2026,16 @@ def test_the_summary_lists_the_checks_the_forms_the_savings_the_licences_and_the
             "vcruntime140.dll 14.51.36247.0 (package)") in text
     assert "- the package's process, with System32's copies moved away:" in text
     assert "  - the same regions and texts as with them: True; moved: msvcp140.dll" in text
+    assert "- LaMa's fill, the two layouts: agree (window: at most 1 of 255 levels apart)" in text
+    assert ("- the layout model's queries, the two layouts: do NOT agree or did not run (conda: no model: "
+            "model.safetensors not there)") in text and "the three readers" not in text
+    assert ("- msvcp140.dll (the framework's 14.40.33728.0; the package's own: none): no file linked by newer build "
+            "tools") in text
+    assert ("- vcruntime140.dll (the framework's 14.40.33728.0; the package's own: python/vcruntime140.dll "
+            "14.51.36247.0): 2 files linked by newer build tools: python/python313.dll (14.44), "
+            "torch/lib/libomp.dll (14.44)") in text
+    assert ("  - a page translated with them moved away: 6 read, 6 translated of 6 bubbles in 41.5 s "
+            "(exit code 0)") in text
     assert "libiomp5md.dll (LLVM, forwards to libomp.dll)" in text and "runtimes the run held: 1" in text
     assert "msvcp140.dll (this Windows: 14.44.35211.0)" in text and "the PyPI layout beside it: total 900.0 MB" in text
     assert "### torch from conda-forge against torch from PyPI (findings)" in text

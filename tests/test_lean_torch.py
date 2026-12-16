@@ -96,6 +96,14 @@ def test_openblas_is_built_without_fortran_and_lapack_against_llvm_s_openmp(lean
     assert "-DOpenMP_libomp_LIBRARY=C:/lt/omp/Library/lib/libomp.lib" in args and "-DNOFORTRAN=1" in args
     assert "-DCMAKE_INSTALL_PREFIX=C:/lt/ob" in args and args[:2] == ["-G", "Ninja"]
     assert not [a for a in args if a.startswith("-D") and "\\" in a]
+    # each thread's work buffer 32 MiB, as numpy's own OpenBLAS: OpenBLAS's OpenMP server commits one per processor
+    # thread at its load (x86-64's default, 128 MiB each, was 512 MiB of commit charge after "import torch" on 4)
+    assert cmake["BUFFERSIZE"] == "20" and "-DBUFFERSIZE=20" in args and cmake["NUM_THREADS"] == "128"
+    assert "32 MiB" in recipe["openblas"]["cmake"]["BUFFERSIZE"][1]
+    # the wheel's check says what the buffers take: the commit charge before and after import torch and a product,
+    # and OpenBLAS's own word on its build and the threads it keeps buffers for
+    for said in ("commit_mib", "openblas_get_config", "openblas_get_num_threads", '"after_matmul"'):
+        assert said in lean.SMOKE, said
 
 
 def test_the_wheel_takes_llvm_s_forwarder_so_the_program_s_thread_limit_keeps_its_effect(recipe):
@@ -104,6 +112,15 @@ def test_the_wheel_takes_llvm_s_forwarder_so_the_program_s_thread_limit_keeps_it
     assert recipe["wheel"]["add_from_openmp"] == ["Library/bin/libomp.dll", "Library/bin/libiomp5md.dll"]
     artwork = (ROOT / "taslation" / "render" / "artwork.py").read_text("utf-8")
     assert '"libiomp5md.dll"' in artwork and "omp_set_num_threads" in artwork
+
+
+def test_the_forwarder_under_intel_s_name_is_said_to_be_llvm_s_wherever_it_is_listed(lean):
+    # (the licences' list of the package takes the wheel's "added" rows: tools/build_msix.py's lean_rows)
+    said = lean.FORWARDER_SAYS
+    assert said.startswith("LLVM's OpenMP, not Intel's OpenMP runtime") and "forwards every OpenMP function" in said
+    assert "taslation.render.artwork.openmp_libraries" in said
+    source = (ROOT / "tools" / "lean_torch.py").read_text("utf-8")
+    assert 'FORWARDER_SAYS if path.name.lower() == "libiomp5md.dll"' in source
 
 
 @pytest.mark.parametrize("change, said", [
@@ -135,7 +152,9 @@ def test_the_recipe_s_key_is_its_files_digest_whatever_their_line_ends(lean, tmp
     key = lean.recipe_key(lf_recipe, lf_req)
     assert re.fullmatch(r"[0-9a-f]{20}", key) and key == lean.recipe_key(crlf_recipe, crlf_req)
     assert key == lean.recipe_key(RECIPE, REQUIREMENTS)
-    lf_recipe.write_bytes(lf_recipe.read_bytes().replace(b'"revision": 1', b'"revision": 2'))
+    revision = json.loads(RECIPE.read_text("utf-8"))["revision"]
+    lf_recipe.write_bytes(lf_recipe.read_bytes().replace(f'"revision": {revision}'.encode(),
+                                                         f'"revision": {revision + 1}'.encode()))
     assert lean.recipe_key(lf_recipe, lf_req) != key
 
 
@@ -379,12 +398,16 @@ def test_the_forbidden_imports_and_the_job_summary(lean, tmp_path):
     (logs / "build.json").write_text(json.dumps({"state": "cut", "minutes": 300.5, "jobs": 4,
                                                  "toolset": "14.40.33807", "wheel": ""}), "utf-8")
     (logs / "check.json").write_text(json.dumps({
+        "run": {"import_s": 1.2, "commit_mib": {"before_import": 12.0, "after_import": 400.5, "after_matmul": 440.0},
+                "openblas": {"threads": 4, "config": "OpenBLAS 0.3.34 DYNAMIC_ARCH"}, "openblas_buffer_mib": 32},
         "problems": [], "wheel": {"bytes": 120e6, "unpacked_bytes": 300e6}, "linker_versions": {"14.40": 12},
         "vc_runtime": {"msvcp140.dll": ["torch/lib/c10.dll"]},
         "vc_runtime_in_framework": {"14.0.33728.0": {"msvcp140.dll": "14.40.33810.0"}}}), "utf-8")
     text = lean.summary(logs, "Lean torch, build 1")
     assert text.startswith("### Lean torch, build 1\n") and "- build: cut after 300.5 min" in text
     assert "goes on from it" in text and '- linker versions: {"14.40": 12}' in text
+    assert ("- commit charge: 12.0 MiB before `import torch`, 400.5 after it, 440.0 after a matrix product; OpenBLAS "
+            "keeps buffers for 4 threads, 32 MiB each (OpenBLAS 0.3.34 DYNAMIC_ARCH)") in text
     assert 'imports msvcp140.dll: 1 files (torch/lib/c10.dll); the Store\'s framework here: {"14.0.33728.0": ' \
            '"14.40.33810.0"}' in text
 
