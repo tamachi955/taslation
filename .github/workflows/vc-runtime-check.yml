@@ -173,7 +173,7 @@ jobs:
               foreach ($line in $loads) { Write-Host $line }
               Set-Fact 'loads_absent' $loads
               $first = @($loads | Where-Object { $_.StartsWith('msvcp140.dll: ') }) | Select-Object -First 1
-              Add-Check $step 'a plain process cannot load msvcp140.dll (Windows'' search order, the PATH included)' ($first -match 'WinError 126') "$first"
+              Add-Check $step 'a plain process cannot load msvcp140.dll (Windows'' search order, the PATH included)' ($first -match 'WinError 126|Could not find module') "$first"
               Add-Check $step '... nor msvcp140_atomic_wait.dll and vcruntime140_threads.dll' (@($loads | Where-Object { $_ -match ': loads from ' }).Count -eq 0) ($loads -join ' | ')
               $own = Split-Path -Parent $python
               Add-Check $step "that Python's own folder brings no msvcp140.dll (python.org's brings vcruntime140.dll alone)" (-not (Test-Path -LiteralPath (Join-Path $own 'msvcp140.dll'))) $own
