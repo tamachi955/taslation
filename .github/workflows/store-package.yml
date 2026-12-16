@@ -1,7 +1,8 @@
 # A TRIAL (docs/DEVELOPMENT.md, "A trial MSIX package"): whether TASlation works as an MSIX package, the form the
 # Microsoft Store takes. tools/build_msix.py builds one layout from this commit (python.org's Python 3.13 with tcl/tk,
-# isolated by its ._pth file, the packages with torch's CPU build less what nothing runs, the program, llama.cpp's
-# Vulkan build, the logos with resources.pri, the licences' file; no model, no font, no CUDA file) and packs it in two
+# isolated by its ._pth file, the packages with torch's CPU build from conda-forge's packages - LLVM's OpenMP, Intel's
+# MKL; tools/msix-conda-lock.json - less what nothing runs, the program, llama.cpp's Vulkan build, the logos with
+# resources.pri, the licences' file; no model, no font, no CUDA file) and packs it in two
 # forms with one identity: the trial form, whose second application's alias the checks run through, and the store
 # form, the Start entry alone. A certificate made on this runner and trusted on it alone signs both. The trial form is
 # installed, and then, each in a step of its own: what the package's program sees (its folder read-only to it, its
@@ -11,7 +12,9 @@
 # with install-check.yml's sentences, Cancel, Try again, the end; pictures kept), a synthetic test page translated in
 # the package (counts only; llama-server reading its model from that folder), the window started from its Start entry
 # (one picture kept), the stand-in viewer's scenario c run by the package's Python in the package, the window's
-# low-level hooks there; it is removed, and its models go with it while TASlation's state folder stays. Then the store
+# low-level hooks there; a second layout, torch from PyPI's wheel, is built (not packed) and both are compared, findings
+# only (the readers' results on the synthetic pages, the page translated, the reading's speed, MKL's documented
+# variations); the trial form is removed, and its models go with it while TASlation's state folder stays. Then the store
 # form is installed (one application, no alias), its window started from its Start entry with no models and a hostile
 # user site planted (the legal notice as before), the Windows App Certification Kit run on it (findings only: they
 # fail nothing), and it is removed, with what stays in the user's folder said. Started by a push to a ci/store-...
@@ -35,7 +38,7 @@ jobs:
   package:
     name: MSIX package (trial)
     runs-on: windows-2025
-    timeout-minutes: 210
+    timeout-minutes: 270
     defaults:
       run:
         shell: pwsh
@@ -50,6 +53,12 @@ jobs:
         with:
           python-version: '3.13'
 
+      # zstandard reads the conda packages' archives: into the runner's Python, hashed, never into the package (the
+      # build copies that Python without its site-packages)
+      - name: 'Set up: what the build needs beyond the standard library'
+        timeout-minutes: 10
+        run: python -m pip install --disable-pip-version-check --no-input --require-hashes --only-binary ':all:' -r .github/store-package/build-requirements.txt
+
       - name: Build both forms (tools/build_msix.py)
         id: build
         timeout-minutes: 60
@@ -58,7 +67,7 @@ jobs:
           $step = 'Build'
           $ErrorActionPreference = 'Continue'
           # the trial placeholders' identity (no --identity: Partner Center's values are given by hand, never here)
-          & python -u tools/build_msix.py --out $BuildDir
+          & python -u tools/build_msix.py --out $BuildDir --torch conda
           $code = $LASTEXITCODE
           Add-Check $step 'tools/build_msix.py made the packages' ($code -eq 0) "exit code $code"
           if (-not (Test-Path -LiteralPath $BuildFacts)) { Complete-Step $step }
@@ -80,6 +89,22 @@ jobs:
           }
           $licences = $build['licences']
           Add-Check $step "app\docs\PACKAGE_LICENSES.txt names every component with its licence's text" ($licences['components'] -gt 0) "$($licences['components']) components, $(@($licences['to_look_at']).Count) to look at (the summary lists them)"
+          # torch from conda-forge: what the build would have stopped on, said again from its facts
+          $torch = $build['torch']
+          Add-Check $step 'torch is conda-forge''s (tools/msix-conda-lock.json)' ($torch['route'] -eq 'conda') "$($torch['route']) $($torch['version']), $(@($torch['packages']).Count) packages"
+          $native = $torch['native']
+          $openmp = $native['openmp_files']
+          $intel = @($openmp.Keys | Where-Object { $_ -match 'libiomp' -and $openmp[$_]['whose'] -ne 'LLVM' })
+          Add-Check $step 'no file of Intel''s OpenMP runtime in the package (by what each says of itself)' ($intel.Count -eq 0 -and @($native['openmp_problems']).Count -eq 0) ((@($openmp.Keys | ForEach-Object { "$_ ($($openmp[$_]['whose']))" }) + @($native['openmp_problems'])) -join '; ')
+          $held = @($native['openmp_runtimes_held'])
+          Add-Check $step 'the program''s run held one OpenMP runtime' ($held.Count -eq 1) (($held | ForEach-Object { $_['path'] }) -join ', ')
+          Add-Check $step 'every DLL the python folder''s files import is in it or is Windows'' own' (@($native['import_problems']).Count -eq 0) (@($native['import_problems']) -join '; ')
+          Add-Check $step 'pip check: the installed set is consistent' ("$($torch['pip_check'])" -match 'No broken requirements') "$($torch['pip_check'])"
+          $vc = $native['vc_runtime']
+          $outside = @($vc.Keys | Where-Object { @($vc[$_]['in_package']).Count -eq 0 })
+          Add-Check $step 'the Visual C++ runtime DLLs the package imports and does not hold (findings)' $null (($outside | ForEach-Object { "$_ (this Windows: $($vc[$_]['windows']))" }) -join ', ')
+          $mkl = $torch['mkl']
+          Add-Check $step 'MKL: every processor''s kernels kept, what nothing can reach left out (findings)' $null "kept $([math]::Round([double]$mkl['kept_bytes'] / 1MB)) MB, left out $([math]::Round([double]$mkl['left_out_bytes'] / 1MB)) MB; loaded in the run: $(@($native['mkl_loaded']) -join ', ')"
           Complete-Step $step
 
       - name: Sign both with a certificate made on this runner and trusted on it alone
@@ -429,6 +454,55 @@ jobs:
           Add-Check $step 'it ran with the package identity' ($seen['package'] -eq $env:PKG_FULL) "$($seen['package'])"
           Add-Check $step 'Windows installed both hooks (WH_KEYBOARD_LL, WH_MOUSE_LL) in the package' ($seen['hooked'] -eq $true -and $seen['refused'] -eq 0) "installs $($seen['installs']), refused $($seen['refused'])"
           Add-Check $step 'a key (F24) and a wheel tick sent with SendInput reached them' ($seen['keys_seen'] -ge 1 -and $seen['wheel_ticks_seen'] -ge 1) "sent $($seen['sent']) of 3; keys $($seen['keys_seen']), wheel ticks $($seen['wheel_ticks_seen'])"
+          Complete-Step $step
+
+      # findings only, these two: the second layout and the comparison fail nothing of the package
+      - name: A second layout, torch from PyPI's wheel, to compare (not packed)
+        id: build_pypi
+        if: always() && steps.build.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 60
+        run: |
+          . .github/store-package/helpers.ps1
+          $step = 'Build (PyPI torch)'
+          $ErrorActionPreference = 'Continue'
+          $pypiDir = Join-Path $env:RUNNER_TEMP 'store-build-pypi'
+          & python -u tools/build_msix.py --out $pypiDir --torch pypi --no-pack
+          $code = $LASTEXITCODE
+          Add-Check $step 'tools/build_msix.py --torch pypi made the layout' $(if ($code -eq 0) { $true } else { $null }) "exit code $code"
+          $facts = Join-Path $pypiDir 'build.json'
+          if (Test-Path -LiteralPath $facts) {
+            $build = Get-Content -LiteralPath $facts -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable
+            Set-Fact 'build_pypi' @{ sizes = $build['sizes']; torch = $build['torch']; left_out_bytes = $build['left_out_bytes'] }
+          }
+          Complete-Step $step
+
+      - name: torch from conda-forge against torch from PyPI (results and speed, findings only)
+        id: compare
+        if: always() && steps.build_pypi.outcome == 'success' && steps.models.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 60
+        run: |
+          . .github/store-package/helpers.ps1
+          $step = 'Compare torch'
+          $ErrorActionPreference = 'Continue'
+          $out = Join-Path $CheckDir 'compare-torch.json'
+          & python -u .github/store-package/compare-torch.py --conda (Join-Path $BuildDir 'layout') `
+            --pypi (Join-Path $env:RUNNER_TEMP 'store-build-pypi\layout') --models $env:MODELS_OUTSIDE `
+            --work (Join-Path $env:RUNNER_TEMP 'store-compare') --out $out --rounds 5 --repeats 2 2>&1 | ForEach-Object { "$_" }
+          $code = $LASTEXITCODE
+          Add-Check $step 'compare-torch.py ran' $(if ($code -eq 0 -and (Test-Path -LiteralPath $out)) { $true } else { $null }) "exit code $code"
+          if (Test-Path -LiteralPath $out) {
+            $found = Get-Content -LiteralPath $out -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable
+            Set-Fact 'compare_torch' $found
+            $pages = $found['results']['pages']
+            $differ = @($pages.Keys | Where-Object { -not $pages[$_]['same'] })
+            Add-Check $step 'the readers'' regions and texts on the synthetic pages are the same with both' $(if ($found['results']['equal'] -eq $true) { $true } else { $null }) $(if ($differ.Count -gt 0) { 'differ: ' + ($differ -join ', ') } else { "$($pages.Count) pages" })
+            $t = $found['translate']
+            Add-Check $step 'the page translated by both gives the same counts' $(if ($t['same_counts']) { $true } else { $null }) "conda-forge: $($t['conda']['read']) read, $($t['conda']['translated']) translated; PyPI: $($t['pypi']['read']) read, $($t['pypi']['translated']) translated"
+            $c = $found['speed']['conda']; $p = $found['speed']['pypi']
+            Add-Check $step 'the reading''s speed, conda-forge''s torch against PyPI''s (findings)' $null "all pages warm: $($c['all_pages_warm_s']['median']) s against $($p['all_pages_warm_s']['median']) s (ratio $($found['speed']['conda_over_pypi_warm'])); import torch $($c['import_torch_s']['median']) s against $($p['import_torch_s']['median']) s; set-up $($c['setup_s']['median']) s against $($p['setup_s']['median']) s"
+          }
           Complete-Step $step
 
       - name: Remove the trial form

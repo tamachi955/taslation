@@ -1,7 +1,8 @@
 """The trial MSIX package's job summary (.github/workflows/store-package.yml): its checks (results.jsonl), its facts
 (facts.json: the build's - both forms, what was left out and what it saved, the licences to look at, what the kit
-would flag -, the first-run window's download - its stop, its going on, its end - and the steps'), and what the Windows
-App Certification Kit's report on the store form says (appcert.xml), from the check folder, as Markdown.
+would flag, where torch came from and its native libraries -, the first-run window's download - its stop, its going
+on, its end -, torch from conda-forge against torch from PyPI, and the steps'), and what the Windows App
+Certification Kit's report on the store form says (appcert.xml), from the check folder, as Markdown.
 
     python summary.py CHECK_DIR [--out SUMMARY.md]
 
@@ -115,6 +116,114 @@ def setup_window(setup: dict) -> list[str]:
     return out
 
 
+def torch_source(torch: dict, other: dict | None = None) -> list[str]:
+    """Where the package's torch came from (build.json's torch), its native libraries, and the PyPI layout's sizes
+    beside it (*other*: the second build's facts)."""
+    out = [f"- torch {torch.get('version')} from {'conda-forge' if torch.get('route') == 'conda' else 'PyPI'}"
+           + (f" (zstd read by {torch.get('zstd')})" if torch.get("zstd") else "")]
+    for package in torch.get("packages") or []:
+        out.append(f"  - {package.get('name')} {package.get('version')} ({package.get('build')}): "
+                   f"{package.get('licence')}; downloaded {(package.get('download_bytes') or 0) / 1e6:,.1f} MB")
+    mkl = torch.get("mkl") or {}
+    if mkl:
+        out.append(f"- MKL kept {(mkl.get('kept_bytes') or 0) / 1e6:,.1f} MB ({len(mkl.get('kept') or {})} DLLs), "
+                   f"left out {(mkl.get('left_out_bytes') or 0) / 1e6:,.1f} MB: "
+                   f"{', '.join(mkl.get('left_out') or {}) or 'nothing'}")
+    others = [f"{rel} ({e.get('why')})" for rel, e in (torch.get("left_out") or {}).items()
+              if "MKL" not in str(e.get("why"))]
+    if others:
+        out.append(f"- other DLLs left out: {_cell('; '.join(others))[:900]}")
+    native = torch.get("native") or {}
+    if native:
+        files = native.get("openmp_files") or {}
+        shown = []
+        for rel, e in files.items():
+            forwards = f", forwards to {', '.join(e['forwards_to'])}" if e.get("forwards_to") else ""
+            shown.append(f"{rel} ({e.get('whose')}{forwards})")
+        out.append("- OpenMP files: " + (", ".join(shown) or "none"))
+        held = native.get("openmp_runtimes_held") or []
+        out.append(f"- OpenMP runtimes the run held: {len(held)} ({', '.join(str(h.get('path')) for h in held)}); "
+                   f"MKL's libraries it loaded: {', '.join(native.get('mkl_loaded') or []) or 'none'}")
+        vc = native.get("vc_runtime") or {}
+        outside = [f"{dll} (this Windows: {e.get('windows')})" for dll, e in vc.items() if not e.get("in_package")]
+        if outside:
+            out.append(f"- the Visual C++ runtime's DLLs imported and not in the package: {', '.join(outside)}")
+        ours = native.get("python_vcruntime140") or {}
+        if ours:
+            out.append(f"- python.org's vcruntime140.dll: {ours.get('version')} (conda-forge asks "
+                       f"{ours.get('conda_forge_asks')}: {'met' if ours.get('meets') else 'NOT met'})")
+        for line in native.get("problems") or []:
+            out.append(f"- {'problem' if torch.get('route') == 'conda' else 'with PyPI torch'}: {_cell(line)[:400]}")
+    if other:
+        sizes = other.get("sizes") or {}
+        out.append(f"- the PyPI layout beside it: {', '.join(f'{k} {v / 1e6:,.1f} MB' for k, v in sizes.items())}")
+    return out
+
+
+def comparison(found: dict) -> list[str]:
+    """compare-torch.py's findings: results, translation counts, speed, MKL's variations."""
+    out = []
+    cpu = found.get("cpu") or {}
+    out.append(f"Processor: {cpu.get('name') or cpu.get('processor')} ({cpu.get('vendor')}, {cpu.get('cores')} "
+               f"logical); {found.get('rounds')} rounds a layout, interleaved, each page read once cold and "
+               f"{found.get('repeats')} times warm.")
+    out.append("")
+    results = found.get("results") or {}
+    equal = results.get("equal")
+    said = "the same" if equal else "NOT the same" if equal is False else "not compared"
+    out.append(f"- the readers' results on the synthetic pages: {said}; each layout the same in every round: "
+               f"{results.get('stable')}")
+    for name, page in (results.get("pages") or {}).items():
+        if not page.get("same"):
+            out.append(f"  - {name}: {_cell('; '.join(page.get('differences') or []))[:900]}")
+        elif page.get("confidence_max_difference"):
+            out.append(f"  - {name}: the same; the readers' confidence differs by "
+                       f"{page['confidence_max_difference']} at most")
+    t = found.get("translate") or {}
+    if t:
+        conda, pypi = t.get("conda") or {}, t.get("pypi") or {}
+        out.append(f"- the page translated: the same counts: {t.get('same_counts')} (conda-forge {conda.get('read')} "
+                   f"read, {conda.get('translated')} translated; PyPI {pypi.get('read')} read, "
+                   f"{pypi.get('translated')} translated)")
+    speed = found.get("speed") or {}
+    rows = [("the process", "process_s"), ("its start to the script", "start_to_script_s"),
+            ("import torch", "import_torch_s"), ("the pipeline built", "setup_s"),
+            ("all pages, warm", "all_pages_warm_s")]
+    if speed.get("conda") and speed.get("pypi"):
+        out += ["", "| seconds (median, least - most) | conda-forge | PyPI |", "|---|---|---|"]
+        for label, key in rows:
+            cells = []
+            for route in ("conda", "pypi"):
+                st = speed[route].get(key) or {}
+                cells.append(f"{st.get('median')} ({st.get('least')} - {st.get('most')})" if st.get("n") else "-")
+            out.append(f"| {label} | {cells[0]} | {cells[1]} |")
+        for name in speed["conda"].get("warm_s") or {}:
+            cells = []
+            for route in ("conda", "pypi"):
+                cold = (speed[route].get("cold_s") or {}).get(name) or {}
+                warm = (speed[route].get("warm_s") or {}).get(name) or {}
+                cells.append(f"cold {cold.get('median')}, warm {warm.get('median')} "
+                             f"({warm.get('least')} - {warm.get('most')})")
+            out.append(f"| {name} | {cells[0]} | {cells[1]} |")
+        out.append("")
+        out.append(f"- conda-forge's over PyPI's, all pages warm: {speed.get('conda_over_pypi_warm')}")
+        for route in ("conda", "pypi"):
+            if speed[route].get("failed"):
+                out.append(f"- {route} rounds that failed: {_cell('; '.join(speed[route]['failed']))[:600]}")
+    for v in found.get("variations") or []:
+        parts = []
+        for route in ("conda", "pypi"):
+            e = v.get(route) or {}
+            loaded = ", ".join(e.get("mkl_loaded") or []) or "none"
+            parts.append(f"{route}: " + (e["error"] if "error" in e else
+                                         f"same as its first {e.get('same_as_its_first')}, all pages warm "
+                                         f"{e.get('all_pages_warm_s')} s, MKL loaded {loaded}"))
+        out.append(f"- {v.get('name')}: {_cell('; '.join(parts))[:700]}")
+    if found.get("variations_not_run"):
+        out.append(f"- not run: {found['variations_not_run']}")
+    return out
+
+
 def markdown(folder: Path) -> str:
     checks, known = results(folder), facts(folder)
     failed = [c for c in checks if c.get("ok") is False]
@@ -167,6 +276,12 @@ def markdown(folder: Path) -> str:
                     f"{licences.get('texts')} texts; to look at:", ""]
             out += [f"- {_cell(line)}" for line in licences.get("to_look_at") or []] or ["- nothing"]
             out.append("")
+        torch = build.get("torch") or {}
+        if torch:
+            out += ["### torch and its native libraries", ""] + torch_source(torch, known.get("build_pypi")) + [""]
+    found = known.get("compare_torch") or {}
+    if found:
+        out += ["### torch from conda-forge against torch from PyPI (findings)", ""] + comparison(found) + [""]
     setup = known.get("setup_window") or {}
     if setup:
         out += ["### The first-run window", ""] + setup_window(setup) + [""]

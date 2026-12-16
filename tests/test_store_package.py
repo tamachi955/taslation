@@ -30,6 +30,7 @@ ROOT = Path(__file__).resolve().parent.parent
 TOOL = ROOT / "tools" / "build_msix.py"
 WORKFLOW = ROOT / ".github" / "workflows" / "store-package.yml"
 HELPERS = ROOT / ".github" / "store-package"
+LOCK_FILE = ROOT / "tools" / "msix-conda-lock.json"
 FOUNDATION = "{http://schemas.microsoft.com/appx/manifest/foundation/windows10}"
 UAP = "{http://schemas.microsoft.com/appx/manifest/uap/windows10}"
 UAP5 = "{http://schemas.microsoft.com/appx/manifest/uap/windows10/5}"
@@ -615,7 +616,7 @@ def test_the_trial_manifest_beside_the_layout_is_checked_too(build, tmp_path):
 def test_the_sizes_count_each_part_once(build, tmp_path):
     layout = _layout(build, tmp_path / "layout")
     sizes = build.sizes(layout)
-    parts = sum(v for k, v in sizes.items() if k not in ("total", "of which torch"))
+    parts = sum(v for k, v in sizes.items() if k != "total" and not k.startswith("of which"))
     assert sizes["total"] == parts + (layout / "AppxManifest.xml").stat().st_size
 
 
@@ -733,6 +734,493 @@ def test_a_component_without_a_licence_text_stops_the_build(build, tmp_path):
         build.package_licences(layout)
 
 
+# ------------------------------------------------------------------------------------------------- torch from conda-forge
+# (tools/msix_native.py and tools/msix-conda-lock.json: nothing here downloads; the packages and DLLs are made here)
+@pytest.fixture(scope="module")
+def native(build):
+    return build.native
+
+
+def _pe(path: Path, imports: dict | None = None, delay: dict | None = None, exports=(),
+        forwards: dict | None = None) -> Path:
+    """A minimal PE32+ file at *path*: one section at RVA 0x1000 holding its import, delay-import and export tables
+    (*forwards*: exported names forwarded, 'module.name')."""
+    import struct
+
+    imports, delay, forwards = imports or {}, delay or {}, forwards or {}
+    base, data = 0x1000, bytearray()
+
+    def put(blob: bytes) -> int:
+        while len(data) % 8:
+            data.append(0)
+        data.extend(blob)
+        return base + len(data) - len(blob)
+
+    def cstr(text: str) -> int:
+        return put(text.encode("ascii") + b"\0")
+
+    def thunks(names) -> int:
+        rvas = [put(b"\0\0" + n.encode("ascii") + b"\0") for n in names]
+        return put(b"".join(struct.pack("<Q", r) for r in rvas) + b"\0" * 8)
+
+    descriptors = [(thunks(names), cstr(dll)) for dll, names in imports.items()]
+    import_dir = put(b"".join(struct.pack("<IIIII", t, 0, 0, n, t) for t, n in descriptors) + b"\0" * 20) \
+        if descriptors else 0
+    delays = [(cstr(dll), thunks(names)) for dll, names in delay.items()]
+    delay_dir = put(b"".join(struct.pack("<8I", 1, n, 0, 0, t, 0, 0, 0) for n, t in delays) + b"\0" * 32) \
+        if delays else 0
+    export_dir = export_size = 0
+    names = sorted(set(exports) | set(forwards))
+    if names:
+        header = put(b"\0" * 40)
+        name_rvas = [cstr(x) for x in names]
+        targets = [cstr(forwards[x]) if x in forwards else base for x in names]
+        funcs = put(b"".join(struct.pack("<I", t) for t in targets))
+        table = put(b"".join(struct.pack("<I", r) for r in name_rvas))
+        ordinals = put(b"".join(struct.pack("<H", i) for i in range(len(names))))
+        struct.pack_into("<IIHHIIIIIII", data, header - base, 0, 0, 0, 0, cstr("x.dll"), 1, len(names), len(names),
+                         funcs, table, ordinals)
+        export_dir, export_size = header, base + len(data) - header
+    raw = bytes(data) + b"\0" * (-len(data) % 0x200)
+    optional = bytearray(240)
+    struct.pack_into("<H", optional, 0, 0x20B)
+    struct.pack_into("<I", optional, 108, 16)
+    for i, (rva, size) in {0: (export_dir, export_size), 1: (import_dir, 20 * (len(descriptors) + 1)),
+                           13: (delay_dir, 32 * (len(delays) + 1))}.items():
+        struct.pack_into("<II", optional, 112 + 8 * i, rva, size if rva else 0)
+    head = bytearray(0x200)
+    head[0:2] = b"MZ"
+    struct.pack_into("<I", head, 0x3C, 0x40)
+    head[0x40:0x44] = b"PE\0\0"
+    struct.pack_into("<HHIIIHH", head, 0x44, 0x8664, 1, 0, 0, 0, 240, 0x2022)
+    head[0x58:0x58 + 240] = optional
+    head[0x148:0x170] = struct.pack("<8sIIIIIIHHI", b".data", len(raw), base, len(raw), 0x200, 0, 0, 0, 0, 0xC0000040)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(bytes(head) + raw)
+    return path
+
+
+def _info(native, imports=None, delay=None, exports=(), forwards=None):
+    return native.PEInfo(0x8664, {k.lower(): set(v) for k, v in (imports or {}).items()},
+                         {k.lower(): set(v) for k, v in (delay or {}).items()}, set(exports) | set(forwards or {}),
+                         dict(forwards or {}))
+
+
+LLVM_SAYS = {"CompanyName": "LLVM", "ProductName": "LLVM* OpenMP* Runtime Library",
+             "LegalCopyright": "Copyright (c) 1997-2019 Intel Corporation.  All rights reserved."}
+INTEL_SAYS = {"CompanyName": "Intel Corporation", "ProductName": "Intel(R) OpenMP* Runtime Library",
+              "FileDescription": "Intel(R) OpenMP* Runtime Library", "version": "5.0.2026.213"}
+VCOMP_FIVE = ["_vcomp_barrier", "_vcomp_for_static_end", "_vcomp_for_static_simple_init_i8", "_vcomp_fork",
+              "_vcomp_set_num_threads"]
+TORCH_LIB = "python/Lib/site-packages/torch/lib"
+
+
+def test_the_lock_names_each_package_with_its_address_digest_size_and_licence(native):
+    data = LOCK_FILE.read_bytes()
+    assert all(b < 128 for b in data)
+    lock = native.read_lock()
+    assert native.lock_problems(lock) == [] and lock["torch_version"] == "2.15.0"
+    by = {p["name"]: p for p in lock["packages"]}
+    assert set(by) == {"pytorch", "libtorch", "llvm-openmp", "mkl", "libblas", "libcblas", "libabseil",
+                       "libprotobuf", "fmt", "sleef", "libuv", "libzlib"}
+    assert by["pytorch"]["build"].startswith("cpu_mkl_py313_") and by["libtorch"]["build"].startswith("cpu_mkl_")
+    assert by["llvm-openmp"]["licence"] == "Apache-2.0 WITH LLVM-exception"
+    assert by["mkl"]["licence"] == "LicenseRef-IntelSimplifiedSoftwareOct2022"
+    assert by["libblas"]["build"].endswith("_mkl") and by["libcblas"]["build"].endswith("_mkl")
+    for p in lock["packages"]:
+        assert p["url"] == "https://conda.anaconda.org/conda-forge/win-64/" + p["file"] and p["gives"], p["name"]
+        assert not re.search(r"\bL?GPL", p["licence"]), p["name"]
+    # what is not taken: Intel's OpenMP never, TBB (and the LGPL behind it) nor Microsoft's runtime from conda
+    assert "intel-openmp" not in by and "tbb" not in by and "vc14_runtime" not in by and "vcomp14" not in by
+    assert "LGPL" in lock["not_taken"]["tbb"] and "not taken from conda-forge" in lock["not_taken"]["vc14_runtime"]
+
+
+@pytest.mark.parametrize("change, said", [
+    (lambda lock: lock["packages"][0].update(url="https://example.org/x.conda"), "address is not the channel's"),
+    (lambda lock: lock["packages"][1].update(sha256="abc"), "not a SHA-256"),
+    (lambda lock: lock["packages"][2].update(size=0), "has no size"),
+    (lambda lock: lock["packages"].append(dict(lock["packages"][3])), "twice"),
+    (lambda lock: lock["not_taken"].update(mkl="x"), "both taken and not taken"),
+    (lambda lock: lock["not_taken"].update(tbb=" "), "without a reason"),
+    (lambda lock: lock["python_requirements"].append("optree>=0.13"), "not_taken does not say so"),
+    (lambda lock: lock["packages"][0].update(file="pytorch.conda"), "not pytorch-"),
+    (lambda lock: lock.update(channel="https://repo.example.org/"), "not conda-forge's"),
+    (lambda lock: lock.update(packages=lock["packages"][1:]), "pytorch and libtorch")])
+def test_what_is_wrong_with_a_lock_is_named(native, change, said):
+    lock = json.loads(LOCK_FILE.read_text("utf-8"))
+    lock["not_taken"].pop("optree")  # (so that a requirement of it is one not_taken does not name)
+    change(lock)
+    assert any(said in p for p in native.lock_problems(lock)), native.lock_problems(lock)
+
+
+def test_every_dependency_the_packages_name_is_taken_or_said_not_to_be(native):
+    lock = native.read_lock()
+    # what the locked packages' index.json files name (read from conda-forge's packages; the build reads them again)
+    depends = {
+        "pytorch": ["filelock", "fmt >=12.1.0,<12.2.0a0", "fsspec >=0.8.5", "jinja2", "libabseil * cxx17*",
+                    "libblas * *mkl", "libcblas >=3.11.0,<4.0a0", "libprotobuf >=7.35.1,<7.35.2.0a0",
+                    "libtorch 2.15.0 cpu_mkl_h77cb779_104", "libuv >=1.52.1,<2.0a0", "libzlib >=1.3.2,<2.0a0",
+                    "llvm-openmp >=23.1.7", "mkl >=2026.2.1,<2027.0a0", "networkx >=2.5.1", "numpy >=1.25,<3",
+                    "optree >=0.13.0", "pybind11", "pybind11-abi 12", "python >=3.13,<3.14.0a0",
+                    "python_abi 3.13.* *_cp313", "scikit-build-core", "setuptools >=77.0.3", "sleef >=3.9.0,<4.0a0",
+                    "sympy >=1.13.3", "typing_extensions >=4.13.0", "ucrt >=10.0.20348.0", "vc >=14.3,<15",
+                    "vc14_runtime >=14.44.35211"],
+        "mkl": ["llvm-openmp >=23.1.6", "tbb >=2023.2.0", "ucrt >=10.0.20348.0", "vc >=14.3,<15",
+                "vc14_runtime >=14.44.35211"],
+        "libblas": ["mkl >=2026.1.0,<2027.0a0"], "libcblas": ["libblas 3.11.0 12_h8455456_mkl"], "llvm-openmp": []}
+    assert native.closure_problems(lock, depends) == []
+    depends["libtorch"] = ["intel-openmp >=2026"]
+    assert native.closure_problems(lock, depends) == [
+        "intel-openmp (which libtorch needs: 'intel-openmp >=2026') is neither taken nor said not to be"]
+    assert native.spec_name("libabseil * cxx17*") == "libabseil" and native.spec_name("numpy>=1.25") == "numpy"
+
+
+def test_a_package_is_downloaded_once_and_checked_against_the_lock(native, tmp_path):
+    import hashlib
+    import io
+
+    body = b"a conda package"
+    package = {"name": "fmt", "file": "fmt-1-h_0.conda", "url": "https://conda.anaconda.org/conda-forge/win-64/fmt",
+               "size": len(body), "sha256": hashlib.sha256(body).hexdigest()}
+    calls = []
+
+    def opener(request, timeout):
+        calls.append(request.full_url)
+        return io.BytesIO(body)
+
+    got = native.fetch(package, tmp_path, opener=opener)
+    assert got.read_bytes() == body and len(calls) == 1
+    assert native.fetch(package, tmp_path, opener=opener) == got and len(calls) == 1  # (kept, checked again)
+    with pytest.raises(native.NativeError, match="SHA-256"):
+        native.fetch({**package, "file": "other.conda", "sha256": "0" * 64}, tmp_path,
+                     opener=lambda r, timeout: io.BytesIO(body), tries=1)
+    assert not list(tmp_path.glob("*.part"))
+
+
+def _conda(path: Path, files: dict[str, bytes], index: dict, licences: dict[str, str] | None = None,
+           placeholders=()) -> Path:
+    """A .conda at *path* whose two members are plain tars (the tests' reader of zstd untars them)."""
+    import io
+    import tarfile
+    import zipfile
+
+    def tar(members: dict[str, bytes]) -> bytes:
+        out = io.BytesIO()
+        with tarfile.open(fileobj=out, mode="w") as t:
+            for name, blob in members.items():
+                entry = tarfile.TarInfo(name)
+                entry.size = len(blob)
+                t.addfile(entry, io.BytesIO(blob))
+        return out.getvalue()
+
+    paths = {"paths": [{"_path": rel, **({"prefix_placeholder": "/x"} if rel in placeholders else {})}
+                       for rel in files]}
+    info = {"info/index.json": json.dumps(index).encode(), "info/paths.json": json.dumps(paths).encode(),
+            **{f"info/licenses/{k}": v.encode() for k, v in (licences or {}).items()}}
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("metadata.json", "{}")
+        z.writestr(f"info-{path.stem}.tar.zst", tar(info))
+        z.writestr(f"pkg-{path.stem}.tar.zst", tar(files))
+    return path
+
+
+def _untar(archive: Path, dest: Path) -> None:
+    import tarfile
+
+    with tarfile.open(archive) as t:
+        t.extractall(dest, filter="data")
+
+
+def test_a_conda_package_is_unpacked_and_placed_in_site_packages_torch_lib_or_beside_python(native, tmp_path):
+    python = tmp_path / "python"
+    python.mkdir()
+    files = {"Lib/site-packages/torch/__init__.py": b"x", "Lib/site-packages/torch/__pycache__/a.cpython-313.pyc": b"c",
+             "Library/bin/torch_cpu.dll": b"dll", "Library/bin/protoc.exe": b"exe", "Library/include/a.h": b"h",
+             "Library/lib/torch.lib": b"lib", "Scripts/torchrun.exe": b"exe"}
+    folder = native.unpack(_conda(tmp_path / "libtorch-1-h_0.conda", files, {"name": "libtorch"}, {"LICENSE": "BSD"}),
+                           tmp_path / "unpacked", _untar)
+    assert native.index_of(folder) == {"name": "libtorch"} and len(native.paths_of(folder)) == len(files)
+    assert native.licence_files(folder) == [("info/licenses/LICENSE", "BSD")]
+    placed = native.place(folder, python, "libtorch")
+    assert placed == {"Lib/site-packages/torch/__init__.py": "libtorch",
+                      "Lib/site-packages/torch/lib/torch_cpu.dll": "libtorch"}
+    assert (python / "Lib/site-packages/torch/lib/torch_cpu.dll").read_bytes() == b"dll"
+    with pytest.raises(native.NativeError, match="would take the place of"):
+        native.place(folder, python, "libtorch")
+    mkl = native.unpack(_conda(tmp_path / "mkl-1-h_0.conda", {"Library/bin/mkl_rt.2.dll": b"m"}, {"name": "mkl"}),
+                        tmp_path / "mkl", _untar)
+    assert native.place(mkl, python, "mkl") == {"mkl_rt.2.dll": "mkl"} and (python / "mkl_rt.2.dll").is_file()
+    marked = native.unpack(_conda(tmp_path / "fmt-1-h_0.conda", {"Library/bin/fmt.dll": b"f"}, {"name": "fmt"},
+                                  placeholders=("Library/bin/fmt.dll",)), tmp_path / "fmt", _untar)
+    with pytest.raises(native.NativeError, match="prefix placeholder"):
+        native.place(marked, python, "fmt")
+    import zipfile
+
+    with zipfile.ZipFile(tmp_path / "bad.conda", "w") as z:
+        z.writestr("other.txt", "x")
+    with pytest.raises(native.NativeError, match="not a .conda"):
+        native.unpack(tmp_path / "bad.conda", tmp_path / "bad", _untar)
+
+
+@pytest.mark.parametrize("rel, package, to", [
+    ("Lib/site-packages/torch/__init__.py", "pytorch", "Lib/site-packages/torch/__init__.py"),
+    ("Lib/site-packages/torch/_C.cp313-win_amd64.pyd", "pytorch", "Lib/site-packages/torch/_C.cp313-win_amd64.pyd"),
+    ("Lib/site-packages/torch/__pycache__/x.cpython-313.pyc", "pytorch", None),
+    ("Library/bin/torch_python.dll", "pytorch", "Lib/site-packages/torch/lib/torch_python.dll"),
+    ("Library/bin/torch_cpu.dll", "libtorch", "Lib/site-packages/torch/lib/torch_cpu.dll"),
+    ("Library/bin/libomp.dll", "llvm-openmp", "Lib/site-packages/torch/lib/libomp.dll"),
+    ("Library/bin/libiomp5md.dll", "llvm-openmp", "Lib/site-packages/torch/lib/libiomp5md.dll"),
+    ("Library/bin/mkl_rt.2.dll", "mkl", "mkl_rt.2.dll"), ("Library/bin/mkl_avx512.2.dll", "mkl", "mkl_avx512.2.dll"),
+    ("Library/bin/protoc.exe", "libprotobuf", None), ("Library/include/torch/x.h", "libtorch", None),
+    ("Library/lib/libomp.lib", "llvm-openmp", None), ("Library/share/cmake/x.cmake", "libtorch", None),
+    ("Scripts/torchrun.exe", "pytorch", None), ("zlib.dll", "libzlib", None), ("share/mkl/x.txt", "mkl", None)])
+def test_where_each_file_of_a_conda_package_goes(native, rel, package, to):
+    assert native.placement(rel, package) == to
+
+
+@pytest.mark.parametrize("name, out", [
+    ("mkl_scalapack_lp64.2.dll", "cluster"), ("mkl_blacs_msmpi_ilp64.2.dll", "cluster"),
+    ("mkl_cdft_core.2.dll", "cluster"), ("mkl_tbb_thread.2.dll", "TBB"), ("mkl_sycl_blas.5.dll", "SYCL"),
+    ("mkl_rt.2.dll", None), ("mkl_core.2.dll", None), ("mkl_intel_thread.2.dll", None), ("mkl_sequential.2.dll", None),
+    ("mkl_def.2.dll", None), ("mkl_mc3.2.dll", None), ("mkl_avx2.2.dll", None), ("mkl_avx512.2.dll", None),
+    ("mkl_avx10.2.dll", None), ("mkl_vml_def.2.dll", None), ("mkl_vml_avx512.2.dll", None),
+    ("mkl_vml_cmpt.2.dll", None), ("libimalloc.dll", None)])
+def test_mkl_s_parts_nothing_can_reach_go_and_every_processor_s_kernels_stay(native, name, out):
+    why = native.mkl_left_out(name)
+    assert (why is None) if out is None else (out.lower() in why.lower()), why
+
+
+def test_the_pe_reader_reads_imports_delayed_imports_exports_and_forwarders(native, tmp_path):
+    path = _pe(tmp_path / "a.dll", imports={"libomp.dll": ["__kmpc_fork_call"], "KERNEL32.dll": ["GetProcAddress"]},
+               delay={"nvcuda.dll": ["cuInit"]}, exports=["omp_in_parallel"],
+               forwards={"omp_get_max_threads": "libomp.omp_get_max_threads"})
+    info = native.pe_info(path)
+    assert info.machine == 0x8664
+    assert info.imports == {"libomp.dll": {"__kmpc_fork_call"}, "kernel32.dll": {"GetProcAddress"}}
+    assert info.delay_imports == {"nvcuda.dll": {"cuInit"}}
+    assert info.exports == {"omp_in_parallel", "omp_get_max_threads"}
+    assert info.forwards == {"omp_get_max_threads": "libomp.omp_get_max_threads"}
+    assert native.forward_module("libomp.omp_get_max_threads") == "libomp.dll"
+    (tmp_path / "b.dll").write_bytes(b"not a program file" * 8)
+    with pytest.raises(native.NativeError, match="not a PE file"):
+        native.pe_info(tmp_path / "b.dll")
+
+
+def test_intel_s_openmp_is_known_by_what_the_file_says_of_itself_not_by_its_name(native):
+    forwarder = _info(native, forwards={"omp_get_max_threads": "libomp.omp_get_max_threads",
+                                        "__kmpc_fork_call": "libomp.__kmpc_fork_call"})
+    libomp = _info(native, exports=["omp_get_max_threads", "__kmpc_fork_call"])
+    llvm = native.Native({f"{TORCH_LIB}/libiomp5md.dll": forwarder, f"{TORCH_LIB}/libomp.dll": libomp},
+                         {f"{TORCH_LIB}/libiomp5md.dll": {}, f"{TORCH_LIB}/libomp.dll": LLVM_SAYS})
+    assert native.openmp_problems(llvm) == []  # (LLVM's: it forwards all to a file that says LLVM)
+    assert native.maker(LLVM_SAYS) == "LLVM"  # (its copyright line names Intel: not read)
+    silent = native.Native(llvm.info, {f"{TORCH_LIB}/libiomp5md.dll": {}, f"{TORCH_LIB}/libomp.dll": {}})
+    assert ["not shown to be LLVM" in p for p in native.openmp_problems(silent)] == [True]
+    intel = native.Native({f"{TORCH_LIB}/libiomp5md.dll": libomp}, {f"{TORCH_LIB}/libiomp5md.dll": INTEL_SAYS})
+    assert ["Intel's OpenMP" in p and "Intel Corporation" in p for p in native.openmp_problems(intel)] == [True]
+    renamed = native.Native({"python/omp.dll": libomp}, {"python/omp.dll": INTEL_SAYS})
+    assert ["python/omp.dll: Intel's OpenMP" in p for p in native.openmp_problems(renamed)] == [True]
+    # torch_cpu.dll of PyPI's wheel imports these five from libiomp5md.dll: LLVM's has none of them
+    torch_cpu = _info(native, imports={"libiomp5md.dll": VCOMP_FIVE})
+    vcomp = native.Native({**llvm.info, f"{TORCH_LIB}/torch_cpu.dll": torch_cpu},
+                          {**llvm.says, f"{TORCH_LIB}/torch_cpu.dll": {}})
+    found = native.openmp_problems(vcomp)
+    assert len(found) == 1 and "does not export them" in found[0] and "_vcomp_fork" in found[0]
+    elsewhere = native.Native({f"{TORCH_LIB}/torch_cpu.dll": _info(native, imports={"vcomp140.dll": ["_vcomp_fork"]})},
+                              {f"{TORCH_LIB}/torch_cpu.dll": {}})
+    assert ["vcomp140.dll, which is not in the package" in p for p in native.openmp_problems(elsewhere)] == [True]
+
+
+def test_what_nothing_imports_is_left_out_and_what_mkl_loads_itself_stays(native):
+    placed = {"Lib/site-packages/torch/lib/torch_cpu.dll": "libtorch", "Lib/site-packages/torch/lib/libomp.dll":
+              "llvm-openmp", "Lib/site-packages/torch/lib/libiomp5md.dll": "llvm-openmp",
+              "Lib/site-packages/torch/lib/sleef.dll": "sleef", "Lib/site-packages/torch/lib/sleefquad.dll": "sleef",
+              "Lib/site-packages/torch/lib/libprotoc.dll": "libprotobuf", "mkl_rt.2.dll": "mkl",
+              "mkl_intel_thread.2.dll": "mkl", "mkl_avx512.2.dll": "mkl", "mkl_scalapack_lp64.2.dll": "mkl",
+              "mkl_tbb_thread.2.dll": "mkl", "Lib/site-packages/torch/__init__.py": "pytorch"}
+    info = {"python/Lib/site-packages/torch/_C.pyd": _info(native, imports={"torch_cpu.dll": ["x"]}),
+            f"{TORCH_LIB}/torch_cpu.dll": _info(native, imports={"libomp.dll": ["__kmpc_fork_call"],
+                                                                 "mkl_rt.2.dll": ["dgemm"], "sleef.dll": ["s"]}),
+            f"{TORCH_LIB}/libomp.dll": _info(native, exports=["omp_get_max_threads"]),
+            f"{TORCH_LIB}/libiomp5md.dll": _info(native, forwards={"omp_get_max_threads": "libomp.omp_get_max_threads"}),
+            f"{TORCH_LIB}/sleef.dll": _info(native), f"{TORCH_LIB}/sleefquad.dll": _info(native),
+            f"{TORCH_LIB}/libprotoc.dll": _info(native),
+            "python/mkl_rt.2.dll": _info(native), "python/mkl_avx512.2.dll": _info(native),
+            "python/mkl_intel_thread.2.dll": _info(native, imports={"libiomp5md.dll": ["omp_get_max_threads"]}),
+            "python/mkl_scalapack_lp64.2.dll": _info(native),
+            "python/mkl_tbb_thread.2.dll": _info(native, imports={"tbb12.dll": ["x"]})}
+    nat = native.Native(info, {})
+    out = native.native_left_out(nat, placed)
+    assert set(out) == {f"{TORCH_LIB}/sleefquad.dll", f"{TORCH_LIB}/libprotoc.dll",
+                        "python/mkl_scalapack_lp64.2.dll", "python/mkl_tbb_thread.2.dll"}
+    assert out[f"{TORCH_LIB}/sleefquad.dll"] == native.NOT_IMPORTED
+    assert "cluster" in out["python/mkl_scalapack_lp64.2.dll"]
+    # (the forwarder stays: MKL's threading layer imports it, found in torch\lib, where torch loads it first)
+    whole = native.native_left_out(nat, placed, mkl_rules=False)
+    assert set(whole) == {f"{TORCH_LIB}/sleefquad.dll", f"{TORCH_LIB}/libprotoc.dll"}
+    info["python/mkl_core.2.dll"] = _info(native, imports={"mkl_scalapack_lp64.2.dll": ["x"]})
+    with pytest.raises(native.NativeError, match="mkl_scalapack_lp64.2.dll is left out"):
+        native.native_left_out(native.Native(info, {}), {**placed, "mkl_core.2.dll": "mkl"})
+
+
+def test_an_import_is_found_beside_its_file_or_python_or_in_windows_and_microsoft_s_runtime_is_said_apart(native):
+    info = {f"{TORCH_LIB}/torch_cpu.dll": _info(native, imports={
+                "c10.dll": ["x"], "api-ms-win-crt-runtime-l1-1-0.dll": ["y"], "kernel32.dll": ["z"],
+                "msvcp140.dll": ["a"], "vcruntime140.dll": ["b"], "libscipy_openblas.dll": ["c"], "gone.dll": ["d"]},
+                delay={"nvcuda.dll": ["e"]}),
+            f"{TORCH_LIB}/c10.dll": _info(native), "python/vcruntime140.dll": _info(native),
+            "python/Lib/site-packages/numpy.libs/libscipy_openblas.dll": _info(native)}
+    problems, vc = native.import_problems(native.Native(info, {}), lambda dll: dll == "kernel32.dll")
+    assert problems == [f"{TORCH_LIB}/torch_cpu.dll imports gone.dll, which is neither in the package nor Windows'"]
+    assert vc == {"msvcp140.dll": [f"{TORCH_LIB}/torch_cpu.dll"], "vcruntime140.dll": [f"{TORCH_LIB}/torch_cpu.dll"]}
+    found = native.resolve(native.Native(info, {}), f"{TORCH_LIB}/torch_cpu.dll", "vcruntime140.dll")
+    assert found == "python/vcruntime140.dll"
+
+
+def test_the_native_checks_stop_the_conda_build_and_are_facts_with_pypi_s_torch(build, tmp_path):
+    layout = tmp_path / "layout"
+    lib = layout / "python" / "Lib" / "site-packages" / "torch" / "lib"
+    _pe(lib / "torch_cpu.dll", imports={"libiomp5md.dll": VCOMP_FIVE, "api-ms-win-crt-heap-l1-1-0.dll": ["malloc"]})
+    _pe(lib / "libiomp5md.dll", exports=VCOMP_FIVE + ["omp_get_max_threads"])
+
+    def says(path):
+        return INTEL_SAYS if path.name == "libiomp5md.dll" else {}
+
+    census = {"openmp": [{"path": str(lib / "libiomp5md.dll"), "entry_points": ["omp_get_max_threads"]}],
+              "mkl": [], "vc_runtime": []}
+    problems, facts = build.native_checks(layout, census, strict=True, says=says)
+    assert ["Intel's OpenMP" in p for p in problems] == [True]
+    assert facts["openmp_files"][f"{TORCH_LIB}/libiomp5md.dll"]["whose"] == "Intel"
+    assert facts["openmp_runtimes_held"] == census["openmp"] and facts["import_problems"] == []
+    loose, facts = build.native_checks(layout, census, strict=False, says=says)
+    assert loose == [] and facts["problems"] == problems  # (PyPI's torch: facts alone)
+    two = {**census, "openmp": census["openmp"] * 2}
+    assert any("held 2 OpenMP runtimes" in p for p in build.native_checks(layout, two, strict=True, says=says)[0])
+    assert build.version_tuple("14.44.35211.0") >= build.version_tuple(build.CONDA_VC_RUNTIME)
+
+
+def test_conda_s_dlls_nothing_loads_are_deleted_before_any_run(build, tmp_path):
+    layout = tmp_path / "layout"
+    python = layout / "python"
+    lib = python / "Lib" / "site-packages" / "torch" / "lib"
+    _pe(lib / "torch_cpu.dll", imports={"mkl_rt.2.dll": ["dgemm"]})
+    _pe(lib / "libprotoc.dll")
+    _pe(python / "mkl_rt.2.dll")
+    _pe(python / "mkl_cdft_core.2.dll")
+    placed = {"Lib/site-packages/torch/lib/torch_cpu.dll": "libtorch",
+              "Lib/site-packages/torch/lib/libprotoc.dll": "libprotobuf", "mkl_rt.2.dll": "mkl",
+              "mkl_cdft_core.2.dll": "mkl"}
+    torch = {"placed": placed, "packages": [{"name": n} for n in ("libtorch", "libprotobuf", "mkl")]}
+    gone = build.conda_left_out(layout, torch)
+    assert set(gone) == {"Lib/site-packages/torch/lib/libprotoc.dll", "mkl_cdft_core.2.dll"}
+    assert not (lib / "libprotoc.dll").exists() and not (python / "mkl_cdft_core.2.dll").exists()
+    assert (lib / "torch_cpu.dll").exists() and (python / "mkl_rt.2.dll").exists()
+    sizes = build.mkl_sizes(layout, torch, gone)
+    assert list(sizes["kept"]) == ["mkl_rt.2.dll"] and list(sizes["left_out"]) == ["mkl_cdft_core.2.dll"]
+    assert sizes["left_out_bytes"] == gone["mkl_cdft_core.2.dll"]["bytes"] > 0
+    assert sizes["held_by_package"]["libprotobuf"] == 0
+
+
+def test_the_census_counts_the_libraries_that_implement_openmp(native):
+    ast.parse(native.CENSUS)
+    if sys.platform != "win32":
+        return
+    space: dict = {}
+    exec(native.CENSUS, space)
+    held = space["census"]()
+    assert held["modules"] and set(held) == {"modules", "openmp", "mkl", "vc_runtime"}
+    assert all(set(e) == {"path", "entry_points"} for e in held["openmp"])
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' version resources")
+def test_a_file_says_who_made_it_in_its_version_resource(native, tmp_path):
+    import os
+
+    said = native.file_says(Path(os.environ["SystemRoot"]) / "System32" / "kernel32.dll")
+    assert "Microsoft" in said["CompanyName"] and re.fullmatch(r"\d+\.\d+\.\d+\.\d+", said["version"])
+    assert native.maker(said) == "" and native.maker(INTEL_SAYS) == "Intel"
+    assert native.file_says(_pe(tmp_path / "plain.dll")) == {}
+
+
+def test_torch_s_own_requirements_are_its_metadata_s_less_its_extras(build):
+    meta = ("Metadata-Version: 2.4\nName: torch\nVersion: 2.15.0\nRequires-Dist: filelock\n"
+            "Requires-Dist: typing-extensions>=4.13.0\nRequires-Dist: sympy>=1.13.3\n"
+            "Requires-Dist: nvidia-nccl-cu13==2.28; platform_system == \"Linux\"\n"
+            "Requires-Dist: optree>=0.13.0; extra == \"optree\"\nRequires-Dist: opt-einsum>=3.3; extra == 'opt-einsum'\n")
+    assert build.torch_requirements(meta) == ["filelock", "typing-extensions>=4.13.0", "sympy>=1.13.3",
+                                              'nvidia-nccl-cu13==2.28; platform_system == "Linux"']
+    report = {"install": [{"metadata": {"name": "Typing_Extensions", "version": "4.15.0"}},
+                          {"metadata": {"name": "sympy", "version": "1.14.0"}}]}
+    assert build.pip_would_install(report) == {"sympy": "1.14.0", "typing-extensions": "4.15.0"}
+
+
+def test_pip_is_never_let_replace_conda_forge_s_torch(build, tmp_path, monkeypatch):
+    commands = []
+
+    def run(command, what, **kw):
+        commands.append([str(c) for c in command])
+        if "--dry-run" in commands[-1]:
+            report = Path(commands[-1][commands[-1].index("--report") + 1])
+            report.write_text(json.dumps({"install": [{"metadata": {"name": "torch", "version": "2.16.0"}}]}), "utf-8")
+
+    monkeypatch.setattr(build, "run", run)
+    py = tmp_path / "python.exe"
+    with pytest.raises(build.BuildError, match="pip would install torch 2.16.0 over conda-forge's"):
+        build.install_requirements(py, ["torch>=2.1", "numpy"], "conda", torch_deps=["sympy>=1.13.3"], scratch=tmp_path)
+    assert commands[-1][-3:] == ["torch>=2.1", "numpy", "sympy>=1.13.3"] and "--dry-run" in commands[-1]
+    commands.clear()
+    assert build.install_requirements(py, ["numpy"], "pypi", "2.15.0") == {}
+    assert commands[1][-3:] == ["torch==2.15.0", "--index-url", build.TORCH_INDEX] and commands[2][-1] == "numpy"
+
+
+def test_the_licences_file_holds_each_conda_package_s_own_texts_and_no_intel_openmp(build, tmp_path):
+    layout = tmp_path / "layout"
+    site = layout / "python" / "Lib" / "site-packages"
+    site.mkdir(parents=True)
+    (layout / "python" / "LICENSE.txt").write_text("PSF\n", "utf-8")
+    _dist(site, "torch", "2.15.0", "License-Expression: BSD-3-Clause\n", {"licenses/LICENSE": "torch's"})
+    (site / "torch" / "lib").mkdir(parents=True)
+    (site / "torch" / "lib" / "libiomp5md.dll").write_bytes(b"x")  # (LLVM's forwarder, under Intel's name)
+    (layout / "python" / "mkl_rt.2.dll").write_bytes(b"x")
+    conda = [{"name": "mkl", "version": "2026.2.1", "file": "mkl-2026.2.1-h_12.conda",
+              "licence": "LicenseRef-IntelSimplifiedSoftwareOct2022",
+              "texts": [("mkl-2026.2.1-h_12.conda: info/licenses/license.txt", "Intel Simplified Software License"),
+                        ("mkl-2026.2.1-h_12.conda: info/licenses/tpp.txt", "Third Party Programs")],
+              "files": ["python/mkl_rt.2.dll"]},
+             {"name": "llvm-openmp", "version": "23.1.7", "file": "llvm-openmp-23.1.7-h_0.conda",
+              "licence": "Apache-2.0 WITH LLVM-exception",
+              "texts": [("llvm-openmp-23.1.7-h_0.conda: info/licenses/openmp/LICENSE.TXT", "LLVM Exceptions")],
+              "files": ["python/Lib/site-packages/torch/lib/libiomp5md.dll"]}]
+    text, facts = build.package_licences(layout, "b1", conda)
+    assert "- mkl (conda-forge's mkl-2026.2.1-h_12.conda) 2026.2.1: LicenseRef-IntelSimplifiedSoftwareOct2022" in text
+    assert "Intel Simplified Software License" in text and "Third Party Programs" in text and "LLVM Exceptions" in text
+    assert ("- llvm-openmp (conda-forge's llvm-openmp-23.1.7-h_0.conda): "
+            "python/Lib/site-packages/torch/lib/libiomp5md.dll") in text
+    assert "Intel's OpenMP" not in text and facts["bundled"] == []
+    assert any(line.startswith("mkl (conda-forge's") for line in facts["to_look_at"])  # (LicenseRef: to look at)
+    assert facts["conda"] == ["mkl (conda-forge's mkl-2026.2.1-h_12.conda) 2026.2.1: "
+                              "LicenseRef-IntelSimplifiedSoftwareOct2022",
+                              "llvm-openmp (conda-forge's llvm-openmp-23.1.7-h_0.conda) 23.1.7: "
+                              "Apache-2.0 WITH LLVM-exception"]
+    pypi_text, pypi = build.package_licences(layout, "b1")  # (PyPI's torch: the wheel's file is Intel's)
+    assert "Intel's OpenMP runtime, in torch" in pypi_text and pypi["conda"] == []
+
+
+def test_the_build_takes_torch_from_conda_forge_unless_told_and_its_exercise_reaches_mkl(build):
+    import inspect
+
+    assert build.TORCH_ROUTES == ("conda", "pypi")
+    assert inspect.signature(build.build).parameters["torch_route"].default == "conda"
+    for needed in ("torch.linalg.inv", "torch.fft.rfft", "def census()", '"census": held'):
+        assert needed in build.EXERCISE, needed
+    for needed in ('"torch_parallel"', '"torch_mkl"', '"torch_openmp"'):
+        assert needed in build.VERIFY, needed
+    source = TOOL.read_text("utf-8")
+    before = source.index('exercise(py, layout, scratch, "before")')
+    assert source.index("conda_left_out(layout, torch, mkl_whole)") < before
+    assert source.index('step("torch imports in the package') < before
+
+
 # ------------------------------------------------------------------------------------------------- the workflow
 pytestmark_workflow = pytest.mark.skipif(not WORKFLOW.is_file(), reason="no .github here (GitHub's ZIP leaves it out)")
 
@@ -765,7 +1253,7 @@ def test_it_is_started_by_a_ci_store_push_or_by_hand_and_may_only_read_the_repos
     assert "${{ github.ref }}" in wf["concurrency"]["group"]
     assert list(wf["jobs"]) == ["package"]
     job = wf["jobs"]["package"]
-    assert job["runs-on"] == "windows-2025" and 60 <= job["timeout-minutes"] <= 240
+    assert job["runs-on"] == "windows-2025" and 60 <= job["timeout-minutes"] <= 300
     assert job["defaults"]["run"]["shell"] == "pwsh"
     text = WORKFLOW.read_text("utf-8")
     assert "secrets." not in text and "pull_request" not in text and "GITHUB_TOKEN" not in text
@@ -828,7 +1316,7 @@ def test_the_licences_are_agreed_in_the_models_step_only_with_install_ps1s_exact
 def test_each_fact_has_a_step_of_its_own_and_the_kit_runs_on_the_store_form():
     ids = [s.get("id") for s in _steps() if s.get("id")]
     assert ids == ["build", "sign", "install", "probe", "isolation", "models", "translate", "gui", "standin", "hooks",
-                   "remove_trial", "install_store", "store_gui", "appcert", "remove"]
+                   "build_pypi", "compare", "remove_trial", "install_store", "store_gui", "appcert", "remove"]
     for step_id in ("probe", "isolation", "models", "gui", "hooks", "remove_trial"):
         assert _step(step_id)["if"] == "always() && steps.install.outcome == 'success'", step_id
     for step_id in ("translate", "standin"):
@@ -860,6 +1348,62 @@ def test_each_fact_has_a_step_of_its_own_and_the_kit_runs_on_the_store_form():
     assert "Start-EntryWindow $step (Join-Path $CheckDir 'window.png')" in _step("gui")["run"]
     assert "Start-EntryWindow $step (Join-Path $CheckDir 'window-store.png')" in _step("store_gui")["run"]
     assert "DpiAwarenessOf" in _helpers() and "GetWindowDpiAwarenessContext" in _helpers()
+
+
+@pytestmark_workflow
+def test_torch_comes_from_conda_forge_and_is_compared_with_pypi_s_findings_only():
+    setup = [s for s in _steps() if s.get("name", "").startswith("Set up: what the build needs")]
+    assert len(setup) == 1 and "--require-hashes" in setup[0]["run"] and "--only-binary ':all:'" in setup[0]["run"]
+    assert "-r .github/store-package/build-requirements.txt" in setup[0]["run"]
+    lines = [line for line in (HELPERS / "build-requirements.txt").read_text("utf-8").splitlines()
+             if line and not line.startswith("#")]
+    assert lines and all(re.fullmatch(r"[\w.-]+==[\w.]+ --hash=sha256:[0-9a-f]{64}", line) for line in lines)
+    assert _steps().index(setup[0]) < _steps().index(_step("build"))  # (set up before the build)
+    build_run = _step("build")["run"]
+    assert "tools/build_msix.py --out $BuildDir --torch conda" in build_run
+    for needed in ("no file of Intel''s OpenMP runtime in the package", "the program''s run held one OpenMP runtime",
+                   "pip check: the installed set is consistent", "every DLL the python folder''s files import"):
+        assert needed in build_run, needed
+    pypi, compare = _step("build_pypi"), _step("compare")
+    assert pypi["if"] == "always() && steps.build.outcome == 'success'" and pypi["continue-on-error"] is True
+    assert "tools/build_msix.py --out $pypiDir --torch pypi --no-pack" in pypi["run"]
+    assert compare["if"] == "always() && steps.build_pypi.outcome == 'success' && steps.models.outcome == 'success'"
+    assert compare["continue-on-error"] is True
+    run = compare["run"]
+    assert ".github/store-package/compare-torch.py --conda (Join-Path $BuildDir 'layout')" in run
+    assert "--models $env:MODELS_OUTSIDE" in run and "--rounds 5" in run and "Set-Fact 'compare_torch'" in run
+    # findings: a difference is said, never a failure
+    assert "$false" not in run and "$false" not in pypi["run"]
+    ids = [s.get("id") for s in _steps() if s.get("id")]
+    assert ids.index("hooks") < ids.index("build_pypi") < ids.index("compare") < ids.index("remove_trial")
+    script = (HELPERS / "compare-torch.py").read_text("utf-8")
+    for needed in ('"MKL_CBWR": "COMPATIBLE"', '"MKL_ENABLE_INSTRUCTIONS": "AVX2"', 'found["cpu"]["vendor"] == "Intel"',
+                   "ROUTES if i % 2 == 0 else ROUTES[::-1]", "translate_page", "tests/fixtures/sample_page.png"):
+        assert needed in script, needed
+    assert "MKL_DEBUG_CPU_TYPE" not in script and "MKL_DEBUG_CPU_TYPE" not in WORKFLOW.read_text("utf-8")
+
+
+def test_the_comparison_says_what_differs_between_two_readings(tmp_path):
+    compare = _load("compare_torch", HELPERS / "compare-torch.py")
+    a = [{"order": 0, "unit": 0, "kind": "bubble", "bbox": [10, 10, 50, 80], "text_box": [12, 12, 48, 78],
+          "source_text": "x", "status": "untranslated", "ocr_confidence": 0.91}]
+    near = [dict(a[0], bbox=[11, 10, 50, 81], ocr_confidence=0.905)]
+    assert compare.same_regions(a, near) == (True, [], 0.005)
+    other = [dict(a[0], source_text="y", bbox=[20, 10, 50, 80])]
+    same, notes, _most = compare.same_regions(a, other)
+    assert not same and any("source_text 'x' against 'y'" in n for n in notes) and any("bbox" in n for n in notes)
+    assert compare.same_regions(a, a + a)[1][0] == "1 regions against 2"
+    assert compare.stats([3.0, 1.0, 2.0]) == {"n": 3, "median": 2.0, "least": 1.0, "most": 3.0}
+    assert compare.stats([]) == {"n": 0}
+    run = {"process": 9.0, "started_to_script": 0.1, "import_torch": 1.5, "setup": 4.0,
+           "pages": {"p.png": {"cold": 2.0, "warm": [1.0, 1.2], "regions": a, "error": ""}}}
+    runs = {"conda": [run, run], "pypi": [run, {"error": "exit code 1"}]}
+    speed = compare.speed(runs["pypi"])
+    assert speed["failed"] == ["exit code 1"] and speed["warm_s"]["p.png"]["median"] == 1.1
+    found = compare.results(runs)
+    assert found["equal"] is True and found["stable"] == {"conda": True, "pypi": True}
+    assert [p for p in compare.PAGES if not (ROOT / p).is_file()] == []
+    assert "MKL_DEBUG" not in (HELPERS / "compare-torch.py").read_text("utf-8")
 
 
 @pytestmark_workflow
@@ -949,13 +1493,15 @@ def test_the_workflow_and_the_build_name_the_same_package(build):
 def test_the_helpers_it_names_are_there_ascii_and_parse():
     text = WORKFLOW.read_text("utf-8")
     named = set(re.findall(r"\.github[/\\]store-package[/\\](\w[\w-]*\.\w+)", text))
-    assert named == {"helpers.ps1", "probe.py", "translate-in-package.py", "summary.py", "setup-window.py"}
+    assert named == {"helpers.ps1", "probe.py", "translate-in-package.py", "summary.py", "setup-window.py",
+                     "build-requirements.txt", "compare-torch.py"}
     for name in named:
         assert (HELPERS / name).is_file(), name
-    for path in (WORKFLOW, TOOL, *(p for p in HELPERS.iterdir() if p.is_file()),
+    for path in (WORKFLOW, TOOL, TOOL.with_name("msix_native.py"), LOCK_FILE,
+                 *(p for p in HELPERS.iterdir() if p.is_file()),
                  *(p for p in (ROOT / "tools" / "msix-licences").iterdir() if p.is_file())):
         assert all(b < 128 for b in path.read_bytes()), path.name
-    for name in ("probe.py", "translate-in-package.py", "summary.py", "setup-window.py"):
+    for name in ("probe.py", "translate-in-package.py", "summary.py", "setup-window.py", "compare-torch.py"):
         ast.parse((HELPERS / name).read_text("utf-8"))
 
 
@@ -1015,7 +1561,34 @@ def test_the_summary_lists_the_checks_the_forms_the_savings_the_licences_and_the
              "resumed": {"seconds": 30, "watched": {"x": 1}, "began_anew": {}, "written_again": {},
                          "kept_whole": ["m1.part/SHA256SUMS"]},
              "done": {"files": 40, "mb": 2449.6}, "pictures": {"before": "setup-window.png", "during": ""}}
-    (tmp_path / "facts.json").write_text(json.dumps({"build": build, "setup_window": setup}), "utf-8")
+    build["torch"] = {"route": "conda", "version": "2.15.0", "zstd": "zstandard 0.26.0",
+                      "packages": [{"name": "mkl", "version": "2026.2.1", "build": "h_12", "download_bytes": 117.9e6,
+                                    "licence": "LicenseRef-IntelSimplifiedSoftwareOct2022"}],
+                      "mkl": {"kept": {"mkl_rt.2.dll": 1}, "kept_bytes": 502e6, "left_out_bytes": 74e6,
+                              "left_out": {"mkl_tbb_thread.2.dll": {"bytes": 1, "why": "MKL's TBB threading layer"}}},
+                      "left_out": {"Lib/site-packages/torch/lib/libprotoc.dll": {"bytes": 1, "why": "nothing imports"}},
+                      "native": {"openmp_files": {"python/Lib/site-packages/torch/lib/libiomp5md.dll": {
+                                     "whose": "LLVM", "forwards_to": ["libomp.dll"]}},
+                                 "openmp_runtimes_held": [{"path": "C:\\x\\libomp.dll"}], "mkl_loaded": ["mkl_avx2.2.dll"],
+                                 "vc_runtime": {"msvcp140.dll": {"in_package": [], "windows": "14.44.35211.0"}},
+                                 "python_vcruntime140": {"version": "14.44.35211.0", "conda_forge_asks": ">= 14.44.35211",
+                                                         "meets": True}, "problems": []}}
+    compare = {"cpu": {"name": "AMD EPYC", "vendor": "AMD", "cores": 4}, "rounds": 5, "repeats": 2,
+               "results": {"equal": False, "stable": {"conda": True, "pypi": True},
+                           "pages": {"sample_page.png": {"same": False, "differences": ["region 2: source_text"]}}},
+               "translate": {"same_counts": True, "conda": {"read": 6, "translated": 6},
+                             "pypi": {"read": 6, "translated": 6}},
+               "speed": {"conda": {"import_torch_s": {"n": 5, "median": 1.2, "least": 1.1, "most": 1.4},
+                                   "warm_s": {"sample_page.png": {"n": 10, "median": 1.0, "least": 0.9, "most": 1.1}}},
+                         "pypi": {"import_torch_s": {"n": 5, "median": 1.5, "least": 1.4, "most": 1.6},
+                                  "warm_s": {"sample_page.png": {"n": 10, "median": 1.1, "least": 1.0, "most": 1.2}}},
+                         "conda_over_pypi_warm": 0.91},
+               "variations": [{"name": "MKL_CBWR=COMPATIBLE", "conda": {"same_as_its_first": True,
+                                                                         "all_pages_warm_s": 5.0, "mkl_loaded": []},
+                               "pypi": {"error": "exit code 1"}}],
+               "variations_not_run": "MKL_ENABLE_INSTRUCTIONS: not on AMD's"}
+    (tmp_path / "facts.json").write_text(json.dumps({"build": build, "setup_window": setup, "compare_torch": compare,
+                                                     "build_pypi": {"sizes": {"total": 9e8}}}), "utf-8")
     (tmp_path / "appcert.xml").write_text(
         '<?xml version="1.0"?><REPORT OVERALL_RESULT="FAIL"><REQUIREMENTS><REQUIREMENT>'
         '<TEST NAME="Blocked executables"><RESULT><![CDATA[PASS]]></RESULT></TEST>'
@@ -1034,6 +1607,16 @@ def test_the_summary_lists_the_checks_the_forms_the_savings_the_licences_and_the
     assert "- archives: x.gz" in text and "- executables" not in text and "- non_ascii_names" not in text
     assert "60 components" in text and "- tqdm 4.70.1: MPL-2.0 AND MIT" in text
     assert "### The first-run window" in text and "600 x 640 on a work area of 1024 x 728" in text
+    assert "- torch 2.15.0 from conda-forge (zstd read by zstandard 0.26.0)" in text
+    assert "  - mkl 2026.2.1 (h_12): LicenseRef-IntelSimplifiedSoftwareOct2022; downloaded 117.9 MB" in text
+    assert "- MKL kept 502.0 MB (1 DLLs), left out 74.0 MB: mkl_tbb_thread.2.dll" in text
+    assert "libiomp5md.dll (LLVM, forwards to libomp.dll)" in text and "runtimes the run held: 1" in text
+    assert "msvcp140.dll (this Windows: 14.44.35211.0)" in text and "the PyPI layout beside it: total 900.0 MB" in text
+    assert "### torch from conda-forge against torch from PyPI (findings)" in text
+    assert "NOT the same" in text and "  - sample_page.png: region 2: source_text" in text
+    assert "| import torch | 1.2 (1.1 - 1.4) | 1.5 (1.4 - 1.6) |" in text
+    assert "- MKL_CBWR=COMPATIBLE: conda: same as its first True" in text and "pypi: exit code 1" in text
+    assert "- not run: MKL_ENABLE_INSTRUCTIONS" in text
     assert "- Cancel at 17.0 MB: stopped in 1.2 s, 1 files of 17.0 MB kept; the window said: Stopped." in text
     assert "begun anew 0; whole files written again 0 of 1" in text and "- pictures: setup-window.png" in text
     stuck = summary.setup_window({"failure": {"at": "the download finished: not within 9 s",

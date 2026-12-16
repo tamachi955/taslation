@@ -1,0 +1,301 @@
+"""The trial MSIX package's comparison of torch from conda-forge's packages with torch from PyPI's wheel
+(.github/workflows/store-package.yml; findings only, it fails nothing): two layouts tools/build_msix.py built in one
+job - --torch conda (the package's) and --torch pypi --no-pack - each run by its own python\\python.exe, not
+installed (the same files, started from their folder), on one runner, interleaved.
+
+    python compare-torch.py --conda LAYOUT --pypi LAYOUT --models DIR --work DIR --out COMPARE.json
+        [--rounds N] [--repeats N]
+
+- results: the readers' regions (kind, box, the text read, its status) on the repository's synthetic pages
+  (tests/fixtures: drawn by tools/make_sample_page.py, invented lines, so their texts may be shown), the same or not
+  between the two, and whether each gives the same in every round; `taslation translate` on sample_page.png run by
+  each with the translation model in DIR, counted as the install check counts it (translate-page.py's `translate`);
+- speed: N rounds of one process per layout, the order alternating: its start, `import torch`, the pipeline built (the
+  readers' models loaded), each page read once cold and REPEATS times warm; medians, least, most;
+- then, once per layout, the variations MKL documents for seeing another of its code paths: MKL_CBWR=COMPATIBLE on
+  any processor; on an Intel processor alone MKL_ENABLE_INSTRUCTIONS=AVX2 and =SSE4_2 (MKL says these are not
+  available on other processors); each with the MKL libraries the process loaded and its results against its own
+  first. No undocumented variable is used.
+
+Run by the runner's Python. Each round runs this file again, by the layout's python with -I (`inner`): it imports
+nothing of this checkout but tools/msix_native.py, by its path, for its census of the process's libraries.
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import os
+import platform
+import statistics
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent.parent
+NATIVE = ROOT / "tools" / "msix_native.py"
+PAGES = ("tests/fixtures/sample_page.png", "tests/fixtures/sample_page2.png",
+         "tests/fixtures/slanted/identity-slanted.png", "tests/fixtures/slanted/ink-slanted.png",
+         "tests/fixtures/slanted/ink-stacked-slanted.png")
+ROUTES = ("conda", "pypi")
+BOX_SLACK = 2  # pixels a box may move and be the same
+CONFIDENCE_SLACK = 0.02
+INNER_TIMEOUT_S = 15 * 60
+
+
+# ------------------------------------------------------------------------------------------------- inside a layout
+def inner(args: argparse.Namespace) -> int:
+    begun = time.time()
+    out: dict = {"started_to_script": begun - float(os.environ.get("COMPARE_STARTED") or begun),
+                 "env": {k: v for k, v in os.environ.items() if k.startswith("MKL_")}}
+    t = time.perf_counter()
+    import torch
+
+    out["import_torch"] = time.perf_counter() - t
+    out["torch"] = {"version": torch.__version__, "file": torch.__file__, "threads": torch.get_num_threads(),
+                    "mkl": torch.backends.mkl.is_available(), "openmp": torch.backends.openmp.is_available(),
+                    "config": [line.strip() for line in torch.__config__.show().splitlines()
+                               if "MKL" in line or "OpenMP" in line or "BLAS" in line][:12]}
+    from PIL import Image
+
+    from taslation.cli import build_pipeline
+    from taslation.config import Settings
+
+    t = time.perf_counter()
+    pipeline = build_pipeline(Settings.load(None), "none", None)
+    out["setup"] = time.perf_counter() - t
+    pages = {}
+    for page in args.pages:
+        image = Image.open(page)
+        image.load()
+        times, first = [], None
+        for i in range(1 + args.repeats):
+            t = time.perf_counter()
+            result = pipeline.process(image, use_cache=False, translate=False)
+            times.append(time.perf_counter() - t)
+            if first is None:
+                first = result.to_dict()
+        pages[Path(page).name] = {"cold": times[0], "warm": times[1:], "timings": first.get("timings") or {},
+                                  "error": first.get("error") or "",
+                                  "regions": [compact(r) for r in first.get("regions") or []]}
+    out["pages"] = pages
+    spec = importlib.util.spec_from_file_location("msix_native", args.native)
+    native = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(native)
+    space: dict = {}
+    exec(native.CENSUS, space)  # (its function, run in this process)
+    held = space["census"]()
+    out["census"] = {"openmp": held.get("openmp"), "mkl": held.get("mkl"), "vc_runtime": held.get("vc_runtime")}
+    Path(args.out).write_text(json.dumps(out, indent=1), "utf-8")
+    sys.stdout.flush()
+    os._exit(0)  # (the pipeline's threads do not hold the round)
+
+
+def compact(region: dict) -> dict:
+    return {k: region.get(k) for k in ("order", "unit", "kind", "bbox", "text_box", "source_text", "status",
+                                       "ocr_confidence")}
+
+
+# ------------------------------------------------------------------------------------------------- outside
+def cpu() -> dict:
+    out = {"processor": platform.processor(), "cores": os.cpu_count(), "name": ""}
+    if sys.platform == "win32":
+        try:
+            import winreg
+
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0") as key:
+                out["name"] = str(winreg.QueryValueEx(key, "ProcessorNameString")[0]).strip()
+        except OSError:
+            pass
+    said = f"{out['processor']} {out['name']}"
+    out["vendor"] = "Intel" if "GenuineIntel" in said or "Intel" in said else (
+        "AMD" if "AuthenticAMD" in said or "AMD" in said else "other")
+    return out
+
+
+def round_once(layout: Path, work: Path, label: str, pages: list[str], repeats: int, extra_env: dict) -> dict:
+    out_file = work / f"round-{label}.json"
+    out_file.unlink(missing_ok=True)
+    env = {**os.environ, **extra_env, "COMPARE_STARTED": repr(time.time()), "PYTHONIOENCODING": "utf-8"}
+    py = layout / "python" / "python.exe"
+    command = [str(py), "-I", str(Path(__file__).resolve()), "--inner", "--native", str(NATIVE),
+               "--repeats", str(repeats), "--out", str(out_file), "--pages", *pages]
+    t = time.perf_counter()
+    try:
+        r = subprocess.run(command, cwd=work, capture_output=True, timeout=INNER_TIMEOUT_S, env=env)
+    except subprocess.TimeoutExpired:
+        return {"error": f"no result in {INNER_TIMEOUT_S} s"}
+    wall = time.perf_counter() - t
+    if r.returncode != 0 or not out_file.is_file():
+        tail = r.stderr.decode("utf-8", "replace").strip().splitlines()[-8:]
+        return {"error": f"exit code {r.returncode}: " + " | ".join(tail)}
+    data = json.loads(out_file.read_text("utf-8"))
+    data["process"] = wall
+    return data
+
+
+def stats(values: list[float]) -> dict:
+    values = [float(v) for v in values if v is not None]
+    if not values:
+        return {"n": 0}
+    return {"n": len(values), "median": round(statistics.median(values), 3), "least": round(min(values), 3),
+            "most": round(max(values), 3)}
+
+
+def same_regions(a: list[dict], b: list[dict]) -> tuple[bool, list[str], float]:
+    """Whether two readings of a page are the same (boxes within `BOX_SLACK`), what differs, and the largest
+    difference of the readers' confidence."""
+    notes, most = [], 0.0
+    if len(a) != len(b):
+        notes.append(f"{len(a)} regions against {len(b)}")
+    for i, (x, y) in enumerate(zip(a, b)):
+        for key in ("kind", "source_text", "status", "unit", "order"):
+            if x.get(key) != y.get(key):
+                notes.append(f"region {i}: {key} {x.get(key)!r} against {y.get(key)!r}")
+        for key in ("bbox", "text_box"):
+            p, q = x.get(key) or [], y.get(key) or []
+            if len(p) != len(q) or any(abs(float(u) - float(v)) > BOX_SLACK for u, v in zip(p, q)):
+                notes.append(f"region {i}: {key} {p} against {q}")
+        cx, cy = x.get("ocr_confidence"), y.get("ocr_confidence")
+        if isinstance(cx, (int, float)) and isinstance(cy, (int, float)):
+            most = max(most, abs(cx - cy))
+            if abs(cx - cy) > CONFIDENCE_SLACK:
+                notes.append(f"region {i}: confidence {cx:.3f} against {cy:.3f}")
+    return not notes, notes, round(most, 4)
+
+
+def speed(runs: list[dict]) -> dict:
+    good = [r for r in runs if "error" not in r]
+    out = {"rounds": len(runs), "failed": [r["error"] for r in runs if "error" in r],
+           "process_s": stats([r["process"] for r in good]),
+           "start_to_script_s": stats([r["started_to_script"] for r in good]),
+           "import_torch_s": stats([r["import_torch"] for r in good]), "setup_s": stats([r["setup"] for r in good]),
+           "cold_s": {}, "warm_s": {}}
+    names = sorted({name for r in good for name in r["pages"]})
+    for name in names:
+        out["cold_s"][name] = stats([r["pages"][name]["cold"] for r in good if name in r["pages"]])
+        out["warm_s"][name] = stats([w for r in good if name in r["pages"] for w in r["pages"][name]["warm"]])
+    out["all_pages_warm_s"] = stats([sum(statistics.median(r["pages"][n]["warm"]) for n in r["pages"]
+                                         if r["pages"][n]["warm"]) for r in good])
+    return out
+
+
+def results(runs: dict[str, list[dict]]) -> dict:
+    firsts = {route: next((r for r in runs[route] if "error" not in r), None) for route in ROUTES}
+    out: dict = {"pages": {}, "stable": {}}
+    for route in ROUTES:  # each layout against its own first round
+        good = [r for r in runs[route] if "error" not in r]
+        out["stable"][route] = all(same_regions(firsts[route]["pages"][n]["regions"], r["pages"][n]["regions"])[0]
+                                   for r in good[1:] for n in firsts[route]["pages"] if n in r["pages"]) \
+            if firsts[route] else None
+    if not all(firsts.values()):
+        out["equal"] = None
+        return out
+    equal = True
+    for name, page in firsts["conda"]["pages"].items():
+        other = firsts["pypi"]["pages"].get(name)
+        if other is None:
+            continue
+        same, notes, most = same_regions(page["regions"], other["regions"])
+        equal = equal and same
+        out["pages"][name] = {"same": same, "regions": len(page["regions"]), "differences": notes[:20],
+                              "confidence_max_difference": most, "errors": [page["error"], other["error"]]}
+    out["equal"] = equal
+    return out
+
+
+def translate_counts(layout: Path, work: Path, label: str) -> dict:
+    spec = importlib.util.spec_from_file_location("translate_page", HERE.parent / "install-check" / "translate-page.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    folder = work / f"translate-{label}"
+    folder.mkdir(parents=True, exist_ok=True)
+    out = folder / "counts.json"
+    page = ROOT / PAGES[0]
+    command = [str(layout / "python" / "python.exe"), "-I", "-m", "taslation", "translate", str(page), "--json"]
+    code = module.translate(page, command, cwd=folder, out=out)
+    counts = json.loads(out.read_text("utf-8")) if out.is_file() else {}
+    counts["exit"] = code
+    return counts
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="torch from conda-forge against torch from PyPI (findings only)")
+    ap.add_argument("--inner", action="store_true", help=argparse.SUPPRESS)
+    ap.add_argument("--native", type=Path, default=NATIVE, help=argparse.SUPPRESS)
+    ap.add_argument("--pages", nargs="+", default=[])
+    ap.add_argument("--conda", type=Path)
+    ap.add_argument("--pypi", type=Path)
+    ap.add_argument("--models", type=Path)
+    ap.add_argument("--work", type=Path)
+    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--rounds", type=int, default=5)
+    ap.add_argument("--repeats", type=int, default=2)
+    args = ap.parse_args()
+    if args.inner:
+        return inner(args)
+    layouts = {"conda": args.conda.resolve(), "pypi": args.pypi.resolve()}
+    work = args.work.resolve()
+    work.mkdir(parents=True, exist_ok=True)
+    # each layout's TASlation: its state in the work folder, the models the package's first-run window downloaded
+    os.environ["TASLATION_STATE_DIR"] = str(work / "state")
+    os.environ["TASLATION_MODELS_DIR"] = str(args.models.resolve())
+    pages = [str(ROOT / p) for p in PAGES if (ROOT / p).is_file()]
+    found: dict = {"cpu": cpu(), "rounds": args.rounds, "repeats": args.repeats,
+                   "pages": [Path(p).name for p in pages], "layouts": {k: str(v) for k, v in layouts.items()}}
+    print(f"processor: {found['cpu']}", flush=True)
+    runs: dict[str, list[dict]] = {route: [] for route in ROUTES}
+    for i in range(args.rounds):
+        for route in (ROUTES if i % 2 == 0 else ROUTES[::-1]):
+            run = round_once(layouts[route], work, f"{route}-{i}", pages, args.repeats, {})
+            runs[route].append(run)
+            print(f"round {i + 1} {route}: " + (run["error"] if "error" in run else
+                                                f"{run['process']:.1f} s, import torch {run['import_torch']:.2f} s, "
+                                                f"setup {run['setup']:.1f} s"), flush=True)
+    found["torch"] = {route: next((r["torch"] for r in runs[route] if "torch" in r), None) for route in ROUTES}
+    found["census"] = {route: next((r["census"] for r in runs[route] if "census" in r), None) for route in ROUTES}
+    found["speed"] = {route: speed(runs[route]) for route in ROUTES}
+    medians = {route: (found["speed"][route]["all_pages_warm_s"] or {}).get("median") for route in ROUTES}
+    if all(medians.values()):
+        found["speed"]["conda_over_pypi_warm"] = round(medians["conda"] / medians["pypi"], 3)
+    found["results"] = results(runs)
+    print(f"results equal: {found['results'].get('equal')}; stable: {found['results'].get('stable')}", flush=True)
+    found["translate"] = {}
+    for route in ROUTES:
+        found["translate"][route] = translate_counts(layouts[route], work, route)
+    keys = ("bubbles", "regions", "read", "translated", "statuses")
+    a, b = found["translate"]["conda"], found["translate"]["pypi"]
+    found["translate"]["same_counts"] = all(a.get(k) == b.get(k) for k in keys) and a.get("ok") == b.get("ok")
+    variations = [("MKL_CBWR=COMPATIBLE", {"MKL_CBWR": "COMPATIBLE"})]
+    if found["cpu"]["vendor"] == "Intel":
+        variations += [("MKL_ENABLE_INSTRUCTIONS=AVX2", {"MKL_ENABLE_INSTRUCTIONS": "AVX2"}),
+                       ("MKL_ENABLE_INSTRUCTIONS=SSE4_2", {"MKL_ENABLE_INSTRUCTIONS": "SSE4_2"})]
+    else:
+        found["variations_not_run"] = ("MKL_ENABLE_INSTRUCTIONS: MKL documents it as not available on processors "
+                                       f"other than Intel's; this one is {found['cpu']['vendor']}'s")
+    found["variations"] = []
+    for name, env in variations:
+        entry: dict = {"name": name}
+        for route in ROUTES:
+            run = round_once(layouts[route], work, f"{route}-{name.split('=')[1].lower()}", pages, 1, env)
+            base = next((r for r in runs[route] if "error" not in r), None)
+            if "error" in run or base is None:
+                entry[route] = {"error": run.get("error", "no base round")}
+                continue
+            same = all(same_regions(base["pages"][n]["regions"], run["pages"][n]["regions"])[0]
+                       for n in base["pages"] if n in run["pages"])
+            entry[route] = {"same_as_its_first": same, "mkl_loaded": (run.get("census") or {}).get("mkl"),
+                            "all_pages_warm_s": round(sum(statistics.median(p["warm"]) for p in run["pages"].values()
+                                                          if p["warm"]), 3)}
+        found["variations"].append(entry)
+        print(f"{name}: {json.dumps({k: v for k, v in entry.items() if k != 'name'})}", flush=True)
+    args.out.write_text(json.dumps(found, indent=1), "utf-8")
+    print(json.dumps({"speed": found["speed"], "results": found["results"]}, indent=1)[:6000])
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
