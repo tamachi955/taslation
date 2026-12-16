@@ -4,7 +4,8 @@ step): run by the package's own Python through the trial form's alias, it opens 
 (`config.Settings.load`), the window in English and English as the language to translate into, and
 
 1. records what the window shows - its title, its texts, its size on the screen's work area, the ticks empty and the
-   button waiting - and keeps a picture of it (setup-window.png);
+   button waiting, both ticks inside the window beside the button and not on the page that scrolls (where each shows
+   on the screen) - and keeps a picture of it (setup-window.png);
 2. ticks the two licences' boxes (their invoke(), as a click does) ONLY when TASLATION_AGREE_OCR_LICENCE and
    TASLATION_AGREE_PLAMO_LICENCE hold install.ps1's exact sentences - setting them is the agreement of whoever set
    them (the workflow says whose) - and otherwise ticks nothing and downloads nothing;
@@ -94,6 +95,47 @@ def final_place(rel: str) -> str:
     pieces = rel.split("/")
     return "/".join(piece[:-5] if piece.endswith(".part") and i < len(pieces) - 1 else piece
                     for i, piece in enumerate(pieces))
+
+
+def within(inner, outer) -> bool:
+    """Whether the rectangle *inner* (left, top, right, bottom) lies wholly in *outer*."""
+    return outer[0] <= inner[0] and outer[1] <= inner[1] and inner[2] <= outer[2] and inner[3] <= outer[3]
+
+
+def overlaps(a, b) -> bool:
+    """Whether the rectangles *a* and *b* share any pixel."""
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+SHOWN_WITH_THE_BUTTON = ("ocr_box", "plamo_box", "go_btn")
+
+
+def out_of_sight(places: dict, held: dict) -> list[str]:
+    """What keeps the two ticks from showing together with the button, before anything is pressed (nothing when
+    they do). *places*: where each shows on the screen, as (left, top, right, bottom) in the screen's pixels, or None
+    when it does not show - "window" (the window's inside), "work_area", "page" (the part of the page that scrolls
+    which shows) and the ticks and the button (`SHOWN_WITH_THE_BUTTON`); *held*: of each tick, whether it is part of
+    that page's content. Each must lie inside the window and the work area, and a tick neither on the page nor over
+    the part of it that shows."""
+    window, area, page = places.get("window"), places.get("work_area"), places.get("page")
+    if window is None:
+        return ["the window does not show"]
+    wrong: list[str] = []
+    for name in SHOWN_WITH_THE_BUTTON:
+        place = places.get(name)
+        if place is None:
+            wrong.append(f"{name} does not show")
+            continue
+        if not within(place, window) or (area is not None and not within(place, area)):
+            wrong.append(f"{name} at {list(place)} is not all inside the window {list(window)}"
+                         + (f" and the work area {list(area)}" if area is not None else ""))
+        if name == "go_btn":
+            continue
+        if held.get(name):
+            wrong.append(f"{name} is on the page that scrolls")
+        elif page is not None and overlaps(place, page):
+            wrong.append(f"{name} at {list(place)} is over the page that scrolls {list(page)}")
+    return wrong
 
 
 def files_in(folder: Path) -> dict[str, tuple[int, int]]:
@@ -235,6 +277,15 @@ class Drive:
         ctypes.WinDLL("user32").SystemParametersInfoW(0x0030, 0, ctypes.byref(r), 0)  # SPI_GETWORKAREA
         return r.left, r.top, r.right, r.bottom
 
+    @staticmethod
+    def where(widget) -> tuple[int, int, int, int] | None:
+        """Where *widget* shows on the screen: (left, top, right, bottom) in the screen's pixels (for the window, its
+        inside); None for one that does not show."""
+        if widget is None or not widget.winfo_viewable():
+            return None
+        x, y = widget.winfo_rootx(), widget.winfo_rooty()
+        return x, y, x + widget.winfo_width(), y + widget.winfo_height()
+
     def texts(self, widget=None) -> list[str]:
         """Every text the window shows, in its order (labels, ticks, buttons, the addresses' lines)."""
         import tkinter as tk
@@ -344,6 +395,14 @@ class Drive:
         self.check("no tick is ticked and the button waits", not first["ocr_tick"] and not first["plamo_tick"]
                    and first["button_state"] == "disabled",
                    f"'{first['button']}' {first['button_state']}, ticks {first['ocr_tick']} {first['plamo_tick']}")
+        places = {"window": self.where(d), "work_area": area, "page": self.where(d.page.canvas),
+                  **{name: self.where(getattr(d, name)) for name in SHOWN_WITH_THE_BUTTON}}
+        held = {name: d.page.holds(getattr(d, name)) for name in ("ocr_box", "plamo_box")}
+        first["places"] = {name: list(place) if place is not None else None for name, place in places.items()}
+        hidden = out_of_sight(places, held)
+        self.check("both ticks show in the window with the button, not on the page that scrolls", not hidden,
+                   "; ".join(hidden) or ", ".join(f"{name} {first['places'][name]}"
+                                                  for name in ("page", *SHOWN_WITH_THE_BUTTON)))
         shot = self.picture(PICTURE_BEFORE)
         self.facts.setdefault("pictures", {})["before"] = shot
         self.check(f"a picture of it before the download is kept ({PICTURE_BEFORE})", bool(shot) or None)
