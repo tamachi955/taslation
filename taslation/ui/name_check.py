@@ -81,7 +81,7 @@ def _sheet_put(window: Any, book: str, language: str, name: str, rendering: str 
     try:
         sheet = window.glossary_store.open(sheet_key(window.glossary_store, book), language)
     except OSError as e:
-        window.say("Could not open the series sheet: {error}", error=e)
+        window.say("Could not open the series dictionary: {error}", error=e)
         return False, None
     existing = next((c for c in sheet.characters if c.name == name), None)
     before = existing.rendering if existing is not None else None
@@ -94,7 +94,7 @@ def _sheet_put(window: Any, book: str, language: str, name: str, rendering: str 
     try:
         sheet.save()
     except OSError as e:
-        window.say("Could not save the series sheet: {error}", error=e)
+        window.say("Could not save the series dictionary: {error}", error=e)
         return False, before
     window._jobs.put(lambda: _refresh(window, book, language))
     return True, before

@@ -4,8 +4,8 @@ of them, Rename), what the status line says joined after the rename, the line fo
 its name), and what each row is (a term, a character's fact or how they call someone, a policy of the style guide or
 the lettering of a kind: `ui/dialogs/conflicts.py`).
 
-Terms as `book_rename.py` has them: the series sheet ja 「シリーズ設定」, de „Serienblatt“, es «ficha de la serie»,
-ko '시리즈 시트'; the colophon ja 「奥付」, de „Impressum“, pl „metryczka“; the choices ja 「〜の方を残す」,
+Terms as `book_rename.py` has them: the series sheet ja 「シリーズ辞書」, de „Serienwörterbuch“, es «diccionario de la
+serie», ko '시리즈 사전'; the colophon ja 「奥付」, de „Impressum“, pl „metryczka“; the choices ja 「〜の方を残す」,
 「〜の方を採用」, 「すべて〜の方」."""
 
 TEXTS: dict[str, dict[str, str]] = {
@@ -28,38 +28,38 @@ TEXTS: dict[str, dict[str, str]] = {
         "ko": "'{book}'의 이름을 '{name}'(으)로 변경",
         "th": "กำลังเปลี่ยนชื่อ {book} เป็น {name}",
     },
-    "The series sheet of {series} exists already; this book's sheet joins it. Where the two say otherwise, choose for each one:": {
-        "ja": "『{series}』のシリーズ設定はすでにあります。この本のシリーズ設定はそこに統合されます。内容が食い違う箇所は、それぞれどちらを使うか選んでください:",
-        "es": "La ficha de la serie {series} ya existe; la ficha de este libro se une a ella. Donde las dos dicen cosas distintas, elige en cada caso:",
-        "pt": "A ficha da série {series} já existe; a ficha deste livro se junta a ela. Onde as duas dizem coisas diferentes, escolha em cada caso:",
-        "fr": "La fiche de série de {series} existe déjà ; la fiche de ce livre la rejoint. Là où les deux diffèrent, choisissez pour chacun :",
-        "de": "Das Serienblatt von {series} gibt es schon; das Blatt dieses Buches wird damit zusammengeführt. Wo die beiden sich unterscheiden, wählen Sie jeweils:",
-        "it": "La scheda della serie {series} esiste già; la scheda di questo libro vi si unisce. Dove le due dicono cose diverse, scegli per ciascuna:",
-        "nl": "Het serieblad van {series} bestaat al; het blad van dit boek wordt erbij gevoegd. Waar de twee iets anders zeggen, kiest u per geval:",
-        "pl": "Karta serii {series} już istnieje; karta tej książki zostanie z nią połączona. Tam, gdzie się różnią, wybierz w każdym przypadku:",
-        "ru": "Карточка серии {series} уже есть; карточка этой книги будет объединена с ней. Там, где они расходятся, выберите для каждого случая:",
-        "tr": "{series} serisinin kartı zaten var; bu kitabın kartı onunla birleştirilir. İkisinin farklı söylediği yerlerde her biri için seçin:",
-        "id": "Lembar seri {series} sudah ada; lembar buku ini digabungkan ke dalamnya. Di bagian yang berbeda, pilih untuk masing-masing:",
-        "vi": "Phiếu bộ truyện {series} đã có sẵn; phiếu của cuốn sách này sẽ được gộp vào đó. Ở những chỗ hai phiếu nói khác nhau, hãy chọn cho từng mục:",
-        "zh": "《{series}》的系列设定已经存在；这本书的系列设定将合并进去。两者不一致之处，请逐项选择：",
-        "zh-tw": "《{series}》的系列設定已經存在；這本書的系列設定將合併進去。兩者不一致之處，請逐項選擇：",
-        "ko": "'{series}'의 시리즈 시트가 이미 있습니다. 이 책의 시트는 그 시트에 합쳐집니다. 두 시트가 다르게 말하는 곳은 항목마다 선택하세요:",
-        "th": "มีแผ่นข้อมูลซีรีส์ของ {series} อยู่แล้ว แผ่นข้อมูลของหนังสือเล่มนี้จะรวมเข้าไป ในจุดที่ทั้งสองระบุไม่ตรงกัน กรุณาเลือกทีละรายการ:",
+    "The series dictionary of {series} exists already; this book's dictionary joins it. Where the two say otherwise, choose for each one:": {
+        "ja": "『{series}』のシリーズ辞書はすでにあります。この本のシリーズ辞書はそこに統合されます。内容が食い違う箇所は、それぞれどちらを使うか選んでください:",
+        "es": "El diccionario de la serie {series} ya existe; el diccionario de este libro se une a él. Donde las dos dicen cosas distintas, elige en cada caso:",
+        "pt": "O dicionário da série {series} já existe; o dicionário deste livro se junta a ele. Onde as duas dizem coisas diferentes, escolha em cada caso:",
+        "fr": "Le dictionnaire de la série {series} existe déjà ; le dictionnaire de ce livre le rejoint. Là où les deux diffèrent, choisissez pour chacun :",
+        "de": "Das Serienwörterbuch von {series} gibt es schon; das Wörterbuch dieses Buches wird damit zusammengeführt. Wo die beiden sich unterscheiden, wählen Sie jeweils:",
+        "it": "Il dizionario della serie {series} esiste già; il dizionario di questo libro vi si unisce. Dove i due dicono cose diverse, scegli per ciascuna:",
+        "nl": "Het woordenboek van de serie {series} bestaat al; het woordenboek van dit boek wordt erbij gevoegd. Waar de twee iets anders zeggen, kiest u per geval:",
+        "pl": "Słownik serii {series} już istnieje; słownik tej książki zostanie z nim połączony. Tam, gdzie się różnią, wybierz w każdym przypadku:",
+        "ru": "Словарь серии {series} уже есть; словарь этой книги будет объединён с ним. Там, где они расходятся, выберите для каждого случая:",
+        "tr": "{series} serisinin sözlüğü zaten var; bu kitabın sözlüğü onunla birleştirilir. İkisinin farklı söylediği yerlerde her biri için seçin:",
+        "id": "Kamus seri {series} sudah ada; kamus buku ini digabungkan ke dalamnya. Di bagian yang berbeda, pilih untuk masing-masing:",
+        "vi": "Từ điển bộ truyện {series} đã có sẵn; từ điển của cuốn sách này sẽ được gộp vào đó. Ở những chỗ hai từ điển nói khác nhau, hãy chọn cho từng mục:",
+        "zh": "《{series}》的系列词典已经存在；这本书的系列词典将合并进去。两者不一致之处，请逐项选择：",
+        "zh-tw": "《{series}》的系列辭典已經存在；這本書的系列辭典將合併進去。兩者不一致之處，請逐項選擇：",
+        "ko": "'{series}'의 시리즈 사전이 이미 있습니다. 이 책의 사전은 그 사전에 합쳐집니다. 두 사전이 다르게 말하는 곳은 항목마다 선택하세요:",
+        "th": "มีพจนานุกรมของชุด {series} อยู่แล้ว พจนานุกรมของหนังสือเล่มนี้จะรวมเข้าไป ในจุดที่ทั้งสองระบุไม่ตรงกัน กรุณาเลือกทีละรายการ:",
     },
     # the headings over the series' value and this book's
-    "Series sheet": {
-        "ja": "シリーズ設定", "es": "Ficha de la serie", "pt": "Ficha da série", "fr": "Fiche de série",
-        "de": "Serienblatt", "it": "Scheda della serie", "nl": "Serieblad", "pl": "Karta serii",
-        "ru": "Карточка серии", "tr": "Seri kartı", "id": "Lembar seri", "vi": "Phiếu bộ truyện", "zh": "系列设定",
-        "zh-tw": "系列設定", "ko": "시리즈 시트",
-        "th": "แผ่นข้อมูลซีรีส์",
+    "Series dictionary": {
+        "ja": "シリーズ辞書", "es": "Diccionario de la serie", "pt": "Dicionário da série", "fr": "Dictionnaire de la série",
+        "de": "Serienwörterbuch", "it": "Dizionario della serie", "nl": "Woordenboek van de serie", "pl": "Słownik serii",
+        "ru": "Словарь серии", "tr": "Seri sözlüğü", "id": "Kamus seri", "vi": "Từ điển bộ truyện", "zh": "系列词典",
+        "zh-tw": "系列辭典", "ko": "시리즈 사전",
+        "th": "พจนานุกรมของชุด",
     },
-    "This book's sheet": {
-        "ja": "この本の設定", "es": "Ficha de este libro", "pt": "Ficha deste livro", "fr": "Fiche de ce livre",
-        "de": "Blatt dieses Buches", "it": "Scheda di questo libro", "nl": "Blad van dit boek",
-        "pl": "Karta tej książki", "ru": "Карточка этой книги", "tr": "Bu kitabın kartı", "id": "Lembar buku ini",
-        "vi": "Phiếu của sách này", "zh": "本书的设定", "zh-tw": "本書的設定", "ko": "이 책의 시트",
-        "th": "แผ่นข้อมูลของเล่มนี้",
+    "This book's dictionary": {
+        "ja": "この本の辞書", "es": "Diccionario de este libro", "pt": "Dicionário deste livro", "fr": "Dictionnaire de ce livre",
+        "de": "Wörterbuch dieses Buches", "it": "Dizionario di questo libro", "nl": "Woordenboek van dit boek",
+        "pl": "Słownik tej książki", "ru": "Словарь этой книги", "tr": "Bu kitabın sözlüğü", "id": "Kamus buku ini",
+        "vi": "Từ điển của sách này", "zh": "本书的词典", "zh-tw": "本書的辭典", "ko": "이 책의 사전",
+        "th": "พจนานุกรมของเล่มนี้",
     },
     # the choices of a row, and of all rows at once
     "Keep the series'": {
@@ -119,23 +119,23 @@ TEXTS: dict[str, dict[str, str]] = {
         "th": "{book} ยังใช้ชื่อเดิม ชื่อจากหน้าสุดท้ายของหนังสือจะเสนออีกครั้งในครั้งหน้า",
     },
     # said after the line of what moved, when the book's sheet joined the new series' sheet
-    "The series sheet joined the sheet of {series}: {added} added, {taken} taken from this book, {kept} kept as the series had them.": {
-        "ja": "シリーズ設定を『{series}』のシリーズ設定に統合しました: 追加 {added} 件、この本の方を採用 {taken} 件、シリーズの方のまま {kept} 件。",
-        "es": "La ficha de la serie se unió a la ficha de {series}: {added} añadido(s), {taken} tomado(s) de este libro, {kept} conservado(s) como los tenía la serie.",
-        "pt": "A ficha da série se juntou à ficha de {series}: {added} acrescentado(s), {taken} tirado(s) deste livro, {kept} mantido(s) como a série os tinha.",
-        "fr": "La fiche de série a rejoint celle de {series} : {added} ajouté(s), {taken} pris de ce livre, {kept} gardé(s) tels que la série les avait.",
-        "de": "Das Serienblatt wurde mit dem Blatt von {series} zusammengeführt: {added} hinzugefügt, {taken} aus diesem Buch übernommen, {kept} wie in der Serie belassen.",
-        "it": "La scheda della serie si è unita a quella di {series}: {added} aggiunto/i, {taken} preso/i da questo libro, {kept} lasciato/i come li aveva la serie.",
-        "nl": "Het serieblad is samengevoegd met het blad van {series}: {added} toegevoegd, {taken} uit dit boek overgenomen, {kept} gehouden zoals de serie ze had.",
-        "pl": "Karta serii została połączona z kartą {series}: dodano: {added}, wzięto z tej książki: {taken}, zostawiono jak w serii: {kept}.",
-        "ru": "Карточка серии объединена с карточкой {series}: добавлено — {added}, взято из этой книги — {taken}, оставлено как в серии — {kept}.",
-        "tr": "Seri kartı {series} serisinin kartıyla birleştirildi: {added} eklendi, {taken} bu kitaptan alındı, {kept} serideki gibi bırakıldı.",
-        "id": "Lembar seri digabungkan ke lembar {series}: {added} ditambahkan, {taken} diambil dari buku ini, {kept} dipertahankan seperti milik seri.",
-        "vi": "Phiếu bộ truyện đã được gộp vào phiếu của {series}: thêm {added}, lấy từ sách này {taken}, giữ như của bộ truyện {kept}.",
-        "zh": "系列设定已并入《{series}》的系列设定：新增 {added} 项，采用本书的 {taken} 项，保留系列原有的 {kept} 项。",
-        "zh-tw": "系列設定已併入《{series}》的系列設定：新增 {added} 項，採用本書的 {taken} 項，保留系列原有的 {kept} 項。",
-        "ko": "시리즈 시트를 '{series}'의 시트에 합쳤습니다: 추가 {added}개, 이 책 것 사용 {taken}개, 시리즈 것 유지 {kept}개.",
-        "th": "รวมแผ่นข้อมูลซีรีส์เข้ากับแผ่นข้อมูลของ {series} แล้ว: เพิ่ม {added}, ใช้จากเล่มนี้ {taken}, คงตามซีรีส์ {kept}",
+    "The series dictionary joined that of {series}: {added} added, {taken} taken from this book, {kept} kept as the series had them.": {
+        "ja": "シリーズ辞書を『{series}』のシリーズ辞書に統合しました: 追加 {added} 件、この本の方を採用 {taken} 件、シリーズの方のまま {kept} 件。",
+        "es": "El diccionario de la serie se unió al de {series}: {added} añadido(s), {taken} tomado(s) de este libro, {kept} conservado(s) como los tenía la serie.",
+        "pt": "O dicionário da série se juntou ao de {series}: {added} acrescentado(s), {taken} tirado(s) deste livro, {kept} mantido(s) como a série os tinha.",
+        "fr": "Le dictionnaire de la série a rejoint celui de {series} : {added} ajouté(s), {taken} pris de ce livre, {kept} gardé(s) tels que la série les avait.",
+        "de": "Das Serienwörterbuch wurde mit dem von {series} zusammengeführt: {added} hinzugefügt, {taken} aus diesem Buch übernommen, {kept} wie in der Serie belassen.",
+        "it": "Il dizionario della serie si è unito a quello di {series}: {added} aggiunto/i, {taken} preso/i da questo libro, {kept} lasciato/i come li aveva la serie.",
+        "nl": "Het woordenboek van de serie is samengevoegd met dat van {series}: {added} toegevoegd, {taken} uit dit boek overgenomen, {kept} gehouden zoals de serie ze had.",
+        "pl": "Słownik serii został połączony ze słownikiem serii {series}: dodano: {added}, wzięto z tej książki: {taken}, zostawiono jak w serii: {kept}.",
+        "ru": "Словарь серии объединён со словарём серии {series}: добавлено — {added}, взято из этой книги — {taken}, оставлено как в серии — {kept}.",
+        "tr": "Seri sözlüğü {series} serisinin sözlüğüyle birleştirildi: {added} eklendi, {taken} bu kitaptan alındı, {kept} serideki gibi bırakıldı.",
+        "id": "Kamus seri digabungkan ke kamus seri {series}: {added} ditambahkan, {taken} diambil dari buku ini, {kept} dipertahankan seperti milik seri.",
+        "vi": "Từ điển bộ truyện đã được gộp vào từ điển bộ truyện của {series}: thêm {added}, lấy từ sách này {taken}, giữ như của bộ truyện {kept}.",
+        "zh": "系列词典已并入《{series}》的系列词典：新增 {added} 项，采用本书的 {taken} 项，保留系列原有的 {kept} 项。",
+        "zh-tw": "系列辭典已併入《{series}》的系列辭典：新增 {added} 項，採用本書的 {taken} 項，保留系列原有的 {kept} 項。",
+        "ko": "시리즈 사전을 '{series}'의 시리즈 사전에 합쳤습니다: 추가 {added}개, 이 책 것 사용 {taken}개, 시리즈 것 유지 {kept}개.",
+        "th": "รวมพจนานุกรมของชุดเข้ากับพจนานุกรมของชุด {series} แล้ว: เพิ่ม {added}, ใช้จากเล่มนี้ {taken}, คงตามซีรีส์ {kept}",
     },
     # ------------------------------------------------------------------ the rows: what each conflict is
     "What": {

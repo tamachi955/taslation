@@ -749,7 +749,7 @@ def test_the_editor_names_the_bubble_and_its_kind_in_words(hidden_root):
                                 place=(4, 6))
     assert d.winfo_children()[0].winfo_children()[0].cget("text") == "吹き出し 6 個中 4 番目・訳文あり"
     assert list(d.kind_box.cget("values")) == ["（指定なし）", "台詞", "心の声", "叫び", "ナレーション", "効果音", "手書き",
-                                               "消去のみ"]
+                                               "消字のみ"]
     assert d.kind_var.get() == "心の声" and d._data()["kind"] == "thought"
     d.kind_var.set("叫び")
     assert d._data()["kind"] == "shout"
@@ -880,13 +880,13 @@ def test_a_series_sheet_that_cannot_be_opened_is_said_in_the_status_line():
     w = Sheets(PermissionError(13, "The process cannot access the file"))
     assert w._speaker_names() == []  # the editor opens all the same, without the sheet's speakers
     key, values = w.said[-1]
-    assert key == "Could not open the series sheet: {error}" and "cannot access" in str(values["error"])
+    assert key == "Could not open the series dictionary: {error}" and "cannot access" in str(values["error"])
     w._propose_renderings([("Piyo", "Piyoo")])
-    assert w.said[-1][0] == "Could not open the series sheet: {error}"
+    assert w.said[-1][0] == "Could not open the series dictionary: {error}"
     w._refresh_premises("Book", "English")
     assert w.events[-1][0] == "status" and w.events[-1][1]["key"] == "Could not open the book's premises: {error}"
     w = Sheets(FileExistsError("another series has its name"))
-    assert w._speaker_names() == [] and w.said[-1][0] == "Could not open the series sheet: {error}"
+    assert w._speaker_names() == [] and w.said[-1][0] == "Could not open the series dictionary: {error}"
     w.book_var.set("")
     assert w._speaker_names() == []
 

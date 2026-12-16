@@ -264,7 +264,9 @@ class Settings:
     # Where the translation engine runs: "" (the default) where the judgement at the start puts it (`ocr.place`: the
     # GPU when everything fits there, else the processor), "gpu" on the GPU whatever it says, "cpu" on the processor,
     # the GPU left free for something else (several times slower). The engine runs all on the one or all on the other.
-    # "" and "cpu" are the System page's Translate on (`ui.dialogs.system_page`), from the next start; "gpu" the file's.
+    # The file's alone, from the next start: no dialog offers it (an earlier version's System page had "" and "cpu" as
+    # Translate on; a file it wrote works as before), and the System page names it where it put the engine where it is
+    # (`devices.SET_TEXT`)
     translator_device: str = ""
     # The window loads the translation model at its start, while the OCR model loads (`ui.jobs.loads_at_start`), so
     # that the first page to translate does not wait for it; it then goes as translator_keep_alive says, as after a
@@ -360,7 +362,9 @@ class Settings:
     # order (`FIT_TRIES`; one left out is not tried): "turn" the line turned 90 degrees clockwise in a tall, narrow
     # bubble where that gives clearly larger letters, "condense" letters up to 8 % narrower, "hyphenate" one hyphen a
     # word at the most, never leaving one or two letters, "overrun" the lettering over the bubble's outline, edged in
-    # the paper's colour (`render.typeset.fitted_frame`). The translation itself is never shortened to fit
+    # the paper's colour (`render.typeset.fitted_frame`). The translation itself is never shortened to fit. Format >
+    # Lettering settings... ticks them, its rows in the order tried; an order of the file's own (by hand, or by an
+    # earlier version's arrows) is tried as written and kept by a Save (`ui.dialogs.settings.fit_order`)
     fit_tries: tuple[str, ...] = DEFAULT_FIT_TRIES
     enforce_terms: bool = True  # a translation that misses a rendering from the series sheet is flagged "rendering"
     # flag a translation with a word the dictionary does not know; off by default, as its word lists come from the
@@ -383,7 +387,8 @@ class Settings:
     render_unmatched_cached: bool = False  # draw cached bubbles even where the live page shows no text region
     # a short line translated before in the book or its series (same model and target language) gets that translation
     # again without a request, a person's correction first; kept in the book's cache under a keyed hash of the line,
-    # never the Japanese (`linememo`). Off: every line is asked for, and nothing is kept for reuse
+    # never the Japanese (`linememo`). Off: every line is asked for, and nothing is kept for reuse. Tools > System...,
+    # under the translation program's group
     reuse_lines: bool = True
 
     # --- following the viewer (the reader turns the pages in the viewer: TASlation presses no key) ---
@@ -442,7 +447,9 @@ class Settings:
     # the key of Add a place to translate (Insert at first; Tools > Shortcut keys... gives it another, `ui.shortcuts`)
     # adds a text area, as Edit > Add a place to translate does (`ui.see_edit`): held only while the viewer is the
     # window in front (`capture.seethrough.SeeThrough.set_add_key`); off, that key stays the viewer's (the key of Drop
-    # the chosen regions is held while a region is selected in editing whatever this says: `set_delete_key`)
+    # the chosen regions is held while a region is selected in editing whatever this says: `set_delete_key`). The
+    # file's alone: no dialog offers it (an earlier version's View > Appearance... wrote it off); Tools > Shortcut
+    # keys... says where it is off (`ui.shortcuts.off_by_file`), and its No key gives the action no key
     add_area_key: bool = True
     ui_language: str = ""  # language of the window (a code from i18n.UI_LANGUAGES); empty = the first-start choice
     # the size of the text of TASlation's dialogs, times what Windows sets for the monitor (1.0 = as Windows has it;
@@ -457,7 +464,8 @@ class Settings:
     # write it here, kept for the next starts
     see_through_indicators: bool = True
     # how long the pointer rests on a bubble's lettering before it gives way to the original under it
-    # (`capture.seethrough.SeeThrough.set_hover_delay`): 0, at once; HOVER_DELAY_RANGE
+    # (`capture.seethrough.SeeThrough.set_hover_delay`): 0, at once; HOVER_DELAY_RANGE. The file's alone (an earlier
+    # version's View > Appearance... had it)
     hover_delay_ms: int = 450
     follow: str = "events"  # how the viewer is followed: "events" (Windows: every auto_interval_ms only while the viewer itself is in front, never while neither is) | "poll" (every auto_interval_ms)
     # whether the window looks for a new version when it starts (`ui.updates`): "off" (the default: only Help > Check

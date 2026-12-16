@@ -86,7 +86,7 @@ EDIT_FOR_S = 300.0
 EDIT_ACT_S = 10.0  # (with *edit*) what a press does on the Tk side - a region chosen, its editor - waited for so long
 EDIT_DRAG = (24, 12)  # px (at 100 %) the region's box is dragged by
 EDIT_MIN_BOX = 24  # px: the least side of a box the measure takes
-EDITOR_TITLE = "Edit region"  # (the region editor's title, the window's language being English in a run)
+EDITOR_TITLE = "Region editor"  # (the region editor's title, the window's language being English in a run)
 WAKE_PART = 0.2  # (with *edit*) the tool's other program's window lies over the stand-in's left so much (`_edit_wake`)
 # (with *add*) adding text areas: the rectangle drawn on the page's empty space, px at 100 %, and how far from every
 # region's box and from the rectangles drawn before; the messages posted to TASlation's own windows

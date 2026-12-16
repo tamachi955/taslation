@@ -1892,9 +1892,9 @@ class JobsMixin:
         label = getattr(offer, "label", None)
         if rename and label is not None:  # the question is the rename's
             if col.volume:
-                question = _("The last page of the book says this is {title} ({volume}). Rename {book} to it? Its translations, notes and sheet move along.")
+                question = _("The last page of the book says this is {title} ({volume}). Rename {book} to it? Its translations, notes and series dictionary move along.")
             else:
-                question = _("The last page of the book says this is {title}. Rename {book} to it? Its translations, notes and sheet move along.")
+                question = _("The last page of the book says this is {title}. Rename {book} to it? Its translations, notes and series dictionary move along.")
             label.configure(text=break_lines(question.format(title=col.title, volume=col.volume, book=current), WRAP,
                                              label))
             place_window(offer, self)  # centred again, with its new size
@@ -2048,9 +2048,9 @@ class JobsMixin:
                       "taken": getattr(result, "taken", 0), "kept": getattr(result, "kept", 0)}
 
             def moved() -> str:  # in the window's language, also after a switch
-                line = _("This book is now called {book}. Moved along: {caches} translation file(s), {marks} file(s) of page marks, {sheets} series sheet file(s).").format(**counts)
+                line = _("This book is now called {book}. Moved along: {caches} translation file(s), {marks} file(s) of page marks, {sheets} series dictionary file(s).").format(**counts)
                 if sheets_merged:
-                    line += " " + _("The series sheet joined the sheet of {series}: {added} added, {taken} taken from this book, {kept} kept as the series had them.").format(**joined)
+                    line += " " + _("The series dictionary joined that of {series}: {added} added, {taken} taken from this book, {kept} kept as the series had them.").format(**joined)
                 if left:
                     line += " " + _("{count} old file(s) could not be deleted and are still there: {files}").format(
                         count=len(left), files=", ".join(left))

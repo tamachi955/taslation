@@ -85,7 +85,7 @@ def test_what_a_file_holds_is_said_from_the_file(tmp_path):
     set_language("ja")
     try:
         assert pd.summary_lines(info, "book.mangamod")[-1] == (
-            "このファイルの消去や描き文字のうち、読めなかった 2 個を除きました。その行の消去と文字入れは TASlation が行います。")
+            "このファイルの消字や描き文字のうち、読めなかった 2 個を除きました。その行の消字と文字入れは TASlation が行います。")
     finally:
         set_language("en")
     info = _info(sheet)

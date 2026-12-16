@@ -56,8 +56,8 @@ WORDS = {
                     "viewer or TASlation is in front (never a character).\n\n"
                     "While it is on, pages are read and translated as in normal reading, with translations saved for "
                     "this session alone: the saved translations of your books are neither read nor written, those of "
-                    "the session are deleted when it ends, and the series sheet and the book's marks are read and not "
-                    "saved.\n\nIt is kept in:\n{folder}\n\nThat folder holds pages of your "
+                    "the session are deleted when it ends, and the series dictionary and the book's marks are read and "
+                    "not saved.\n\nIt is kept in:\n{folder}\n\nThat folder holds pages of your "
                     "books and their text: keep it private. Nothing of it is sent anywhere."),
         "ask_delete": "Delete the {n} kept session(s) of developer measuring? This cannot be undone.",
         "none": "No session of developer measuring is kept.",
@@ -74,11 +74,11 @@ WORDS = {
         "remove": "削除",
         "keep": "残す",
         "confirm": ("開発者計測は、オフにするか TASlation を閉じるまで、これから読むすべてのページ (めくって通り過ぎた後に"
-                    "読むページも) を保存します: 取り込んだフレーム、消去したページと文字を入れたページの画像、各領域の"
+                    "読むページも) を保存します: 取り込んだフレーム、消字したページと文字を入れたページの画像、各領域の"
                     "読み取りと翻訳、翻訳器への依頼とその回答、ログの行、そしてビューアーか TASlation が前面にある間に押"
                     "されたキーの種類 (文字は保存しません)。\n\nオンの間も、ページは普段の読書と同じように読み取って翻訳"
                     "しますが、翻訳はこのセッション専用に保存します: 本の保存済みの翻訳は読みも書きもせず、セッションの"
-                    "分は終わるときに削除し、シリーズシートと本の印は読むだけで保存しません。\n\n保存先:\n{folder}\n\n"
+                    "分は終わるときに削除し、シリーズ辞書と本の印は読むだけで保存しません。\n\n保存先:\n{folder}\n\n"
                     "このフォルダーには本のページとその文章が入ります。他人に見せないでください。どこにも送信されませ"
                     "ん。"),
         "ask_delete": "開発者計測で保存したセッション {n} 件をすべて削除しますか? 元に戻せません。",
@@ -375,7 +375,7 @@ def _stand_in(app: Any, session: Any) -> None:
         _drop_behind(app)
         app.store = CacheStore(session.stores / "cache")
         app.annotation_store = devmeasure.ReadOnly(real[1], "book's marks")
-        app.glossary_store = devmeasure.ReadOnly(real[2], "series sheet")
+        app.glossary_store = devmeasure.ReadOnly(real[2], "series dictionary")
         pipeline = getattr(app, "pipeline", None)
         if pipeline is not None:
             pipeline.measuring = True

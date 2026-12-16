@@ -6,37 +6,37 @@ the settings are read from: `config.settings_file`; Tools > Open settings file d
 It opens on one part of the settings (`PARTS`, `App.open_settings`), each from its own entry of the menus
 (`ui.groups`) and titled as it: "lettering" (Format > Lettering settings...: the lettering's largest size and the
 size under which a translation is listed for review, the lettering size - `text_scale`, `TEXT_SCALES`, 80-200 %; a
-book may have its own: `book_settings` -, capitals, slanted lettering, the rows of `EXTRA_ROWS` and `NUMBER_ROWS` in
-the section "lettering", which change the lettered page; Fitting lettering into bubbles - ``fit_tries``, `FIT_ROWS`:
-the line turned 90 degrees, narrower letters, hyphens and running over the bubble's outline, each ticked or not, in
-the order tried, moved with the arrows beside it - with the smallest size under them), "appearance" (View >
-Appearance...: the dialogs' text size - `ui_scale`, `ui.scaling` - and colours - `theme`, `ui.theme`: as Windows is
-set, light or dark, said to wait while Windows' high contrast is on -, and the rows of the section "window": the
-indicators and the delay under the pointer, the key of Add a place to translate, the start in Reader mode, reusing
-short lines) and
-"system" (Tools > System...: what each stage of a page runs on and with which models, `system_page.SystemPage`,
-looked at when first shown; what a start short of GPU memory does, ``gpu_short``; whether the window looks for a new
-version at its start, ``update_check``; where the translation program translates, ``translator_device``, as Translate
-on - Automatic or The processor -, from the next start of TASlation: `NEXT_START_KEYS`). With no part (None) it has
-them all, as one dialog had them before the
-menus' groups - General (lettering and window) and System in a notebook: the tests' and the tools' view. Save writes
-only what was changed among the settings the dialog shows, so a choice never made is never written and a later
-default applies to it; the parts never share a setting (`PART_KEYS`), so two of them open at once save apart. Each
-page scrolls where the whole dialog would be taller than the screen leaves room for (`ScrolledPage`), so that Save
-and Close stay on the screen.
+book may have its own: `book_settings` -, capitals, slanted lettering, the rows of `EXTRA_ROWS` in the section
+"lettering", which change the lettered page; Fitting lettering into bubbles - ``fit_tries``, `FIT_ROWS`: the line
+turned 90 degrees, narrower letters, hyphens and running over the bubble's outline, each ticked or not, shown in the
+order they are tried, `fit_order` - with the smallest size under them), "appearance" (View > Appearance...: the
+dialogs' text size - `ui_scale`, `ui.scaling` - and colours - `theme`, `ui.theme`: as Windows is set, light or dark,
+said to wait while Windows' high contrast is on -, and the rows of the section "window": the indicators and the start
+in Reader mode) and "system" (Tools > System...: what each stage of a page runs on and with which models,
+`system_page.SystemPage`, looked at when first shown; under the translation program's group, reusing short lines,
+``reuse_lines``; what a start short of GPU memory does, ``gpu_short``; whether the window looks for a new version at
+its start, ``update_check``). With no part (None) it has them all, as one dialog had them before the menus' groups -
+General (lettering and window) and System in a notebook: the tests' and the tools' view. Save writes only what was
+changed among the settings the dialog shows, so a choice never made is never written and a later default applies to
+it; the parts never share a setting (`PART_KEYS`), so two of them open at once save apart. Each page scrolls where
+the whole dialog would be taller than the screen leaves room for (`ScrolledPage`), so that Save and Close stay on the
+screen.
 
 The optional page models (``detect_model``, ``art_erase``) are not chosen here: the program uses them where the
 computer has a GPU TASlation can use and they are installed (the defaults, "auto"), and the settings file may say
 otherwise (taslation.toml.example). Nor are the translation engine's load at the start (``load_model_at_start``),
-where the OCR readers run (``ocr_runs_on``) and the engine's window cache (``translator_window_cache``), nor
-``translator_device`` "gpu" (the System page keeps it while its choice is left alone): the file alone holds them,
-and a file that has them loads as ever.
+where it translates (``translator_device``: the System page names the setting where it put the translation there,
+`devices.SET_TEXT`), where the OCR readers run (``ocr_runs_on``) and the engine's window cache
+(``translator_window_cache``): the file alone holds them, and a file that has them loads as ever. No dialog offers
+what need not be chosen: the order of the tries of ``fit_tries`` (a file with an order of its own, set by hand or by
+an earlier version's arrows, is tried as written, its rows shown so: `fit_order`), the delay under the pointer
+(``hover_delay_ms``) and ``add_area_key`` (off in a file, the key of Add a place to translate stays the viewer's, and
+Tools > Shortcut keys... says so: `dialogs.shortcut_keys`; that dialog's No key gives the action no key) are the
+file's alone, and work as they did. A Save never writes them: only the fields that changed are written.
 
 Another part's setting is one line in `EXTRA_ROWS` (a `SettingRow`: a checkbox, or a list of choices), shown where
 `Settings` has the key, written and applied like the others; its *section* says the dialog's part ("lettering": the
-lettering part, "window": the appearance part, `SECTION_PART`). A whole number is one line in `NUMBER_ROWS` (a
-`NumberRow`: a box with arrows, checked on Save), in its section likewise: the delay under the pointer
-(``hover_delay_ms``), under the indicators' row.
+lettering part, "window": the appearance part, `SECTION_PART`).
 
 `warn_ignored`: the keys of the file this version does not know, named once in a box of the window's own (the names
 only; the same names are not named again: ``ui.json``).
@@ -56,7 +56,6 @@ from typing import Any, Callable
 
 from ...config import (
     FIT_TRIES,
-    HOVER_DELAY_RANGE,
     ConfigError,
     Settings,
     create_settings_file,
@@ -109,22 +108,14 @@ class SettingRow:
 SEE_INDICATORS_TIP = ("The pane at the right of the viewer's page: the bubble last under the pointer (its Japanese "
                       "and its translation, to copy or to ask the model again), what TASlation is doing, how far the "
                       "page on show is, the pages turned past. Off: none of these. Also View > Indicators.")
-# (``add_area_key``: the key of Add a place to translate, whichever the reader gave it in Tools > Shortcut keys...)
-ADD_KEY_LABEL = "The key that adds a place to translate"
-ADD_KEY_TIP = ("While the viewer is in front, this key (Insert at first) starts adding a text area, as Edit > Add a "
-               "place to translate does; the key again gives it up. Off: the key stays the viewer's. Tools > Shortcut "
-               "keys... gives it another key and lists TASlation's other keys.")
 START_READER_TIP = ("TASlation starts in Reader mode, every click going to the viewer, for a book you have not "
                     "switched Reader mode on or off for; a book keeps the choice you made for it. Off: it starts "
                     "editing, the page's bubbles taking the mouse and the viewer the keys. From the next start.")
 EXTRA_ROWS: tuple[SettingRow, ...] = (
-    SettingRow("reuse_lines", "Reuse the translation of a short line seen before",
-               "A short line already translated in this book or its series (a cry, a reply) gets the same translation again without asking the model: faster, and alike each time. A correction of yours comes first. The book's cache keeps a keyed hash of the line, never the Japanese."),
     SettingRow("size_emphasis", "Set larger what the original sets larger",
                "Where the original letters part of a bubble larger than the rest, that part is looked for in the translation (one or two short requests beside the page's; the words never change) and lettered larger too, where the bubble holds both sizes. Off: every translation at one size.",
                section="lettering", page=True),
     SettingRow("see_through_indicators", "Indicators at the right of the viewer", SEE_INDICATORS_TIP),
-    SettingRow("add_area_key", ADD_KEY_LABEL, ADD_KEY_TIP),
     SettingRow("role", "Start in Reader mode", START_READER_TIP, values=("translator", "reader")),
 )
 FIELDS = frozenset(f.name for f in fields(Settings))
@@ -135,92 +126,31 @@ def shown_rows(rows: tuple[SettingRow, ...] = EXTRA_ROWS) -> tuple[SettingRow, .
     return tuple(row for row in rows if row.key in FIELDS)
 
 
-@dataclass(frozen=True)
-class NumberRow:
-    """A setting the dialog asks for as a whole number in a box (`NUMBER_ROWS`): the `Settings` field *key*; *label*
-    and *tip* in English (the 16 languages in `locales/features/panel_size.py`); *bounds* (lowest, highest) and, with
-    *zero*, 0 besides (automatic), checked on Save (`number_problem`, which *problem* says them in); *step*: the box's
-    arrows; in *section*, right under the row of the setting *after* (at the section's end where that row is not
-    shown)."""
-
-    key: str
-    label: str
-    tip: str
-    bounds: tuple[int, int]
-    problem: str
-    zero: bool = False
-    step: int = 1
-    section: str = "window"
-    after: str = "see_through_indicators"
-
-    def fits(self, value: Any) -> bool:
-        """Whether *value* is a whole number this row takes."""
-        if not isinstance(value, int) or isinstance(value, bool):
-            return False
-        return (self.zero and value == 0) or self.bounds[0] <= value <= self.bounds[1]
-
-
-SEE_DELAY_TIP = ("How long the pointer rests on a bubble before its translation gives way to the original under it, and "
-                 "the pane at the right shows that bubble. 0: at once.")
-# the delay before a bubble under the pointer gives way to the original (`ui.seethrough.hover_delay`)
-NUMBER_ROWS: tuple[NumberRow, ...] = (
-    NumberRow("hover_delay_ms", "Delay under the pointer (milliseconds):", SEE_DELAY_TIP,
-              HOVER_DELAY_RANGE, "The delay under the pointer: a whole number from {low} to {high} milliseconds.",
-              step=50),
-)
-
-
-def number_problem(row: NumberRow, value: Any) -> str | None:
-    """What is wrong with *value* for the number row *row* (in the window's language), None when nothing is."""
-    return None if row.fits(value) else _(row.problem).format(low=row.bounds[0], high=row.bounds[1])
-
-
-def whole_number(text: str) -> int | str:
-    """A number box's text as a whole number; the text itself when it is none (`number_problem` says so on Save)."""
-    try:
-        return int(str(text).strip())
-    except ValueError:
-        return str(text).strip()
-
-
 SHOWN_ROWS = shown_rows()
-SHOWN_NUMBERS = tuple(row for row in NUMBER_ROWS if row.key in FIELDS)
 SIZE_KEYS = ("min_font_size", "max_font_size", "readable_font_size")
 # the dialog's parts, each opened from its own entry of the menus (`ui.groups`) and titled as it (the window's words)
 PART_LETTERING, PART_APPEARANCE, PART_SYSTEM = "lettering", "appearance", "system"
 PARTS: dict[str, str] = {PART_LETTERING: "Lettering settings", PART_APPEARANCE: "Appearance", PART_SYSTEM: "System"}
-SECTION_PART = {"lettering": PART_LETTERING, "window": PART_APPEARANCE}  # an extra row's or number row's section
-# what each part holds and saves (gpu_short, update_check and translator_device: on the System page,
-# `system_page.SystemPage.gpu_short`, `update_check` and `device_var`)
+SECTION_PART = {"lettering": PART_LETTERING, "window": PART_APPEARANCE}  # an extra row's section
+# what each part holds and saves (reuse_lines, gpu_short and update_check: on the System page,
+# `system_page.SystemPage.reuse`, `gpu_short` and `update_check`)
 PART_KEYS: dict[str, tuple[str, ...]] = {
     PART_LETTERING: (*SIZE_KEYS, "text_scale", "uppercase", "slant_text", "fit_tries",
-                     *(row.key for row in SHOWN_ROWS if SECTION_PART[row.section] == PART_LETTERING),
-                     *dict.fromkeys(row.key for row in SHOWN_NUMBERS if SECTION_PART[row.section] == PART_LETTERING)),
+                     *(row.key for row in SHOWN_ROWS if SECTION_PART[row.section] == PART_LETTERING)),
     PART_APPEARANCE: ("ui_scale", "theme",
-                      *(row.key for row in SHOWN_ROWS if SECTION_PART[row.section] == PART_APPEARANCE),
-                      *dict.fromkeys(row.key for row in SHOWN_NUMBERS
-                                     if SECTION_PART[row.section] == PART_APPEARANCE)),
-    PART_SYSTEM: ("gpu_short", "update_check", "translator_device"),
+                      *(row.key for row in SHOWN_ROWS if SECTION_PART[row.section] == PART_APPEARANCE)),
+    PART_SYSTEM: ("reuse_lines", "gpu_short", "update_check"),
 }
 KEYS = tuple(key for part in PARTS for key in PART_KEYS[part])  # (every part's: the dialog with no part)
-# the settings a Save writes for the next start of TASlation alone: the window's settings keep the value the session
-# started with (`App._settings_saved`; the one judgement of the GPU at the start counted the translator where that value
-# put it, `ocr.place`, and the translator's launch was made from it), and the dialog compares the field with the value
-# saved last this session instead (`SettingsDialog.kept`, `saved`)
-NEXT_START_KEYS = frozenset({"translator_device"})
-# what Save says where one of them was saved: with other settings, after "Saved. The changes apply now."; alone, as
-# the whole message (the 16 languages: `locales/features/engine_facts.py`)
-NEXT_START_TEXT = '"Translate on" takes effect from the next start of TASlation.'
-SAVED_NEXT_START = 'Saved. "Translate on" takes effect from the next start of TASlation.'
 # what changes the page: the page on show is lettered again (from the cache, nothing translated anew) once they are set
 PAGE_SETTINGS = frozenset({*SIZE_KEYS, "text_scale", "uppercase", "slant_text", "fit_tries",
                            *(row.key for row in SHOWN_ROWS if row.page)})
 # Fitting lettering into bubbles (``fit_tries``, `render.typeset.fitted_frame`): a row for each try there is (label,
-# tip), ticked where it is tried, in the order tried (the arrows beside it move it), and the smallest size under them;
-# the words: `locales/features/fitting.py`
+# tip), ticked where it is tried, in the order tried (`fit_order`), and the smallest size under them; the words:
+# `locales/features/fitting.py`
 FIT_TITLE = "Fitting lettering into bubbles"
-FIT_TEXT = ("Where a translation would be lettered small or with a hyphen, these are tried from the top down (the "
-            "arrows change the order). The translation itself is never shortened.")
+FIT_TEXT = ("Where a translation would be lettered small or with a hyphen, these are tried from the top down. The "
+            "translation itself is never shortened.")
 FIT_ROWS: dict[str, tuple[str, str]] = {
     "turn": ("Turn the line 90 degrees",
              "In a tall, narrow bubble, the line is set across and turned to read from the top down, the tops of the "
@@ -238,16 +168,22 @@ FIT_ROWS: dict[str, tuple[str, str]] = {
                 "the paper's colour so that it stays readable. Off by default."),
 }
 FIT_PERCENT = round(min(CONDENSE_STEPS) * 100)  # the narrowest the letters are set (`render.typeset.CONDENSE_STEPS`)
-MOVE_UP, MOVE_DOWN = "Move up", "Move down"  # the arrows' tips
 MIN_SIZE_TIP = "The translation is never lettered smaller than this, however small its bubble."
 MAX_SIZE_TIP = "The translation is lettered as large as its bubble allows, up to this size."
 READABLE_TIP = "A translation lettered smaller than this is listed for a second look (Review)."
 
 
 def fit_order(tries: tuple[str, ...]) -> list[str]:
-    """Every try there is (`config.FIT_TRIES`) in the order the rows show them: those of *tries* in their order, then
-    the others in theirs."""
-    return [*(t for t in tries if t in FIT_TRIES), *(t for t in FIT_TRIES if t not in tries)]
+    """Every try there is (`config.FIT_TRIES`) in the order the rows show them, the order they are tried in: that of
+    `FIT_TRIES` where *tries* keep it (the default, and every value a Save of the dialog writes), so that a try
+    unticked and ticked again goes back to its place; else - a settings file with an order of its own, set by hand or
+    by an earlier version's arrows, which is tried as written - those of *tries* in their order, then the others in
+    `FIT_TRIES`' order. The tries ticked, read in this order, are the setting (`SettingsDialog.fit_tries`): the file's
+    value as it was while no row is changed."""
+    known = [t for t in tries if t in FIT_TRIES]
+    if known == [t for t in FIT_TRIES if t in known]:
+        return list(FIT_TRIES)
+    return [*known, *(t for t in FIT_TRIES if t not in known)]
 # the lettering sizes offered: 80 % to 130 % by 5, then on to 200 % by 10 (`config.TEXT_SCALE_RANGE`)
 TEXT_SCALES = (*(round(0.8 + 0.05 * i, 2) for i in range(11)), *(round(1.4 + 0.1 * i, 2) for i in range(7)))
 SIZE_RANGE = (0, 200)  # what a size box steps through (the bounds are checked on Save: `size_problem`)
@@ -365,18 +301,14 @@ class SettingsDialog(tk.Toplevel):
     and its OCR readers); under them the file the settings are written to (`config.settings_file`) in a read-only
     line, Open settings file, Save and Close. ``message`` holds what the last Save or Open said. Not modal: the window
     goes on behind it. Where the whole dialog would be taller than the screen's work area under the window, the pages
-    scroll (`ScrolledPage`, `_fit`), so that the buttons stay on the screen. *saved*: the values of `NEXT_START_KEYS`
-    saved this session (the window's record, `App.open_settings`; the dialog's own when None), which their fields
-    start from and are compared with (`kept`), and which a Save adds to."""
+    scroll (`ScrolledPage`, `_fit`), so that the buttons stay on the screen."""
 
     def __init__(self, master: tk.Misc, settings: Settings, on_saved: Callable[[dict[str, Any]], None] | None = None,
-                 pipeline: Callable[[], Any] | None = None, part: str | None = None,
-                 saved: dict[str, Any] | None = None):
+                 pipeline: Callable[[], Any] | None = None, part: str | None = None):
         super().__init__(master)
         self.withdraw()  # measured and placed before it first shows
         self._room = self._others = 0  # (`_fit`)
         self.settings = settings
-        self.saved: dict[str, Any] = saved if saved is not None else {}
         self.on_saved = on_saved
         self.part = part
         if part is not None and part not in PARTS:
@@ -392,7 +324,6 @@ class SettingsDialog(tk.Toplevel):
         frm.pack(fill="both", expand=True)
         self.sizes: dict[str, tk.StringVar] = {}
         self.extra: dict[str, tk.Variable] = {}
-        self.numbers: dict[str, tk.StringVar] = {}  # (the boxes of `SHOWN_NUMBERS`)
         self.pages: ttk.Notebook | None = None  # (the dialog with no part: General and System)
         self.general_tab: ScrolledPage | None = None
         self.system_tab: ScrolledPage | None = None
@@ -417,8 +348,7 @@ class SettingsDialog(tk.Toplevel):
                 self._window_frame(general)
             self.general_tab.hold(general)
         if self.system_tab is not None:
-            self.system = SystemPage(self.system_tab.canvas, settings, self.text_width, pipeline=pipeline,
-                                     device=self.kept("translator_device"))
+            self.system = SystemPage(self.system_tab.canvas, settings, self.text_width, pipeline=pipeline)
             self.system_tab.hold(self.system)
         if self.pages is not None:
             self.pages.add(self.system_tab, text=_("System"))
@@ -483,24 +413,17 @@ class SettingsDialog(tk.Toplevel):
             row=0, column=0, columnspan=2, sticky="w")
         self.fit_frame = ttk.Frame(fitting)
         self.fit_frame.grid(row=1, column=0, columnspan=2, sticky="we", pady=(4, 0))
-        self.fit_order = fit_order(tuple(self.settings.fit_tries))  # (the rows' order, top first)
+        self.fit_order = fit_order(tuple(self.settings.fit_tries))  # (the rows' order, top first: as they are tried)
         self.fit_ticked: dict[str, tk.BooleanVar] = {}
-        self.fit_rows: dict[str, tuple[ttk.Frame, ttk.Checkbutton, ttk.Button, ttk.Button]] = {}
-        for key in FIT_TRIES:
+        self.fit_rows: dict[str, ttk.Checkbutton] = {}
+        for key in self.fit_order:
             label, hint = FIT_ROWS[key]
-            line = ttk.Frame(self.fit_frame)
             self.fit_ticked[key] = tk.BooleanVar(self, value=key in self.settings.fit_tries)
-            check = ttk.Checkbutton(line, text=_(label).format(percent=FIT_PERCENT), variable=self.fit_ticked[key])
-            down = ttk.Button(line, text="▼", width=2, command=lambda k=key: self.move_try(k, 1))
-            up = ttk.Button(line, text="▲", width=2, command=lambda k=key: self.move_try(k, -1))
-            down.pack(side="right")
-            up.pack(side="right", padx=(8, 2))
-            check.pack(side="left")
+            check = ttk.Checkbutton(self.fit_frame, text=_(label).format(percent=FIT_PERCENT),
+                                    variable=self.fit_ticked[key])
+            check.pack(anchor="w", pady=1)
             tip(_(hint).format(percent=FIT_PERCENT), check)
-            tip(_(MOVE_UP), up)
-            tip(_(MOVE_DOWN), down)
-            self.fit_rows[key] = (line, check, up, down)
-        self._lay_tries()
+            self.fit_rows[key] = check
         self._size_row(fitting, 2, "min_font_size", "Smallest size (pixels):", MIN_SIZE_TIP, pady=(6, 1))
 
     def _window_frame(self, general: ttk.Frame) -> None:
@@ -592,9 +515,7 @@ class SettingsDialog(tk.Toplevel):
             pass
 
     def _extra_rows(self, frame: ttk.LabelFrame, section: str, row: int) -> None:
-        """The rows of `SHOWN_ROWS` in *section*, in *frame* from grid row *row* on (`self.extra`: their variables),
-        each number row of the section (`SHOWN_NUMBERS`) under the row it goes after, else at the end."""
-        numbers = [spec for spec in SHOWN_NUMBERS if spec.section == section]
+        """The rows of `SHOWN_ROWS` in *section*, in *frame* from grid row *row* on (`self.extra`: their variables)."""
         for spec in SHOWN_ROWS:
             if spec.section != section:
                 continue
@@ -615,31 +536,9 @@ class SettingsDialog(tk.Toplevel):
                 check.grid(row=row, column=0, columnspan=2, sticky="w", pady=(4, 0))
                 widgets = (check,)
             if spec.tip:
-                tip(_(for_keyboard(spec.tip)), *widgets)  # (ADD_KEY_TIP names Insert: a Mac's names its own key)
+                tip(_(for_keyboard(spec.tip)), *widgets)  # (a tip that names a key on the page: a Mac's names its own)
             self.extra[spec.key] = var
             row += 1
-            for number in [n for n in numbers if n.after == spec.key]:
-                numbers.remove(number)
-                self._number_row(frame, number, row)
-                row += 1
-        for number in numbers:
-            self._number_row(frame, number, row)
-            row += 1
-
-    def _number_row(self, frame: ttk.LabelFrame, spec: NumberRow, row: int) -> None:
-        """The number row *spec* in *frame* at grid row *row*: its label and a box with arrows (`self.numbers`)."""
-        name = ttk.Label(frame, text=_(spec.label))
-        name.grid(row=row, column=0, sticky="w", pady=(4, 0))
-        var = tk.StringVar(self, value=str(getattr(self.settings, spec.key)))
-        low, high = spec.bounds
-        if spec.zero:  # (0 and then the bounds: the arrows skip what Save would refuse)
-            box = ttk.Spinbox(frame, values=(0, *range(low, high + 1, spec.step)), textvariable=var, width=6)
-        else:
-            box = ttk.Spinbox(frame, from_=low, to=high, increment=spec.step, textvariable=var, width=6)
-        var.set(str(getattr(self.settings, spec.key)))  # (as the file has it, also where the arrows do not stop)
-        box.grid(row=row, column=1, sticky="w", padx=(8, 0), pady=(4, 0))
-        tip(_(spec.tip), name, box)
-        self.numbers[spec.key] = var
 
     def _size_row(self, frame: ttk.LabelFrame, row: int, key: str, label: str, hint: str,
                   pady: Any = 1) -> None:
@@ -652,26 +551,9 @@ class SettingsDialog(tk.Toplevel):
         tip(_(hint), name, box)
         self.sizes[key] = var
 
-    def _lay_tries(self) -> None:
-        """The fitting rows in `fit_order`, top first; the first one's up arrow and the last one's down arrow off."""
-        for line, *_widgets in self.fit_rows.values():
-            line.pack_forget()
-        for i, key in enumerate(self.fit_order):
-            line, _check, up, down = self.fit_rows[key]
-            line.pack(fill="x", pady=1)
-            up.state(["disabled"] if i == 0 else ["!disabled"])
-            down.state(["disabled"] if i == len(self.fit_order) - 1 else ["!disabled"])
-
-    def move_try(self, key: str, step: int) -> None:
-        """The fitting row *key* moved up (*step* -1) or down (+1) by one, where it can be."""
-        i = self.fit_order.index(key)
-        j = i + step
-        if 0 <= j < len(self.fit_order):
-            self.fit_order[i], self.fit_order[j] = self.fit_order[j], self.fit_order[i]
-            self._lay_tries()
-
     def fit_tries(self) -> tuple[str, ...]:
-        """The tries ticked, in the order the rows show them (``fit_tries``)."""
+        """The tries ticked, in the order the rows show them (``fit_tries``; `fit_order`: the settings file's own order
+        where it has one, so that the value is the file's as long as no row is changed)."""
         return tuple(key for key in self.fit_order if self.fit_ticked[key].get())
 
     @staticmethod
@@ -703,31 +585,15 @@ class SettingsDialog(tk.Toplevel):
                 out[spec.key] = getattr(self.settings, spec.key)
                 continue
             out[spec.key] = self._value(spec.choices, var.get()) if spec.choices else spec.value_of(bool(var.get()))
-        for spec in SHOWN_NUMBERS:  # (as typed when it is no whole number: `number_problem` says so on Save)
-            if SECTION_PART[spec.section] not in self.shows:
-                continue
-            var = self.numbers.get(spec.key)
-            out[spec.key] = getattr(self.settings, spec.key) if var is None else whole_number(var.get())
         if self.system is not None:
+            out["reuse_lines"] = self.system.reuse_value()
             out["gpu_short"] = self.system.gpu_short_value()
             out["update_check"] = self.system.update_check_value()
-            out["translator_device"] = self.system.translator_device_value()
         return out
 
-    def kept(self, key: str) -> Any:
-        """What the field of *key* is compared with to say whether it changed: the value saved this session for a
-        setting of `NEXT_START_KEYS` (*saved*), else the one in force."""
-        return self.saved[key] if key in NEXT_START_KEYS and key in self.saved else getattr(self.settings, key)
-
-    def number_problem(self, values: dict[str, Any]) -> str | None:
-        """What is wrong with the number boxes' *values* (`number_problem`), the first one; None when nothing is."""
-        return next((p for p in (number_problem(spec, values[spec.key]) for spec in SHOWN_NUMBERS
-                                 if spec.key in values) if p), None)
-
     def changed(self) -> dict[str, Any]:
-        """The fields that differ from the settings in force (`kept`: for a setting of `NEXT_START_KEYS`, from the value
-        saved this session)."""
-        return {key: value for key, value in self.values().items() if self.kept(key) != value}
+        """The fields that differ from the settings in force."""
+        return {key: value for key, value in self.values().items() if getattr(self.settings, key) != value}
 
     def _say(self, text: str, error: bool = False) -> None:
         self.message_var.set(in_lines(text, self.text_width) if text else "")
@@ -745,13 +611,12 @@ class SettingsDialog(tk.Toplevel):
             problem = size_problem(-1, -1, -1)
         else:
             sizes = all(key in values for key in SIZE_KEYS)  # (the lettering's part only)
-            problem = ((sizes and size_problem(values["min_font_size"], values["max_font_size"],
-                                               values["readable_font_size"]))
-                       or self.number_problem(values))
+            problem = sizes and size_problem(values["min_font_size"], values["max_font_size"],
+                                             values["readable_font_size"])
         if problem:
             self._say(problem, error=True)
             return False
-        changed = {key: value for key, value in values.items() if self.kept(key) != value}
+        changed = {key: value for key, value in values.items() if getattr(self.settings, key) != value}
         if not changed:
             self._say(_("Nothing changed."))
             return True
@@ -762,15 +627,11 @@ class SettingsDialog(tk.Toplevel):
             why = getattr(e, "strerror", None) or str(e)
             self._say(_("Not saved: {error}").format(error=why), error=True)
             return False
-        self.saved.update({key: value for key, value in changed.items() if key in NEXT_START_KEYS})
         if self.on_saved is not None:
             self.on_saved(dict(changed))
-        later = set(changed) & NEXT_START_KEYS  # (from the next start alone: said so, never "apply now" for them only)
-        text = _(SAVED_NEXT_START) if later == set(changed) else _("Saved. The changes apply now.")
+        text = _("Saved. The changes apply now.")
         if "ui_scale" in changed:
             text += " " + _("The new text size shows in full after a restart.")
-        if later and later != set(changed):
-            text += " " + _(NEXT_START_TEXT)
         self._say(text)
         return True
 

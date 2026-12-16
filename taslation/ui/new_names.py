@@ -238,7 +238,7 @@ def _open_sheet(window: Any, book: str, language: str) -> Glossary | None:
     try:
         return window.glossary_store.open(sheet_key(window.glossary_store, book), language)
     except OSError as e:
-        window.say("Could not open the series sheet: {error}", error=e)
+        window.say("Could not open the series dictionary: {error}", error=e)
         return None
 
 
@@ -246,7 +246,7 @@ def _saved(window: Any, sheet: Glossary) -> bool:
     try:
         sheet.save()
     except OSError as e:
-        window.say("Could not save the series sheet: {error}", error=e)
+        window.say("Could not save the series dictionary: {error}", error=e)
         return False
     return True
 

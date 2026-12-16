@@ -412,7 +412,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "zh": "译者：{names}。", "zh-tw": "譯者：{names}。", "ko": "번역자: {names}.", "th": "แปลโดย {names}",
     },
     "{n} line(s) with lettering effects or an erase you chose went into the file without their lettering as outlines: show their pages once, then export again.": {
-        "ja": "効果や消去方法を設定した {n} 行は、文字の輪郭なしでファイルに入りました。そのページを一度表示してから、もう一度書き出してください。",
+        "ja": "効果や消字の方法を設定した {n} 行は、文字の輪郭なしでファイルに入りました。そのページを一度表示してから、もう一度書き出してください。",
         "es": "{n} línea(s) con efectos de rotulado o un borrado elegido por usted entraron en el archivo sin su rotulado como contornos: muestre sus páginas una vez y vuelva a exportar.",
         "pt": "{n} fala(s) com efeitos de letreiramento ou um apagamento escolhido por você entraram no arquivo sem o letreiramento como contornos: mostre as páginas delas uma vez e exporte de novo.",
         "fr": "{n} ligne(s) avec des effets de lettrage ou un effacement que vous avez choisi sont entrées dans le fichier sans leur lettrage en contours : affichez leurs pages une fois, puis exportez de nouveau.",
@@ -430,7 +430,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "th": "บรรทัดที่ตั้งเอฟเฟกต์ตัวอักษรหรือวิธีลบไว้ {n} บรรทัดเข้าไปในไฟล์โดยไม่มีตัวอักษรแบบเส้นขอบ โปรดแสดงหน้าเหล่านั้นหนึ่งครั้งแล้วส่งออกอีกครั้ง",
     },
     "{n} part(s) of the file's erasing or lettering could not be read and were left out; TASlation erases and letters those lines itself.": {
-        "ja": "このファイルの消去や描き文字のうち、読めなかった {n} 個を除きました。その行の消去と文字入れは TASlation が行います。",
+        "ja": "このファイルの消字や描き文字のうち、読めなかった {n} 個を除きました。その行の消字と文字入れは TASlation が行います。",
         "es": "Se dejaron fuera {n} parte(s) del borrado o del rotulado del archivo que no se pudieron leer; TASlation borra y rotula esas líneas por sí mismo.",
         "pt": "{n} parte(s) do apagamento ou do letreiramento do arquivo não puderam ser lidas e ficaram de fora; o TASlation apaga e letreira essas falas por conta própria.",
         "fr": "{n} partie(s) de l'effacement ou du lettrage du fichier n'ont pas pu être lues et ont été laissées de côté ; TASlation efface et lettre lui-même ces lignes.",

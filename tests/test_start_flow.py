@@ -1194,7 +1194,7 @@ def _keep_book(flow, book: str, page) -> None:
 
 
 MOVED = ("This book is now called 見本の物語 3. Moved along: 1 translation file(s), 1 file(s) of page marks, 1 series "
-         "sheet file(s).")
+         "dictionary file(s).")
 
 
 def test_with_files_kept_under_the_name_the_colophon_offers_to_rename_them_and_use_moves_them(flow, monkeypatch):
@@ -1204,7 +1204,7 @@ def test_with_files_kept_under_the_name_the_colophon_offers_to_rename_them_and_u
     flow._handle_event("colophon", {"colophon": COLOPHON, "book": "Star Road 3", "model": "m", "language": "English"})
     assert len(made) == 1 and flow._start_dialog is made[0] and flow.book_var.get() == "Star Road 3"
     assert _question(made[0]) == "".join("The last page of the book says this is 見本の物語 (3). Rename Star Road 3 to it? Its "
-                                         "translations, notes and sheet move along.".split())
+                                         "translations, notes and series dictionary move along.".split())
     made[0].buttons[0].invoke()  # Use
     assert flow.busy and flow._start_dialog is None and flow.book_var.get() == "Star Road 3"  # nothing moved yet
     assert flow.status_var.get() == "Renaming Star Road 3 to 見本の物語 3..."
@@ -1279,7 +1279,7 @@ def test_an_old_cache_kept_under_the_viewers_name_is_renamed_and_the_start_that_
     flow._start_pending, flow._start_waits = (_viewer(_page(70)), None), True  # a book's start waits meanwhile
     flow._handle_event("translate_done", {})
     assert _question(made[0]) == "".join("The last page of the book says this is 見本の物語 (3). Rename Yomizuq to it? Its "
-                                         "translations, notes and sheet move along.".split())
+                                         "translations, notes and series dictionary move along.".split())
     made[0].buttons[0].invoke()
     assert flow._start_pending is not None  # the start waits for the files to move
     flow.run_jobs()
@@ -1373,7 +1373,7 @@ def _the_colophons_series(flow, says_otherwise: bool = True) -> None:
     sheet.save()
 
 
-JOINED = (" The series sheet joined the sheet of 見本の物語: 1 added, 1 taken from this book, 1 kept as the series had "
+JOINED = (" The series dictionary joined that of 見本の物語: 1 added, 1 taken from this book, 1 kept as the series had "
           "them.")
 
 
@@ -1421,7 +1421,7 @@ def test_a_sheet_that_says_otherwise_than_the_new_series_is_reviewed_then_joins_
     set_language("ja")
     try:
         assert flow._status_render().endswith(
-            "シリーズ設定を『見本の物語』のシリーズ設定に統合しました: 追加 1 件、この本の方を採用 1 件、シリーズの方のまま 1 件。")
+            "シリーズ辞書を『見本の物語』のシリーズ辞書に統合しました: 追加 1 件、この本の方を採用 1 件、シリーズの方のまま 1 件。")
     finally:
         set_language("en")
 
@@ -1468,7 +1468,7 @@ def test_with_nothing_to_answer_the_sheet_joins_at_once_and_is_said(flow, monkey
     made[0].buttons[0].invoke()  # Use: no review, the rename at once
     assert not reviews and flow.busy
     flow.run_jobs()
-    assert flow.status_var.get() == MOVED + (" The series sheet joined the sheet of 見本の物語: 1 added, 0 taken from "
+    assert flow.status_var.get() == MOVED + (" The series dictionary joined that of 見本の物語: 1 added, 0 taken from "
                                              "this book, 0 kept as the series had them.")
     sheet = flow.glossary_store.open("見本の物語", "English")
     assert [(e.term, e.rendering) for e in sheet.entries] == [("月", "Moon"), ("星", "Star")]
@@ -1501,7 +1501,7 @@ def test_the_rename_review_shows_both_values_answers_once_and_speaks_the_windows
     d.withdraw()
     assert d.rows == [("Term: 星", "Stardust", "Star (a note)"), ("Style guide: Honorifics", "keep", "drop")]
     headings = [str(w.cget("text")) for w in d.list_canvas.winfo_children()[0].winfo_children()[:3]]
-    assert headings == ["What", "Series sheet", "This book's sheet"]
+    assert headings == ["What", "Series dictionary", "This book's dictionary"]
     assert (d.apply_btn.cget("text"), d.cancel_btn.cget("text")) == ("Rename", "Cancel")
     d.set_all(True)
     dict(d.choices)[("style", "honorifics", "", "")].set("mine")
@@ -1519,10 +1519,10 @@ def test_the_rename_review_shows_both_values_answers_once_and_speaks_the_windows
         d.withdraw()
         assert d.title() == "『Star Road 3』を『見本の物語 3』に変更" and d.apply_btn.cget("text") == "書名を変更"
         headings = [str(w.cget("text")) for w in d.list_canvas.winfo_children()[0].winfo_children()[:3]]
-        assert headings == ["項目", "シリーズ設定", "この本の設定"]
+        assert headings == ["項目", "シリーズ辞書", "この本の辞書"]
         assert [what for what, _series, _book in d.rows] == ["用語: 星 (English)", "文体ガイド: 敬称 (English)",
                                                               "用語: 星 (German)"]
-        assert str(d.intro.cget("text")).startswith("『見本の物語』のシリーズ設定はすでにあります。")
+        assert str(d.intro.cget("text")).startswith("『見本の物語』のシリーズ辞書はすでにあります。")
         d.cancel()
         d.cancel()
         assert cancelled == [1] and len(applied) == 1

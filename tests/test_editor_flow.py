@@ -151,7 +151,7 @@ def test_the_editor_says_when_the_model_in_use_follows_a_hint_only_sometimes(hid
                                 on_ask=lambda mode, answer: True, hint_support="sometimes")
     assert d.hint_line is not None and d.hint_line.winfo_manager() == "grid"
     assert str(d.hint_line.cget("text")) == review.HINT_SOMETIMES
-    assert "sometimes" in review.HINT_SOMETIMES and "series sheet" in review.HINT_SOMETIMES
+    assert "sometimes" in review.HINT_SOMETIMES and "series dictionary" in review.HINT_SOMETIMES
     d._save()
     assert saved[-1]["note"] == "said to her teacher"
     for support in ("follows", "anything else"):

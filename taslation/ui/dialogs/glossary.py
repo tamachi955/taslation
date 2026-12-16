@@ -39,10 +39,10 @@ HONORIFIC_WORDS = {"": "(not set)", "keep": "Keep (-san, -chan)", "drop": "Drop 
 FIELD_TIPS = {"pronoun": "The word this character says for \"I\".",
               "addresses": "How this character calls others: name=form, separated by semicolons."}
 # Remove selected: the question, by what is removed; the names it lists at most (then "...")
-REMOVE_QUESTIONS = {"terms": "Remove {n} term(s) from the series sheet: {names}? Undo puts them back.",
-                    "characters": "Remove {n} character(s) from the series sheet: {names}? Undo puts them back."}
+REMOVE_QUESTIONS = {"terms": "Remove {n} term(s) from the series dictionary: {names}? Undo puts them back.",
+                    "characters": "Remove {n} character(s) from the series dictionary: {names}? Undo puts them back."}
 NAMES_SHOWN = 5
-UNDO_TIP = "Take back the last change to the sheet made in this window (one step)."
+UNDO_TIP = "Take back the last change to the series dictionary made in this window (one step)."
 # the lettering by kind: the ink's columns, and what each says (a region's own ink in the region editor comes first)
 INK_HEADINGS = ((4, "Text colour"), (5, "Outline"), (6, "Outline colour"))
 KIND_INK_TIPS = {"colour": "The colour of this kind's letters. Auto: black or white to suit the ground. A region's own "
@@ -481,7 +481,7 @@ class GlossaryDialog(tk.Toplevel):
         try:
             self.glossary.save()
         except OSError as e:
-            caches.tell(self, _("Could not save the series sheet: {error}").format(error=e))
+            caches.tell(self, _("Could not save the series dictionary: {error}").format(error=e))
             was = None  # the lines stay as they are while the sheet is not written
         self._fill()
         self.on_change()

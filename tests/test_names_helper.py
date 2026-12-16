@@ -270,7 +270,7 @@ def test_the_sheets_rendering_is_named_and_picked(hidden_root, window):
     (v,) = window._names_found.variants
     v.sheet = "Ryūji"
     d = NamesDialog(hidden_root, [v], on_apply=lambda *a: True, on_take_back=lambda v_: True)
-    assert labels(d) == ["Ryuji - 3 line(s)", "Ryūji - 2 line(s) (series sheet)"] and d.picked() == "Ryūji"
+    assert labels(d) == ["Ryuji - 3 line(s)", "Ryūji - 2 line(s) (series dictionary)"] and d.picked() == "Ryūji"
     d.destroy()
 
 

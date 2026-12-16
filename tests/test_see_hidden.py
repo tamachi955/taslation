@@ -997,15 +997,14 @@ def test_the_settings_dialog_has_the_modes_own_rows_and_none_of_the_old_windows(
     got = []
     see = dlg.SettingsDialog(owner, settings, on_saved=got.append)
     assert [see.pages.tab(t, "text") for t in see.pages.tabs()] == ["General", "System"]
-    assert not gone & (set(see.extra) | set(see.numbers) | set(see.values()))
+    assert not gone & (set(see.extra) | set(see.values()))
     assert "see_through_indicators" in see.extra
-    assert set(see.numbers) == {"hover_delay_ms"}  # (the mode's own row of the delay: the patch under the pointer)
+    assert "hover_delay_ms" not in see.values()  # (the delay under the pointer: the settings file's alone)
     assert see.changed() == {}
     see.extra["see_through_indicators"].set(False)
-    see.numbers["hover_delay_ms"].set(str(settings.hover_delay_ms + 50))
     assert see.save() is True
-    assert got == [{"see_through_indicators": False, "hover_delay_ms": settings.hover_delay_ms + 50}]
+    assert got == [{"see_through_indicators": False}]
     again = Settings.from_toml(tmp_path / "taslation.toml")
-    assert again.see_through_indicators is False and again.hover_delay_ms == settings.hover_delay_ms + 50
+    assert again.see_through_indicators is False and again.hover_delay_ms == settings.hover_delay_ms
     see.destroy()
     owner.destroy()

@@ -220,7 +220,7 @@ def test_a_sheet_that_cannot_be_opened_is_said_and_the_offer_stays(sheets, monke
     monkeypatch.setattr(sheets, "open", locked)
     assert not nn.add_name(window, BOOK, "English", "柚葉", "Yuzuha", "female")
     assert not nn.decline_name(window, BOOK, "English", "柚葉")
-    assert window.said[-1][0] == "Could not open the series sheet: {error}" and "柚葉" in dict(nn.waiting(window))
+    assert window.said[-1][0] == "Could not open the series dictionary: {error}" and "柚葉" in dict(nn.waiting(window))
 
 
 # ------------------------------------------------------------------ the declined names in the sheet's file

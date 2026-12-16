@@ -252,9 +252,9 @@ SCENES: tuple[Scene, ...] = (
           "Rest the pointer on a bubble: its lettering gives way to the original lettering in its place, and the Edit "
           "menu names that bubble by its line's first characters, to copy its Japanese or its translation or to ask "
           "again.", 7.0, present=panes_present,
-          follows=cites(MANUAL, "Rest the pointer on a bubble, and after a moment (`hover_delay_ms`, 450 milliseconds "
-                                "by default; \"Delay under the pointer\" in \"View > Appearance...\", 0 to 3000, 0 at "
-                                "once) its lettering gives way to the original lettering in its place.",
+          follows=cites(MANUAL, "Rest the pointer on a bubble, and after a moment (`hover_delay_ms` in the settings "
+                                "file, 450 milliseconds by default, 0 to 3000, 0 at once) its lettering gives way to the "
+                                "original lettering in its place.",
                         "The bubble last under the pointer is what the first three entries of \"Edit\" act on, each "
                         "naming it by the first characters of its line")),
     Scene("edit", "Editing",

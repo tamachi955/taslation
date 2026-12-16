@@ -29,8 +29,9 @@ a cascade of the menu TASlation's taskbar button opens while the left pane has n
 * Help: How to use..., Legal notice..., Check for updates..., About TASlation.
 
 The entries of the actions on the page name their keys beside them (`keyed`: Show translation F2, Add a place to
-translate Insert - while the setting lets Insert add one -, Drop the chosen regions Delete, Undo Ctrl+Z and Redo
-Ctrl+Y - TASlation's while the page is edited -, and the taskbar menu's Translate Shift+F2, as the reader has them in
+translate Insert - unless the settings file keeps it the viewer's, ``add_area_key = false`` -, Drop the chosen
+regions Delete, Undo Ctrl+Z and Redo Ctrl+Y - TASlation's while the page is edited -, and the taskbar menu's
+Translate Shift+F2, as the reader has them in
 Tools > Shortcut keys...; "(not available)" after a key another program holds).
 The other keys work in their dialogs alone (`shortcuts`): on the page the viewer has every other key, so no entry
 names them. Each entry of a menu in a language of letters has a letter underlined, which chooses it from the keyboard
@@ -263,7 +264,8 @@ def edit_entries(app: Any, menu: Any, facts: Facts) -> None:
     menu.add_separator()
     # (the one entry that adds a region, as its key on the page has it, editing or in Reader mode, ticked while one
     # is to be added; no dialog, so not the reader asking: the foreground goes back to the viewer as the menu ends)
-    insert = bool(getattr(getattr(app, "settings", None), "add_area_key", True))  # (its key taken at all)
+    # (its key taken at all: not with the settings file's add_area_key false, `shortcuts.off_by_file`)
+    insert = bool(getattr(getattr(app, "settings", None), "add_area_key", True))
     menu.add_checkbutton(label=_(see_edit.ADD_AREA), variable=_var(menu, "adding", see_edit.adding(app)),
                          command=lambda: see_edit.toggle_adding(app), **(keyed(app, "add_area") if insert else {}))
     menu.add_separator()

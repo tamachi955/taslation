@@ -43,7 +43,7 @@ class NamesDialog(tk.Toplevel):
         self.chosen: dict[str, str] = dict(chosen or {})
         frm = ttk.Frame(self, padding=12)
         frm.pack(fill="both", expand=True)
-        ttk.Label(frm, text=_("The translation gives these names more than one rendering. Choose the one to keep for each: the lines with another rendering are changed to it, and the series sheet keeps it for the translations to come. Only lines whose Japanese has the name are changed."),
+        ttk.Label(frm, text=_("The translation gives these names more than one rendering. Choose the one to keep for each: the lines with another rendering are changed to it, and the series dictionary keeps it for the translations to come. Only lines whose Japanese has the name are changed."),
                   wraplength=WRAP, justify="left").pack(anchor="w")
         body = ttk.Frame(frm)
         body.pack(fill="both", expand=True, pady=(10, 0))
@@ -72,7 +72,7 @@ class NamesDialog(tk.Toplevel):
         self.other_entry.pack(side="left", padx=(4, 0))
         self.other_entry.bind("<FocusIn>", lambda _e: (self.choice.set("\x00other"), self._preview()))
         self.other.trace_add("write", lambda *_a: self._preview())
-        ttk.Checkbutton(self.detail, text=_("Keep it in the series sheet"), variable=self.to_sheet).pack(
+        ttk.Checkbutton(self.detail, text=_("Keep it in the series dictionary"), variable=self.to_sheet).pack(
             anchor="w", pady=(8, 0))
         self.preview = ttk.Label(self.detail, justify="left", wraplength=WRAP // 2)
         self.preview.pack(anchor="w", pady=(8, 0))
@@ -112,7 +112,7 @@ class NamesDialog(tk.Toplevel):
         self.radios = []
         spellings = [spelling for spelling, _at in v.renderings]
         for spelling, n in v.counts():
-            label = (_("{rendering} - {n} line(s) (series sheet)") if spelling == v.sheet
+            label = (_("{rendering} - {n} line(s) (series dictionary)") if spelling == v.sheet
                      else _("{rendering} - {n} line(s)")).format(rendering=spelling, n=n)
             radio = ttk.Radiobutton(self.choices, text=label, value=spelling, variable=self.choice,
                                     command=self._preview)

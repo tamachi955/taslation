@@ -107,7 +107,7 @@ class ImportReviewDialog(tk.Toplevel):
         self.choices: list[tuple[tuple[str, ...], tk.StringVar]] = []
         self.rows: list[tuple[str, str, str]] = []
         if keyed:
-            ttk.Label(frm, text=_("Your series sheets say otherwise than the file's here; choose for each one:"),
+            ttk.Label(frm, text=_("Your series dictionaries say otherwise than the file's here; choose for each one:"),
                       wraplength=WIDTH, justify="left").pack(anchor="w", pady=(10, 4))
             rows3 = []
             several = len({(s.series, s.language) for _k, s, _c in keyed}) > 1  # whose sheet a row is, then

@@ -187,7 +187,7 @@ def test_the_editors_rename_of_a_rendering_is_one_change_for_ctrl_z(renames, mon
     w._propose_renderings([("Piyo", "Pyo")])
     assert w.glossary_store.open("Book", "English").get("ピヨ").rendering == "Pyo"
     assert sum("Pyo" in t for t in w.lines()) == 2
-    assert w.said[-1] == "Series sheet updated; changed in {n} translated line(s). New translations use it."
+    assert w.said[-1] == "Series dictionary updated; changed in {n} translated line(s). New translations use it."
     w.undo_edit()
     assert w.lines() == start  # the lines; the sheet keeps its new rendering, as it always did
 

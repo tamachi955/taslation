@@ -428,7 +428,7 @@ def test_cache_export_and_import_of_mangamod_files(cli, monkeypatch, capsys):
     captured = capsys.readouterr()
     assert "3 line(s) added, 1 replaced, 1 of yours kept" in captured.out and "keeps 1 of yours" in captured.err
     assert main(["cache", "import", str(cli / "sheet.mangamod")]) == 0
-    assert f"series sheet of {SERIES!r} in English: added" in capsys.readouterr().out
+    assert f"series dictionary of {SERIES!r} in English: added" in capsys.readouterr().out
     assert main(["cache", "import", str(out)]) == 0
     assert capsys.readouterr().out.startswith("nothing imported")
     assert main(["cache", "imports", BOOK]) == 0

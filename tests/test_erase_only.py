@@ -160,7 +160,7 @@ def test_the_editors_kind_list_has_it_and_the_page_behind_shows_it_erased(hidden
     set_language("ja")
     d = review.EditBubbleDialog(hidden_root, _region(ERASE_ONLY), [], on_save=lambda data: None, on_drop=lambda: None,
                                 place=(1, 2))
-    assert d.kind_var.get() == "消去のみ"
+    assert d.kind_var.get() == "消字のみ"
     d.destroy()
     set_language("en")
 

@@ -1,7 +1,7 @@
 """Fitting lettering into bubbles (`Settings.fit_tries`): the rule that turns a tall, narrow bubble's line a quarter
 clockwise or lets it run over the outline (`render.typeset.fitted_frame`) and where it applies (`frames_for`), the
-hyphen once a word at the most and never after or before one or two letters, the setting in the file and the
-dialog's section, what the pipeline measures for a turned bubble (`set_size`, `translation_room`) and the words in
+hyphen once a word at the most and never after or before one or two letters, the setting in the file (an order of
+its own tried as written) and the dialog's section (a switch a try, the file's order kept), what the pipeline measures for a turned bubble (`set_size`, `translation_room`) and the words in
 every language of the window."""
 
 from __future__ import annotations
@@ -281,7 +281,31 @@ def test_the_setting_is_read_from_the_file_and_checked(tmp_path):
             Settings(fit_tries=bad).validate()
 
 
-def test_the_dialog_s_section_ticks_and_orders_the_tries_and_saves_them(hidden_root, tmp_path, monkeypatch):
+def test_the_rows_order_is_the_default_s_or_the_file_s_own():
+    assert dlg.fit_order(DEFAULT_FIT_TRIES) == list(FIT_TRIES) == ["turn", "condense", "hyphenate", "overrun"]
+    assert dlg.fit_order(()) == list(FIT_TRIES)
+    assert dlg.fit_order(("turn", "hyphenate")) == list(FIT_TRIES)  # (a part of the default's order: the default's)
+    assert dlg.fit_order(("condense", "overrun")) == list(FIT_TRIES)
+    # an order of the file's own (an earlier version's arrows, or by hand): as written, the others after it
+    assert dlg.fit_order(("hyphenate", "turn")) == ["hyphenate", "turn", "condense", "overrun"]
+    assert dlg.fit_order(("overrun", "hyphenate", "condense", "turn")) == ["overrun", "hyphenate", "condense", "turn"]
+    assert dlg.fit_order(("condense", "turn", "squeeze")) == ["condense", "turn", "hyphenate", "overrun"]
+    # what the rows give back is the file's value while no switch changes
+    for tries in (DEFAULT_FIT_TRIES, (), ("hyphenate", "turn"), ("overrun", "condense"), ("turn", "hyphenate")):
+        assert tuple(t for t in dlg.fit_order(tries) if t in tries) == tries, tries
+
+
+def test_a_file_s_own_order_is_still_tried_as_written(tmp_path):
+    path = tmp_path / "taslation.toml"
+    path.write_text('fit_tries = ["hyphenate", "turn", "condense"]\n', encoding="utf-8")
+    settings = Settings.from_toml(path)
+    settings.validate()
+    assert settings.fit_tries == ("hyphenate", "turn", "condense")
+    assert tried(settings.fit_tries) == (True, True, True)  # (the hyphens before the narrower letters, as written)
+    assert tried(DEFAULT_FIT_TRIES) == (True, True, False)
+
+
+def test_the_dialog_s_section_ticks_the_tries_and_saves_them(hidden_root, tmp_path, monkeypatch):
     monkeypatch.setattr(dlg, "place_window", lambda win, parent=None: None)
     settings = Settings(state_dir=tmp_path / "state", models_dir=tmp_path / "models",
                         config_path=tmp_path / "taslation.toml")
@@ -290,26 +314,39 @@ def test_the_dialog_s_section_ticks_and_orders_the_tries_and_saves_them(hidden_r
     assert "fit_tries" in dlg.KEYS and "fit_tries" in dlg.PAGE_SETTINGS
     assert d.fit_order == ["turn", "condense", "hyphenate", "overrun"] and d.values()["fit_tries"] == DEFAULT_FIT_TRIES
     assert [d.fit_ticked[k].get() for k in d.fit_order] == [True, True, True, False]
-    texts = [d.fit_rows[k][1].cget("text") for k in d.fit_order]
+    texts = [d.fit_rows[k].cget("text") for k in d.fit_order]
     assert texts == ["Turn the line 90 degrees", "Narrower letters (down to 92 %)", "Hyphens (at most one in a word)",
                      "Run over the bubble's outline"]
-    first, last = d.fit_rows["turn"], d.fit_rows["overrun"]
-    assert first[2].instate(["disabled"]) and last[3].instate(["disabled"]) and not first[3].instate(["disabled"])
+    assert all(isinstance(row, dlg.ttk.Checkbutton) for row in d.fit_rows.values())  # (a switch a row, no arrows)
+    assert not hasattr(d, "move_try")
     # the smallest size sits in the section, the largest stays with the lettering
     assert d.sizes["min_font_size"].get() == "9"
-    d.move_try("hyphenate", -1)
-    d.move_try("hyphenate", -1)
-    d.move_try("hyphenate", -1)  # (at the top already: stays)
     d.fit_ticked["turn"].set(False)
     d.fit_ticked["overrun"].set(True)
-    assert d.fit_order == ["hyphenate", "turn", "condense", "overrun"]
-    assert d.values()["fit_tries"] == ("hyphenate", "condense", "overrun")
-    assert d.fit_rows["hyphenate"][2].instate(["disabled"]) and not d.fit_rows["turn"][2].instate(["disabled"])
-    assert d.save() is True and got == [{"fit_tries": ("hyphenate", "condense", "overrun")}]
+    assert d.values()["fit_tries"] == ("condense", "hyphenate", "overrun")
+    assert d.save() is True and got == [{"fit_tries": ("condense", "hyphenate", "overrun")}]
     loaded = Settings.from_toml(settings.config_path)
-    assert loaded.fit_tries == ("hyphenate", "condense", "overrun")
+    assert loaded.fit_tries == ("condense", "hyphenate", "overrun")
     again = dlg.SettingsDialog(hidden_root, loaded)
-    assert again.fit_order == ["hyphenate", "condense", "overrun", "turn"] and not again.fit_ticked["turn"].get()
+    assert again.fit_order == list(FIT_TRIES) and not again.fit_ticked["turn"].get()
+
+
+def test_a_file_s_own_order_is_shown_and_kept_by_the_dialog(hidden_root, tmp_path, monkeypatch):
+    monkeypatch.setattr(dlg, "place_window", lambda win, parent=None: None)
+    path = tmp_path / "taslation.toml"
+    path.write_text('# mine\nfit_tries = ["hyphenate", "turn"]\n', encoding="utf-8")
+    settings = Settings.from_toml(path)
+    settings.state_dir, settings.models_dir, settings.config_path = tmp_path / "state", tmp_path / "models", path
+    got = []
+    d = dlg.SettingsDialog(hidden_root, settings, on_saved=got.append)
+    assert d.fit_order == ["hyphenate", "turn", "condense", "overrun"]
+    assert d.values()["fit_tries"] == ("hyphenate", "turn") and d.changed() == {}
+    d.save()  # (nothing changed: the file's line as it was)
+    assert got == [] and path.read_text(encoding="utf-8") == '# mine\nfit_tries = ["hyphenate", "turn"]\n'
+    d.fit_ticked["condense"].set(True)  # a switch changed: the ticked tries in the file's order, the new one after
+    assert d.values()["fit_tries"] == ("hyphenate", "turn", "condense")
+    assert d.save() is True and got == [{"fit_tries": ("hyphenate", "turn", "condense")}]
+    assert Settings.from_toml(path).fit_tries == ("hyphenate", "turn", "condense")
 
 
 def test_the_section_in_japanese(hidden_root, tmp_path, monkeypatch):
@@ -317,13 +354,13 @@ def test_the_section_in_japanese(hidden_root, tmp_path, monkeypatch):
     set_language("ja")
     d = dlg.SettingsDialog(hidden_root, Settings(state_dir=tmp_path / "state", models_dir=tmp_path / "models",
                                                  config_path=tmp_path / "taslation.toml"))
-    assert d.fit_rows["turn"][1].cget("text") == "行を 90° 回す"
-    assert d.fit_rows["condense"][1].cget("text") == "字幅を狭める（92 % まで）"
+    assert d.fit_rows["turn"].cget("text") == "行を 90° 回す"
+    assert d.fit_rows["condense"].cget("text") == "字幅を狭める（92 % まで）"
 
 
 def test_the_new_words_are_in_every_language_of_the_window():
-    keys = [dlg.FIT_TITLE, dlg.FIT_TEXT, *(w for pair in dlg.FIT_ROWS.values() for w in pair), dlg.MOVE_UP,
-            dlg.MOVE_DOWN, dlg.MIN_SIZE_TIP, dlg.MAX_SIZE_TIP, dlg.READABLE_TIP, review.DIRECTION_TIP]
+    keys = [dlg.FIT_TITLE, dlg.FIT_TEXT, *(w for pair in dlg.FIT_ROWS.values() for w in pair), dlg.MIN_SIZE_TIP,
+            dlg.MAX_SIZE_TIP, dlg.READABLE_TIP, review.DIRECTION_TIP]
     keys.append(next(p for _h, ps in help_dialog.TOPICS for p in ps if "Fitting lettering into bubbles" in p))
     assert review.DIRECTION_TIP.endswith("Auto: across, or turned 90° in a tall, narrow bubble where across would "
                                          "be small (Format > Lettering settings...).")

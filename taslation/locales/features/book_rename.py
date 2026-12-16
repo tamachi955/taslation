@@ -4,46 +4,46 @@ an old file that could not be deleted, and a rename that was refused.
 
 Terms as the window's catalogs have them: the colophon is ja 「奥付」, de „Impressum“, pl „metryczka“, ru «выходные
 данные», tr "künye", vi "trang thông tin xuất bản", zh 「版权页」, zh-tw 「版權頁」, ko '판권면'; the translator's
-notes ja 「翻訳ノート」, de „Übersetzernotizen“, ko '번역자 노트'; the series sheet ja 「シリーズ設定」, de
-„Serienblatt“, es «ficha de la serie», ko '시리즈 시트'; what readers mark on pages (ja 「ページに付けた情報」)."""
+notes ja 「翻訳ノート」, de „Übersetzernotizen“, ko '번역자 노트'; the series sheet ja 「シリーズ辞書」, de
+„Serienwörterbuch“, es «diccionario de la serie», ko '시리즈 사전'; what readers mark on pages (ja 「ページに付けた情報」)."""
 
 TEXTS: dict[str, dict[str, str]] = {
     # ------------------------------------------------------------------ the offer, with files kept under the name
-    "The last page of the book says this is {title} ({volume}). Rename {book} to it? Its translations, notes and sheet move along.": {
-        "ja": "本の最後のページによると、この本は『{title}』（{volume}）です。『{book}』をこの名前に変えますか？ 訳文・ノート・シリーズ設定も一緒に移ります。",
-        "es": "La última página del libro dice que es {title} ({volume}). ¿Renombrar {book} así? Sus traducciones, notas y ficha lo acompañan.",
-        "pt": "A última página do livro diz que este é {title} ({volume}). Renomear {book} para ele? As traduções, as notas e a ficha vão junto.",
-        "fr": "La dernière page du livre indique que c'est {title} ({volume}). Renommer {book} ainsi ? Ses traductions, ses notes et sa fiche le suivent.",
-        "de": "Laut der letzten Seite des Buchs ist dies {title} ({volume}). {book} so umbenennen? Seine Übersetzungen, Notizen und sein Blatt ziehen mit um.",
-        "it": "L'ultima pagina del libro dice che questo è {title} ({volume}). Rinominare {book} così? Traduzioni, note e scheda lo seguono.",
-        "nl": "Volgens de laatste pagina van het boek is dit {title} ({volume}). {book} zo hernoemen? De vertalingen, notities en het blad gaan mee.",
-        "pl": "Według ostatniej strony książki to {title} ({volume}). Zmienić nazwę {book} na tę? Tłumaczenia, notatki i karta zostaną przeniesione.",
-        "ru": "На последней странице книги указано, что это {title} ({volume}). Переименовать {book}? Переводы, заметки и карточка перейдут вместе с книгой.",
-        "tr": "Kitabın son sayfasına göre bu {title} ({volume}). {book} bu adla değiştirilsin mi? Çevirileri, notları ve kartı da birlikte taşınır.",
-        "id": "Halaman terakhir buku menyebut ini {title} ({volume}). Ganti nama {book} menjadi ini? Terjemahan, catatan, dan lembarnya ikut pindah.",
-        "vi": "Trang cuối của sách cho biết đây là {title} ({volume}). Đổi tên {book} thành tên đó? Bản dịch, ghi chú và phiếu sẽ chuyển theo.",
-        "zh": "书的最后一页显示这是《{title}》（{volume}）。要把《{book}》改成此名称吗？其译文、笔记和设定会一起移动。",
-        "zh-tw": "書的最後一頁顯示這是《{title}》（{volume}）。要把《{book}》改成此名稱嗎？其譯文、筆記和設定會一起移動。",
-        "ko": "책의 마지막 페이지에 따르면 이 책은 {title} ({volume})입니다. {book}의 이름을 이것으로 바꿀까요? 번역, 노트, 시트도 함께 옮겨집니다.",
-        "th": "หน้าสุดท้ายของหนังสือบอกว่านี่คือ {title} ({volume}) เปลี่ยนชื่อ {book} เป็นชื่อนี้หรือไม่ คำแปล บันทึก และแผ่นข้อมูลจะย้ายไปด้วย",
+    "The last page of the book says this is {title} ({volume}). Rename {book} to it? Its translations, notes and series dictionary move along.": {
+        "ja": "本の最後のページによると、この本は『{title}』（{volume}）です。『{book}』をこの名前に変えますか？ 訳文・ノート・シリーズ辞書も一緒に移ります。",
+        "es": "La última página del libro dice que es {title} ({volume}). ¿Renombrar {book} así? Sus traducciones, notas y diccionario de la serie lo acompañan.",
+        "pt": "A última página do livro diz que este é {title} ({volume}). Renomear {book} para ele? As traduções, as notas e o dicionário da série vão junto.",
+        "fr": "La dernière page du livre indique que c'est {title} ({volume}). Renommer {book} ainsi ? Ses traductions, ses notes et son dictionnaire de la série le suivent.",
+        "de": "Laut der letzten Seite des Buchs ist dies {title} ({volume}). {book} so umbenennen? Seine Übersetzungen, Notizen und sein Serienwörterbuch ziehen mit um.",
+        "it": "L'ultima pagina del libro dice che questo è {title} ({volume}). Rinominare {book} così? Traduzioni, note e dizionario della serie lo seguono.",
+        "nl": "Volgens de laatste pagina van het boek is dit {title} ({volume}). {book} zo hernoemen? De vertalingen, notities en het woordenboek van de serie gaan mee.",
+        "pl": "Według ostatniej strony książki to {title} ({volume}). Zmienić nazwę {book} na tę? Tłumaczenia, notatki i słownik serii zostaną przeniesione.",
+        "ru": "На последней странице книги указано, что это {title} ({volume}). Переименовать {book}? Переводы, заметки и словарь серии перейдут вместе с книгой.",
+        "tr": "Kitabın son sayfasına göre bu {title} ({volume}). {book} bu adla değiştirilsin mi? Çevirileri, notları ve seri sözlüğü de birlikte taşınır.",
+        "id": "Halaman terakhir buku menyebut ini {title} ({volume}). Ganti nama {book} menjadi ini? Terjemahan, catatan, dan kamus serinya ikut pindah.",
+        "vi": "Trang cuối của sách cho biết đây là {title} ({volume}). Đổi tên {book} thành tên đó? Bản dịch, ghi chú và từ điển bộ truyện sẽ chuyển theo.",
+        "zh": "书的最后一页显示这是《{title}》（{volume}）。要把《{book}》改成此名称吗？其译文、笔记和系列词典会一起移动。",
+        "zh-tw": "書的最後一頁顯示這是《{title}》（{volume}）。要把《{book}》改成此名稱嗎？其譯文、筆記和系列辭典會一起移動。",
+        "ko": "책의 마지막 페이지에 따르면 이 책은 {title} ({volume})입니다. {book}의 이름을 이것으로 바꿀까요? 번역, 노트, 시리즈 사전도 함께 옮겨집니다.",
+        "th": "หน้าสุดท้ายของหนังสือบอกว่านี่คือ {title} ({volume}) เปลี่ยนชื่อ {book} เป็นชื่อนี้หรือไม่ คำแปล บันทึก และพจนานุกรมของชุดจะย้ายไปด้วย",
     },
-    "The last page of the book says this is {title}. Rename {book} to it? Its translations, notes and sheet move along.": {
-        "ja": "本の最後のページによると、この本は『{title}』です。『{book}』をこの名前に変えますか？ 訳文・ノート・シリーズ設定も一緒に移ります。",
-        "es": "La última página del libro dice que es {title}. ¿Renombrar {book} así? Sus traducciones, notas y ficha lo acompañan.",
-        "pt": "A última página do livro diz que este é {title}. Renomear {book} para ele? As traduções, as notas e a ficha vão junto.",
-        "fr": "La dernière page du livre indique que c'est {title}. Renommer {book} ainsi ? Ses traductions, ses notes et sa fiche le suivent.",
-        "de": "Laut der letzten Seite des Buchs ist dies {title}. {book} so umbenennen? Seine Übersetzungen, Notizen und sein Blatt ziehen mit um.",
-        "it": "L'ultima pagina del libro dice che questo è {title}. Rinominare {book} così? Traduzioni, note e scheda lo seguono.",
-        "nl": "Volgens de laatste pagina van het boek is dit {title}. {book} zo hernoemen? De vertalingen, notities en het blad gaan mee.",
-        "pl": "Według ostatniej strony książki to {title}. Zmienić nazwę {book} na tę? Tłumaczenia, notatki i karta zostaną przeniesione.",
-        "ru": "На последней странице книги указано, что это {title}. Переименовать {book}? Переводы, заметки и карточка перейдут вместе с книгой.",
-        "tr": "Kitabın son sayfasına göre bu {title}. {book} bu adla değiştirilsin mi? Çevirileri, notları ve kartı da birlikte taşınır.",
-        "id": "Halaman terakhir buku menyebut ini {title}. Ganti nama {book} menjadi ini? Terjemahan, catatan, dan lembarnya ikut pindah.",
-        "vi": "Trang cuối của sách cho biết đây là {title}. Đổi tên {book} thành tên đó? Bản dịch, ghi chú và phiếu sẽ chuyển theo.",
-        "zh": "书的最后一页显示这是《{title}》。要把《{book}》改成此名称吗？其译文、笔记和设定会一起移动。",
-        "zh-tw": "書的最後一頁顯示這是《{title}》。要把《{book}》改成此名稱嗎？其譯文、筆記和設定會一起移動。",
-        "ko": "책의 마지막 페이지에 따르면 이 책은 {title}입니다. {book}의 이름을 이것으로 바꿀까요? 번역, 노트, 시트도 함께 옮겨집니다.",
-        "th": "หน้าสุดท้ายของหนังสือบอกว่านี่คือ {title} เปลี่ยนชื่อ {book} เป็นชื่อนี้หรือไม่ คำแปล บันทึก และแผ่นข้อมูลจะย้ายไปด้วย",
+    "The last page of the book says this is {title}. Rename {book} to it? Its translations, notes and series dictionary move along.": {
+        "ja": "本の最後のページによると、この本は『{title}』です。『{book}』をこの名前に変えますか？ 訳文・ノート・シリーズ辞書も一緒に移ります。",
+        "es": "La última página del libro dice que es {title}. ¿Renombrar {book} así? Sus traducciones, notas y diccionario de la serie lo acompañan.",
+        "pt": "A última página do livro diz que este é {title}. Renomear {book} para ele? As traduções, as notas e o dicionário da série vão junto.",
+        "fr": "La dernière page du livre indique que c'est {title}. Renommer {book} ainsi ? Ses traductions, ses notes et son dictionnaire de la série le suivent.",
+        "de": "Laut der letzten Seite des Buchs ist dies {title}. {book} so umbenennen? Seine Übersetzungen, Notizen und sein Serienwörterbuch ziehen mit um.",
+        "it": "L'ultima pagina del libro dice che questo è {title}. Rinominare {book} così? Traduzioni, note e dizionario della serie lo seguono.",
+        "nl": "Volgens de laatste pagina van het boek is dit {title}. {book} zo hernoemen? De vertalingen, notities en het woordenboek van de serie gaan mee.",
+        "pl": "Według ostatniej strony książki to {title}. Zmienić nazwę {book} na tę? Tłumaczenia, notatki i słownik serii zostaną przeniesione.",
+        "ru": "На последней странице книги указано, что это {title}. Переименовать {book}? Переводы, заметки и словарь серии перейдут вместе с книгой.",
+        "tr": "Kitabın son sayfasına göre bu {title}. {book} bu adla değiştirilsin mi? Çevirileri, notları ve seri sözlüğü de birlikte taşınır.",
+        "id": "Halaman terakhir buku menyebut ini {title}. Ganti nama {book} menjadi ini? Terjemahan, catatan, dan kamus serinya ikut pindah.",
+        "vi": "Trang cuối của sách cho biết đây là {title}. Đổi tên {book} thành tên đó? Bản dịch, ghi chú và từ điển bộ truyện sẽ chuyển theo.",
+        "zh": "书的最后一页显示这是《{title}》。要把《{book}》改成此名称吗？其译文、笔记和系列词典会一起移动。",
+        "zh-tw": "書的最後一頁顯示這是《{title}》。要把《{book}》改成此名稱嗎？其譯文、筆記和系列辭典會一起移動。",
+        "ko": "책의 마지막 페이지에 따르면 이 책은 {title}입니다. {book}의 이름을 이것으로 바꿀까요? 번역, 노트, 시리즈 사전도 함께 옮겨집니다.",
+        "th": "หน้าสุดท้ายของหนังสือบอกว่านี่คือ {title} เปลี่ยนชื่อ {book} เป็นชื่อนี้หรือไม่ คำแปล บันทึก และพจนานุกรมของชุดจะย้ายไปด้วย",
     },
     # ------------------------------------------------------------------ the files moving, and what moved
     "Renaming {book} to {name}...": {

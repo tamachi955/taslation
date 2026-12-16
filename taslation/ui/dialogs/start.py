@@ -277,7 +277,7 @@ class StandardNameOffer(tk.Toplevel):
         self.answered = False
         frm = ttk.Frame(self, padding=14)
         frm.pack(fill="both", expand=True)
-        text = _("This book's files are kept under {old}, a spelling from before the Series and Volume fields. Rename the book to {new}? Its translations, notes and sheet move along; until then everything is found under the old name.").format(old=old, new=new)
+        text = _("This book's files are kept under {old}, a spelling from before the Series and Volume fields. Rename the book to {new}? Its translations, notes and series dictionary move along; until then everything is found under the old name.").format(old=old, new=new)
         self.label = ttk.Label(frm, justify="left")
         self.label.configure(text=break_lines(text, WRAP, self.label))
         self.label.pack(anchor="w")

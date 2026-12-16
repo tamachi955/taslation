@@ -152,7 +152,7 @@ def test_without_cuda_everything_is_on_the_cpu(tmp_path, models):
     assert {s: r.device for s, r in rows.items()} == {"detect": "cpu", "ocr": "cpu", "translate": "cpu", "erase": "cpu"}
     assert rows["detect"].models == (LAYOUT, *CLASSICAL)
     assert rows["erase"].models == ("LaMa", *FILL)  # "lama": on the CPU too
-    assert rows["detect"].where() == "CPU" and rows["detect"].note == rows["erase"].note == ""
+    assert rows["detect"].where() == "Processor" and rows["detect"].note == rows["erase"].note == ""
 
 
 def test_without_cuda_the_default_inpainting_is_the_paper_fill_and_auto_takes_no_layout_model(tmp_path, models):
@@ -210,7 +210,7 @@ def test_with_cuda_the_page_models_in_use_are_on_the_gpu(tmp_path, models):
     assert rows["erase"].where() == f"GPU ({GPU})"
     assert rows["translate"].where() == f"GPU ({GPU})" and rows["translate"].models == ("Qwen3.5 4B",)
     # (the OCR readers: "auto" judges no facts in the tests, tests/conftest.py; charspot alone in an empty folder)
-    assert rows["ocr"].where() == "CPU" and rows["ocr"].models == ("manga-ocr-charspot-small",)
+    assert rows["ocr"].where() == "Processor" and rows["ocr"].models == ("manga-ocr-charspot-small",)
     assert rows["ocr"].note == "The room on the GPU is not known"
 
 
@@ -233,7 +233,7 @@ def test_models_not_in_use_or_not_installed_leave_it_to_the_cpu(tmp_path, models
 
 @pytest.mark.parametrize("share, device, where, note", [
     (1.0, "gpu", f"GPU ({GPU})", ""),
-    (0.0, "cpu", "CPU", ""),
+    (0.0, "cpu", "Processor", ""),
     (None, "", "-", "Not loaded now"),
 ])
 def test_the_translation_model_is_where_the_engine_serves_it(tmp_path, models, share, device, where, note):
@@ -251,9 +251,9 @@ def test_a_gpu_the_engine_could_not_use_is_the_processor_and_the_note_says_why(t
     row = _by_stage(stage_devices(_settings(tmp_path), Ps(share), cuda=True, gpu=GPU))["translate"]
     note = devices.gpu_unusable_note()
     assert note.startswith("The translation runs on the processor, because the translation program could not use ")
-    assert (row.device, row.where(), row.note) == ("cpu", "CPU", note)
+    assert (row.device, row.where(), row.note) == ("cpu", "Processor", note)
     assert lines(_settings(tmp_path), StageTimes(), Ps(share), cuda=False)[2] == \
-        f"  Translating: CPU (Qwen3.5 4B; {note}); not timed yet"
+        f"  Translating: Processor (Qwen3.5 4B; {note}); not timed yet"
     set_language("ja")
     try:
         assert devices.gpu_unusable_note().startswith("翻訳プログラムがグラフィックボードを使えなかったため")
@@ -287,12 +287,12 @@ def test_a_translator_that_is_not_the_engine_s_asks_for_the_settings_model(tmp_p
 def test_the_doctor_s_lines(tmp_path, models):
     settings = _settings(tmp_path)
     out = lines(settings, StageTimes(), Ps(1.0), cuda=False)
-    assert out[0] == "  Finding the text: CPU (The classical detectors); not timed yet"
+    assert out[0] == "  Finding the text: Processor (The classical detectors); not timed yet"
     assert out[2] == "  Translating: GPU (Qwen3.5 4B); not timed yet"  # no name known without CUDA in torch
     assert out[-1].startswith("  (seconds a page: none yet")
     times = StageTimes([{"detect": 0.25, "ocr": 1.5, "translate": 4.0, "erase": 0.5}])
     out = lines(settings, times, Ps(None), cuda=False)
-    assert out[1] == "  Reading the text (OCR): CPU (manga-ocr-charspot-small); 1.5 s a page"
+    assert out[1] == "  Reading the text (OCR): Processor (manga-ocr-charspot-small); 1.5 s a page"
     assert out[2] == "  Translating: - (Qwen3.5 4B; Not loaded now); 4.0 s a page"
     assert out[-1] == "  (seconds a page: the mean of the last 1 page(s) lettered)"
 
@@ -332,7 +332,7 @@ def test_the_stage_names_are_in_the_window_s_language(tmp_path, models):
 
 
 # ------------------------------------------------------------------ Tools > System...
-OCR_ON_GPU = ("manga-ocr-charspot-small (GPU)", "manga-ocr-nar-small (GPU)", "manga-ocr-base-CPT (CPU)")
+OCR_ON_GPU = ("manga-ocr-charspot-small (GPU)", "manga-ocr-nar-small (GPU)", "manga-ocr-base-CPT (Processor)")
 
 
 def _rows():
@@ -352,7 +352,7 @@ def test_the_system_page_lists_the_stages_with_where_they_run_and_their_models(h
         ("Finding the text", f"GPU ({GPU})", f"{LAYOUT}\nThe classical detectors", ""),
         ("Reading the text (OCR)", f"GPU ({GPU})", "\n".join(OCR_ON_GPU), ""),
         ("Translating", "-", "PLaMo 3 Translate 2B", "Not loaded now"),
-        ("Erasing and lettering", "CPU", "The paper fill", "")]
+        ("Erasing and lettering", "Processor", "The paper fill", "")]
     headings = sorted(str(w.cget("text")) for w in page.table.grid_slaves(row=0))
     assert headings == ["Model", "Runs on", "Stage"]  # (the seconds a page are not on the page: Copy a report has them)
     note = page.note_var.get().replace("\n", " ")
@@ -372,21 +372,22 @@ def test_the_system_page_says_why_the_translation_runs_on_the_processor(hidden_r
     page = SystemPage(hidden_root, settings, 400, look=lambda: stage_devices(settings, Ps(0.0), cuda=False))
     page.refresh(wait=True)
     note = devices.gpu_unusable_note()
-    assert note and page.shown_rows[2] == ("Translating", "CPU", "Qwen3.5 4B", note)
+    assert note and page.shown_rows[2] == ("Translating", "Processor", "Qwen3.5 4B", note)
     name, line = page.table.grid_slaves(row=3, column=2)[0].winfo_children()
     assert str(name.cget("text")) == "Qwen3.5 4B"
     assert str(line.cget("text")).replace("\n", " ") == note  # (wrapped to the column's width)
     assert str(line.cget("foreground")) == str(theme.colour("note"))
 
 
-def test_below_the_list_only_the_start_short_of_memory_and_the_update_check(hidden_root, tmp_path):
+def test_below_the_list_reusing_short_lines_the_start_short_of_memory_and_the_update_check(hidden_root, tmp_path):
     page = SystemPage(hidden_root, _settings(tmp_path, gpu_short="processor"), 400, look=_rows)
     checks = [w for w in _all(page) if w.winfo_class() == "TCheckbutton"]
-    assert [str(c.cget("text")).replace("\n", " ") for c in checks] == [system_page.GPU_SHORT_LABEL,
+    assert [str(c.cget("text")).replace("\n", " ") for c in checks] == [system_page.REUSE_LABEL,
+                                                                        system_page.GPU_SHORT_LABEL,
                                                                         system_page.UPDATE_CHECK_LABEL]
-    # (the one box of choices: Translate on, under the translation program's group)
-    assert [w for w in _all(page) if w.winfo_class() in ("TCombobox", "TEntry", "TSpinbox")] == [page.device_box]
-    assert (page.gpu_short_value(), page.update_check_value()) == ("processor", "off")
+    # (no box of choices: where the translation runs is the check's at the start, or the settings file's)
+    assert [w for w in _all(page) if w.winfo_class() in ("TCombobox", "TEntry", "TSpinbox")] == []
+    assert (page.reuse_value(), page.gpu_short_value(), page.update_check_value()) == (True, "processor", "off")
 
 
 def test_long_names_take_another_line_instead_of_running_off_the_page(hidden_root, tmp_path):
@@ -597,7 +598,7 @@ def test_a_driver_whose_version_is_not_known_is_unknown(tmp_path, monkeypatch):
 def test_the_processor_by_the_setting_and_for_the_gpu_s_memory(tmp_path, monkeypatch):
     _app(tmp_path, monkeypatch)
     facts = _facts(tmp_path, share=0.0, translator_device="cpu")
-    assert devices.engine_rows(facts)[-1] == ("This session", "On the processor", 'As chosen in "Translate on"')
+    assert devices.engine_rows(facts)[-1] == ("This session", "On the processor", "As set in translator_device")
     place.settle(place.Plan(gpu=("readers",), cpu=("translator",), short=300, why=place.PROCESSOR))
     facts = _facts(tmp_path, share=0.0)
     assert facts.why == devices.WHY_SHORT
@@ -669,7 +670,7 @@ def test_the_group_says_once_that_the_gpu_could_not_be_used_and_the_list_does_no
     page = SystemPage(hidden_root, settings, 400, look=lambda: stage_devices(settings, Ps(0.0), cuda=False),
                       engine_look=lambda: _facts(tmp_path, share=0.0, driver="610.88"))
     page.refresh(wait=True)
-    assert page.shown_rows[2] == ("Translating", "CPU", "Qwen3.5 4B", "")  # (no note of its own: the group says it)
+    assert page.shown_rows[2] == ("Translating", "Processor", "Qwen3.5 4B", "")  # (no note of its own: the group says it)
     assert page.note_var.get().replace("\n", " ") == ("Only an NVIDIA GPU with CUDA counts here; nothing is loaded to "
                                                       "find out.")
     what, value, note = page.engine_rows[-1]
@@ -753,91 +754,69 @@ def test_the_note_under_the_list_says_the_vulkan_build_is_not_limited_to_nvidia(
     assert "Vulkan" not in page.note_var.get() and page.facts.kind == "cuda"
 
 
-# ------------------------------------------------------------------ Translate on (``translator_device``)
-def _choice(page):
-    """Translate on as the page shows it: its name, the choice shown, the choices offered, and its line."""
-    box = page.device_box
-    name = box.master.grid_slaves(row=0, column=0)[0]
-    line = box.master.grid_slaves(row=1, column=1)[0]
-    return (str(name.cget("text")), page.device_var.get(), list(page.tk.splitlist(box.cget("values"))),
-            str(line.cget("text")))
-
-
-def test_translate_on_is_under_the_group_with_automatic_and_the_processor_and_its_line(hidden_root, tmp_path):
-    page = SystemPage(hidden_root, _settings(tmp_path), 400, look=_rows)
-    name, shown, offered, line = _choice(page)
-    # (the name in lines of its column's width: one line in Windows' font, two in a wider one)
-    assert (name.replace("\n", " "), shown, offered) == ("Translate on", "Automatic", ["Automatic", "The processor"])
-    assert line.replace("\n", " ") == system_page.DEVICE_TEXT == (
-        "Automatic: on the GPU where TASlation can use it, else on the processor. The processor: for a graphics card "
-        "that translates more slowly than the processor. From the next start of TASlation.")
-    label = page.device_box.master.grid_slaves(row=1, column=1)[0]
-    assert str(label.cget("foreground")) == str(theme.colour("note"))
-    assert str(page.device_box.cget("state")) == "readonly" and page.translator_device_value() == ""
-    packed = page.pack_slaves()
-    assert packed.index(page.device_box.master) == packed.index(page.engine_box) + 1  # (right under the group's rows)
-    page.device_var.set("The processor")
-    assert page.translator_device_value() == "cpu"
-    page.device_var.set("Automatic")
-    assert page.translator_device_value() == ""
-    on_cpu = SystemPage(hidden_root, _settings(tmp_path, translator_device="cpu"), 400, look=_rows)
-    assert on_cpu.device_var.get() == "The processor" and on_cpu.translator_device_value() == "cpu"
-    saved = SystemPage(hidden_root, _settings(tmp_path), 400, look=_rows, device="cpu")  # (saved this session)
-    assert saved.device_var.get() == "The processor" and saved.translator_device_value() == "cpu"
-
-
-def test_the_settings_file_s_gpu_is_shown_as_it_is_never_offered_and_kept_while_left_alone(hidden_root, tmp_path):
-    page = SystemPage(hidden_root, _settings(tmp_path, translator_device="gpu"), 400, look=_rows)
-    _name, shown, offered, _line = _choice(page)
-    assert shown == system_page.DEVICE_GPU == "The GPU (as the settings file says)"
-    assert offered == ["Automatic", "The processor"] and page.translator_device_value() == "gpu"
-    page.device_var.set("The processor")
-    assert page.translator_device_value() == "cpu"
-    page.device_var.set("Automatic")
-    assert page.translator_device_value() == ""
-
-
-def test_the_choice_stays_as_the_group_is_drawn_anew(hidden_root, tmp_path, monkeypatch):
-    _app(tmp_path, monkeypatch)
-    page = SystemPage(hidden_root, _settings(tmp_path), 400, look=_rows, engine_look=lambda: _facts(tmp_path))
-    page.device_var.set("The processor")
-    page.refresh(wait=True)
-    page.refresh(wait=True)
-    assert len(page.engine_rows) == 6 and page.device_box.winfo_exists() and page.translator_device_value() == "cpu"
-
-
-def test_the_session_s_reason_names_translate_on_in_every_language(tmp_path, monkeypatch):
-    """Where the processor is this session's by the setting, the group's reason names the page's choice, not the file's
-    key: in every language with the choice's own name, as Save's sentences do; its line names the two choices."""
+# ------------------------------------------------------------------ the settings file's ``translator_device``
+def test_the_session_s_reason_names_the_settings_file_s_key_for_the_processor_and_the_gpu(tmp_path, monkeypatch):
+    """No dialog offers ``translator_device`` (an earlier System page's Translate on): where the file's "cpu" or "gpu"
+    put the translation where it is, the group's reason names the file's key, as the OCR readers' row names
+    ``ocr_runs_on``; the check's own choice of the GPU says nothing more."""
     _app(tmp_path, monkeypatch)
     facts = _facts(tmp_path, share=0.0, translator_device="cpu")
     assert facts.why == devices.WHY_BY_SETTING
-    assert devices.engine_rows(facts)[-1] == ("This session", "On the processor", 'As chosen in "Translate on"')
-    said = (devices.SET_TEXT, dlg.NEXT_START_TEXT, dlg.SAVED_NEXT_START)
+    assert devices.engine_rows(facts)[-1] == ("This session", "On the processor", "As set in translator_device")
+    facts = _facts(tmp_path, share=1.0, translator_device="gpu")
+    assert (facts.state, facts.why) == ("gpu", devices.WHY_BY_SETTING)
+    assert devices.engine_rows(facts)[-1] == ("This session", "On the GPU", "As set in translator_device")
+    facts = _facts(tmp_path, share=1.0)
+    assert (facts.state, facts.why) == ("gpu", "")
+    assert devices.engine_rows(facts)[-1] == ("This session", "On the GPU", "")
+    assert devices.SET_TEXT == "As set in translator_device"
     for code in FEATURE_LANGUAGES:
-        catalog = CATALOGS[code]
-        name = catalog[system_page.DEVICE_LABEL]
-        assert all(name in catalog[text] and "translator_device" not in catalog[text] for text in said), code
-        assert all(catalog[label] in catalog[system_page.DEVICE_TEXT] for _v, label in system_page.DEVICE_CHOICES), code
+        text = CATALOGS[code][devices.SET_TEXT]
+        assert "translator_device" in text and text != devices.SET_TEXT, code
     set_language("ja")
     try:
-        row = devices.engine_rows(facts)[-1]
+        cpu = devices.engine_rows(_facts(tmp_path, share=0.0, translator_device="cpu"))[-1]
+        gpu = devices.engine_rows(_facts(tmp_path, share=1.0, translator_device="gpu"))[-1]
     finally:
         set_language("en")
-    assert row == ("この起動中", "CPU で動作", "「翻訳の実行場所」の選択どおり")
+    assert cpu == ("この起動中", "CPU で動作", "translator_device の設定どおり")
+    assert gpu == ("この起動中", "GPU で動作", "translator_device の設定どおり")
+    assert not {"Translate on", 'As chosen in "Translate on"', "The processor"} & set(CATALOGS["ja"])  # (gone)
 
 
-def test_translate_on_in_japanese(hidden_root, tmp_path):
-    set_language("ja")
-    try:
-        page = SystemPage(hidden_root, _settings(tmp_path, translator_device="cpu"), 400, look=_rows)
-        name, shown, offered, line = _choice(page)
-        value = page.translator_device_value()
-        gpu = SystemPage(hidden_root, _settings(tmp_path, translator_device="gpu"), 400, look=_rows).device_var.get()
-    finally:
-        set_language("en")
-    assert ("".join(name.split()), shown, offered, value, gpu) == ("翻訳の実行場所", "CPU", ["自動", "CPU"], "cpu",
-                                                                   "GPU（設定ファイルの指定）")
-    assert "".join(line.split()) == "".join((
-        "自動: TASlation が GPU を使える場合は GPU、使えない場合は CPU で翻訳します。CPU: CPU より翻訳が遅いグラフィック"
-        "ボード向けです。TASlation の次の起動から適用されます。").split())
+def test_no_choice_of_where_to_translate_is_on_the_page(hidden_root, tmp_path):
+    for device in ("", "cpu", "gpu"):
+        page = SystemPage(hidden_root, _settings(tmp_path, translator_device=device), 400, look=_rows)
+        assert [w for w in _all(page) if w.winfo_class() in ("TCombobox", "TEntry", "TSpinbox")] == []
+        assert not hasattr(page, "device_var") and not hasattr(page, "translator_device_value")
+
+
+# ------------------------------------------------------------------ reusing short lines (``reuse_lines``)
+def test_reusing_short_lines_is_right_under_the_translation_program_s_group(hidden_root, tmp_path):
+    page = SystemPage(hidden_root, _settings(tmp_path), 400, look=_rows)
+    packed = page.pack_slaves()
+    assert packed.index(page.reuse_check.master) == packed.index(page.engine_box) + 1
+    assert str(page.reuse_check.cget("text")).replace("\n", " ") == system_page.REUSE_LABEL
+    lines = [w for w in page.reuse_check.master.winfo_children() if w.winfo_class() == "TLabel"]
+    assert [str(w.cget("text")).replace("\n", " ") for w in lines] == [system_page.REUSE_TEXT]
+    assert str(lines[0].cget("foreground")) == str(theme.colour("note"))
+    assert page.reuse_value() is True
+    page.reuse.set(False)
+    assert page.reuse_value() is False
+    assert SystemPage(hidden_root, _settings(tmp_path, reuse_lines=False), 400, look=_rows).reuse_value() is False
+
+
+def test_the_reuse_row_stays_as_the_group_is_drawn_anew(hidden_root, tmp_path, monkeypatch):
+    _app(tmp_path, monkeypatch)
+    page = SystemPage(hidden_root, _settings(tmp_path), 400, look=_rows, engine_look=lambda: _facts(tmp_path))
+    page.reuse.set(False)
+    page.refresh(wait=True)
+    page.refresh(wait=True)
+    assert len(page.engine_rows) == 6 and page.reuse_check.winfo_exists() and page.reuse_value() is False
+
+
+def test_the_reuse_row_s_words_are_in_every_language():
+    for code in FEATURE_LANGUAGES:
+        for key in (system_page.REUSE_LABEL, system_page.REUSE_TEXT):
+            text = CATALOGS[code].get(key, "")
+            assert text.strip() and text != key, (code, key[:40])

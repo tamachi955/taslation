@@ -628,7 +628,7 @@ def test_the_commands_import_some_books_of_an_earlier_bundle(cli, monkeypatch, c
     assert main(["cache", "import", str(everything), "--list"]) == 0
     listed = capsys.readouterr().out.strip().splitlines()
     assert len(listed) == 4 and f"{VOL1!r} in English: 1 page(s), 1 bubble(s), with its page information, with the " \
-                                f"series sheet of {SERIES!r}, with the series defaults of {SERIES!r}" in listed
+                                f"series dictionary of {SERIES!r}, with the series defaults of {SERIES!r}" in listed
     assert f"{OTHER!r} in English: 1 page(s), 1 bubble(s)" in listed
     assert not (cli / "laptop" / "cache").exists()  # a list writes nothing
     assert main(["cache", "import", str(everything), "--book", VOL2]) == 0
@@ -637,7 +637,7 @@ def test_the_commands_import_some_books_of_an_earlier_bundle(cli, monkeypatch, c
                      f"kept) from {everything}",
                      f"imported 1 page(s) into {VOL2!r} in French (merged: 1 added, 0 replaced, 0 of your correction(s) "
                      f"kept) from {everything}"]
-    assert lines[2:] == ["series sheets: 1 added, 0 joined yours (0 item(s) added, 0 taken from the file, 0 kept as "
+    assert lines[2:] == ["series dictionaries: 1 added, 0 joined yours (0 item(s) added, 0 taken from the file, 0 kept as "
                          "yours)", "series defaults: 1 added, 0 taken from the file"]
     laptop = _stores(cli / "laptop")
     assert sorted((b["book"], b["language"]) for b in laptop.cache.list()) == [(VOL2, "English"), (VOL2, "French")]

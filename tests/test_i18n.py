@@ -127,6 +127,26 @@ def test_every_feature_string_has_every_language_and_its_placeholders():
                 assert CATALOGS[code][key] == text  # in the window's catalogs
 
 
+# one name for one thing: the series sheet is the Series dictionary as the Review menu names it, the dialog of one
+# region is the region editor (its title too), the processor is "processor" in English and CPU in Japanese, and the
+# lettering taken off is 消字 in Japanese
+GONE_IN_KEYS = re.compile(r"series sheet|\bEdit region\b|\bCPU\b", re.I)
+GONE_IN_JAPANESE = re.compile(r"シリーズ設定|シリーズシート|領域の編集|プロセッサ|消去のみ|消去と写植|文字消し")
+
+
+def test_one_name_for_one_thing():
+    """No English string names the series dictionary, the region editor or the processor otherwise, nor a Japanese
+    one; every language's series dictionary is its menu entry's word, and the region editor's actions begin with
+    its title."""
+    assert not [key for key in CATALOGS["ja"] if GONE_IN_KEYS.search(key)]
+    assert not [(key, text) for key, text in CATALOGS["ja"].items() if GONE_IN_JAPANESE.search(text)]
+    for code in FEATURE_LANGUAGES:
+        catalog = CATALOGS[code]
+        assert catalog["Series dictionary..."] == catalog["Series dictionary"] + "...", code
+        for side in ("previous", "next"):
+            assert catalog[f"Region editor: save and go to the {side} region"].startswith(catalog["Region editor"])
+
+
 def test_a_module_put_into_the_features_package_is_found_and_merged(tmp_path, monkeypatch):
     """The loader finds a module dropped into locales/features and its strings join the catalogs after the lists; a
     key the lists or another feature module have already is reported and not taken."""

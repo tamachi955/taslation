@@ -107,11 +107,11 @@ WORDS: dict[str, str] = {
         "that does not help, restart your computer.",
     # Help > Your data: the key of the saved files is in the user's keyring (Linux) or login keychain (macOS), not
     # a Windows user's (`taslation.protect`)
-    "The translations, series sheets and notes are protected for your Windows user on this computer: copied to "
+    "The translations, series dictionaries and notes are protected for your Windows user on this computer: copied to "
     "another computer, or opened by another Windows user, they cannot be read. Programs you run yourself can still "
     "read them.":
-        "The translations, series sheets and notes are protected for your user account on this computer: copied to "
-        "another computer, or opened by another user, they cannot be read. Programs you run yourself can still read "
+        "The translations, series dictionaries and notes are protected for your user account on this computer: copied "
+        "to another computer, or opened by another user, they cannot be read. Programs you run yourself can still read "
         "them.",
     # Help > Your data: what leaves the saved files unreadable there
     "To keep a spare, or to move a book's translations to another computer, export them in File > Translation "

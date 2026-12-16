@@ -15,7 +15,7 @@ Everything from "Requirements" to "Uninstalling" is for Windows, the system TASl
   On a computer with an NVIDIA GPU, PyTorch's GPU build needs about 3.7 GB more and the translation program's CUDA build about 0.7 GB more (and, during the installation only, up to about 3.3 GB more again for their downloads)
 * 16 GB of RAM recommended (measured with TASlation 2.1.0 on 2026-12-05, reading a little over 20 screens of the sample pages: with a GPU TASlation itself used up to about 2.9 GB and the translation program up to about 2.4 GB; without one, TASlation itself up to about 2.0 GB and the translation program up to about 3.6 GB. When you close TASlation, the translation program stops too, and that RAM is free again. It has not been tried on a computer with 8 GB)
 * An NVIDIA GPU (6 GB of memory) recommended, with the current NVIDIA graphics driver (confirmed with 621.47 of December 2026; with an older one, translation runs on the processor until the driver is updated). Measured: the translation model used about 1.9 GB and the model that erases lettering on the art about 0.5 GB, besides what Windows and your other programs use. On a 4 GB GPU everything goes on the GPU but the third OCR reader, without asking. On a GPU with less memory not everything fits: TASlation says so as it starts, and runs what does not fit on the processor (the models that read the text first, the translation model last), which is slower. It also runs without a GPU (a screen of two pages then takes about 3.5 times as long).
-  With a GPU of another maker than NVIDIA, translation runs on that GPU through Vulkan, with the maker's current driver, and reading the page (the OCR and the erasing) runs on the processor (on an Intel Arc GPU, and on some AMD GPUs, it can run on that GPU, as an experimental option: "Installation", below). The project has not measured this on such hardware. With "Translate on" in Tools > "System..." set to "The processor", translation stays on the processor
+  With a GPU of another maker than NVIDIA, translation runs on that GPU through Vulkan, with the maker's current driver, and reading the page (the OCR and the erasing) runs on the processor (on an Intel Arc GPU, and on some AMD GPUs, it can run on that GPU, as an experimental option: "Installation", below). The project has not measured this on such hardware. With `translator_device = "cpu"` in the settings file (Tools > "Open settings file"), translation stays on the processor
 * A viewer that shows the book (an app or a browser)
 
 | Step | With a GPU | Without a GPU |
@@ -151,7 +151,7 @@ When `update.cmd` cannot be started, TASlation says so and stays open.
 
 When you install, the installer asks once whether TASlation should look for a new version when it starts (the default is No). With Yes, it asks at most once a day,
 30 seconds or more after TASlation is ready and while no page is read or translated. A newer version is named in the item of Help (as "Check for updates... (0.9.0 is available)")
-and in one status line of the right pane (while View > "Indicators" is on): no dialog, and nothing on the page. When it could not ask, it says nothing.
+and in one line of the right pane, under the column of pages (while View > "Indicators" is on): no dialog, and nothing on the page. When it could not ask, it says nothing.
 Nothing is downloaded or installed without asking you. Tools > "System...", or the box in the "Check for updates..." window, changes it later
 (`update_check` in `taslation.toml`). In a git clone there is no look at the start, and "Check for updates..." only says to update it with git.
 
@@ -281,7 +281,7 @@ There is no uninstaller: install.sh's last lines name each thing with its path. 
 
 1. the entry in the desktop's menu and its icon, with the command install.sh's last lines give (`taslation.osys.start_entries remove`);
 2. the folder, with the program files, the translation program and the models (and the folder `TASLATION_MODELS_DIR` names, if you set it);
-3. the data folder, `~/.taslation`, with the settings, the translations, the series sheets and the logs;
+3. the data folder, `~/.taslation`, with the settings, the translations, the series dictionaries and the logs;
 4. the key of the saved files in the desktop's keyring ("TASlation: the key of its saved translations"), with the keyring's own program.
 
 ## macOS (experimental)
@@ -339,7 +339,7 @@ To update, choose Help > "Check for updates...": "Update now" runs the update in
 There is no uninstaller: install.sh's last lines name each thing with its path. Remove:
 
 1. the folder, with the program files, the translation program and the models (and the folder `TASLATION_MODELS_DIR` names, if you set it), and a TASlation.app moved out of it;
-2. the data folder, `~/.taslation`, with the settings, the translations, the series sheets and the logs;
+2. the data folder, `~/.taslation`, with the settings, the translations, the series dictionaries and the logs;
 3. the key of the saved files in the login keychain: the item "TASlation saved-files key" in Keychain Access, or `security delete-generic-password -s "TASlation saved-files key"` in a terminal, repeated until it says that no such item could be found;
 4. the two permissions, where nothing else needs them: select the program in each list and click the − button;
 5. if you want the space back, pip's downloads in `~/Library/Caches/pip`.

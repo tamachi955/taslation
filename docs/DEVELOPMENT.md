@@ -2039,7 +2039,7 @@ rows' languages.
   figures bear out (`light_claims`). It prints `light_take` (those notes and the figures).
   `features-record --out LIGHT-CPU.zip --beat light-cpu` takes the processor's take, recorded as the GPU's: the same
   single turn (to 4-5, `LIGHT_CPU_SCRIPT`) with the program's own settings `ocr_runs_on=cpu` and `translator_device=cpu`
-  (the System page's "Translate on: The processor") and the card hidden from the program (`CUDA_VISIBLE_DEVICES=-1` in
+  (the settings file's, as `ocr_runs_on`; no dialog offers it) and the card hidden from the program (`CUDA_VISIBLE_DEVICES=-1` in
   the recorder's process before torch is loaded, put back afterwards, refused where torch is loaded already: the
   inpainting and the layout model have no setting and follow whether torch sees a GPU). The take fails where any part
   was placed on the GPU all the same, and prints `light-cpu_take`. It takes some minutes: the models loaded on the

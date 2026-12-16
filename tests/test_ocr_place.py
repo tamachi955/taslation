@@ -1094,28 +1094,28 @@ def test_the_system_page_says_where_the_readers_are_and_why(tmp_path):
 
     on = row("gpu", place.ROOM, 1500)
     assert on.where() == f"GPU ({GPU})" and on.note == ""
-    assert on.models == ("manga-ocr-charspot-small (GPU)", "manga-ocr-nar-small (GPU)", "manga-ocr-base-CPT (CPU)")
+    assert on.models == ("manga-ocr-charspot-small (GPU)", "manga-ocr-nar-small (GPU)", "manga-ocr-base-CPT (Processor)")
     every = row("gpu", place.ROOM, 714, cpt=Placement("gpu", place.ROOM, 714))
     assert every.where() == f"GPU ({GPU})" and every.note == ""
     assert every.models == tuple(f"{n} (GPU)" for n in READER_NAMES)
     unasked = row("gpu", place.ROOM, 624, cpt=Placement("cpu", place.PROCESSOR, 624))  # (a card of 4.4 GB)
     assert unasked.where() == f"GPU ({GPU})"
     assert unasked.note == "The GPU's memory is too small for all of TASlation's parts"
-    assert unasked.models[2] == "manga-ocr-base-CPT (CPU)"
+    assert unasked.models[2] == "manga-ocr-base-CPT (Processor)"
     cpt_failed = row("gpu", place.ROOM, 714, cpt=Placement("cpu", place.FAILED, error="CudaError"))
-    assert cpt_failed.note == "On the CPU since the GPU failed (CudaError)" and cpt_failed.models[0].endswith("(GPU)")
+    assert cpt_failed.note == "On the processor since the GPU failed (CudaError)" and cpt_failed.models[0].endswith("(GPU)")
     others_failed = row("cpu", place.FAILED, error="CudaError", cpt=Placement("gpu", place.ROOM, 714))
-    assert others_failed.where() == f"GPU ({GPU})" and others_failed.note == "On the CPU since the GPU failed (CudaError)"
-    assert others_failed.models == ("manga-ocr-charspot-small (CPU)", "manga-ocr-nar-small (CPU)",
+    assert others_failed.where() == f"GPU ({GPU})" and others_failed.note == "On the processor since the GPU failed (CudaError)"
+    assert others_failed.models == ("manga-ocr-charspot-small (Processor)", "manga-ocr-nar-small (Processor)",
                                     "manga-ocr-base-CPT (GPU)")
     assert row("cpu", place.SET, cpt=Placement("cpu", place.SET)).note == "As set in ocr_runs_on"
     alone = row("gpu", place.ROOM, 1500, missing=["manga-ocr-nar-small"])  # (an install from before the three)
     assert alone.models == ("manga-ocr-charspot-small (GPU)",)
     failed = row("cpu", place.FAILED, error="CudaError")
-    assert failed.where() == "CPU" and failed.models == READER_NAMES
-    assert failed.note == "On the CPU since the GPU failed (CudaError)"
+    assert failed.where() == "Processor" and failed.models == READER_NAMES
+    assert failed.note == "On the processor since the GPU failed (CudaError)"
     short = row("cpu", place.PROCESSOR, 300)
-    assert short.where() == "CPU" and short.note == "The GPU's memory is too small for all of TASlation's parts"
+    assert short.where() == "Processor" and short.note == "The GPU's memory is too small for all of TASlation's parts"
     assert row("cpu", place.UNKNOWN).note == "The room on the GPU is not known"
     assert row("cpu", place.NO_CUDA).note == "" and row("cpu", place.NO_CUDA).models == READER_NAMES
     earlier = SimpleNamespace(placement=Placement("gpu", place.ROOM, 714), settings=s, missing=[],
@@ -1152,7 +1152,7 @@ def test_without_loaded_readers_the_plan_is_asked_now(tmp_path, monkeypatch):
     row = _ocr_row(s)
     assert row.device == "gpu" and row.gpu == GPU
     old = SimpleNamespace(settings=None)  # (readers loaded without settings, as a caller of before)
-    assert _ocr_row(s, old).where() == "CPU" and _ocr_row(s, old).note == ""
+    assert _ocr_row(s, old).where() == "Processor" and _ocr_row(s, old).note == ""
 
 
 def test_the_page_models_rows_follow_the_plan(tmp_path, monkeypatch):

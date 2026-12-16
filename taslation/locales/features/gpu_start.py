@@ -65,7 +65,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "ko": "OCR 판독기", "th": "ตัวอ่าน OCR",
     },
     "the erase model on the art (LaMa)": {
-        "ja": "絵の上の文字消し（LaMa）", "es": "el modelo de borrado sobre el dibujo (LaMa)",
+        "ja": "絵の上の消字（LaMa）", "es": "el modelo de borrado sobre el dibujo (LaMa)",
         "pt": "o modelo de apagamento sobre o desenho (LaMa)", "fr": "le modèle d'effacement sur le dessin (LaMa)",
         "de": "das Modell zum Entfernen der Schrift auf der Zeichnung (LaMa)",
         "it": "il modello di cancellazione sul disegno (LaMa)", "nl": "het wismodel op de tekening (LaMa)",

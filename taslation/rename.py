@@ -270,7 +270,8 @@ def _kinds(stores: Stores) -> tuple[_Kind, _Kind, _Kind]:
     return (_Kind("the cache", Path(stores.cache.cache_dir), stored_book, True, _check_cache, "English"),
             _Kind("the annotations", Path(stores.annotations.annotations_dir), ANNOTATION_FILES.owner_of, False,
                   ANNOTATION_FILES.check),
-            _Kind("the series sheet", Path(stores.sheets.glossary_dir), SHEET_FILES.owner_of, True, SHEET_FILES.check))
+            _Kind("the series dictionary", Path(stores.sheets.glossary_dir), SHEET_FILES.owner_of, True,
+                  SHEET_FILES.check))
 
 
 def _unreadable(path: Path, folder: Path) -> Message:
@@ -683,7 +684,7 @@ def _plan(stores: Stores, old: str, new: str, details: Mapping[str, Any] | None 
         sources = _sources(sheets, old_series)
         free = {_key(s.path) for s in sources}
         for s in sources:
-            what = f"the series sheet of {new_series!r} in {s.language}"
+            what = f"the series dictionary of {new_series!r} in {s.language}"
             target, there = _meeting(sheets, new_series, s.language, free, what)
             if there is None:
                 moves.append(_Move(what, s.path, target, {**s.data, "series": new_series}))

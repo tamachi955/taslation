@@ -1,6 +1,7 @@
 """The window's strings for the Settings dialog (`ui.dialogs.settings`; its parts Format > Lettering settings...,
 View > Appearance... and Tools > System...): the lettering, the
-window, the System page's list (where each stage runs, and with which models), the settings file, what Save and Open
+window, the System page's list (where each stage runs, and with which models) and its row of reusing short lines,
+the settings file, what Save and Open
 say, and the note on the keys of the file this version does not know; Copy details (Help > About TASlation and the
 error boxes: `ui.copy_details`)."""
 
@@ -484,23 +485,23 @@ TEXTS: dict[str, dict[str, str]] = {
         "zh": "翻译", "zh-tw": "翻譯", "ko": "번역", "th": "การแปล",
     },
     "Erasing and lettering": {
-        "ja": "消去と写植", "es": "Borrado y rotulado", "pt": "Apagar e letreirar", "fr": "Effacement et lettrage",
-        "de": "Löschen und Beschriften", "it": "Cancellazione e lettering", "nl": "Wissen en beletteren",
+        "ja": "消字と写植", "es": "Borrado y rotulado", "pt": "Apagar e letreirar", "fr": "Effacement et lettrage",
+        "de": "Entfernen und Beschriften", "it": "Cancellazione e lettering", "nl": "Wissen en beletteren",
         "pl": "Usuwanie i liternictwo", "ru": "Стирание и набор", "tr": "Silme ve yazma", "id": "Penghapusan dan penulisan",
         "vi": "Xóa và viết chữ", "zh": "擦除与排版", "zh-tw": "擦除與排版", "ko": "지우기와 글자 넣기", "th": "การลบและลงตัวอักษร",
     },
     "GPU ({name})": {"ja": "GPU ({name})", "es": "GPU ({name})", "pt": "GPU ({name})", "fr": "GPU ({name})", "de": "GPU ({name})", "it": "GPU ({name})", "nl": "GPU ({name})", "pl": "GPU ({name})", "ru": "GPU ({name})", "tr": "GPU ({name})", "id": "GPU ({name})", "vi": "GPU ({name})", "zh": "GPU ({name})", "zh-tw": "GPU ({name})", "ko": "GPU ({name})", "th": "GPU ({name})"},
     "GPU": {"ja": "GPU", "es": "GPU", "pt": "GPU", "fr": "GPU", "de": "GPU", "it": "GPU", "nl": "GPU", "pl": "GPU", "ru": "GPU", "tr": "GPU", "id": "GPU", "vi": "GPU", "zh": "GPU", "zh-tw": "GPU", "ko": "GPU", "th": "GPU"},
-    "CPU": {"ja": "CPU", "es": "CPU", "pt": "CPU", "fr": "CPU", "de": "CPU", "it": "CPU", "nl": "CPU", "pl": "CPU", "ru": "CPU", "tr": "CPU", "id": "CPU", "vi": "CPU", "zh": "CPU", "zh-tw": "CPU", "ko": "CPU", "th": "CPU"},
-    "GPU and CPU ({percent} % on the GPU)": {
-        "ja": "GPU と CPU（{percent} % が GPU）", "es": "GPU y CPU ({percent} % en la GPU)",
-        "pt": "GPU e CPU ({percent} % na GPU)", "fr": "GPU et CPU ({percent} % sur le GPU)",
-        "de": "GPU und CPU ({percent} % auf der GPU)", "it": "GPU e CPU ({percent} % sulla GPU)",
-        "nl": "GPU en CPU ({percent} % op de GPU)", "pl": "GPU i CPU ({percent} % na GPU)",
-        "ru": "GPU и CPU ({percent} % на GPU)", "tr": "GPU ve CPU (%{percent} GPU'da)",
-        "id": "GPU dan CPU ({percent} % di GPU)", "vi": "GPU và CPU ({percent} % trên GPU)",
-        "zh": "GPU 和 CPU（{percent} % 在 GPU 上）", "zh-tw": "GPU 和 CPU（{percent} % 在 GPU 上）",
-        "ko": "GPU와 CPU(GPU에 {percent} %)", "th": "GPU และ CPU ({percent} % อยู่บน GPU)",
+    "Processor": {"ja": "CPU", "es": "Procesador", "pt": "Processador", "fr": "Processeur", "de": "Prozessor", "it": "Processore", "nl": "Processor", "pl": "Procesor", "ru": "Процессор", "tr": "İşlemci", "id": "Prosesor", "vi": "Bộ xử lý", "zh": "处理器", "zh-tw": "處理器", "ko": "프로세서", "th": "โปรเซสเซอร์"},
+    "GPU and processor ({percent} % on the GPU)": {
+        "ja": "GPU と CPU（{percent} % が GPU）", "es": "GPU y procesador ({percent} % en la GPU)",
+        "pt": "GPU e processador ({percent} % na GPU)", "fr": "GPU et processeur ({percent} % sur le GPU)",
+        "de": "GPU und Prozessor ({percent} % auf der GPU)", "it": "GPU e processore ({percent} % sulla GPU)",
+        "nl": "GPU en processor ({percent} % op de GPU)", "pl": "GPU i procesor ({percent} % na GPU)",
+        "ru": "GPU и процессор ({percent} % на GPU)", "tr": "GPU ve işlemci (%{percent} GPU'da)",
+        "id": "GPU dan prosesor ({percent} % di GPU)", "vi": "GPU và bộ xử lý ({percent} % trên GPU)",
+        "zh": "GPU 和处理器（{percent} % 在 GPU 上）", "zh-tw": "GPU 和處理器（{percent} % 在 GPU 上）",
+        "ko": "GPU와 프로세서(GPU에 {percent} %)", "th": "GPU และโปรเซสเซอร์ ({percent} % อยู่บน GPU)",
     },
     "The classical detectors": {
         "ja": "従来の検出", "es": "Los detectores clásicos", "pt": "Os detectores clássicos", "fr": "Les détecteurs classiques",
@@ -626,6 +627,8 @@ TEXTS: dict[str, dict[str, str]] = {
         "id": "Berkas program bertanggal {date}", "vi": "Tệp chương trình ngày {date}", "zh": "程序文件日期 {date}",
         "zh-tw": "程式檔案日期 {date}", "ko": "프로그램 파일 날짜 {date}", "th": "ไฟล์โปรแกรมลงวันที่ {date}",
     },
+    # (reusing short lines, ``reuse_lines``: the System page's, under the translation program's group,
+    # `ui.dialogs.system_page.REUSE_LABEL`, `REUSE_TEXT`)
     "Reuse the translation of a short line seen before": {
         "ja": "前に出た短いセリフの訳を使い回す",
         "es": "Reutilizar la traducción de una frase corta ya vista",
@@ -725,45 +728,8 @@ TEXTS: dict[str, dict[str, str]] = {
         "ko": "뷰어 페이지 오른쪽의 창: 마지막으로 포인터 아래에 있던 말풍선(그 일본어 원문과 번역, 복사하거나 모델에 다시 물을 수 있음), TASlation이 하고 있는 일, 표시 중인 페이지의 진행, 넘긴 페이지. 끄면: 이 중 아무것도 표시하지 않습니다. 보기 > 표시기로도 켜고 끕니다.",
         "th": "แผงทางขวาของหน้าในโปรแกรมอ่าน: ลูกโป่งคำพูดที่อยู่ใต้ตัวชี้ล่าสุด (ภาษาญี่ปุ่นและคำแปลของมัน เพื่อคัดลอกหรือถามโมเดลใหม่) สิ่งที่ TASlation กำลังทำ หน้าที่แสดงอยู่ไปถึงไหน หน้าที่พลิกผ่าน ปิด: ไม่แสดงสิ่งเหล่านี้ ใช้ มุมมอง > ตัวบ่งชี้ ได้ด้วย",
     },
-    # the row of the key of Add a place to translate (``add_area_key``: whichever key the reader gave it in Tools >
-    # Shortcut keys..., Insert at first - named as keyboards print it: de Einfg, fr Inser, it Ins) and Start in
-    # Reader mode (``role``; Reader mode as the left pane's switch names it). Machine-translated; no native review.
-    "The key that adds a place to translate": {
-        "ja": "キーで翻訳する箇所を追加",
-        "es": "La tecla que añade un lugar para traducir",
-        "pt": "A tecla que adiciona um local para traduzir",
-        "fr": "La touche qui ajoute un endroit à traduire",
-        "de": "Die Taste, die eine Stelle zum Übersetzen hinzufügt",
-        "it": "Il tasto che aggiunge un punto da tradurre",
-        "nl": "De toets die een plek om te vertalen toevoegt",
-        "pl": "Klawisz dodający miejsce do przetłumaczenia",
-        "ru": "Клавиша, добавляющая место для перевода",
-        "tr": "Çevrilecek yer ekleyen tuş",
-        "id": "Tombol yang menambahkan bagian untuk diterjemahkan",
-        "vi": "Phím thêm chỗ cần dịch",
-        "zh": "用按键添加要翻译的位置",
-        "zh-tw": "用按鍵新增要翻譯的位置",
-        "ko": "키로 번역할 곳 추가",
-        "th": "ปุ่มที่เพิ่มจุดที่จะแปล",
-    },
-    "While the viewer is in front, this key (Insert at first) starts adding a text area, as Edit > Add a place to translate does; the key again gives it up. Off: the key stays the viewer's. Tools > Shortcut keys... gives it another key and lists TASlation's other keys.": {
-        "ja": "ビューアが前面にあるあいだ、このキー（最初は Insert キー）で、「編集」>「翻訳する箇所を追加」と同じように文字の領域の追加を始めます。もう一度そのキーを押すと取りやめます。オフ: そのキーはビューアのものになります。「ツール」>「ショートカットキー...」で別のキーにでき、TASlation のほかのキーも一覧できます。",
-        "es": "Mientras el visor está delante, esta tecla (Insert al principio) empieza a añadir un área de texto, como Edición > Añadir un lugar para traducir; la misma tecla otra vez lo cancela. Desactivado: la tecla queda para el visor. Herramientas > Atajos de teclado... le da otra tecla y muestra las demás teclas de TASlation.",
-        "pt": "Enquanto o visualizador está à frente, esta tecla (Insert no início) começa a adicionar uma área de texto, como Editar > Adicionar um local para traduzir; a mesma tecla de novo desiste. Desligado: a tecla fica com o visualizador. Ferramentas > Teclas de atalho... dá a ela outra tecla e mostra as outras teclas do TASlation.",
-        "fr": "Tant que la visionneuse est au premier plan, cette touche (Inser au départ) commence l'ajout d'une zone de texte, comme Édition > Ajouter un endroit à traduire ; la même touche à nouveau y renonce. Désactivé : la touche reste à la visionneuse. Outils > Raccourcis clavier... lui donne une autre touche et liste les autres touches de TASlation.",
-        "de": "Solange der Viewer vorn ist, beginnt diese Taste (zu Beginn Einfg) das Hinzufügen eines Textbereichs, wie Bearbeiten > Stelle zum Übersetzen hinzufügen; dieselbe Taste erneut bricht ab. Aus: Die Taste bleibt beim Viewer. Extras > Tastenkürzel... gibt ihr eine andere Taste und listet die übrigen Tasten von TASlation auf.",
-        "it": "Mentre il visualizzatore è in primo piano, questo tasto (all'inizio Ins) avvia l'aggiunta di un'area di testo, come Modifica > Aggiungi un punto da tradurre; di nuovo lo stesso tasto annulla. Disattivato: il tasto resta al visualizzatore. Strumenti > Scorciatoie da tastiera... gli assegna un altro tasto ed elenca gli altri tasti di TASlation.",
-        "nl": "Zolang de viewer vooraan staat, begint deze toets (eerst Insert) een tekstgebied toe te voegen, zoals Bewerken > Plek om te vertalen toevoegen; nogmaals dezelfde toets ziet ervan af. Uit: de toets blijft van de viewer. Extra > Sneltoetsen... geeft hem een andere toets en toont de andere toetsen van TASlation.",
-        "pl": "Gdy czytnik jest na wierzchu, ten klawisz (na początku Insert) zaczyna dodawanie obszaru tekstu, jak Edycja > Dodaj miejsce do przetłumaczenia; ponowne naciśnięcie rezygnuje. Wyłączone: klawisz zostaje dla czytnika. Narzędzia > Skróty klawiszowe... przypisuje mu inny klawisz i wyświetla pozostałe klawisze TASlation.",
-        "ru": "Пока просмотрщик впереди, эта клавиша (сначала Insert) начинает добавление области текста, как «Правка» > «Добавить место для перевода»; повторное нажатие отменяет. Выкл.: клавиша остаётся просмотрщику. «Сервис» > «Сочетания клавиш...» назначает ей другую клавишу и показывает остальные клавиши TASlation.",
-        "tr": "Görüntüleyici öndeyken bu tuş (başta Insert), Düzen > Çevrilecek yer ekle gibi bir metin bölgesi eklemeye başlar; aynı tuşa yeniden basmak vazgeçer. Kapalı: tuş görüntüleyicide kalır. Araçlar > Klavye kısayolları... ona başka bir tuş verir ve TASlation'ın diğer tuşlarını listeler.",
-        "id": "Selama penampil berada di depan, tombol ini (awalnya Insert) mulai menambah wilayah teks, seperti Edit > Tambahkan bagian untuk diterjemahkan; tombol yang sama lagi membatalkannya. Mati: tombol itu tetap milik penampil. Alat > Tombol pintasan... memberinya tombol lain dan menampilkan tombol TASlation lainnya.",
-        "vi": "Khi trình xem ở phía trước, phím này (ban đầu là Insert) bắt đầu thêm vùng chữ, giống Chỉnh sửa > Thêm chỗ cần dịch; bấm phím đó lần nữa thì bỏ qua. Tắt: phím đó vẫn thuộc về trình xem. Công cụ > Phím tắt... đổi sang phím khác và liệt kê các phím khác của TASlation.",
-        "zh": "查看器在前台时，按此键（最初为 Insert）会像“编辑 > 添加要翻译的位置”一样开始添加文字区域；再按一次则放弃。关闭：该键留给查看器。“工具 > 快捷键...”可将其改为其他按键，并列出 TASlation 的其他按键。",
-        "zh-tw": "檢視器在前景時，按此鍵（最初為 Insert）會像「編輯 > 新增要翻譯的位置」一樣開始新增文字區域；再按一次則放棄。關閉：該鍵留給檢視器。「工具 > 快速鍵...」可將其改為其他按鍵，並列出 TASlation 的其他按鍵。",
-        "ko": "뷰어가 앞에 있는 동안 이 키(처음에는 Insert)를 누르면 편집 > 번역할 곳 추가처럼 텍스트 영역 추가를 시작합니다. 다시 누르면 그만둡니다. 끄면: 그 키는 뷰어가 받습니다. 도구 > 바로 가기 키...에서 다른 키로 바꿀 수 있고, TASlation의 다른 키도 볼 수 있습니다.",
-        "th": "ขณะที่โปรแกรมอ่านอยู่ด้านหน้า ปุ่มนี้ (ตอนแรกคือ Insert) จะเริ่มเพิ่มกรอบข้อความ เหมือน แก้ไข > เพิ่มจุดที่จะแปล กดปุ่มเดิมอีกครั้งเพื่อยกเลิก ปิด: ปุ่มนั้นจะเป็นของโปรแกรมอ่าน เครื่องมือ > ปุ่มลัด... เปลี่ยนเป็นปุ่มอื่นได้ และแสดงปุ่มอื่นๆ ของ TASlation",
-    },
+    # Start in Reader mode (``role``; Reader mode as the left pane's switch names it). Machine-translated; no native
+    # review.
     "Start in Reader mode": {
         "ja": "読者モードで始める", "es": "Empezar en el modo lector", "pt": "Começar no modo leitor",
         "fr": "Démarrer en mode lecteur", "de": "Im Lesermodus starten", "it": "Avvia in modalità lettore",

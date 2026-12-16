@@ -13,13 +13,14 @@ from __future__ import annotations
 import json
 import logging
 import tkinter as tk
+import tkinter.font as tkfont
 from types import SimpleNamespace
 
 import pytest
 from conftest import SEE_THROUGH_CALLS, needs_windows
 
 from taslation.capture import seethrough as window
-from taslation.i18n import FEATURE_LANGUAGES, set_language
+from taslation.i18n import CATALOGS, FEATURE_LANGUAGES, set_language
 from taslation.locales.features import shortcut_keys as key_words
 from taslation.ui import groups, see_menu, shortcuts
 from taslation.ui import seethrough as ui
@@ -259,7 +260,7 @@ def test_the_menus_name_the_keys_on_the_page_and_none_other(hidden_root):
     view = accelerators(menu_of(hidden_root, lambda m: groups.build(app, "view", m)))
     button = accelerators(menu_of(hidden_root, lambda m: see_menu.build_button(app, m)))
     assert view["Show translation"] == "F2 (not available)" and button["Translate"] == "Alt+F9"
-    app.settings.add_area_key = False  # (View > Appearance...: its key adds no text area)
+    app.settings.add_area_key = False  # (the settings file's add_area_key = false: its key adds no text area)
     assert accelerators(menu_of(hidden_root, lambda m: groups.build(app, "edit", m)))["Add a place to translate"] == ""
 
 
@@ -373,6 +374,61 @@ def test_a_save_that_failed_is_said_and_the_keys_apply_all_the_same(opened):
     assert "could not be saved (Access is denied)" in d.message_var.get().replace("\n", " ")
 
 
+def test_a_key_the_settings_file_keeps_the_viewer_s_is_said_and_can_still_be_changed_or_taken_away(hidden_root,
+                                                                                                       monkeypatch):
+    """``add_area_key = false`` (an earlier version's checkbox; no dialog's now): the list shows the key "(off in the
+    settings file)", its row's line names the setting, a key given to it is said the same way, and No key leaves it
+    none - then nothing is said."""
+    monkeypatch.setattr(dialog_mod, "place_window", lambda win, master: None)
+    monkeypatch.setattr(dialog_mod.ShortcutKeysDialog, "deiconify", lambda self: None)
+    handed = []
+    d = dialog_mod.ShortcutKeysDialog(hidden_root, Keymap(), lambda keymap: handed.append(keymap) or "",
+                                      lambda name: "", off={"add_area": "add_area_key"})
+    assert d.tree.set("add_area", "key") == "Insert (off in the settings file)"
+    assert d.tree.set("drop_chosen", "key") == "Del"  # (the others as ever: Delete is shown "Del")
+    font = tkfont.nametofont("TkDefaultFont")  # (the key column holds it whole)
+    assert int(d.tree.column("key", "width")) >= font.measure("Insert (off in the settings file)")
+    d.tree.selection_set("add_area")
+    d._chosen_line()
+    line = ("The settings file has add_area_key = false: this key stays the viewer's. Without that line it is "
+            "TASlation's again from the next start (Tools > Open settings file).")
+    assert d.message_var.get().replace("\n", " ") == line
+    d.change()
+    assert d.press("Alt-Insert") is True and handed[-1].of("add_area") == ("Alt-Insert",)
+    assert d.tree.set("add_area", "key") == "Alt+Insert (off in the settings file)"
+    assert d.message_var.get().replace("\n", " ") == line
+    d.clear()
+    assert handed[-1].of("add_area") == () and d.tree.set("add_area", "key") == "" and d.message_var.get() == ""
+
+
+def test_the_settings_file_s_off_is_read_from_add_area_key(tmp_path):
+    from taslation.config import Settings
+
+    assert shortcuts.off_by_file(Settings()) == {} and shortcuts.off_by_file(SimpleNamespace()) == {}
+    assert shortcuts.off_by_file(Settings(add_area_key=False)) == {"add_area": "add_area_key"}
+    path = tmp_path / "taslation.toml"
+    path.write_text("add_area_key = false  # written by an earlier version's checkbox\n", encoding="utf-8")
+    settings = Settings.from_toml(path)
+    settings.validate()
+    assert settings.add_area_key is False and settings.ignored_keys == ()
+    assert shortcuts.off_by_file(settings) == {"add_area": "add_area_key"}
+    assert set(shortcuts.OFF_SETTINGS) <= set(shortcuts.PAGE_ACTIONS)
+
+
+def test_no_key_is_kept_in_the_state_folder_and_never_taken(tmp_path):
+    """No key (the dialog's `clear`): the action has none, the see-through window takes none for it, and it stays so
+    from the next start (shortcuts.json keeps the empty list)."""
+    keymap = Keymap().with_key("add_area", None)
+    assert keymap.of("add_area") == () and keymap.shown("add_area") == "" and keymap.customised
+    assert keymap.page_specs()["add_area"] is None and keymap.page_specs()["drop_chosen"] is not None
+    keymap.save(tmp_path)
+    assert json.loads((tmp_path / shortcuts.SHORTCUTS_FILE).read_text(encoding="utf-8")) == {"keys": {"add_area": []}}
+    loaded = Keymap.load(tmp_path)
+    assert loaded == keymap and loaded.of("add_area") == () and loaded.page_specs()["add_area"] is None
+    assert Keymap.load(tmp_path / "none").of("add_area") == ("Insert",)  # (no file: the table's)
+    assert keymap.with_default("add_area").of("add_area") == ("Insert",)
+
+
 def test_the_window_takes_the_keys_at_once_binds_them_in_find_and_replace_and_saves_what_differs(tmp_path):
     from taslation.ui.app import App
 
@@ -391,15 +447,19 @@ def test_the_window_takes_the_keys_at_once_binds_them_in_find_and_replace_and_sa
 
 # ------------------------------------------------------------------ the words
 def test_the_words_are_in_every_language():
-    used = {dialog_mod.TITLE, dialog_mod.NOTE, dialog_mod.REFUSED, dialog_mod.NOT_SAVED, groups.SHORTCUT_KEYS,
-            shortcuts.ON_PAGE, shortcuts.REGION_EDITOR, shortcuts.NOT_AVAILABLE, "Works in", "Open the menu", "Find"}
+    used = {dialog_mod.TITLE, dialog_mod.NOTE, dialog_mod.REFUSED, dialog_mod.NOT_SAVED, dialog_mod.OFF_IN_FILE,
+            dialog_mod.OFF_LINE, groups.SHORTCUT_KEYS,
+            shortcuts.ON_PAGE, shortcuts.NOT_AVAILABLE, "Works in", "Open the menu", "Find"}
     # (a Mac's own reason is with a Mac's sentences: locales/features/mac_keys.py, tests/test_mac_keys.py)
     used |= {text for code, (_log, text) in shortcuts.REASONS.items()
              if code not in ("windows", "taken", "editing", "mac_page")}
     assert used <= set(key_words.TEXTS)
+    # (the region editor's name is the editor's own title, in the lists: locales/keys.py, one name in every place)
+    assert shortcuts.REGION_EDITOR not in key_words.TEXTS
+    assert all(CATALOGS[code].get(shortcuts.REGION_EDITOR, "").strip() for code in FEATURE_LANGUAGES)
     for english, texts in key_words.TEXTS.items():
         assert sorted(texts) == sorted(FEATURE_LANGUAGES), english
         for language, text in texts.items():
             assert text.strip(), (english, language)
-            for field in ("{key}", "{action}", "{error}"):
+            for field in ("{key}", "{action}", "{error}", "{setting}"):
                 assert (field in english) == (field in text), (english, language)
