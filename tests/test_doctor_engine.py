@@ -255,3 +255,37 @@ def test_doctor_names_the_third_reader_that_reads_and_says_when_it_is_the_one_be
     ready = next(i for i, line in enumerate(lines) if line.startswith("OCR model: ready"))
     assert lines[ready + 1] == "  and manga-ocr-nar-small, manga-ocr-base-CPT (the same licence)"
     assert not any("CPT-flex" in line for line in lines)
+
+
+def test_doctor_names_microsoft_s_runtime_only_where_a_dll_of_it_is_missing(tmp_path, monkeypatch):
+    """On Windows, one line when a DLL of the Microsoft Visual C++ v14 Redistributable (x64) that PyTorch and the
+    translation program load is not in System32, naming the fix (install.ps1's final check reads MISSING in it);
+    nothing where all are there, and nothing on Linux and macOS."""
+    system = tmp_path / "System32"
+    system.mkdir()
+    for name in cli.VC_RUNTIME_DLLS:
+        (system / name).write_bytes(b"MZ")
+    monkeypatch.setattr(osys, "is_windows", lambda: True)
+    assert cli.vc_runtime_line(system) is None
+    (system / "msvcp140_atomic_wait.dll").unlink()
+    (system / "vcruntime140_threads.dll").unlink()
+    assert cli.vc_runtime_line(system) == (
+        "Microsoft Visual C++ v14 Redistributable (x64): MISSING (msvcp140_atomic_wait.dll, vcruntime140_threads.dll "
+        f"not in {system}) -> run install.cmd again to install it, or install it from "
+        "https://aka.ms/vc14/vc_redist.x64.exe")
+    monkeypatch.setattr(osys, "is_windows", lambda: False)
+    assert cli.vc_runtime_line(system) is None
+
+
+def test_doctor_says_the_missing_runtime_before_torch_s_line_and_something_is_missing(tmp_path, monkeypatch, capsys):
+    s = _settings(tmp_path)
+    monkeypatch.setattr(cli, "doctor_engine", lambda settings: True)
+    cli.cmd_doctor(SimpleNamespace(config=None), s)
+    lines = capsys.readouterr().out.splitlines()
+    assert not any(line.startswith("Microsoft Visual C++") for line in lines)  # (this computer has it, or no Windows)
+    line = cli.VC_RUNTIME_MISSING.format(dlls="msvcp140.dll", folder="C:\\Windows\\System32", url=cli.VC_RUNTIME_URL)
+    monkeypatch.setattr(cli, "vc_runtime_line", lambda: line)
+    assert cli.cmd_doctor(SimpleNamespace(config=None), s) == 1
+    lines = capsys.readouterr().out.splitlines()
+    assert lines.count(line) == 1 and lines.index(line) < next(i for i, x in enumerate(lines) if x.startswith("  torch"))
+    assert lines[-1] == "Result: something is missing (see above)"

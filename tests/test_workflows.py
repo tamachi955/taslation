@@ -52,6 +52,8 @@ def test_every_ci_push_is_checked_on_windows_linux_and_macos():
     # asks (their jobs check it themselves)
     assert _on(_load("gpu-checks.yml"))["push"] == {"branches": ["ci/**", "!ci/promo-**", "main"]}
     assert sorted(_on(_load("install-check.yml"))) == ["schedule", "workflow_dispatch"]
+    # the C++ runtime check also on a push to a ci/install- branch (with the workflows above, as on any ci/ branch)
+    assert _on(_load("vc-runtime-check.yml"))["push"] == {"branches": ["ci/install-**"]}
 
 
 def _cache_saves(wf: dict) -> dict[str, list[dict]]:
@@ -90,7 +92,7 @@ def test_only_gpu_checks_prepare_and_port_speeds_bridge_write_caches_each_only_w
     # Wayland probe and the Wayland core checks write none and read none: tests/test_wayland_probe.py,
     # tests/test_wayland_live.py)
     for name in ("tests.yml", "linux-core.yml", "macos-core.yml", "install-check.yml", "audit.yml",
-                 "wayland-probe.yml", "wayland-core.yml"):
+                 "wayland-probe.yml", "wayland-core.yml", "vc-runtime-check.yml"):
         text = (WORKFLOWS / name).read_text("utf-8")
         assert "MAKE_CACHES" not in text and "[caches]" not in text, name
     # the suite on Linux and macOS downloads its models: main's caches are saved on Windows without

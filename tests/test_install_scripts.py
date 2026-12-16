@@ -106,9 +106,13 @@ def _sandbox(script: Path, tmp: Path) -> None:
     nobody, any disk has room and any folder is short enough; the data folder is TASLATION_STATE_DIR or none, this PC's
     language FAKE_UI_CULTURE; the wait before a download's next attempt is only written down (its seconds, into
     ``waits.txt``); a translation model's file is whole at `MODEL_BYTES` (`_model_there`); the display adapters Windows
-    lists are the ones ``display-adapters.json`` lists (`_adapters`; none without it)."""
+    lists are the ones ``display-adapters.json`` lists (`_adapters`; none without it); Windows' System32 is
+    ``system32``, whose runtime DLLs say their version in their text (`_vc_runtime`: there and new enough unless a test
+    says otherwise), and the files Windows renames at its next start are ``pending-renames.txt``'s lines."""
     menu = tmp / "start menu"
     menu.mkdir(exist_ok=True)
+    if not (tmp / "system32").exists():
+        _vc_runtime(tmp)
     (tmp / "startup").mkdir(exist_ok=True)
     log = tmp / "user-env.txt"
     processes = tmp / "processes.txt"
@@ -127,6 +131,11 @@ def _sandbox(script: Path, tmp: Path) -> None:
               "$OllamaUrl = 'http://127.0.0.1:9'",
               "$MaxRootLength = 100000",
               "function Get-FreeGB([string]$Path) { return 9999.0 }",
+              f"function Get-VcRuntimeFolder {{ return '{tmp / 'system32'}' }}",
+              "function Get-FileVersion([string]$Path) { try { return [version]((Get-Content -LiteralPath $Path -Raw)"
+              ".Trim()) } catch { return $null } }",
+              f"function Get-PendingRenames {{ $f = '{tmp / 'pending-renames.txt'}'; "
+              "if (Test-Path -LiteralPath $f) { return @(Get-Content -LiteralPath $f) }; return @() }",
               "function Get-UserEnv([string]$Name) { return [Environment]::GetEnvironmentVariable(\"FAKE_USER_$Name\") }",
               f"function Set-UserEnv([string]$Name, [string]$Value) {{ Add-Content -LiteralPath '{log}' \"$Name=$Value\" }}",
               f"function Get-FolderProcesses([string]$Folder) {{ $f = '{processes}'; "
@@ -147,6 +156,36 @@ def _sandbox(script: Path, tmp: Path) -> None:
               "foreach ($l in @(Get-Content -LiteralPath $f -Encoding UTF8)) { $p = @($l -split \"`t\"); "
               "if ($p[0] -eq [string]$Id) { return [pscustomobject]@{ Process = [pscustomobject]@{ Id = $Id; HasExited = $false }; "
               "Path = $p[1]; Started = [long]$p[2] } } }; return $null }")
+
+
+# The Microsoft Visual C++ v14 Redistributable (x64): the DLLs install.ps1 looks for ($VcRuntimeDlls, cli.VC_RUNTIME_DLLS),
+# the version winget's package installs, the oldest that serves torch 2.14.1 ($VcRuntimeMin) and one older
+VC_DLLS = ("msvcp140.dll", "msvcp140_atomic_wait.dll", "vcruntime140.dll", "vcruntime140_1.dll", "vcruntime140_threads.dll")
+VC_NEW = "14.52.37029.0"
+VC_MIN = "14.42"
+VC_OLD = "14.36.32532.0"  # (Visual Studio 2022 17.6's: it has every DLL, older than torch's toolset)
+VC_NAME = "Microsoft Visual C++ v14 Redistributable (x64)"
+VC_NAME_JA = "Microsoft Visual C++ v14 再頒布可能パッケージ (x64)"  # (Microsoft's own name for it in Japanese)
+VC_QUESTION = f"Install the {VC_NAME} now (about 19 MB to download; it stays after an uninstall)?"
+VC_WINGET = ("install --id Microsoft.VCRedist.2015+.x64 --exact --source winget --accept-source-agreements "
+             "--accept-package-agreements")
+VC_URL = "https://aka.ms/vc14/vc_redist.x64.exe"
+VC_WAY = [f"Install it from {VC_URL}",
+          "(Microsoft's installer for 64-bit Windows, linked on "
+          "https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist)"]
+NO_VC = f"Installation stopped: TASlation cannot run without the {VC_NAME}."
+
+
+def _vc_runtime(tmp: Path, version: str = VC_NEW, *, missing: tuple[str, ...] = ()) -> Path:
+    """The runtime's DLLs in a sandboxed copy's System32 (`_sandbox`), each at *version*, those named in *missing* not
+    there. The folder."""
+    system = tmp / "system32"
+    system.mkdir(exist_ok=True)
+    for name in VC_DLLS:
+        (system / name).unlink(missing_ok=True)
+        if name not in missing:
+            (system / name).write_text(version)
+    return system
 
 
 def _env(tmp: Path, **extra: str) -> dict:
@@ -2609,6 +2648,392 @@ def test_python_that_winget_does_not_install_is_tried_again_and_then_stops_the_i
         return  # (the fake py ends the run at the program folder)
     lines = _stopped(r, tmp_path, f"{PYTHON_FAILED}; tried 3 times. {NETWORK}")
     assert "Install it from https://www.python.org/downloads/windows/" in lines  # the other way, said before the stop
+
+
+# ---- Microsoft's C++ runtime, the Microsoft Visual C++ v14 Redistributable (x64), which PyTorch and the translation
+# program load from System32: asked for and installed as Python is, where it is missing or too old; nothing said where
+# it serves
+
+
+def _vc_winget(tmp: Path, code: int = 0, *, installs: bool = True, version: str = VC_NEW) -> Path:
+    """A fake winget (after `_tools`) whose runs for Microsoft.VCRedist.2015+.x64 put the runtime's DLLs at *version*
+    into the sandbox's System32 when *installs*, and end with *code*; its runs for Python are `_tools`' fake's. Each
+    run's arguments go into the returned file."""
+    system = tmp / "system32"
+    puts = "".join(f'>"{system / name}" echo {version}\n' for name in VC_DLLS) if installs else ""
+    (tmp / "bin" / "winget.cmd").write_text(
+        '@echo off\necho %*>> "%~dp0winget-calls.txt"\n'
+        'echo %*| findstr /c:"VCRedist" >nul || goto python\n' + puts + f"exit /b {code}\n"
+        ':python\necho %*> "%~dp0winget-args.txt"\necho.> "%~dp0py-installed"\n')
+    return tmp / "bin" / "winget-calls.txt"
+
+
+def _calls(path: Path) -> list[list[str]]:
+    return [line.split() for line in path.read_text().splitlines()] if path.exists() else []
+
+
+PYTHON_WINGET = ("install --id Python.Python.3.13 --exact --source winget --scope user --accept-source-agreements "
+                 "--accept-package-agreements")
+VC_SAID = {"missing": f"TASlation needs the {VC_NAME}, and this computer does not have it.",
+           "old": f"TASlation needs the {VC_NAME} in version {VC_MIN} or newer, and this computer has version {VC_OLD}."}
+VC_HOW = ("It is installed with winget for the whole computer, so Windows asks for your permission; a Y also accepts "
+          "the terms winget shows for it.")
+VC_INSTALLED = f"ok: {VC_NAME} installed (version {VC_NEW})"
+VC_PERMISSION = f"Installation stopped: Windows' permission to install the {VC_NAME} was not given."
+VC_RESTART = f"Windows needs a restart to finish installing the {VC_NAME}: restart the computer first."
+
+
+def _vc_missing_or_old(tmp: Path, state: str) -> None:
+    if state == "missing":
+        _vc_runtime(tmp, missing=("msvcp140_atomic_wait.dll", "vcruntime140_threads.dll"))  # (an older one's set)
+    else:
+        _vc_runtime(tmp, VC_OLD)
+
+
+def _python_there(tmp: Path) -> tuple[Path, dict, Path]:
+    """A fresh checkout on `_tools` (Python there; its ``py`` ends a real run at the program folder, after the runtime's
+    install) with `_vc_winget`, PLaMo's licence agreed to for a -Yes run: the checkout, the environment and the
+    file of winget's runs."""
+    co = _fake_checkout(tmp)
+    shutil.rmtree(co / ".venv")
+    env = _tools(tmp, gpu=None)
+    env[PLAMO_CONSENT] = PLAMO_SENTENCE
+    return co, env, _vc_winget(tmp)
+
+
+def test_a_computer_with_the_runtime_hears_nothing_of_it(tmp_path):
+    co = _fake_checkout(tmp_path)
+    shutil.rmtree(co / ".venv")
+    env = _tools(tmp_path)
+    for switches in (["-DryRun"], []):  # (the plan, and a run that goes on to the next question)
+        r = _run(co / "install.ps1", *switches, env=env)
+        assert "[1/7]" in r.stdout and PLAMO_QUESTION in r.stdout, r.stdout + r.stderr
+        assert "Visual C++" not in r.stdout and "VCRedist" not in r.stdout and "Windows asks" not in r.stdout, r.stdout
+
+
+@pytest.mark.parametrize("state", ["missing", "old"])
+def test_a_missing_or_old_runtime_is_said_offered_and_installed_in_the_plan(tmp_path, state):
+    co = _fake_checkout(tmp_path)
+    shutil.rmtree(co / ".venv")
+    _vc_missing_or_old(tmp_path, state)
+    r = _run(co / "install.ps1", "-DryRun", env=_tools(tmp_path))
+    assert r.returncode == 0, r.stdout + r.stderr
+    out = r.stdout
+    lines = _lines(out)
+    asked = f"{VC_QUESTION} [Y/n] (dry run: would ask; counted as y)"
+    plan = f"dry run, would: winget {VC_WINGET}"
+    places = [lines.index(VC_SAID[state]), lines.index(VC_HOW), lines.index(asked), out.index("[2/7] Disk space"),
+              out.index(f"GB  {VC_NAME} (to download)"), out.index(plan), out.index("No more questions."),
+              out.index("[3/7] Program files"), out.index("[7/7]")]
+    assert places == sorted(places)
+    if state == "missing":  # (which DLLs, where: a dry run's detail)
+        assert (f"detail: msvcp140_atomic_wait.dll, vcruntime140_threads.dll not found in {tmp_path / 'system32'}"
+                in lines)
+
+
+def test_without_winget_a_missing_runtime_stops_the_install_with_microsoft_s_way(tmp_path):
+    co = _fake_checkout(tmp_path)
+    shutil.rmtree(co / ".venv")
+    _vc_runtime(tmp_path, missing=VC_DLLS)
+    r = _run(co / "install.ps1", env=_tools(tmp_path, winget=False))
+    lines = _stopped(r, tmp_path, f"the {VC_NAME} is missing.")
+    assert lines.index(VC_WAY[0]) + 1 == lines.index(VC_WAY[1]) < lines.index(f"error: the {VC_NAME} is missing.")
+    assert VC_QUESTION not in r.stdout and "[2/7]" not in r.stdout
+
+
+def test_without_a_console_the_runtime_is_not_installed_unasked(tmp_path):
+    co, env, calls = _python_there(tmp_path)
+    _vc_runtime(tmp_path, VC_OLD)
+    r = _run(co / "install.ps1", env=env)
+    _declined(r, tmp_path, NO_VC, ASKS_AGAIN)
+    assert f"{VC_QUESTION} [Y/n] n (no console to ask)" in r.stdout and _calls(calls) == []
+
+
+def test_the_runtime_is_not_installed_after_a_no(tmp_path):
+    co, env, calls = _python_there(tmp_path)
+    _vc_runtime(tmp_path, missing=VC_DLLS)
+    _answering(co / "install.ps1", {VC_QUESTION: "n"})
+    r = _run(co / "install.ps1", env=env)
+    _declined(r, tmp_path, NO_VC, ASKS_AGAIN)
+    # Microsoft's way to install it by hand, then what was declined, that nothing was installed and that a next run asks
+    assert _lines(r.stdout)[-4:] == [*VC_WAY, NO_VC, ASKS_AGAIN]
+    assert PLAMO_QUESTION not in r.stdout and _calls(calls) == []
+
+
+def test_a_yes_installs_the_runtime_first_while_the_person_who_answered_is_there(tmp_path):
+    """Enter is yes; winget installs it after the last question and before "No more questions" (Windows asks for its
+    permission then), before Python and anything else."""
+    co = _fake_checkout(tmp_path)
+    shutil.rmtree(co / ".venv")
+    env = _tools(tmp_path, python=False, gpu=None)
+    calls = _vc_winget(tmp_path)
+    _vc_runtime(tmp_path, missing=VC_DLLS)
+    _answering(co / "install.ps1", {"Install Python 3.13 now": "", VC_QUESTION: "", PLAMO_QUESTION: "y"})
+    r = _run(co / "install.ps1", env=env)
+    assert r.returncode == 1, r.stdout + r.stderr  # the fake py ends the run at the program folder
+    out = r.stdout
+    assert _calls(calls) == [VC_WINGET.split(), PYTHON_WINGET.split()]
+    places = [out.index("asked:   Install Python 3.13 now"), out.index(VC_HOW), out.index("asked:   " + VC_QUESTION),
+              out.index("asked:   " + PLAMO_QUESTION), out.index(f"GB  {VC_NAME} (to download)"),
+              out.index(f"Installing the {VC_NAME}: Windows asks for your permission."), out.index(VC_INSTALLED),
+              out.index("No more questions."), out.index("[3/7] Program files"), out.index("ok: Python 3.13.1 installed")]
+    assert places == sorted(places)
+    assert "restart" not in out
+
+
+@pytest.mark.parametrize("state", ["missing", "old"])
+def test_yes_installs_the_runtime_as_it_installs_python(tmp_path, state):
+    co, env, calls = _python_there(tmp_path)
+    _vc_missing_or_old(tmp_path, state)
+    r = _run(co / "install.ps1", "-Yes", env=env)
+    assert r.returncode == 1 and "could not create" in r.stdout, r.stdout + r.stderr  # (the fake py's end)
+    assert f"{VC_QUESTION} [Y/n] y (-Yes)" in r.stdout and VC_INSTALLED in r.stdout
+    assert _calls(calls) == [VC_WINGET.split()] and _waits(tmp_path) == []
+
+
+@pytest.mark.parametrize("code", [-1978334964, 1602, 1223], ids=["winget's cancelled", "1602", "1223"])
+def test_windows_permission_not_given_stops_the_install_before_anything_is_installed(tmp_path, code):
+    co, env, calls = _python_there(tmp_path)
+    _vc_winget(tmp_path, code, installs=False)
+    _vc_runtime(tmp_path, missing=VC_DLLS)
+    r = _run(co / "install.ps1", "-Yes", env=env)
+    assert r.returncode == DECLINED and _lines(r.stdout)[-4:] == [*VC_WAY, VC_PERMISSION, ASKS_AGAIN], r.stdout
+    assert len(_calls(calls)) == 1 and _waits(tmp_path) == []  # (not asked again: a no is a no)
+    assert "No more questions." not in r.stdout and "[3/7]" not in r.stdout
+
+
+@pytest.mark.parametrize("code", [3010, 0, -1978334967], ids=["3010", "a DLL waiting for the restart", "winget's"])
+def test_a_restart_windows_needs_first_is_said_and_stops_the_install(tmp_path, code):
+    co, env, calls = _python_there(tmp_path)
+    _vc_winget(tmp_path, code, installs=False)
+    _vc_runtime(tmp_path, VC_OLD)
+    if code == 0:  # (the installer's 3010, which winget counts as success for this package: a DLL that was in use)
+        (tmp_path / "pending-renames.txt").write_text("\\??\\C:\\Config.Msi\\x.rbf\n\n\\??\\C:\\Windows\\system32\\msvcp140.dll\n")
+    r = _run(co / "install.ps1", "-Yes", env=env)
+    lines = _stopped(r, tmp_path, VC_RESTART)
+    assert len(_calls(calls)) == 1 and _waits(tmp_path) == [] and "[3/7]" not in lines
+
+
+def test_a_restart_wanted_after_the_runtime_is_in_place_is_said_and_the_install_goes_on(tmp_path):
+    co, env, calls = _python_there(tmp_path)
+    _vc_winget(tmp_path, 3010)
+    _vc_runtime(tmp_path, VC_OLD)
+    r = _run(co / "install.ps1", "-Yes", env=env)
+    lines = _lines(r.stdout)
+    assert lines.index(VC_INSTALLED) + 1 == lines.index(
+        "Windows wants a restart to finish it: restart the computer when this installation has ended.")
+    assert r.returncode == 1 and "could not create" in r.stdout  # (the fake py's end, after it)
+
+
+@pytest.mark.parametrize("times", [2, 3])
+def test_a_runtime_winget_does_not_install_is_tried_again_and_then_stops_the_install(tmp_path, times):
+    co, env, _calls_file = _python_there(tmp_path)
+    puts = "".join(f'>"{tmp_path / "system32" / name}" echo {VC_NEW}\n' for name in VC_DLLS)
+    args = _winget_failing(tmp_path, times, puts)
+    _vc_runtime(tmp_path, missing=VC_DLLS)
+    r = _run(co / "install.ps1", "-Yes", env=env)
+    failed = f"the {VC_NAME} did not install (winget's exit code 1)"
+    assert len(args.read_text().splitlines()) == min(times + 1, 3) and _waits(tmp_path) == [15] * min(times, 2)
+    assert _attempts_said(r.stdout)[:2] == [f"Attempt {n} of 3: {failed}. Trying again in 15 seconds." for n in (1, 2)]
+    if times == 2:
+        assert r.returncode == 1 and VC_INSTALLED in r.stdout and "could not create" in r.stdout
+        return
+    lines = _stopped(r, tmp_path, f"{failed}; tried 3 times. {NETWORK}")
+    assert lines.index(VC_WAY[0]) < lines.index(f"error: {failed}; tried 3 times. {NETWORK}")  # the way, before the stop
+
+
+def test_a_runtime_still_missing_after_winget_says_it_succeeded_stops_at_once(tmp_path):
+    """winget found nothing to do (or installed it) and the files are still not there: another attempt would change
+    nothing; Microsoft's installer repairs it."""
+    co, env, calls = _python_there(tmp_path)
+    _vc_winget(tmp_path, -1978335189, installs=False)  # (winget's UPDATE_NOT_APPLICABLE: its record says installed)
+    _vc_runtime(tmp_path, missing=("vcruntime140_threads.dll",))
+    r = _run(co / "install.ps1", "-Yes", env=env)
+    error = (f"after winget (exit code -1978335189), the {VC_NAME} in {tmp_path / 'system32'} is still missing or "
+             f"older than version {VC_MIN}.")
+    lines = _stopped(r, tmp_path, error)
+    assert lines.index(VC_WAY[0]) < lines.index("error: " + error)
+    assert len(_calls(calls)) == 1 and _waits(tmp_path) == []
+
+
+@pytest.mark.parametrize("culture", ["", "ja-JP"])
+def test_the_runtime_s_lines_come_in_this_pc_s_language_with_microsoft_s_name_for_it(tmp_path, culture):
+    co = _fake_checkout(tmp_path)
+    shutil.rmtree(co / ".venv")
+    _vc_runtime(tmp_path, VC_OLD)
+    env = _tools(tmp_path)
+    env["FAKE_UI_CULTURE"] = culture
+    r = _run(co / "install.ps1", "-DryRun", env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    texts = _texts()
+    said = [VC_SAID["old"].replace(VC_NAME, "{0}").replace(VC_MIN, "{1}").replace(VC_OLD, "{2}"), VC_HOW,
+            VC_QUESTION.replace(VC_NAME, "{0}")]
+    if culture:
+        said = [texts[line]["ja"] for line in said]
+        assert texts["Microsoft Visual C++ v14 Redistributable (x64)"]["ja"] == VC_NAME_JA
+    name = VC_NAME_JA if culture else VC_NAME
+    for line in said:
+        assert line.format(name, VC_MIN, VC_OLD) in r.stdout
+    assert f"{name}" in r.stdout and (culture == "") == (VC_NAME in r.stdout)
+
+
+# the final check where PyTorch does not start for the runtime: doctor's lines (taslation/cli.py)
+TORCH_126 = ('  torch         MISSING ([WinError 126] The specified module could not be found. Error loading '
+             '"C:\\x\\.venv\\Lib\\site-packages\\torch\\lib\\c10.dll" or one of its dependencies.)')
+
+
+def _pe(linker: tuple[int, int]) -> bytes:
+    """The start of a 64-bit DLL's file as a linker of version *linker* (major, minor) writes it: its DOS header, PE
+    signature, file header and the optional header's first bytes."""
+    head = bytearray(512)
+    head[0:2] = b"MZ"
+    head[0x3C:0x40] = (0x80).to_bytes(4, "little")
+    head[0x80:0x84] = b"PE\0\0"
+    head[0x84:0x86] = (0x8664).to_bytes(2, "little")  # (x64)
+    head[0x98:0x9A] = (0x20B).to_bytes(2, "little")  # (PE32+)
+    head[0x9A], head[0x9B] = linker
+    return bytes(head)
+
+
+@needs_venv
+@pytest.mark.parametrize("state", ["missing", "old"])
+def test_the_final_check_names_the_runtime_when_pytorch_cannot_start_for_it(tmp_path, state):
+    """Step 1 found the runtime good enough, and PyTorch does not start at the end: a DLL gone meanwhile, or the
+    PyTorch the run installed built by a newer toolset than the runtime there (Get-VcRuntimeNeed reads it). The cause
+    in this PC's language, in place of doctor's lines on it; the rest of doctor's lines as they are."""
+    co = _fake_checkout(tmp_path)
+    runtime_line = (f"{VC_NAME}: MISSING (vcruntime140_threads.dll not in C:\\Windows\\System32) -> run install.cmd "
+                    f"again to install it, or install it from {VC_URL}")
+    doctor = "\n".join(([runtime_line] if state == "missing" else []) +
+                       [TORCH_126, ENGINE_MISSING, "Result: something is missing (see above)"])
+    env = _whole_install(co, tmp_path, doctor=doctor, doctor_code=1)
+    _translation_there(co)
+    torch_cpu = co / ".venv" / "Lib" / "site-packages" / "torch" / "lib" / "torch_cpu.dll"
+    if state == "missing":
+        change = f"import os\nos.remove({str(tmp_path / 'system32' / 'vcruntime140_threads.dll')!r})\n"
+    else:
+        change = (f"from pathlib import Path\np = Path({str(torch_cpu)!r})\np.parent.mkdir(parents=True, exist_ok=True)\n"
+                  f"p.write_bytes({_pe((14, 53))!r})\n")
+    (tmp_path / "fake_modules" / "taslation.py").write_text(
+        f"import sys\nif __name__ == '__main__':\n" + "".join(f"    {line}\n" for line in change.splitlines()) +
+        f"    print({doctor!r})\n    sys.exit(1)\n")
+    r = _run(co / "install.ps1", env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    lines = _lines(r.stdout)
+    cause = {"missing": (f"The program files cannot start: the {VC_NAME} is missing (vcruntime140_threads.dll not in "
+                         f"{tmp_path / 'system32'})."),
+             "old": (f"The program files cannot start: they need the {VC_NAME} in version 14.53 or newer, and this "
+                     f"computer has version {VC_NEW}.")}[state]
+    at = lines.index("Not ready yet:")
+    assert lines[at:at + 4] == ["Not ready yet:", cause,
+                                f"Run install.cmd again, which offers to install it, or install it from {VC_URL}",
+                                ENGINE_MISSING]
+    assert "WinError" not in r.stdout and "-> run install.cmd again to install it" not in r.stdout
+    assert NOT_READY in lines and "TASlation is installed." not in lines
+
+
+@needs_venv
+def test_pytorch_that_does_not_start_for_another_reason_is_said_as_doctor_says_it(tmp_path):
+    co = _fake_checkout(tmp_path)
+    env = _whole_install(co, tmp_path, doctor=f"{TORCH_126}\nResult: something is missing (see above)", doctor_code=1)
+    _translation_there(co)
+    r = _run(co / "install.ps1", env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    lines = _lines(r.stdout)
+    assert lines[lines.index("Not ready yet:") + 1] == TORCH_126.strip() and "Visual C++" not in r.stdout
+
+
+# install.ps1's own look at the runtime, unsandboxed: its constants and functions as they are (`_vc_functions`)
+WOW64_SHELL = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "SysWOW64" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+
+
+def _vc_functions(*names: str) -> str:
+    """install.ps1's constants on the runtime and its functions *names*, as they are there, for a probe."""
+    text = (ROOT / "install.ps1").read_text("ascii").replace("\r\n", "\n")
+    parts = ["Set-StrictMode -Version 2.0\n$ErrorActionPreference = 'Stop'\n",
+             re.search(r"^\$VcRuntimeDlls = .*?\)\n", text, re.M | re.S).group(0),
+             re.search(r"^\$VcRuntimeMin = .*\n", text, re.M).group(0),
+             re.search(r"^\$VcRuntimeRestartCodes = .*\n", text, re.M).group(0)]
+    for name in names:
+        parts.append(re.search(rf"^function {name}\b.*?^\}}\n", text, re.M | re.S).group(0))
+    return "".join(parts)
+
+
+def test_doctor_and_the_installer_look_for_the_same_runtime_and_give_the_same_address():
+    from taslation import cli
+
+    text = (ROOT / "install.ps1").read_text("ascii")
+    dlls = re.search(r"^\$VcRuntimeDlls = @\((.*?)\)", text, re.M | re.S).group(1)
+    assert tuple(re.findall(r"'([^']+)'", dlls)) == cli.VC_RUNTIME_DLLS == VC_DLLS
+    assert f"$VcRuntimeUrl = '{cli.VC_RUNTIME_URL}'" in text and cli.VC_RUNTIME_URL == VC_URL
+    # doctor's line as the final check finds it (MISSING) and puts it aside for the cause in this PC's language
+    assert "MISSING" in cli.VC_RUNTIME_MISSING and cli.VC_RUNTIME_MISSING.startswith(VC_NAME + ": ")
+    assert "'^\\s*torch\\s+MISSING|^Microsoft Visual C\\+\\+ v14 Redistributable'" in text
+
+
+def test_install_ps1_reads_the_linker_s_version_and_what_pytorch_needs_from_it(tmp_path):
+    lib = tmp_path / ".venv" / "Lib" / "site-packages" / "torch" / "lib"
+    lib.mkdir(parents=True)
+    (tmp_path / "text.dll").write_text("not a DLL")
+    probe = _vc_functions("Get-LinkerVersion", "Get-VcRuntimeNeed") + f"$Venv = '{tmp_path / '.venv'}'\n"
+    cases = []
+    for linker in ((14, 53), (14, 0), (14, 42), None):  # (14.0: what an lld-link build says)
+        (lib / "torch_cpu.dll").unlink(missing_ok=True)
+        if linker:
+            (lib / "torch_cpu.dll").write_bytes(_pe(linker))
+        r = _ps(RUN_SHELL, probe + f"\"$(Get-LinkerVersion '{lib / 'torch_cpu.dll'}')|$(Get-VcRuntimeNeed)\"")
+        assert r.returncode == 0 and not r.stderr.strip(), r.stdout + r.stderr
+        cases.append(r.stdout.strip())
+    assert cases == ["14.53|14.53", "14.0|14.42", "14.42|14.42", "|14.42"]
+    r = _ps(RUN_SHELL, probe + f"\"$(Get-LinkerVersion '{tmp_path / 'text.dll'}')|\"")
+    assert r.stdout.strip() == "|"
+    real = Path(sys.prefix) / "Lib" / "site-packages" / "torch" / "lib" / "torch_cpu.dll"  # (this environment's torch)
+    if real.is_file():
+        head = real.read_bytes()[:4096]
+        pe = int.from_bytes(head[0x3C:0x40], "little")
+        r = _ps(RUN_SHELL, probe + f"\"$(Get-LinkerVersion '{real}')\"")
+        assert r.stdout.strip() == f"{head[pe + 26]}.{head[pe + 27]}"
+
+
+def test_a_restart_is_wanted_by_the_exit_code_or_by_a_runtime_dll_waiting_for_it():
+    probe = _vc_functions("Test-VcRuntimeRestart") + "$script:pending = @()\nfunction Get-PendingRenames { $script:pending }\n"
+    checks = [("3010", "@()"), ("1641", "@()"), ("-1978334967", "@()"), ("0", "@()"), ("1", "@()"),
+              ("0", "@('\\??\\C:\\Windows\\system32\\MSVCP140.dll', '')"), ("0", "@('\\??\\C:\\Windows\\system32\\other.dll', '')")]
+    r = _ps(RUN_SHELL, probe + "".join(f"$script:pending = {pending}; [string](Test-VcRuntimeRestart {code})\n"
+                                       for code, pending in checks))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert r.stdout.split() == ["True", "True", "True", "False", "False", "True", "False"]
+
+
+MACHINE_PROBE = """
+$folder = Get-VcRuntimeFolder
+$bytes = [IO.File]::ReadAllBytes((Join-Path $folder 'msvcp140.dll'))
+$pe = [BitConverter]::ToInt32($bytes, 0x3C)
+$state = Get-VcRuntimeState ([version]'14.0')
+$time = Measure-Command { $null = Get-VcRuntimeState ([version]'14.42') }
+"{0}|{1}|{2:X4}|{3}|{4}|{5}" -f [Environment]::Is64BitProcess, $folder, [BitConverter]::ToUInt16($bytes, $pe + 4), $state.State, $state.Oldest, [int]$time.TotalMilliseconds
+"""
+
+
+@pytest.mark.skipif(not (Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "msvcp140.dll").is_file(),
+                    reason="this computer has no msvcp140.dll in System32")
+@pytest.mark.skipif(not WOW64_SHELL.is_file(), reason="no 32-bit Windows PowerShell here")
+def test_a_32_bit_powershell_looks_at_the_64_bit_system32_as_a_64_bit_one_does():
+    """install.cmd started by a 32-bit program runs the 32-bit Windows PowerShell, which is shown SysWOW64 as System32:
+    the look goes through Sysnative and finds the 64-bit DLLs PyTorch loads (machine 8664), as the 64-bit one finds
+    them in System32. Read-only, on this computer's own files; and the look takes no time worth a word."""
+    probe = _vc_functions("Get-VcRuntimeFolder", "Get-FileVersion", "Get-VcRuntimeState") + MACHINE_PROBE
+    seen = {}
+    for shell in (RUN_SHELL, str(WOW64_SHELL)):
+        r = _ps(shell, probe)
+        assert r.returncode == 0 and not r.stderr.strip(), r.stdout + r.stderr
+        seen[shell] = r.stdout.strip().split("|")
+    bits64, bits32 = seen[RUN_SHELL], seen[str(WOW64_SHELL)]
+    windows = os.environ.get("SystemRoot", r"C:\Windows")
+    assert bits64[:3] == ["True", os.path.join(windows, "System32"), "8664"]
+    assert bits32[:3] == ["False", os.path.join(windows, "Sysnative"), "8664"]
+    assert bits64[3:5] == bits32[3:5] and bits64[3] in ("ok", "missing")  # (the same files, the same versions)
+    assert int(bits64[5]) < 250 and int(bits32[5]) < 250, (bits64, bits32)  # milliseconds
 
 
 UPDATE_NOT_FINISHED = ("The update is not finished: the new version's files are already copied over the old version's, "

@@ -433,6 +433,33 @@ def engine_missing(folder: Any, system: str | None = None) -> str:
 def model_missing_how(system: str | None = None) -> str:
     """What doctor's line on the translation model says where it is not installed, on *system* (`installer`'s)."""
     return MODEL_MISSING_HOW.format(installer=installer(system))
+
+
+# The DLLs of Microsoft's C++ runtime, the "Microsoft Visual C++ v14 Redistributable (x64)", that PyTorch's DLLs and
+# the translation program's load from Windows' System32 (install.ps1's $VcRuntimeDlls: install.cmd offers to install it
+# where one is missing or older than they need, and its final check names that), and Microsoft's address of its
+# installer. Doctor says it on Windows where one is missing (`vc_runtime_line`); install.ps1 reads MISSING in it.
+VC_RUNTIME_DLLS = ("msvcp140.dll", "msvcp140_atomic_wait.dll", "vcruntime140.dll", "vcruntime140_1.dll",
+                   "vcruntime140_threads.dll")
+VC_RUNTIME_URL = "https://aka.ms/vc14/vc_redist.x64.exe"
+VC_RUNTIME_MISSING = ("Microsoft Visual C++ v14 Redistributable (x64): MISSING ({dlls} not in {folder}) -> run "
+                      "install.cmd again to install it, or install it from {url}")
+
+
+def vc_runtime_line(system: Path | None = None) -> str | None:
+    """Doctor's line on Windows when a DLL of the C++ runtime (`VC_RUNTIME_DLLS`) is not in *system* (Windows'
+    System32 when None), else None: on other systems, and where all are there (their versions are install.ps1's
+    look)."""
+    from . import osys
+
+    if not osys.is_windows():
+        return None
+    if system is None:
+        system = Path(os.environ.get("SystemRoot") or r"C:\Windows") / "System32"
+    missing = [name for name in VC_RUNTIME_DLLS if not (system / name).is_file()]
+    if not missing:
+        return None
+    return VC_RUNTIME_MISSING.format(dlls=", ".join(missing), folder=system, url=VC_RUNTIME_URL)
 # after "the GPU could not be used: <reason>" where the reason is the graphics driver's matter
 # (`llama_server.driver_fault_kind`): the advice the window's dialog gives (`ui.dialogs.gpu_driver`) - the CUDA
 # build's (an NVIDIA card), the Vulkan build's (a card of any maker)
@@ -793,6 +820,10 @@ def cmd_doctor(args: argparse.Namespace, settings: Settings) -> int:
             from .osys import keystore
 
             print(f"Saved files: sealed with a key kept by {keystore.store_name()}")
+    runtime = vc_runtime_line()  # (Windows alone, and only where a DLL is missing: what torch's line then fails for)
+    if runtime:
+        ok = False
+        print(runtime)
     for mod in ("torch", "safetensors", "cv2", "numpy", "PIL"):
         try:
             m = importlib.import_module(mod)
