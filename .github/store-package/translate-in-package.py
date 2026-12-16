@@ -9,7 +9,8 @@ processes of the package's folder are looked at every second for where they run 
 
 Run by the runner's Python, not the package's. The exit code is translate-page.py's: 0 when the page was translated
 as it asks, else 1. SEEN.json: the processes seen, each with its program (as a path in the package's folder), its
-parent's program and its package identity ("" none).
+parent's program, its package identity ("" none) and, for the translation program, the model file it was given (its
+-m, from its command line: where llama-server read the model from).
 """
 
 from __future__ import annotations
@@ -72,6 +73,56 @@ def processes(k) -> dict[int, int]:
     return found
 
 
+class UNICODE_STRING(ctypes.Structure):
+    _fields_ = [("Length", wintypes.USHORT), ("MaximumLength", wintypes.USHORT), ("Buffer", ctypes.c_void_p)]
+
+
+def command_line(pid: int) -> list[str]:
+    """A process's command line as its arguments (NtQueryInformationProcess's ProcessCommandLineInformation, split as
+    Windows splits it: CommandLineToArgvW); [] when it cannot be read."""
+    k = _kernel32()
+    ntdll = ctypes.WinDLL("ntdll")
+    ntdll.NtQueryInformationProcess.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.ULONG,
+                                                ctypes.POINTER(wintypes.ULONG)]
+    ntdll.NtQueryInformationProcess.restype = ctypes.c_long
+    shell32 = ctypes.WinDLL("shell32")
+    shell32.CommandLineToArgvW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_int)]
+    shell32.CommandLineToArgvW.restype = ctypes.POINTER(wintypes.LPWSTR)
+    handle = k.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not handle:
+        return []
+    try:
+        size = wintypes.ULONG(0)
+        ntdll.NtQueryInformationProcess(handle, 60, None, 0, ctypes.byref(size))  # ProcessCommandLineInformation
+        if not size.value:
+            return []
+        buffer = ctypes.create_string_buffer(size.value)
+        if ntdll.NtQueryInformationProcess(handle, 60, buffer, size, ctypes.byref(size)) != 0:
+            return []
+        text = UNICODE_STRING.from_buffer(buffer)
+        line = ctypes.wstring_at(text.Buffer, text.Length // 2) if text.Buffer else ""
+    finally:
+        k.CloseHandle(handle)
+    if not line:
+        return []
+    count = ctypes.c_int(0)
+    argv = shell32.CommandLineToArgvW(line, ctypes.byref(count))
+    if not argv:
+        return []
+    try:
+        return [argv[i] for i in range(count.value)]
+    finally:
+        ctypes.WinDLL("kernel32").LocalFree(ctypes.cast(argv, ctypes.c_void_p))
+
+
+def model_given(arguments: list[str]) -> str:
+    """The file after -m (llama-server's model) in *arguments*, "" when there is none."""
+    for i, argument in enumerate(arguments[:-1]):
+        if argument in ("-m", "--model"):
+            return arguments[i + 1]
+    return ""
+
+
 def program_and_package(k, pid: int) -> tuple[str, str | None]:
     """A process's program (its full path; "" not readable) and package identity ("" none, None not readable)."""
     handle = k.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
@@ -118,6 +169,8 @@ class Watcher(threading.Thread):
             parent_program, _ = program_and_package(k, parent)
             self.seen[pid] = {"program": rel, "parent": self.relative(parent_program) or Path(parent_program).name,
                               "package": package}
+            if rel.lower().endswith("llama-server.exe"):
+                self.seen[pid]["model"] = model_given(command_line(pid))
 
     def run(self) -> None:
         while not self.done.wait(1.0):
@@ -150,7 +203,8 @@ def main() -> int:
     args.seen.write_text(json.dumps(seen, indent=1), "utf-8")
     for p in seen:
         print(f"  seen: {p['program']} (from {p['parent'] or '?'}), package identity: "
-              f"{'none' if p['package'] == '' else 'not readable' if p['package'] is None else p['package']}")
+              f"{'none' if p['package'] == '' else 'not readable' if p['package'] is None else p['package']}"
+              + (f", its model {p['model'] or 'not readable'}" if "model" in p else ""))
     return code
 
 

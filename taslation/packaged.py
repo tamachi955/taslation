@@ -16,7 +16,9 @@ otherwise in a package asks `packaged` - and nothing else:
   install.cmd comes with a package;
 * ``systemtexts.for_system``, ``messages``, ``notice`` and ``cli`` (doctor's lines, the "could not start" box): the
   texts that would send the person to install.cmd, update.cmd or Help > Check for updates name what a package has
-  instead.
+  instead;
+* ``taslation.__main__`` (`leave_foreign_tcl`): TCL_LIBRARY and TK_LIBRARY, which another Tcl installed may have set,
+  are left out of the process's environment before tkinter is imported.
 
 Without the file nothing of this changes: a source checkout and an installation by install.cmd or install.sh never
 have it.
@@ -29,6 +31,7 @@ from __future__ import annotations
 import os
 import sys
 from pathlib import Path
+from typing import Any
 
 MARKER = "taslation-packaged.txt"  # in the program folder, written by tools/build_msix.py
 ROOT = Path(__file__).resolve().parent.parent  # the program folder (``config.REPO_DIR``; computed here: config imports this)
@@ -38,12 +41,31 @@ DATA_FOLDER = ("LocalCache", "Local", "TASlation")
 
 ERROR_INSUFFICIENT_BUFFER = 122
 APPMODEL_ERROR_NO_PACKAGE = 15700
+# Tcl's and Tk's own variables, which a computer with another Tcl installed may have set: a Tcl or Tk that takes them
+# looks for its init.tcl or tk.tcl there, and one of another Tcl (or none) stops the window before it shows. The
+# package's Python is isolated by its ._pth file, which isolates Python, not Tcl; its Tcl and Tk find their own
+# libraries in the package without these (`leave_foreign_tcl`).
+TCL_VARIABLES = ("TCL_LIBRARY", "TK_LIBRARY")
 
 
 def packaged(root: Path | str | None = None) -> bool:
     """Whether the program folder *root* (by default this program's, `ROOT`) holds the marker of an installed package.
     Looked at each time it is asked (one look at the disk)."""
     return (Path(root) if root is not None else ROOT).joinpath(MARKER).is_file()
+
+
+def leave_foreign_tcl(root: Path | str | None = None, environ: Any = None) -> list[str]:
+    """In an installed package only (`packaged` of *root*): `TCL_VARIABLES` removed from this process's environment
+    (*environ*, by default ``os.environ``, which Windows' own environment follows) and so from every process it starts,
+    before tkinter is first imported (``taslation.__main__`` asks first of all), so that the package's Tcl and Tk read
+    their own libraries. The names removed; nothing anywhere else."""
+    if not packaged(root):
+        return []
+    environ = os.environ if environ is None else environ
+    gone = [name for name in TCL_VARIABLES if name in environ]
+    for name in gone:
+        environ.pop(name, None)
+    return gone
 
 
 def _package_string(function_name: str) -> str | None:

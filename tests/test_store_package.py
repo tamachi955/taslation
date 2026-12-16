@@ -178,6 +178,64 @@ def test_a_package_s_system_page_has_no_box_for_the_daily_look_and_keeps_the_set
     assert page.update_check_value() == setting  # (a Save changes nothing of it)
 
 
+def test_a_package_leaves_another_tcl_s_variables_out_and_nothing_else_does(tmp_path):
+    environ = {"TCL_LIBRARY": "C:/Tcl/lib/tcl8.5", "TK_LIBRARY": "C:/Tcl/lib/tk8.5", "PATH": "x"}
+    assert packaged.leave_foreign_tcl(tmp_path, environ) == [] and len(environ) == 3  # (no marker: as it was)
+    (tmp_path / packaged.MARKER).write_text("", "utf-8")
+    assert packaged.leave_foreign_tcl(tmp_path, environ) == ["TCL_LIBRARY", "TK_LIBRARY"]
+    assert environ == {"PATH": "x"}
+    assert packaged.leave_foreign_tcl(tmp_path, environ) == []
+    assert packaged.leave_foreign_tcl(environ={"TCL_LIBRARY": "y"}) == []  # (this checkout has no marker)
+
+
+def test_python_dash_m_taslation_leaves_them_out_before_tkinter_is_imported():
+    main = (ROOT / "taslation" / "__main__.py").read_text("utf-8")
+    assert main.index("leave_foreign_tcl()") < main.index("from .cli import main")
+    tree = ast.parse(main)
+    assert [type(node).__name__ for node in tree.body][:2] == ["ImportFrom", "Expr"]  # (its first two statements)
+
+
+def test_in_a_package_the_program_s_entry_starts_tcl_despite_another_tcl_s_variables(tmp_path):
+    # `python -m taslation` as a package runs it (the marker in a program folder of its own), with a TCL_LIBRARY and
+    # a TK_LIBRARY whose init.tcl and tk.tcl stop any Tcl that reads them; then the Tcl it would start (no window)
+    hostile = tmp_path / "other-tcl"
+    hostile.mkdir()
+    (hostile / "init.tcl").write_text('error "another Tcl"\n', "ascii")
+    (hostile / "tk.tcl").write_text('error "another Tk"\n', "ascii")
+    program = tmp_path / "program"
+    program.mkdir()
+    (program / packaged.MARKER).write_text("", "utf-8")
+    code = (
+        "import os, runpy, sys, tkinter\n"
+        "from pathlib import Path\n"
+        "import taslation.packaged as p\n"
+        f"p.ROOT = Path({str(program)!r})\n"
+        "sys.argv = ['taslation', '--version']\n"
+        "try:\n"
+        "    runpy.run_module('taslation', run_name='__main__')\n"
+        "except SystemExit:\n"
+        "    pass\n"
+        "print('left:', [n for n in ('TCL_LIBRARY', 'TK_LIBRARY') if n in os.environ])\n"
+        "print('library:', tkinter.Tcl().eval('info library'))\n")
+    env = {**_env_without_tcl(), "TCL_LIBRARY": str(hostile), "TK_LIBRARY": str(hostile),
+           "TASLATION_STATE_DIR": str(tmp_path / "state"), "TASLATION_MODELS_DIR": str(tmp_path / "models")}
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120, env=env, cwd=ROOT,
+                       stdin=subprocess.DEVNULL)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "left: []" in r.stdout and "library:" in r.stdout
+    assert str(hostile) not in r.stdout.split("library:")[1]
+    # the control: the same Tcl, the variables kept, does not start
+    control = subprocess.run([sys.executable, "-c", "import tkinter; tkinter.Tcl()"], capture_output=True, text=True,
+                             timeout=120, env=env, cwd=ROOT, stdin=subprocess.DEVNULL)
+    assert control.returncode != 0 and "init.tcl" in control.stderr
+
+
+def _env_without_tcl() -> dict[str, str]:
+    import os
+
+    return {k: v for k, v in os.environ.items() if k.upper() not in packaged.TCL_VARIABLES}
+
+
 # ------------------------------------------------------------------------------------------------- the build
 def test_the_version_is_pyproject_s_in_four_parts(build):
     assert build.package_version("2.11.0") == "2.11.0.0"
@@ -739,11 +797,15 @@ def test_the_licences_are_agreed_in_the_models_step_only_with_install_ps1s_exact
     assert with_consent == [models]
     assert models["env"] == {names[0]: ocr_text, names[1]: plamo_text}
     run = models["run"]
-    first_download = run.index("$setup --agreed")
+    # the package's own first-run window does the download, ticked by setup-window.py (which compares the sentences
+    # itself); no setup_models.py run of the step's own any more
+    first_download = run.index("& $AliasPath -u $driver --out $out --pictures $CheckDir")
     assert run.index(f"-ceq '{ocr_text}'") < first_download and run.index(f"-ceq '{plamo_text}'") < first_download
     assert "if (-not ($ocr -and $plamo)) { Complete-Step $step }" in run
-    assert "--agreed --brief --font --fonts --skip-page-models" in run
-    assert "--translator-for English --brief --keep-partial --plamo-agreed TASLATION_AGREE_PLAMO_LICENCE" in run
+    assert "setup_models.py" not in run and "--agreed" not in run and "--plamo-agreed" not in run
+    assert "$driver = Join-Path $env:GITHUB_WORKSPACE '.github\\store-package\\setup-window.py'" in run
+    assert "Push-Location $work" in run  # (a folder of its own: no settings file of the checkout)
+    assert "foreach ($c in @($seen['checks'])) { Add-Check $step" in run
     text = WORKFLOW.read_text("utf-8")
     above = text[:text.index(f"{names[0]}: ")]
     above = above[above.rindex("env:"):]
@@ -815,13 +877,49 @@ def test_the_package_s_python_runs_without_dash_i_and_its_isolation_is_shown_aga
 def test_the_models_and_state_folders_are_the_ones_the_packaged_program_names():
     text = WORKFLOW.read_text("utf-8")
     assert ".taslation\\models" not in text and "Join-Path $StateDir 'models'" not in text
-    assert '"MODELS_INSIDE=$($seen[\'models_dir\'])" >> $env:GITHUB_ENV' in _step("probe")["run"]
-    assert "models_dir_outside_package" in _step("probe")["run"]
-    assert "$models = Resolve-PackagePath $env:MODELS_INSIDE" in _step("models")["run"]
+    probe_step = _step("probe")["run"]
+    assert '"MODELS_INSIDE=$($seen[\'models_dir\'])" >> $env:GITHUB_ENV' in probe_step
+    assert '"MODELS_OUTSIDE=$(Resolve-PackagePath $seen[\'models_dir\'])" >> $env:GITHUB_ENV' in probe_step
+    assert "models_dir_outside_package" in probe_step
+    # the package's own data folder, as packaged.py names it (DATA_FOLDER under Packages\<family>), one real path
+    expected = "Packages\\$($env:PKG_FAMILY)\\" + "\\".join(packaged.DATA_FOLDER) + "\\models"
+    assert f'$expected = Join-Path $env:LOCALAPPDATA "{expected}"' in probe_step
+    for needed in ("$modelsFolder['same_in_child']", "$modelsFolder['read_back']",
+                   "both files are found from outside the package at that same path", "Remove-Item -LiteralPath $file"):
+        assert needed in probe_step, needed
+    assert "$models = $env:MODELS_OUTSIDE" in _step("models")["run"]
     assert "'--models', $env:MODELS_INSIDE" in _step("standin")["run"]
     assert "function Resolve-PackagePath" in _helpers() and "LocalCache\\Local" in _helpers()
     probe = (HELPERS / "probe.py").read_text("utf-8")
     assert 'and inside and facts["models_dir_outside_package"]' in probe
+    assert 'facts["models_dir_is_package_data"] = data is not None and config.default_models_dir() == data / "models"' in probe
+    # llama-server's -m in that folder (the translation), the folder gone with the trial form, the state folder kept
+    assert "llama-server read its model from the package''s data folder" in _step("translate")["run"]
+    remove = _step("remove_trial")["run"]
+    assert "its models folder went with it" in remove and "-not (Test-Path -LiteralPath $env:MODELS_OUTSIDE)" in remove
+    assert remove.index("$before = @(Get-StateEntries)") < remove.index("Remove-Package $step")
+    assert "TASlation''s state folder stays with all it held" in remove and "$lost.Count -eq 0" in remove
+    store = _step("store_gui")["run"]
+    assert store.index("'no models are there for it'") < store.index("Start-EntryWindow")
+
+
+@pytestmark_workflow
+def test_both_forms_windows_get_to_the_legal_notice_and_the_entry_starts_despite_another_tcl():
+    from taslation import notice
+
+    assert f"$NoticeTitle = '{notice.TITLES['en']}'" in _helpers()
+    for step_id, picture in (("gui", "window.png"), ("store_gui", "window-store.png")):
+        assert f"Start-EntryWindow $step (Join-Path $CheckDir '{picture}') $NoticeTitle" in _step(step_id)["run"]
+    assert "it is the legal notice, '$Expect'" in _helpers()
+    run = _step("isolation")["run"]
+    for needed in ("$env:TCL_LIBRARY = Join-Path $hostile 'tcl'", "$env:TK_LIBRARY = Join-Path $hostile 'tk'",
+                   "Start-AliasWindow $step (Join-Path $CheckDir 'tcl-window-console.txt') $NoticeTitle",
+                   "Remove-Item Env:TCL_LIBRARY, Env:TK_LIBRARY", "tk\\tk.tcl", "tcl_library_left_out"):
+        assert needed in run, needed
+    assert run.index("Start-AliasWindow") < run.index("Remove-Item Env:TCL_LIBRARY")
+    assert "-ArgumentList @('-m', 'taslation', 'gui')" in _helpers() and "function Watch-Window" in _helpers()
+    probe = (HELPERS / "probe.py").read_text("utf-8")
+    assert 'TCL_LEFT_OUT = "from taslation.packaged import leave_foreign_tcl' in probe
 
 
 @pytestmark_workflow
@@ -842,13 +940,13 @@ def test_the_workflow_and_the_build_name_the_same_package(build):
 def test_the_helpers_it_names_are_there_ascii_and_parse():
     text = WORKFLOW.read_text("utf-8")
     named = set(re.findall(r"\.github[/\\]store-package[/\\](\w[\w-]*\.\w+)", text))
-    assert named == {"helpers.ps1", "probe.py", "translate-in-package.py", "summary.py"}
+    assert named == {"helpers.ps1", "probe.py", "translate-in-package.py", "summary.py", "setup-window.py"}
     for name in named:
         assert (HELPERS / name).is_file(), name
     for path in (WORKFLOW, TOOL, *(p for p in HELPERS.iterdir() if p.is_file()),
                  *(p for p in (ROOT / "tools" / "msix-licences").iterdir() if p.is_file())):
         assert all(b < 128 for b in path.read_bytes()), path.name
-    for name in ("probe.py", "translate-in-package.py", "summary.py"):
+    for name in ("probe.py", "translate-in-package.py", "summary.py", "setup-window.py"):
         ast.parse((HELPERS / name).read_text("utf-8"))
 
 
@@ -900,7 +998,15 @@ def test_the_summary_lists_the_checks_the_forms_the_savings_the_licences_and_the
              "findings": {"executables": [], "archives": ["x.gz"], "non_ascii_names": []},
              "resources_pri": {"said": "57 variants of 3 logos"},
              "licences": {"components": 60, "texts": 120, "to_look_at": ["tqdm 4.70.1: MPL-2.0 AND MIT"]}}
-    (tmp_path / "facts.json").write_text(json.dumps({"build": build}), "utf-8")
+    setup = {"window": {"title": "Setting up TASlation", "size": [600, 640], "work_area": [0, 0, 1024, 728],
+                        "texts": ["a", "b"], "needs": {"total_bytes": 2.5e9, "ocr": ["m1"], "fonts": 14,
+                                                       "model": "plamo"}},
+             "stopped": {"bytes_at_cancel": 17e6, "seconds_to_stop": 1.2, "parts": {"m1.part/x.part": 1},
+                         "part_bytes": 17e6, "reason": "Stopped."},
+             "resumed": {"seconds": 30, "watched": {"x": 1}, "began_anew": {}, "written_again": {},
+                         "kept_whole": ["m1.part/SHA256SUMS"]},
+             "done": {"files": 40, "mb": 2449.6}, "pictures": {"before": "setup-window.png", "during": ""}}
+    (tmp_path / "facts.json").write_text(json.dumps({"build": build, "setup_window": setup}), "utf-8")
     (tmp_path / "appcert.xml").write_text(
         '<?xml version="1.0"?><REPORT OVERALL_RESULT="FAIL"><REQUIREMENTS><REQUIREMENT>'
         '<TEST NAME="Blocked executables"><RESULT><![CDATA[PASS]]></RESULT></TEST>'
@@ -918,6 +1024,12 @@ def test_the_summary_lists_the_checks_the_forms_the_savings_the_licences_and_the
     assert "- a package's own tests: 10 files, 3.0 MB" in text and "3.0 MB in all" in text
     assert "- archives: x.gz" in text and "- executables" not in text and "- non_ascii_names" not in text
     assert "60 components" in text and "- tqdm 4.70.1: MPL-2.0 AND MIT" in text
+    assert "### The first-run window" in text and "600 x 640 on a work area of 1024 x 728" in text
+    assert "- Cancel at 17.0 MB: stopped in 1.2 s, 1 files of 17.0 MB kept; the window said: Stopped." in text
+    assert "begun anew 0; whole files written again 0 of 1" in text and "- pictures: setup-window.png" in text
+    stuck = summary.setup_window({"failure": {"at": "the download finished: not within 9 s",
+                                              "the_window_said": {"reason": "Stopped.", "lines": []}}})
+    assert stuck == ["- stuck: the download finished: not within 9 s; the window said: reason: Stopped."]
     assert "No report" in summary.markdown(tmp_path / "missing")  # (a run that ended before the kit)
 
 
@@ -964,3 +1076,252 @@ def test_the_windows_a_step_waits_for_are_counted_as_a_list():
 def test_the_summary_names_a_step_that_stopped_before_its_checks():
     text = (ROOT / ".github" / "workflows" / "store-package.yml").read_text("utf-8")
     assert "STEPS: ${{ toJSON(steps) }}" in text and "Steps that did not end well" in text
+
+
+# ------------------------------------------------------------------------------- the first-run window, driven
+class FakeSetupRun:
+    """A stand-in for the setup window's download (`package_setup.SetupRun`): the first OCR model's weights come as a
+    ``.part`` file in the model's ``.part`` folder, beside a whole SHA256SUMS, piece by piece with progress lines. The
+    first run stops at *pause* bytes and waits for Cancel (the parts stay); a later one goes on from the part (or,
+    with *anew*, starts it again) up to *whole* bytes and then puts everything reading needs in place."""
+
+    PIECE = 50_000
+
+    def __init__(self, models: Path, monkeypatch, runs: list, language: str, ocr_agreed: bool, plamo_agreed: bool,
+                 pause: int, whole: int, anew: bool):
+        self.models, self.monkeypatch, self.language = models, monkeypatch, language
+        self.ocr_agreed, self.plamo_agreed = ocr_agreed, plamo_agreed
+        self.first = not runs
+        self.pause, self.whole, self.anew = pause, whole, anew
+        self.on_progress = lambda data: None
+        self.last: dict = {}
+        self.cancelled = False
+
+    def command(self) -> list[str]:
+        command = ["python", "-u", "setup_models.py", "--package-setup", self.language, "--progress", "--models-dir",
+                   str(self.models)]
+        return command + (["--agreed"] if self.ocr_agreed else []) + (["--plamo-agreed", "window"]
+                                                                       if self.plamo_agreed else [])
+
+    def cancel(self) -> None:
+        self.cancelled = True
+
+    def run(self):
+        import time
+
+        from fake_engine import install_model
+
+        from taslation import package_setup
+        from taslation import translator_install as tinstall
+        from taslation.config import OCR_MODELS
+
+        first = OCR_MODELS[0]
+        folder = self.models / (first.dirname + ".part")
+        folder.mkdir(parents=True, exist_ok=True)
+        if not (folder / "SHA256SUMS").is_file():
+            (folder / "SHA256SUMS").write_bytes(b"sums\n")
+        part = folder / "model.safetensors.part"
+        with open(part, "wb" if self.anew and not self.first else "ab") as f:
+            while True:
+                if self.cancelled:
+                    return tinstall.Outcome("cancelled")
+                size = part.stat().st_size
+                if size >= (self.pause if self.first else self.whole):
+                    if self.first:
+                        time.sleep(0.005)  # (waits for Cancel)
+                        continue
+                    break
+                f.write(b"\0" * self.PIECE)
+                f.flush()
+                self.last = {"phase": "download", "done": part.stat().st_size, "total": 2_500_000_000}
+                self.on_progress(dict(self.last))
+                time.sleep(0.005)
+        part.replace(folder / "model.safetensors")
+        for model in OCR_MODELS:
+            place = folder if model is first else self.models / model.dirname
+            place.mkdir(parents=True, exist_ok=True)
+            for name in (*model.required, *model.notices):
+                if not (place / name).is_file():
+                    (place / name).write_bytes(b"x")
+        folder.replace(self.models / first.dirname)
+        fonts = package_setup.fonts_dir(self.models)
+        fonts.mkdir(parents=True, exist_ok=True)
+        for name, _size in package_setup.FONT_FILES:
+            (fonts / name).write_bytes(b"font")
+        install_model(self.monkeypatch, self.models)
+        return tinstall.Outcome("done")
+
+
+def _driven(tk_root, tmp_path, monkeypatch, anew=False, agreed=True):
+    """The first-run window's drive (.github/store-package/setup-window.py) run off the screen: the setup window
+    withdrawn, its download a `FakeSetupRun`, the screen never read; its facts, the checks by name, the runs made."""
+    import tkinter as tk
+
+    from taslation import translator_install as tinstall
+    from taslation.ui.dialogs import package_setup as dlg
+
+    drive = _load("store_setup_window", HELPERS / "setup-window.py")
+    monkeypatch.setattr(drive, "CANCEL_AFTER", 300_000)
+    monkeypatch.setattr(drive, "DURING_SHARE", 0.0)
+    monkeypatch.setattr(drive, "LIMITS", {"shown": 10, "before_cancel": 20, "stopped": 20, "finished": 30})
+    monkeypatch.setattr(tinstall, "free_gb", lambda folder: 100.0)
+    monkeypatch.setattr(dlg, "work_area", lambda widget, x=None, y=None: (0, 0, 1366, 728))
+    monkeypatch.setattr(dlg, "frame_extents", lambda *_a: (8, 31))
+    for name in (drive.OCR_VARIABLE, drive.PLAMO_VARIABLE):
+        monkeypatch.delenv(name, raising=False)
+    if agreed:
+        monkeypatch.setenv(drive.OCR_VARIABLE, drive.OCR_SENTENCE)
+        monkeypatch.setenv(drive.PLAMO_VARIABLE, drive.PLAMO_SENTENCE)
+    settings = Settings(state_dir=tmp_path / "state", models_dir=tmp_path / "models")
+    runs: list = []
+
+    def make_run(language, ocr_agreed=False, plamo_agreed=False):
+        runs.append(FakeSetupRun(tmp_path / "models", monkeypatch, runs, language, ocr_agreed, plamo_agreed,
+                                 pause=600_000, whole=1_200_000, anew=anew))
+        return runs[-1]
+
+    class OffScreen(drive.Drive):
+        def prepare(self):
+            pass  # (this test process keeps its DPI awareness and its environment)
+
+        def load_settings(self):
+            return settings
+
+        def make_root(self):
+            top = tk.Toplevel(tk_root)
+            top.withdraw()
+            return top
+
+        def open_window(self, settings):
+            return dlg.SetupDialog(self.root, settings, drive.LANGUAGE, show=False, make_run=make_run,
+                                   opener=lambda url: None)
+
+        def on_screen(self):
+            return True
+
+        def picture(self, name):
+            return name  # (never the screen's pixels in a test)
+
+        def rect(self):
+            return (100, 50, 700, 650)
+
+        @staticmethod
+        def work_area():
+            return (0, 0, 1366, 728)
+
+    run = OffScreen(tmp_path / "pictures")
+    try:
+        run.go()
+    finally:
+        run.close()
+    return run.facts, {c["what"]: c for c in run.facts["checks"]}, runs
+
+
+def test_the_drive_ticks_downloads_cancels_goes_on_from_the_parts_and_checks_the_end(hidden_root, tmp_path,
+                                                                                      monkeypatch):
+    facts, checks, runs = _driven(hidden_root, tmp_path, monkeypatch)
+    assert "failure" not in facts
+    assert len(runs) == 2 and runs[0].ocr_agreed and runs[0].plamo_agreed  # (the button, then Try again)
+    assert not runs[1].plamo_agreed  # (recorded on the first press: not asked again)
+    first = facts["window"]
+    assert first["title"] == "Setting up TASlation" and first["button"] == "Agree and download"
+    assert first["button_state"] == "disabled" and not first["ocr_tick"] and not first["plamo_tick"]
+    from taslation.translate.models import PLAMO
+
+    assert any("CC BY-NC-SA 4.0" in t for t in first["texts"]) and first["needs"]["model"] == PLAMO.id
+    stopped = facts["stopped"]
+    assert stopped["outcome"][0] == "cancelled" and stopped["button"] == "Try again" and stopped["part_bytes"] > 0
+    assert "manga-ocr-charspot-small.part/model.safetensors.part" in stopped["parts"]
+    assert facts["resumed"]["began_anew"] == {} and facts["resumed"]["looks"] > 0
+    assert "manga-ocr-charspot-small.part/SHA256SUMS" in facts["resumed"]["kept_whole"]
+    must_hold = [
+        "the setup window is on the screen, titled 'Setting up TASlation'", "all of it on the screen's work area",
+        "it offers the three OCR models, the lettering fonts and PLaMo for English",
+        "it asks for both licences, the OCR models' and PLaMo's (with their addresses)",
+        "no tick is ticked and the button waits", "with both ticks the button can be pressed",
+        "PLaMo's agreement is recorded as given in the window, on the button",
+        "the download runs setup_models.py --package-setup with both agreements",
+        "the button said Cancel while it downloaded, and Cancel stopped it",
+        "the window says it stopped and that what came is kept", "it stays open with Try again",
+        "what came stays on the disk (.part files and folders)", "the window counts it: less is left to download",
+        "Try again went on from the parts: none began anew (their sizes every 2 ms)",
+        "the files that were whole at the stop were not written again (where they went)",
+        "the download finished and the window closed by itself (done)",
+        "nothing translating into English needs is missing any more (package_setup.needs)",
+        "no .part is left in the models folder", "the lettering fonts are there",
+        "PLaMo's agreement stays recorded as given in the window, for these licence texts"]
+    for what in must_hold:
+        assert checks[what]["ok"] is True, (what, checks[what])
+    # what a stand-in cannot be: the package's data folder, the checksums of the real files
+    assert checks["the program's own settings name the package's data folder for the models"]["ok"] is False
+    assert checks["every OCR model's file matches its checksum"]["ok"] is False
+    assert checks["PLaMo's file has its pinned size and SHA-256"]["ok"] is False
+    assert facts["pictures"] == {"before": "setup-window.png", "during": "setup-window-downloading.png"}
+
+
+def test_the_drive_names_a_part_that_began_anew(hidden_root, tmp_path, monkeypatch):
+    facts, checks, _runs = _driven(hidden_root, tmp_path, monkeypatch, anew=True)
+    check = checks["Try again went on from the parts: none began anew (their sizes every 2 ms)"]
+    assert check["ok"] is False and "model.safetensors.part" in check["detail"]
+    assert facts["resumed"]["began_anew"]
+
+
+def test_without_both_sentences_the_drive_ticks_nothing_and_downloads_nothing(hidden_root, tmp_path, monkeypatch):
+    facts, checks, runs = _driven(hidden_root, tmp_path, monkeypatch, agreed=False)
+    assert runs == [] and "stopped" not in facts and facts["agreed"] == {"ocr": False, "plamo": False}
+    assert checks["no tick is ticked and the button waits"]["ok"] is True
+    assert checks["the OCR models' licence is agreed through TASLATION_AGREE_OCR_LICENCE (install.ps1's sentence)"][
+        "ok"] is False
+    assert not (tmp_path / "models").exists() or not any((tmp_path / "models").rglob("*.part"))
+
+
+def test_the_drive_s_sentences_are_install_ps1_s_and_its_ticks_wait_for_them():
+    install = (ROOT / "install.ps1").read_text("ascii")
+    module = _load("store_setup_window", HELPERS / "setup-window.py")
+    for name, value in (("OcrConsent", module.OCR_SENTENCE), ("PlamoConsent", module.PLAMO_SENTENCE)):
+        assert re.search(rf"^\${name}Text = '([^']+)'", install, re.M).group(1) == value, name
+    assert re.search(r"^\$OcrConsentVar = '([^']+)'", install, re.M).group(1) == module.OCR_VARIABLE
+    assert re.search(r"^\$PlamoConsentVar = '([^']+)'", install, re.M).group(1) == module.PLAMO_VARIABLE
+    drive = (HELPERS / "setup-window.py").read_text("utf-8")
+    # the boxes are ticked after the two sentences are compared, and nowhere else
+    assert drive.count(".invoke()") == 4  # (the two boxes in one loop, the button twice, Cancel once)
+    assert drive.index("os.environ.get(OCR_VARIABLE) == OCR_SENTENCE") < drive.index("box.invoke()")
+    assert "if not (agreed[\"ocr\"] and agreed[\"plamo\"]):" in drive
+
+
+def test_the_drive_knows_a_part_and_where_a_whole_file_of_a_part_folder_goes():
+    drive = _load("store_setup_window", HELPERS / "setup-window.py")
+    assert drive.in_part("m.part/model.safetensors.part") and drive.in_part("m.part/SHA256SUMS")
+    assert drive.in_part("fonts/NotoSans.ttf.part") and not drive.in_part("fonts/NotoSans.ttf")
+    assert drive.final_place("m.part/SHA256SUMS") == "m/SHA256SUMS"
+    assert drive.final_place("translators/plamo/x.gguf") == "translators/plamo/x.gguf"
+    assert drive.plain("a\n  b ") == "a b"
+
+
+def test_the_probe_s_models_folder_is_written_read_by_a_python_it_starts_and_read_back(tmp_path, monkeypatch):
+    probe = _load("store_probe", HELPERS / "probe.py")
+    models = tmp_path / "data" / "models"
+    monkeypatch.setenv("TASLATION_MODELS_DIR", str(models))  # (the child's program names the same folder)
+    monkeypatch.setenv("PYTHONPATH", str(ROOT))  # (its python.exe, the base one here, finds this checkout's taslation)
+    seen = probe.models_folder(models)
+    assert seen["same_in_child"] and seen["read_back"], seen
+    mine, theirs = Path(seen["written"]), Path(seen["child_written"])
+    assert mine.parent == models == theirs.parent and mine.name.startswith("store-probe-")
+    assert theirs.read_text("utf-8").startswith("written by the python.exe")
+    ast.parse(probe.CHILD_MODELS.replace("NAME", "'x'"))
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' process command line")
+def test_the_translation_s_watch_reads_the_model_a_process_was_given(tmp_path):
+    helper = _load("store_translate", HELPERS / "translate-in-package.py")
+    model = tmp_path / "a folder" / "model.gguf"
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)", "-m", str(model), "--port", "1"],
+                             stdin=subprocess.DEVNULL)
+    try:
+        arguments = helper.command_line(child.pid)
+        assert arguments[-4:] == ["-m", str(model), "--port", "1"], arguments
+        assert helper.model_given(arguments) == str(model)
+    finally:
+        child.kill()
+        child.wait()
+    assert helper.model_given(["llama-server.exe", "--port", "1"]) == "" and helper.command_line(0) == []

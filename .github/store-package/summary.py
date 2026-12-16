@@ -1,7 +1,7 @@
 """The trial MSIX package's job summary (.github/workflows/store-package.yml): its checks (results.jsonl), its facts
 (facts.json: the build's - both forms, what was left out and what it saved, the licences to look at, what the kit
-would flag - and the steps'), and what the Windows App Certification Kit's report on the store form says
-(appcert.xml), from the check folder, as Markdown.
+would flag -, the first-run window's download - its stop, its going on, its end - and the steps'), and what the Windows
+App Certification Kit's report on the store form says (appcert.xml), from the check folder, as Markdown.
 
     python summary.py CHECK_DIR [--out SUMMARY.md]
 
@@ -79,6 +79,42 @@ def _cell(value: object) -> str:
     return str(value).replace("|", "\\|").replace("\n", " ")
 
 
+def setup_window(setup: dict) -> list[str]:
+    """The first-run window's lines (setup-window.py's facts): the window, the stop, Try again, the end, the pictures,
+    and where it got stuck."""
+    out: list[str] = []
+    window = setup.get("window") or {}
+    if window:
+        size, area = window.get("size") or [0, 0], window.get("work_area") or [0, 0, 0, 0]
+        needs = window.get("needs") or {}
+        out.append(f"- '{window.get('title')}': {size[0]} x {size[1]} on a work area of {area[2] - area[0]} x "
+                   f"{area[3] - area[1]}, {len(window.get('texts') or [])} texts; to download "
+                   f"{(needs.get('total_bytes') or 0) / 1e9:.2f} GB ({', '.join(needs.get('ocr') or [])}, "
+                   f"{needs.get('fonts')} fonts, {needs.get('model')})")
+    stopped = setup.get("stopped") or {}
+    if stopped:
+        out.append(f"- Cancel at {(stopped.get('bytes_at_cancel') or 0) / 1e6:.1f} MB: stopped in "
+                   f"{stopped.get('seconds_to_stop')} s, {len(stopped.get('parts') or {})} files of "
+                   f"{(stopped.get('part_bytes') or 0) / 1e6:.1f} MB kept; the window said: {stopped.get('reason')}")
+    resumed = setup.get("resumed") or {}
+    if resumed:
+        out.append(f"- Try again: done in {resumed.get('seconds')} s; parts watched {len(resumed.get('watched') or {})}, "
+                   f"begun anew {len(resumed.get('began_anew') or {})}; whole files written again "
+                   f"{len(resumed.get('written_again') or {})} of {len(resumed.get('kept_whole') or [])}")
+    done = setup.get("done") or {}
+    if done:
+        out.append(f"- at the end: {done.get('files')} files, {done.get('mb')} MB in the models folder")
+    pictures = [name for name in (setup.get("pictures") or {}).values() if name]
+    if pictures:
+        out.append(f"- pictures: {', '.join(pictures)}")
+    failure = setup.get("failure") or {}
+    if failure:
+        said = failure.get("the_window_said") or {}
+        out.append(f"- stuck: {_cell(failure.get('at'))}; the window said: "
+                   f"{_cell('; '.join(f'{k}: {v}' for k, v in said.items() if v not in ('', None, [], {})))[:600]}")
+    return out
+
+
 def markdown(folder: Path) -> str:
     checks, known = results(folder), facts(folder)
     failed = [c for c in checks if c.get("ok") is False]
@@ -131,6 +167,9 @@ def markdown(folder: Path) -> str:
                     f"{licences.get('texts')} texts; to look at:", ""]
             out += [f"- {_cell(line)}" for line in licences.get("to_look_at") or []] or ["- nothing"]
             out.append("")
+    setup = known.get("setup_window") or {}
+    if setup:
+        out += ["### The first-run window", ""] + setup_window(setup) + [""]
     report = folder / "appcert.xml"
     out += ["### Windows App Certification Kit", ""]
     if not report.is_file():

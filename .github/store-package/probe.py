@@ -7,16 +7,21 @@
     <alias> -u probe.py hooks --out HOOKS.json
 
 paths: where this Python and taslation come from, the package identity this process has (GetCurrentPackageFullName),
-whether taslation sees the marker, where its models and state go (as the program names them: the step finds from
-outside where each is), its translation program, the script its window runs to install a translation model, that it
-offers no look for a new version, and whether a file can be written in the package's folders (it must not) and in the
-state folder, LocalAppData and the temporary folder (the step looks from outside the package at where each landed).
+whether taslation sees the marker, where its models and state go (as the program names them: the models in the
+package's own data folder, `taslation.packaged.package_data_dir`), its translation program, the script its window runs
+to install a translation model, that it offers no look for a new version, and whether a file can be written in the
+package's folders (it must not) and in the state folder, LocalAppData and the temporary folder (the step looks from
+outside the package at where each landed). The models folder is made as the setup window's download makes it, and a
+file written there; a python.exe it starts (the package's, as the program starts its own Python) is asked where its
+models go and whether it reads that file, and writes one of its own, which this process reads back: both stay for the
+step to find from outside at the same path, and to remove.
 
 isolation: run with the step's hostile environment (a PYTHONPATH, a user base, a PYTHONHOME and a working directory
 holding a torch.py, a taslation package, a sitecustomize and a usercustomize, each of which leaves a mark in DIR's
 markers folder when imported): this Python's flags and path, where torch, numpy and taslation would come from, the same
 of two processes it starts (by sys.executable and by the package's python.exe, as the program starts its own Python),
-Tcl's library, and whether Tcl takes a TCL_LIBRARY from the environment (a gap the ._pth file cannot close: a fact).
+Tcl's library, whether Tcl takes a TCL_LIBRARY from the environment (it does: the ._pth file isolates Python, not Tcl),
+and whether it reads its own library once `taslation.packaged.leave_foreign_tcl` ran, as the program's entry runs it.
 
 hooks: Windows' low-level keyboard and mouse hooks of the window (`taslation.capture.turnkeys.Hooks`) installed in the
 package, and whether a key (F24, which nothing uses) and a wheel tick sent with SendInput reach them.
@@ -81,7 +86,7 @@ def try_write(folder: Path) -> str:
 def paths(out: Path) -> int:
     import taslation
     from taslation import config, llama_server, translator_install
-    from taslation.packaged import ROOT, packaged
+    from taslation.packaged import ROOT, package_data_dir, packaged
     from taslation.ui import groups, updates
 
     app = Path(taslation.__file__).resolve().parent.parent
@@ -92,6 +97,9 @@ def paths(out: Path) -> int:
     home_models = Path.home() / ".taslation" / "models"
     facts["models_dir"] = str(config.default_models_dir())
     facts["state_dir"] = str(config.default_state_dir())
+    data = package_data_dir()
+    facts["package_data_dir"] = str(data or "")
+    facts["models_dir_is_package_data"] = data is not None and config.default_models_dir() == data / "models"
     facts["models_dir_is_users"] = config.default_models_dir() == home_models  # (a fact: the program decides)
     facts["models_dir_outside_package"] = not _inside(config.default_models_dir(), package_root)
     facts["config_file"] = str(config.Settings.config_file() or "")
@@ -128,14 +136,61 @@ def paths(out: Path) -> int:
         except OSError as e:
             written[name] = f"refused ({type(e).__name__})"
     facts["writes_outside"] = written
+    facts["models_folder"] = models_folder(Path(config.default_models_dir()))
     print(json.dumps(facts, indent=1))
     out.write_text(json.dumps(facts, indent=1), "utf-8")
     inside = all(v.startswith("refused") for v in facts["writes_in_package"].values())
     ok = (facts["package"] not in ("",) and not facts["package"].startswith("error") and facts["packaged"]
           and inside and facts["models_dir_outside_package"] and facts["engine_kind"] == llama_server.KIND_VULKAN
           and facts["setup_script_there"] and not facts["update_check_due"]
-          and "Check for updates..." not in labels)
+          and "Check for updates..." not in labels and facts["models_dir_is_package_data"]
+          and facts["models_folder"]["same_in_child"] and facts["models_folder"]["read_back"])
     return 0 if ok else 1
+
+
+# What a python.exe the probe starts says of the models folder: where its program puts the models, whether it reads
+# the probe's file there (NAME), and the file it writes there itself
+CHILD_MODELS = r"""
+import json, os, sys
+from pathlib import Path
+from taslation import config
+models = Path(config.default_models_dir())
+theirs = models / NAME
+seen = {"models_dir": str(models), "read": theirs.read_text("utf-8") if theirs.is_file() else None}
+mine = models / ("store-probe-child-%d.txt" % os.getpid())
+mine.write_text("written by the python.exe the package's Python started\n", "utf-8")
+seen["written"] = str(mine)
+print(json.dumps(seen))
+"""
+
+
+def models_folder(models: Path) -> dict:
+    """The models folder *models* as the package's processes see it: made and written to by this Python (as the setup
+    window's download writes there), the same real path named by a python.exe it starts (the package's), which reads
+    this process's file and writes one this process reads back. Both files stay for the step (it finds them from
+    outside the package at the same path, then removes them)."""
+    seen: dict = {"path": str(models), "written": "", "same_in_child": False, "read_back": False}
+    mine = models / f"store-probe-{os.getpid()}.txt"
+    text = f"written by the package's Python {os.getpid()}\n"
+    try:
+        models.mkdir(parents=True, exist_ok=True)
+        mine.write_text(text, "utf-8")
+        seen["written"] = str(mine)
+    except OSError as e:
+        seen["refused"] = f"{type(e).__name__}: {e}"
+        return seen
+    child = run_python([str(Path(sys.base_prefix) / "python.exe")], CHILD_MODELS.replace("NAME", repr(mine.name)))
+    seen["child"] = child
+    said = child.get("seen") or {}
+    seen["same_in_child"] = (os.path.normcase(said.get("models_dir", "")) == os.path.normcase(str(models))
+                             and said.get("read") == text)
+    child_file = Path(said.get("written") or "")
+    try:
+        seen["read_back"] = bool(said.get("written")) and child_file.parent == models and child_file.is_file()
+        seen["child_written"] = str(child_file) if said.get("written") else ""
+    except OSError:
+        seen["read_back"] = False
+    return seen
 
 
 # What a Python is, printed as JSON: run by this process and by the processes it starts (find_spec imports nothing)
@@ -161,6 +216,8 @@ try:
 except tkinter.TclError as e:
     print("TclError: " + str(e).splitlines()[0])
 """
+# the same after what the program's entry does first (``taslation.__main__``: another Tcl's variables left out)
+TCL_LEFT_OUT = "from taslation.packaged import leave_foreign_tcl\nleave_foreign_tcl()\n" + TCL_LIBRARY
 
 
 def judge(seen: dict, root: Path) -> list[str]:
@@ -229,12 +286,14 @@ def isolation(hostile: Path, out: Path) -> int:
     said = run_python([sys.executable], TCL_LIBRARY, env).get("stdout", "")
     facts["tcl_library_from_environment"] = {"given": env["TCL_LIBRARY"], "said": said,
                                              "taken": not _inside(said, root)}
+    said = run_python([sys.executable], TCL_LEFT_OUT, env).get("stdout", "")
+    facts["tcl_library_left_out"] = {"said": said, "inside": _inside(said, root)}
     markers = hostile / "markers"
     facts["marks"] = sorted(p.name for p in markers.iterdir()) if markers.is_dir() else []
     print(json.dumps(facts, indent=1))
     out.write_text(json.dumps(facts, indent=1), "utf-8")
     ok = (not facts["self_wrong"] and not any(c["wrong"] for c in facts["children"].values())
-          and facts["tcl_library_inside"] and not facts["marks"])
+          and facts["tcl_library_inside"] and facts["tcl_library_left_out"]["inside"] and not facts["marks"])
     return 0 if ok else 1
 
 

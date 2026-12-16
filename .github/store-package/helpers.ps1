@@ -28,6 +28,7 @@ if (Test-Path -LiteralPath $BuildFacts) {
 $Alias = 'taslation-trial-python.exe'     # tools/build_msix.py's ALIAS: python\python.exe run in the package
 $AliasPath = Join-Path $env:LOCALAPPDATA "Microsoft\WindowsApps\$Alias"
 $GuiParameters = '-I -m taslation gui'    # tools/build_msix.py's GUI_PARAMETERS: the Start entry's
+$NoticeTitle = 'Before you start'         # taslation.notice.TITLES['en']: the legal notice, the window's first
 $PkgDir = $env:PKG_DIR                    # set by an install step for the steps after it
 # TASlation's state folder as the probe step found it from outside the package (the program names it: the place it
 # writes may be redirected into the package's own data folder); before that, the place it had when it was not
@@ -202,8 +203,13 @@ function Remove-Package([string]$Step) {
     Add-Check $Step 'its own data folder (LocalAppData\Packages\<family>) is gone' (-not (Test-Path -LiteralPath $own)) $own
 }
 
-# What stays of TASlation's state folder after a removal (the models, the settings, the logs, the translations kept,
-# when they are outside the package's own data folder): names and sizes only, as the fact *Name*.
+# The names of what TASlation's state folder holds now (the settings, the licence record, the logs, translations).
+function Get-StateEntries {
+    return @(Get-ChildItem -LiteralPath $StateDir -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+}
+
+# What stays of TASlation's state folder after a removal (the settings, the licence record, the logs, the translations
+# kept: the models are in the package's own data folder, which goes with it): names and sizes only, as the fact *Name*.
 function Save-WhatStays([string]$Name) {
     $entries = @(Get-ChildItem -LiteralPath $StateDir -Force -ErrorAction SilentlyContinue | ForEach-Object {
         $size = if ($_.PSIsContainer) { Get-FolderMB $_.FullName } else { [math]::Round($_.Length / 1MB, 1) }
@@ -214,10 +220,8 @@ function Save-WhatStays([string]$Name) {
 
 # The window as a click on the Start menu's entry starts it - the shell activates the package's application
 # TASlation - with checks under *Step*: python\pythonw.exe started with the manifest's parameters and the package
-# identity, a visible Tk top-level window of it (a message box of its own, class #32770, would be the start failing),
-# its DPI awareness, a picture of it in *Picture*. Its windows are then closed as their close boxes close them and
-# whatever of the package is left is ended. Its facts, or $null when no process came.
-function Start-EntryWindow([string]$Step, [string]$Picture) {
+# identity, then its window as Watch-Window looks at it (*Picture*, *Expect*). Its facts, or $null when no process came.
+function Start-EntryWindow([string]$Step, [string]$Picture, [string]$Expect = '') {
     $null = [StoreTrial.Native]::SetProcessDPIAware()
     foreach ($p in @(Get-PackageProcesses)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
     $entry = "shell:AppsFolder\$($env:PKG_FAMILY)!TASlation"
@@ -233,20 +237,66 @@ function Start-EntryWindow([string]$Step, [string]$Picture) {
     if (-not $gui) { return $null }
     Add-Check $Step "with the manifest's parameters, $GuiParameters" ($gui.CommandLine.Contains($GuiParameters)) $gui.CommandLine
     Add-Check $Step 'and the package identity' ($gui.Package -eq $env:PKG_FULL) (Format-Identity $gui.Package)
+    return (Watch-Window $Step $gui $clock $Picture $Expect)
+}
+
+# `python -m taslation gui` started through the trial form's alias with this step's environment (what a person's
+# shell would pass on: a step's own variables reach it), with checks under *Step*: the package's python\python.exe
+# running it with the package identity, then its window as Watch-Window looks at it (*Expect*; no picture). What it
+# wrote to its console goes to *Console* and is shown when no window came. Its facts, or $null when no process came.
+function Start-AliasWindow([string]$Step, [string]$Console, [string]$Expect = '') {
+    $null = [StoreTrial.Native]::SetProcessDPIAware()
+    foreach ($p in @(Get-PackageProcesses)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+    Write-Host "starting $Alias -m taslation gui"
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $started = Start-Process -FilePath $AliasPath -ArgumentList @('-m', 'taslation', 'gui') -PassThru `
+        -RedirectStandardOutput $Console -RedirectStandardError "$Console.err"
+    $gui = $null
+    while (-not $gui -and $clock.Elapsed.TotalSeconds -lt 120) {
+        $gui = @(Get-PackageProcesses | Where-Object { $_.Program -eq 'python\python.exe' -and $_.CommandLine -like '*-m taslation gui*' }) | Select-Object -First 1
+        if (-not $gui) {
+            if ($started -and $started.HasExited) { break }
+            Start-Sleep -Seconds 1
+        }
+    }
+    Add-Check $Step "the alias started the package's python\python.exe with -m taslation gui" ($null -ne $gui) "$([math]::Round($clock.Elapsed.TotalSeconds)) s$(if ($started -and $started.HasExited) { ", it ended with exit code $($started.ExitCode)" })"
+    $facts = $null
+    if ($gui) {
+        Add-Check $Step 'and the package identity' ($gui.Package -eq $env:PKG_FULL) (Format-Identity $gui.Package)
+        $facts = Watch-Window $Step $gui $clock '' $Expect
+    }
+    if (-not $facts -or $facts['shown'] -eq 0) {
+        foreach ($file in @($Console, "$Console.err")) {
+            if (Test-Path -LiteralPath $file) { Get-Content -LiteralPath $file -Tail 40 -Encoding utf8 | ForEach-Object { Write-Host "  > $_" } }
+        }
+    }
+    return $facts
+}
+
+# The window of the package's process *Gui* (Get-PackageProcesses'), the time from *Clock*, with checks under *Step*:
+# a visible Tk top-level window of it (a message box of its own, class #32770, would be the start failing), titled
+# *Expect* when that is given, its DPI awareness, a picture of it in *Picture* when that is given. Its windows are then
+# closed as their close boxes close them and whatever of the package is left is ended. Its facts (shown: how many
+# windows it showed).
+function Watch-Window([string]$Step, $Gui, $Clock, [string]$Picture = '', [string]$Expect = '') {
     # (a list always: PowerShell gives $null for a script block that finds none, which has no Count under strict mode)
-    $tk = { @([StoreTrial.Native]::WindowsOf($gui.Id) | Where-Object { $_.Visible -and $_.Class -eq 'TkTopLevel' -and ($_.Right - $_.Left) -gt 40 -and ($_.Bottom - $_.Top) -gt 40 }) }
+    $tk = { @([StoreTrial.Native]::WindowsOf($Gui.Id) | Where-Object { $_.Visible -and $_.Class -eq 'TkTopLevel' -and ($_.Right - $_.Left) -gt 40 -and ($_.Bottom - $_.Top) -gt 40 }) }
     $shown = @()
-    while ($shown.Count -eq 0 -and $clock.Elapsed.TotalSeconds -lt 240 -and $null -ne (Get-Process -Id $gui.Id -ErrorAction SilentlyContinue)) {
+    while ($shown.Count -eq 0 -and $Clock.Elapsed.TotalSeconds -lt 240 -and $null -ne (Get-Process -Id $Gui.Id -ErrorAction SilentlyContinue)) {
         $shown = @(& $tk)
         if ($shown.Count -eq 0) { Start-Sleep -Seconds 1 }
     }
-    $visible = @([StoreTrial.Native]::WindowsOf($gui.Id) | Where-Object { $_.Visible })
+    $visible = @([StoreTrial.Native]::WindowsOf($Gui.Id) | Where-Object { $_.Visible })
     Add-Check $Step 'a window of TASlation is on the screen (a visible Tk top-level window of that process)' ($shown.Count -gt 0) (($visible | ForEach-Object { "'$($_.Title)' ($($_.Class))" }) -join ', ')
-    $facts = [ordered]@{ seconds = [math]::Round($clock.Elapsed.TotalSeconds, 1)
+    $facts = [ordered]@{ seconds = [math]::Round($Clock.Elapsed.TotalSeconds, 1); shown = $shown.Count
         windows = @($visible | ForEach-Object { [ordered]@{ title = $_.Title; class = $_.Class; width = $_.Right - $_.Left; height = $_.Bottom - $_.Top } }) }
     if ($shown.Count -gt 0) {
         Start-Sleep -Seconds 5  # (drawn)
         $shown = @(& $tk)
+        if ($Expect) {
+            $titles = @($shown | ForEach-Object { $_.Title })
+            Add-Check $Step "it is the legal notice, '$Expect', as at every start until it is dismissed" ($titles -contains $Expect) ($titles -join ', ')
+        }
         # The kit's DPIAwarenessValidation reads the program's manifest alone (python.org's pythonw.exe declares
         # none); TASlation sets per-monitor awareness at its start (taslation.capture.enable_dpi_awareness): what its
         # windows have. Not shown when Windows does not say.
@@ -257,7 +307,7 @@ function Start-EntryWindow([string]$Step, [string]$Picture) {
             $aware = @($dpi | Where-Object { $_ -notlike 'per-monitor*' }).Count -eq 0
         }
         Add-Check $Step 'its windows are per-monitor DPI aware (set by TASlation at its start)' $aware ($dpi -join ', ')
-        if ($shown.Count -gt 0) {
+        if ($Picture -and $shown.Count -gt 0) {
             $left = [math]::Max(($shown | Measure-Object -Property Left -Minimum).Minimum, [StoreTrial.Native]::GetSystemMetrics(76))
             $top = [math]::Max(($shown | Measure-Object -Property Top -Minimum).Minimum, [StoreTrial.Native]::GetSystemMetrics(77))
             $right = [math]::Min(($shown | Measure-Object -Property Right -Maximum).Maximum, [StoreTrial.Native]::GetSystemMetrics(76) + [StoreTrial.Native]::GetSystemMetrics(78))
@@ -273,11 +323,11 @@ function Start-EntryWindow([string]$Step, [string]$Picture) {
         if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 40 -Encoding utf8 | ForEach-Object { Write-Host "  | $_" } }
     }
     # what the window started besides, with the identity each has (the translation program, when it loads its model)
-    $others = @(Get-PackageProcesses | Where-Object { $_.Id -ne $gui.Id })
+    $others = @(Get-PackageProcesses | Where-Object { $_.Id -ne $Gui.Id })
     $facts['processes'] = @($others | ForEach-Object { [ordered]@{ program = $_.Program; parent = $_.Parent; package = (Format-Identity $_.Package) } })
     foreach ($w in $shown) { $null = [StoreTrial.Native]::Close($w.Handle) }
     $ended = $false
-    for ($i = 0; $i -lt 30 -and -not $ended; $i++) { $ended = $null -eq (Get-Process -Id $gui.Id -ErrorAction SilentlyContinue); if (-not $ended) { Start-Sleep -Seconds 1 } }
+    for ($i = 0; $i -lt 30 -and -not $ended; $i++) { $ended = $null -eq (Get-Process -Id $Gui.Id -ErrorAction SilentlyContinue); if (-not $ended) { Start-Sleep -Seconds 1 } }
     Write-Host "the window's process ended within 30 s of its windows' close: $ended"
     foreach ($p in @(Get-PackageProcesses)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
     Start-Sleep -Seconds 2

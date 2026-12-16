@@ -4,15 +4,19 @@
 # Vulkan build, the logos with resources.pri, the licences' file; no model, no font, no CUDA file) and packs it in two
 # forms with one identity: the trial form, whose second application's alias the checks run through, and the store
 # form, the Start entry alone. A certificate made on this runner and trusted on it alone signs both. The trial form is
-# installed, and then, each in a step of its own: what the package's program sees (its folder read-only to it, where
-# its models and state go, its package identity), its Python isolated from a hostile environment, the models put where
-# the packaged program puts them as install-check.yml puts them, a synthetic test page translated in the package
-# (counts only), the window started from its Start entry (one picture kept), the stand-in viewer's scenario c run by
-# the package's Python in the package, the window's low-level hooks there; it is removed. Then the store form is
-# installed (one application, no alias), its window started from its Start entry with a hostile user site planted, the
-# Windows App Certification Kit run on it (findings only: they fail nothing), and it is removed, with what stays in the
-# user's folder said. Started by a push to a ci/store-... branch or by hand. The packages and their folder are never
-# uploaded: only the check folder (the checks, the facts, the counts, the kit's report, the windows' pictures).
+# installed, and then, each in a step of its own: what the package's program sees (its folder read-only to it, its
+# models in the package's own data folder - one real path for it, a python.exe it starts and the runner -, its state,
+# its package identity), its Python isolated from a hostile environment and its window started despite another Tcl's
+# variables, the models downloaded by the package's own first-run window used as a person uses it (the licences ticked
+# with install-check.yml's sentences, Cancel, Try again, the end; pictures kept), a synthetic test page translated in
+# the package (counts only; llama-server reading its model from that folder), the window started from its Start entry
+# (one picture kept), the stand-in viewer's scenario c run by the package's Python in the package, the window's
+# low-level hooks there; it is removed, and its models go with it while TASlation's state folder stays. Then the store
+# form is installed (one application, no alias), its window started from its Start entry with no models and a hostile
+# user site planted (the legal notice as before), the Windows App Certification Kit run on it (findings only: they
+# fail nothing), and it is removed, with what stays in the user's folder said. Started by a push to a ci/store-...
+# branch or by hand. The packages and their folder are never uploaded: only the check folder (the checks, the facts,
+# the counts, the kit's report, the windows' pictures).
 name: Store package (trial)
 
 on:
@@ -148,10 +152,25 @@ jobs:
             $said = $seen['writes_in_package'][$folder]
             Add-Check $step "no file can be made in the package's $folder" ($said.StartsWith('refused')) $said
           }
-          # where its models and state go is the program's to say: the later steps take the folders it names, found
-          # from outside the package (a place under LocalAppData is the package's own data folder seen from outside)
+          # where its models and state go is the program's to say: the later steps take the folders it names. The
+          # models: the package's own data folder (taslation.packaged.package_data_dir), which Windows removes with
+          # it, as one real path - the package's Python, a python.exe it starts, llama-server (the translate step) and
+          # this runner outside the package all find the same files there
+          $expected = Join-Path $env:LOCALAPPDATA "Packages\$($env:PKG_FAMILY)\LocalCache\Local\TASlation\models"
+          Add-Check $step 'its models folder is the package''s own data folder, Packages\<family>\LocalCache\Local\TASlation\models' ([string]::Equals("$($seen['models_dir'])", $expected, [StringComparison]::OrdinalIgnoreCase)) "$($seen['models_dir'])"
           Add-Check $step 'its models folder is outside the package''s folder' ($seen['models_dir_outside_package'] -eq $true) $seen['models_dir']
+          $modelsFolder = $seen['models_folder']
+          if (-not $modelsFolder) { $modelsFolder = @{} }
+          $child = $modelsFolder['child']
+          $childSaid = if ($child -and $child['seen']) { "$($child['seen']['models_dir'])" } elseif ($child) { "$($child['stderr'])" } else { '' }
+          Add-Check $step 'the package''s Python makes it and writes a file there' ([bool]$modelsFolder['written']) "$($modelsFolder['written'])$($modelsFolder['refused'])"
+          Add-Check $step 'a python.exe it starts (the package''s) names the same folder and reads that file' ($modelsFolder['same_in_child'] -eq $true) $childSaid
+          Add-Check $step 'it reads back the file that python.exe wrote there' ($modelsFolder['read_back'] -eq $true) "$($modelsFolder['child_written'])"
+          $there = @(@($modelsFolder['written'], $modelsFolder['child_written']) | Where-Object { $_ } | ForEach-Object { if (Test-Path -LiteralPath $_) { $_ } })
+          Add-Check $step 'both files are found from outside the package at that same path' ($there.Count -eq 2) ($there -join ', ')
+          foreach ($file in $there) { Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue }
           "MODELS_INSIDE=$($seen['models_dir'])" >> $env:GITHUB_ENV
+          "MODELS_OUTSIDE=$(Resolve-PackagePath $seen['models_dir'])" >> $env:GITHUB_ENV
           "STATE_INSIDE=$($seen['state_dir'])" >> $env:GITHUB_ENV
           Add-Check $step 'its settings file is not looked for in its program folder' (-not ($seen['config_file'] -and (& $inside $seen['config_file']))) "$($seen['config_file'])"
           Add-Check $step 'its translation program is the package''s Vulkan build' ($seen['engine_kind'] -eq 'vulkan' -and (& $inside $seen['engine'])) $seen['engine']
@@ -174,7 +193,7 @@ jobs:
           Add-Check $step 'a file it makes in its state folder is found from outside the package' ("$($outside['state folder'])" -like 'at its own place' -or "$($outside['state folder'])" -like 'in the package*') "$($outside['state folder'])"
           Complete-Step $step
 
-      - name: The package's Python isolated (a hostile PYTHONPATH, user base, PYTHONHOME and working directory)
+      - name: The package's Python isolated (a hostile PYTHONPATH, user base, PYTHONHOME, working directory, Tcl)
         id: isolation
         if: always() && steps.install.outcome == 'success'
         timeout-minutes: 10
@@ -183,15 +202,17 @@ jobs:
           $step = 'Isolation'
           # torch.py, numpy.py, a taslation package, a sitecustomize and a usercustomize where a Python that is not
           # isolated takes them: PYTHONPATH, PYTHONUSERBASE's site-packages and the working directory; PYTHONHOME
-          # an empty folder; TCL_LIBRARY (the probe's own question) an init.tcl that fails. Each module leaves a mark.
+          # an empty folder; another Tcl's TCL_LIBRARY and TK_LIBRARY (the probe's question, then the program's own
+          # entry's) an init.tcl and a tk.tcl that fail. Each module leaves a mark.
           $hostile = Join-Path $env:RUNNER_TEMP 'store-hostile'
           Remove-Item -LiteralPath $hostile -Recurse -Force -ErrorAction SilentlyContinue
           $markers = Join-Path $hostile 'markers'
           $null = New-MarkingModules (Join-Path $hostile 'path') $markers 'pythonpath'
           $null = New-MarkingModules (Join-Path $hostile 'userbase\Python313\site-packages') $markers 'userbase'
           $null = New-MarkingModules $hostile $markers 'cwd'
-          $null = New-Item -ItemType Directory -Force -Path (Join-Path $hostile 'home'), (Join-Path $hostile 'tcl')
+          $null = New-Item -ItemType Directory -Force -Path (Join-Path $hostile 'home'), (Join-Path $hostile 'tcl'), (Join-Path $hostile 'tk')
           Set-Content -LiteralPath (Join-Path $hostile 'tcl\init.tcl') -Value 'error "a hostile init.tcl"' -Encoding ascii
+          Set-Content -LiteralPath (Join-Path $hostile 'tk\tk.tcl') -Value 'error "a hostile tk.tcl"' -Encoding ascii
           $probe = Join-Path $env:GITHUB_WORKSPACE '.github\store-package\probe.py'
           $out = Join-Path $CheckDir 'probe-isolation.json'
           $ErrorActionPreference = 'Continue'
@@ -225,18 +246,29 @@ jobs:
           Add-Check $step 'Tcl''s library is the package''s (tkinter works)' ($seen['tcl_library_inside'] -eq $true) "$($seen['tcl_library'])"
           $marks = @(@($seen['marks']) + @(Get-Marks $markers) | Where-Object { $_ } | Select-Object -Unique)
           Add-Check $step 'no hostile module was imported (no mark)' ($marks.Count -eq 0) ($marks -join ', ')
+          # Another Tcl's TCL_LIBRARY: the package's Tcl takes it (the ._pth file isolates Python, not Tcl), so the
+          # program's entry leaves it out in a package (taslation.packaged.leave_foreign_tcl, first in __main__)
           $tcl = $seen['tcl_library_from_environment']
-          if ($tcl['taken']) {
-            Add-Check $step 'Tcl takes TCL_LIBRARY from the environment (a finding: the ._pth file isolates Python, not Tcl)' $null "$($tcl['said'])"
-          } else {
-            Add-Check $step 'Tcl does not take TCL_LIBRARY from the environment' $true "$($tcl['said'])"
+          if (-not $tcl) { $tcl = @{} }
+          Add-Check $step 'the control: without the program''s entry the package''s Tcl takes TCL_LIBRARY' $(if ($tcl['taken']) { $true } else { $null }) "$($tcl['said'])"
+          $left = $seen['tcl_library_left_out']
+          if (-not $left) { $left = @{} }
+          Add-Check $step 'with leave_foreign_tcl, as the entry calls it first, its Tcl reads its own library' ($left['inside'] -eq $true) "$($left['said'])"
+          $env:TCL_LIBRARY = Join-Path $hostile 'tcl'
+          $env:TK_LIBRARY = Join-Path $hostile 'tk'
+          try {
+            $window = Start-AliasWindow $step (Join-Path $CheckDir 'tcl-window-console.txt') $NoticeTitle
+          } finally {
+            Remove-Item Env:TCL_LIBRARY, Env:TK_LIBRARY -ErrorAction SilentlyContinue
           }
+          Add-Check $step 'python -m taslation gui with another Tcl''s TCL_LIBRARY and TK_LIBRARY set shows its window' ($window -and $window['shown'] -gt 0) "$(if ($window) { ($window['windows'] | ForEach-Object { $_['title'] }) -join ', ' })"
+          if ($window) { Set-Fact 'window_despite_another_tcl' $window }
           Complete-Step $step
 
-      - name: The models, where the packaged program puts them (the licences agreed as install-check.yml agrees them)
+      - name: The first-run window downloads the models (its licences ticked as install-check.yml agrees them)
         id: models
         if: always() && steps.install.outcome == 'success'
-        timeout-minutes: 40
+        timeout-minutes: 60
         env:
           # The repository owner has read the two licences below and agrees to them. The models are used here only
           # to check that TASlation installs and works, which is non-commercial use; nothing they make leaves the
@@ -245,12 +277,12 @@ jobs:
           #   PLaMo 3 Translate 2B: the PLaMo Community License,
           #     https://plamo.preferredai.jp/info/plamo-community-license-en
           # As install.ps1 counts them, a licence is agreed only when its variable holds this exact sentence (this
-          # step checks it before anything is downloaded); setting it is that agreement.
+          # step and setup-window.py check it before anything is ticked or downloaded); setting it is that agreement.
           TASLATION_AGREE_OCR_LICENCE: "I agree to CC BY-NC-SA 4.0"
           TASLATION_AGREE_PLAMO_LICENCE: "I agree to the PLaMo Community License"
         run: |
           . .github/store-package/helpers.ps1
-          $step = 'Models'
+          $step = 'First-run window'
           $ocr = $env:TASLATION_AGREE_OCR_LICENCE -ceq 'I agree to CC BY-NC-SA 4.0'
           Add-Check $step 'the OCR licence agreed through TASLATION_AGREE_OCR_LICENCE' $ocr
           $plamo = $env:TASLATION_AGREE_PLAMO_LICENCE -ceq 'I agree to the PLaMo Community License'
@@ -260,20 +292,34 @@ jobs:
           if (-not $env:MODELS_INSIDE) { Complete-Step $step }
           Write-Host 'The OCR models'' licence (CC BY-NC-SA 4.0) is agreed to through TASLATION_AGREE_OCR_LICENCE, and the'
           Write-Host 'PLaMo Community License through TASLATION_AGREE_PLAMO_LICENCE, by whoever set those variables.'
-          # the package's own setup_models.py, run by its Python in the package as its window runs it: the models go
-          # where the packaged program puts them, the folder the probe step was told
-          $setup = Join-Path $env:PKG_DIR 'app\setup_models.py'
+          # The package's own setup window (taslation.ui.dialogs.package_setup), opened on this desktop by the
+          # package's Python through the alias with the program's own settings and English, and used as a person uses
+          # it by setup-window.py: its ticks (only with the two sentences above, which it compares itself), its
+          # button, Cancel some tens of MB in, Try again from the parts, the end; its checks are this step's, and its
+          # two pictures go into the check folder. (Run in a folder of its own: no settings file of the checkout.)
+          $out = Join-Path $CheckDir 'setup-window.json'
+          $work = Join-Path $env:RUNNER_TEMP 'store-setup-window'
+          $null = New-Item -ItemType Directory -Force -Path $work
+          $driver = Join-Path $env:GITHUB_WORKSPACE '.github\store-package\setup-window.py'
           $ErrorActionPreference = 'Continue'
           $clock = [Diagnostics.Stopwatch]::StartNew()
-          & $AliasPath -u $setup --agreed --brief --font --fonts --skip-page-models 2>&1 | ForEach-Object { "$_" }
-          $code = $LASTEXITCODE
-          Add-Check $step 'the OCR models and the fonts: setup_models.py ended with exit code 0' ($code -eq 0) "exit code $code"
-          & $AliasPath -u $setup --translator-for English --brief --keep-partial --plamo-agreed TASLATION_AGREE_PLAMO_LICENCE 2>&1 | ForEach-Object { "$_" }
-          $code = $LASTEXITCODE
-          Add-Check $step 'the translation model for English: setup_models.py ended with exit code 0' ($code -eq 0) "exit code $code"
-          $models = Resolve-PackagePath $env:MODELS_INSIDE
-          "MODELS_OUTSIDE=$models" >> $env:GITHUB_ENV
-          Add-Check $step "they are in the folder the program named ($env:MODELS_INSIDE)" (Test-Path -LiteralPath $models) "seen from outside at $models, $(Get-FolderMB $models) MB"
+          $code = $null
+          Push-Location $work
+          try {
+            & $AliasPath -u $driver --out $out --pictures $CheckDir 2>&1 | ForEach-Object { "$_" }
+            $code = $LASTEXITCODE
+          } finally {
+            Pop-Location
+          }
+          Add-Check $step 'setup-window.py ran by the package''s Python through its alias' (Test-Path -LiteralPath $out) "exit code $code, $([math]::Round($clock.Elapsed.TotalSeconds)) s"
+          if (-not (Test-Path -LiteralPath $out)) { Complete-Step $step }
+          $seen = Get-Content -LiteralPath $out -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable
+          foreach ($c in @($seen['checks'])) { Add-Check $step "$($c['what'])" $c['ok'] "$($c['detail'])" }
+          $null = $seen.Remove('checks')
+          Set-Fact 'setup_window' $seen
+          # where they are, seen from outside the package at the path the program named
+          $models = $env:MODELS_OUTSIDE
+          Add-Check $step "they are in the folder the program named, found from outside at that path" ([bool]$models -and (Test-Path -LiteralPath $models) -and $models -eq $env:MODELS_INSIDE) "$models, $(Get-FolderMB $models) MB"
           Add-Check $step 'nothing was put into the package''s folder' (-not (Test-Path -LiteralPath (Join-Path $env:PKG_DIR 'app\models')))
           Set-Fact 'models' ([ordered]@{ seconds = [math]::Round($clock.Elapsed.TotalSeconds, 1); mb = (Get-FolderMB $models)
             named = $env:MODELS_INSIDE; found = $models })
@@ -303,6 +349,14 @@ jobs:
             Add-Check $step 'the Python of the translation ran with the package identity' ($py.Count -gt 0 -and @($py | Where-Object { $_.package -ne $env:PKG_FULL }).Count -eq 0) (($py | ForEach-Object { Format-Identity $_.package }) -join ', ')
             $engine = @($seen | Where-Object { $_.program -like 'app\engine\*' })
             Add-Check $step 'the translation program it started ran from the package (app\engine)' ($engine.Count -gt 0) (($engine | ForEach-Object { "$($_.program) from $($_.parent), package identity: $(Format-Identity $_.package)" }) -join '; ')
+            # where llama-server read its model from: its -m, in the package's own data folder at the path the
+            # runner finds it too
+            # (not shown when its command line could not be read)
+            $server = @($engine | Where-Object { $_.program -like '*llama-server.exe' -and $_.PSObject.Properties['model'] })
+            $model = if ($server.Count -gt 0) { "$($server[0].model)" } else { '' }
+            $under = [bool]$model -and [bool]$env:MODELS_OUTSIDE -and $model.StartsWith($env:MODELS_OUTSIDE.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)
+            $read = if ($model) { $under -and (Test-Path -LiteralPath $model) } else { $null }
+            Add-Check $step 'llama-server read its model from the package''s data folder, the file found from outside at that path' $read $(if ($model) { $model } else { 'its command line was not read' })
           }
           $left = @(Get-PackageProcesses)
           Add-Check $step 'no process of the package is left running after it' ($left.Count -eq 0) (($left | ForEach-Object { "$($_.Program) (pid $($_.Id))" }) -join ', ')
@@ -316,7 +370,7 @@ jobs:
         run: |
           . .github/store-package/helpers.ps1
           $step = 'Window'
-          $facts = Start-EntryWindow $step (Join-Path $CheckDir 'window.png')
+          $facts = Start-EntryWindow $step (Join-Path $CheckDir 'window.png') $NoticeTitle
           if ($facts) { Set-Fact 'window' $facts }
           Complete-Step $step
 
@@ -384,8 +438,15 @@ jobs:
         run: |
           . .github/store-package/helpers.ps1
           $step = 'Remove trial'
+          # what TASlation's state folder holds (settings, the licence record, the logs, translations): it stays
+          $before = @(Get-StateEntries)
           Remove-Package $step
           Save-WhatStays 'stays_after_trial_removal'
+          # the point of the package's own data folder: its models go with it
+          Add-Check $step 'its models folder went with it' ([bool]$env:MODELS_OUTSIDE -and -not (Test-Path -LiteralPath $env:MODELS_OUTSIDE)) "$env:MODELS_OUTSIDE"
+          $after = @(Get-StateEntries)
+          $lost = @($before | Where-Object { $_ -notin $after })
+          Add-Check $step 'TASlation''s state folder stays with all it held (settings, the licence record, logs, translations)' ((Test-Path -LiteralPath $StateDir) -and $before.Count -gt 0 -and $lost.Count -eq 0) "$($StateDir): $($after -join ', ')$(if ($lost.Count -gt 0) { '; gone: ' + ($lost -join ', ') })"
           Complete-Step $step
 
       - name: Install the store form (one application, no alias)
@@ -414,7 +475,7 @@ jobs:
           }
           Complete-Step $step
 
-      - name: The store form's window from its Start entry (a hostile user site planted)
+      - name: The store form's window from its Start entry, with no models (a hostile user site planted)
         id: store_gui
         if: always() && steps.install_store.outcome == 'success'
         timeout-minutes: 10
@@ -438,7 +499,9 @@ jobs:
             $taken = Get-Marks $markers
             Add-Check $step 'a Python that is not isolated takes that user site (the runner''s, the control)' ($taken.Count -gt 0) "$($taken -join ', '); torch from $control"
             Get-ChildItem -LiteralPath $markers -File -ErrorAction SilentlyContinue | Remove-Item -Force
-            $facts = Start-EntryWindow $step (Join-Path $CheckDir 'window-store.png')
+            # no models: the trial form's went with it (the same family, so the same data folder)
+            Add-Check $step 'no models are there for it' ([bool]$env:MODELS_OUTSIDE -and -not (Test-Path -LiteralPath $env:MODELS_OUTSIDE)) "$env:MODELS_OUTSIDE"
+            $facts = Start-EntryWindow $step (Join-Path $CheckDir 'window-store.png') $NoticeTitle
             if ($facts) { Set-Fact 'store_window' $facts }
             $marks = Get-Marks $markers
             Add-Check $step 'its Python took nothing of the user site (no mark)' ($marks.Count -eq 0) ($marks -join ', ')
