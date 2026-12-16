@@ -1,0 +1,15 @@
+# What building the lean torch needs in the runner's Python 3.13 (.github/workflows/lean-torch.yml, tools/lean_torch.py),
+# installed with --require-hashes --only-binary ':all:' and never put into the wheel: torch's build-system requirements
+# (its pyproject.toml), the versions PyTorch's own CI pins for Python 3.13 (.ci/docker/requirements-ci.txt at v2.15.0)
+# where it pins one, CMake and Ninja, and zstandard, which reads conda-forge's llvm-openmp package. The hashes are those
+# of the files on PyPI (CPython 3.13 Windows x64 wheels, or the pure-Python wheel).
+cmake==3.31.6 --hash=sha256:bbaed969cef3c427f4f17591feb28db4ae595e3a4bbd45cb35522cee14df6a32
+ninja==1.13.0 --hash=sha256:fb8ee8719f8af47fed145cced4a85f0755dd55d45b2bddaf7431fa89803c5f3e
+scikit-build-core==1.0.0 --hash=sha256:3d52323489b3d83c87922e7bd5bd781cc4bcf0d43961eb565a78d28e74b98fef
+pathspec==0.12.1 --hash=sha256:a0d503e138a4c123b27490a4f7beda6a01c6f288df0e4a8b79c7eb0dc7b4cc08
+packaging==24.2 --hash=sha256:09abb1bccd265c01f4a3aa3f7a7db064b36514d2cba19a2f694fe6150451a759
+numpy==2.1.2 --hash=sha256:f2ded8d9b6f68cc26f8425eda5d3877b47343e68ca23d0d0846f4d312ecaa445
+pyyaml==6.0.3 --hash=sha256:79005a0d97d5ddabfeeea4cf676af11e647e41d81c9a7722a193022accdb6b7c
+typing-extensions==4.13.2 --hash=sha256:a439e7c04b49fec3e5d3e2beaa21755cadbbdc391694e28ccdd36ca4a1408f8c
+six==1.17.0 --hash=sha256:4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274
+zstandard==0.26.0 --hash=sha256:48e60b83d172f2f47223d906937d8a82e59c03cee79edea749e2cd90cb679f9d

@@ -1,7 +1,8 @@
 """The trial MSIX package's job summary (.github/workflows/store-package.yml): its checks (results.jsonl), its facts
 (facts.json: the build's - both forms, what was left out and what it saved, the licences to look at, what the kit
 would flag, where torch came from and its native libraries -, the first-run window's download - its stop, its going
-on, its end -, torch from conda-forge against torch from PyPI, and the steps'), and what the Windows App
+on, its end -, the package's torch (conda-forge's or the lean build) against torch from PyPI, and the steps'), and
+what the Windows App
 Certification Kit's report on the store form says (appcert.xml), from the check folder, as Markdown.
 
     python summary.py CHECK_DIR [--out SUMMARY.md]
@@ -16,6 +17,9 @@ import json
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
+
+ROUTE_NAMES = {"conda": "conda-forge", "pypi": "PyPI", "lean": "the lean build (tools/lean_torch.py)"}
+ROUTE_SHORT = {"conda": "conda-forge", "pypi": "PyPI", "lean": "lean"}
 
 
 def results(folder: Path) -> list[dict]:
@@ -119,8 +123,18 @@ def setup_window(setup: dict) -> list[str]:
 def torch_source(torch: dict, other: dict | None = None) -> list[str]:
     """Where the package's torch came from (build.json's torch), its native libraries, and the PyPI layout's sizes
     beside it (*other*: the second build's facts)."""
-    out = [f"- torch {torch.get('version')} from {'conda-forge' if torch.get('route') == 'conda' else 'PyPI'}"
+    route = torch.get("route") or "pypi"
+    out = [f"- torch {torch.get('version')} from {ROUTE_NAMES.get(route, route)}"
            + (f" (zstd read by {torch.get('zstd')})" if torch.get("zstd") else "")]
+    lean = torch.get("lean") or {}
+    if lean:
+        out.append(f"  - the wheel {lean.get('wheel')} ({(lean.get('wheel_bytes') or 0) / 1e6:,.1f} MB), recipe "
+                   f"{lean.get('recipe')} (revision {lean.get('revision')}); OpenBLAS {lean.get('openblas')}, "
+                   f"{lean.get('openmp')}; MSVC toolset {lean.get('msvc_toolset')}")
+    marks = torch.get("mkl_marks")
+    if marks is not None:
+        out.append("- oneMKL's own strings in torch's files: "
+                   + (_cell("; ".join(f"{k}: {', '.join(v)}" for k, v in marks.items()))[:600] or "none"))
     for package in torch.get("packages") or []:
         out.append(f"  - {package.get('name')} {package.get('version')} ({package.get('build')}): "
                    f"{package.get('licence')}; downloaded {(package.get('download_bytes') or 0) / 1e6:,.1f} MB")
@@ -153,10 +167,18 @@ def torch_source(torch: dict, other: dict | None = None) -> list[str]:
             out.append(f"- python.org's vcruntime140.dll: {ours.get('version')} (conda-forge asks "
                        f"{ours.get('conda_forge_asks')}: {'met' if ours.get('meets') else 'NOT met'})")
         for line in native.get("problems") or []:
-            out.append(f"- {'problem' if torch.get('route') == 'conda' else 'with PyPI torch'}: {_cell(line)[:400]}")
+            out.append(f"- {'with PyPI torch' if route == 'pypi' else 'problem'}: {_cell(line)[:400]}")
     if other:
         sizes = other.get("sizes") or {}
         out.append(f"- the PyPI layout beside it: {', '.join(f'{k} {v / 1e6:,.1f} MB' for k, v in sizes.items())}")
+        forms = {f: a.get("bytes") for f, a in (other.get("forms") or {}).items() if isinstance(a, dict)}
+        if any(forms.values()):
+            out.append("- the PyPI layout packed: " + ", ".join(f"the {f} form {b / 1e6:,.1f} MB"
+                                                               for f, b in forms.items() if b))
+        marks = (other.get("torch") or {}).get("mkl_marks")
+        if marks:
+            out.append(f"- oneMKL's own strings in PyPI torch's files (the check's control): "
+                       f"{_cell('; '.join(f'{k}: {len(v)}' for k, v in marks.items()))[:300]}")
     return out
 
 
@@ -179,40 +201,69 @@ def comparison(found: dict) -> list[str]:
         elif page.get("confidence_max_difference"):
             out.append(f"  - {name}: the same; the readers' confidence differs by "
                        f"{page['confidence_max_difference']} at most")
+    routes = list(found.get("routes") or ("conda", "pypi"))
+    ours, name = routes[0], ROUTE_SHORT.get(routes[0], routes[0])
     t = found.get("translate") or {}
     if t:
-        conda, pypi = t.get("conda") or {}, t.get("pypi") or {}
-        out.append(f"- the page translated: the same counts: {t.get('same_counts')} (conda-forge {conda.get('read')} "
-                   f"read, {conda.get('translated')} translated; PyPI {pypi.get('read')} read, "
+        mine, pypi = t.get(ours) or {}, t.get("pypi") or {}
+        out.append(f"- the page translated: the same counts: {t.get('same_counts')} ({name} {mine.get('read')} "
+                   f"read, {mine.get('translated')} translated; PyPI {pypi.get('read')} read, "
                    f"{pypi.get('translated')} translated)")
+    lama = found.get("lama_difference") or {}
+    if lama:
+        said = []
+        for shape, d in lama.items():
+            if not isinstance(d, dict):
+                said.append(f"{shape}: {d}")
+            elif d.get("error"):
+                said.append(f"{shape}: {d['error']}")
+            else:
+                said.append(f"{shape}: most {d.get('max')}, mean {d.get('mean')} levels, "
+                            f"{d.get('over_levels')} of the values more than {d.get('levels')} apart")
+        out.append("- LaMa's filled pictures, the two layouts apart: " + _cell("; ".join(said))[:400])
     speed = found.get("speed") or {}
     rows = [("the process", "process_s"), ("its start to the script", "start_to_script_s"),
             ("import torch", "import_torch_s"), ("the pipeline built", "setup_s"),
-            ("all pages, warm", "all_pages_warm_s")]
-    if speed.get("conda") and speed.get("pypi"):
-        out += ["", "| seconds (median, least - most) | conda-forge | PyPI |", "|---|---|---|"]
+            ("all pages, warm", "all_pages_warm_s"), ("LaMa's load", "lama_load_s"),
+            ("LaMa, the window, warm", "lama_window_warm_s"), ("LaMa, tiled 2 x 2, warm", "lama_tiled_warm_s")]
+    if speed.get(ours) and speed.get("pypi"):
+        out += ["", f"| seconds (median, least - most) | {name} | PyPI |", "|---|---|---|"]
         for label, key in rows:
             cells = []
-            for route in ("conda", "pypi"):
+            for route in (ours, "pypi"):
                 st = speed[route].get(key) or {}
                 cells.append(f"{st.get('median')} ({st.get('least')} - {st.get('most')})" if st.get("n") else "-")
+            if key.startswith("lama_") and cells == ["-", "-"]:
+                continue
             out.append(f"| {label} | {cells[0]} | {cells[1]} |")
-        for name in speed["conda"].get("warm_s") or {}:
+        for page in speed[ours].get("warm_s") or {}:
             cells = []
-            for route in ("conda", "pypi"):
-                cold = (speed[route].get("cold_s") or {}).get(name) or {}
-                warm = (speed[route].get("warm_s") or {}).get(name) or {}
+            for route in (ours, "pypi"):
+                cold = (speed[route].get("cold_s") or {}).get(page) or {}
+                warm = (speed[route].get("warm_s") or {}).get(page) or {}
                 cells.append(f"cold {cold.get('median')}, warm {warm.get('median')} "
                              f"({warm.get('least')} - {warm.get('most')})")
-            out.append(f"| {name} | {cells[0]} | {cells[1]} |")
+            out.append(f"| {page} | {cells[0]} | {cells[1]} |")
+        for label, key in (("MB after import torch", "memory_after_import"), ("MB at the end", "memory_at_end")):
+            cells = []
+            for route in (ours, "pypi"):
+                m = speed[route].get(key) or {}
+                ws, peak, commit = (m.get(k) or {} for k in ("working_set_mb", "peak_working_set_mb",
+                                                             "peak_commit_mb"))
+                cells.append(f"working set {ws.get('median')}, peak {peak.get('median')}, peak commit "
+                             f"{commit.get('median')}" if ws.get("n") else "-")
+            if cells != ["-", "-"]:
+                out.append(f"| {label} | {cells[0]} | {cells[1]} |")
         out.append("")
-        out.append(f"- conda-forge's over PyPI's, all pages warm: {speed.get('conda_over_pypi_warm')}")
-        for route in ("conda", "pypi"):
+        out.append(f"- {name}'s over PyPI's, all pages warm: {speed.get(f'{ours}_over_pypi_warm')}")
+        for route in (ours, "pypi"):
             if speed[route].get("failed"):
                 out.append(f"- {route} rounds that failed: {_cell('; '.join(speed[route]['failed']))[:600]}")
+            if speed[route].get("lama_errors"):
+                out.append(f"- {route}: LaMa not measured: {_cell('; '.join(speed[route]['lama_errors']))[:300]}")
     for v in found.get("variations") or []:
         parts = []
-        for route in ("conda", "pypi"):
+        for route in routes:
             e = v.get(route) or {}
             loaded = ", ".join(e.get("mkl_loaded") or []) or "none"
             parts.append(f"{route}: " + (e["error"] if "error" in e else
@@ -281,7 +332,9 @@ def markdown(folder: Path) -> str:
             out += ["### torch and its native libraries", ""] + torch_source(torch, known.get("build_pypi")) + [""]
     found = known.get("compare_torch") or {}
     if found:
-        out += ["### torch from conda-forge against torch from PyPI (findings)", ""] + comparison(found) + [""]
+        ours = (found.get("routes") or ["conda"])[0]
+        out += [f"### torch from {ROUTE_SHORT.get(ours, ours)} against torch from PyPI (findings)", ""] \
+            + comparison(found) + [""]
     setup = known.get("setup_window") or {}
     if setup:
         out += ["### The first-run window", ""] + setup_window(setup) + [""]

@@ -329,6 +329,7 @@ class PEInfo(NamedTuple):
     delay_imports: dict[str, set[str]]
     exports: set[str]
     forwards: dict[str, str]  # exported name -> 'module.name' it forwards to
+    linker: str = ""  # the linker's version its optional header names (MajorLinkerVersion.MinorLinkerVersion)
 
 
 def _cstr(view, offset: int, limit: int = 512) -> str:
@@ -355,7 +356,7 @@ def _pe_info(view, name: str) -> PEInfo:
         raise NativeError(f"{name}: not a PE file")
     machine, sections, _t, _p, _n, opt_size, _c = struct.unpack_from("<HHIIIHH", view, pe + 4)
     opt = pe + 24
-    magic = struct.unpack_from("<H", view, opt)[0]
+    magic, major, minor = struct.unpack_from("<HBB", view, opt)
     if magic == 0x20B:
         count_at, dirs_at, thunk, high = opt + 108, opt + 112, 8, 1 << 63
     elif magic == 0x10B:
@@ -416,7 +417,7 @@ def _pe_info(view, name: str) -> PEInfo:
             exports.add(export)
             if rva <= target < rva + span:
                 forwards[export] = _cstr(view, at(target))
-    return PEInfo(machine, imports, delay, exports, forwards)
+    return PEInfo(machine, imports, delay, exports, forwards, f"{major}.{minor}")
 
 
 def forward_module(forward: str) -> str:
@@ -574,6 +575,21 @@ def openmp_problems(native: Native) -> list[str]:
             if lacking:
                 problems.append(f"{rel} imports {', '.join(lacking)} from {where}, which does not export them")
     return problems
+
+
+# oneMKL's own strings, which a library holding any of it carries (its version text, the variables only it reads); none
+# is in torch's own code, which names MKL_NUM_THREADS alone
+MKL_MARKS = (b"Intel(R) oneAPI Math Kernel Library", b"Intel(R) Math Kernel Library", b"MKL_CBWR",
+             b"MKL_ENABLE_INSTRUCTIONS")
+
+
+def mkl_marks(path: Path) -> list[str]:
+    """Which of oneMKL's own strings (`MKL_MARKS`) the file *path* holds: none in a library without oneMKL."""
+    with open(path, "rb") as f:
+        if os.fstat(f.fileno()).st_size == 0:
+            return []
+        with mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as view:
+            return [m.decode("ascii") for m in MKL_MARKS if view.find(m) >= 0]
 
 
 def describe(says: dict[str, str]) -> str:

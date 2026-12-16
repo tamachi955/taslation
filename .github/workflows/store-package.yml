@@ -20,12 +20,21 @@
 # fail nothing), and it is removed, with what stays in the user's folder said. Started by a push to a ci/store-...
 # branch or by hand. The packages and their folder are never uploaded: only the check folder (the checks, the facts,
 # the counts, the kit's report, the windows' pictures).
+# Called by .github/workflows/lean-torch.yml with torch: lean, the same with the lean torch (tools/lean_torch.py) in
+# place of conda-forge's: its wheel from this branch's cache (lean-torch.yml's; never an artifact), the second layout,
+# PyPI's, packed too, so that both packages' sizes are known.
 name: Store package (trial)
 
 on:
   push:
     branches: ['ci/store-**']
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      torch:
+        description: 'where the package''s torch comes from: conda (conda-forge''s) or lean (lean-torch.yml''s wheel)'
+        type: string
+        default: conda
 
 permissions:
   contents: read
@@ -59,15 +68,37 @@ jobs:
         timeout-minutes: 10
         run: python -m pip install --disable-pip-version-check --no-input --require-hashes --only-binary ':all:' -r .github/store-package/build-requirements.txt
 
+      # the lean torch's wheel, as lean-torch.yml keeps it: the same key (its recipe and its build's requirements), the
+      # same folder; read only, never saved here
+      - name: 'Set up: the lean torch''s wheel from this branch''s cache (torch: lean only)'
+        id: lean_wheel
+        if: inputs.torch == 'lean'
+        uses: actions/cache/restore@v5
+        with:
+          key: lean-torch-wheel-${{ hashFiles('tools/lean-torch-recipe.json', '.github/lean-torch/build-requirements.txt') }}
+          path: C:\lt\dist\final
+
       - name: Build both forms (tools/build_msix.py)
         id: build
         timeout-minutes: 60
+        env:
+          TORCH_ROUTE: ${{ inputs.torch || 'conda' }}
+          LEAN_WHEEL_FOUND: ${{ steps.lean_wheel.outputs.cache-hit }}
         run: |
           . .github/store-package/helpers.ps1
           $step = 'Build'
           $ErrorActionPreference = 'Continue'
+          $route = $env:TORCH_ROUTE
+          Add-Check $step "torch: $route (conda or lean)" ($route -in @('conda', 'lean'))
+          if ($route -notin @('conda', 'lean')) { Complete-Step $step }
+          $lean = @()
+          if ($route -eq 'lean') {
+            Add-Check $step 'the lean torch''s wheel is in this branch''s cache (lean-torch.yml''s)' ($env:LEAN_WHEEL_FOUND -eq 'true') 'none for this recipe: run .github/workflows/lean-torch.yml on this branch first (a push to a ci/torch-... branch); its cache is seen by that branch alone'
+            if ($env:LEAN_WHEEL_FOUND -ne 'true') { Complete-Step $step }
+            $lean = @('--lean-wheel', 'C:\lt\dist\final')
+          }
           # the trial placeholders' identity (no --identity: Partner Center's values are given by hand, never here)
-          & python -u tools/build_msix.py --out $BuildDir --torch conda
+          & python -u tools/build_msix.py --out $BuildDir --torch $route @lean
           $code = $LASTEXITCODE
           Add-Check $step 'tools/build_msix.py made the packages' ($code -eq 0) "exit code $code"
           if (-not (Test-Path -LiteralPath $BuildFacts)) { Complete-Step $step }
@@ -89,9 +120,16 @@ jobs:
           }
           $licences = $build['licences']
           Add-Check $step "app\docs\PACKAGE_LICENSES.txt names every component with its licence's text" ($licences['components'] -gt 0) "$($licences['components']) components, $(@($licences['to_look_at']).Count) to look at (the summary lists them)"
-          # torch from conda-forge: what the build would have stopped on, said again from its facts
+          # torch from conda-forge or the lean build: what the build would have stopped on, said again from its facts
           $torch = $build['torch']
-          Add-Check $step 'torch is conda-forge''s (tools/msix-conda-lock.json)' ($torch['route'] -eq 'conda') "$($torch['route']) $($torch['version']), $(@($torch['packages']).Count) packages"
+          if ($route -eq 'lean') {
+            $lean = $torch['lean']
+            Add-Check $step 'torch is the lean build''s (tools/lean_torch.py)' ($torch['route'] -eq 'lean') "$($torch['wheel_version']), $($lean['wheel']), $([math]::Round([double]$lean['wheel_bytes'] / 1MB)) MB, OpenBLAS $($lean['openblas']), $($lean['openmp']), MSVC $($lean['msvc_toolset'])"
+            $marks = $torch['mkl_marks']
+            Add-Check $step 'no oneMKL in torch''s files (none of its own strings) and none loaded in the run' (@($marks.Keys).Count -eq 0 -and @($torch['native']['mkl_loaded']).Count -eq 0) (@($marks.Keys) -join ', ')
+          } else {
+            Add-Check $step 'torch is conda-forge''s (tools/msix-conda-lock.json)' ($torch['route'] -eq 'conda') "$($torch['route']) $($torch['version']), $(@($torch['packages']).Count) packages"
+          }
           $native = $torch['native']
           $openmp = $native['openmp_files']
           $intel = @($openmp.Keys | Where-Object { $_ -match 'libiomp' -and $openmp[$_]['whose'] -ne 'LLVM' })
@@ -104,7 +142,9 @@ jobs:
           $outside = @($vc.Keys | Where-Object { @($vc[$_]['in_package']).Count -eq 0 })
           Add-Check $step 'the Visual C++ runtime DLLs the package imports and does not hold (findings)' $null (($outside | ForEach-Object { "$_ (this Windows: $($vc[$_]['windows']))" }) -join ', ')
           $mkl = $torch['mkl']
-          Add-Check $step 'MKL: every processor''s kernels kept, what nothing can reach left out (findings)' $null "kept $([math]::Round([double]$mkl['kept_bytes'] / 1MB)) MB, left out $([math]::Round([double]$mkl['left_out_bytes'] / 1MB)) MB; loaded in the run: $(@($native['mkl_loaded']) -join ', ')"
+          if ($mkl) {
+            Add-Check $step 'MKL: every processor''s kernels kept, what nothing can reach left out (findings)' $null "kept $([math]::Round([double]$mkl['kept_bytes'] / 1MB)) MB, left out $([math]::Round([double]$mkl['left_out_bytes'] / 1MB)) MB; loaded in the run: $(@($native['mkl_loaded']) -join ', ')"
+          }
           Complete-Step $step
 
       - name: Sign both with a certificate made on this runner and trusted on it alone
@@ -456,38 +496,47 @@ jobs:
           Add-Check $step 'a key (F24) and a wheel tick sent with SendInput reached them' ($seen['keys_seen'] -ge 1 -and $seen['wheel_ticks_seen'] -ge 1) "sent $($seen['sent']) of 3; keys $($seen['keys_seen']), wheel ticks $($seen['wheel_ticks_seen'])"
           Complete-Step $step
 
-      # findings only, these two: the second layout and the comparison fail nothing of the package
-      - name: A second layout, torch from PyPI's wheel, to compare (not packed)
+      # findings only, these two: the second layout and the comparison fail nothing of the package (with the lean torch
+      # the second layout is packed too: both packages' sizes)
+      - name: A second layout, torch from PyPI's wheel, to compare (packed with torch lean only)
         id: build_pypi
         if: always() && steps.build.outcome == 'success'
         continue-on-error: true
         timeout-minutes: 60
+        env:
+          TORCH_ROUTE: ${{ inputs.torch || 'conda' }}
         run: |
           . .github/store-package/helpers.ps1
           $step = 'Build (PyPI torch)'
           $ErrorActionPreference = 'Continue'
           $pypiDir = Join-Path $env:RUNNER_TEMP 'store-build-pypi'
-          & python -u tools/build_msix.py --out $pypiDir --torch pypi --no-pack
+          $pack = @('--no-pack')
+          if ($env:TORCH_ROUTE -eq 'lean') { $pack = @() }
+          & python -u tools/build_msix.py --out $pypiDir --torch pypi @pack
           $code = $LASTEXITCODE
           Add-Check $step 'tools/build_msix.py --torch pypi made the layout' $(if ($code -eq 0) { $true } else { $null }) "exit code $code"
           $facts = Join-Path $pypiDir 'build.json'
           if (Test-Path -LiteralPath $facts) {
             $build = Get-Content -LiteralPath $facts -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable
-            Set-Fact 'build_pypi' @{ sizes = $build['sizes']; torch = $build['torch']; left_out_bytes = $build['left_out_bytes'] }
+            Set-Fact 'build_pypi' @{ sizes = $build['sizes']; torch = $build['torch']; left_out_bytes = $build['left_out_bytes']; forms = $build['forms'] }
           }
           Complete-Step $step
 
-      - name: torch from conda-forge against torch from PyPI (results and speed, findings only)
+      - name: The package's torch (conda-forge's or the lean build) against torch from PyPI (results and speed, findings only)
         id: compare
         if: always() && steps.build_pypi.outcome == 'success' && steps.models.outcome == 'success'
         continue-on-error: true
         timeout-minutes: 60
+        env:
+          TORCH_ROUTE: ${{ inputs.torch || 'conda' }}
         run: |
           . .github/store-package/helpers.ps1
           $step = 'Compare torch'
           $ErrorActionPreference = 'Continue'
           $out = Join-Path $CheckDir 'compare-torch.json'
-          & python -u .github/store-package/compare-torch.py --conda (Join-Path $BuildDir 'layout') `
+          $route = $env:TORCH_ROUTE
+          $name = @{ conda = 'conda-forge'; lean = 'lean' }[$route]
+          & python -u .github/store-package/compare-torch.py "--$route" (Join-Path $BuildDir 'layout') `
             --pypi (Join-Path $env:RUNNER_TEMP 'store-build-pypi\layout') --models $env:MODELS_OUTSIDE `
             --work (Join-Path $env:RUNNER_TEMP 'store-compare') --out $out --rounds 5 --repeats 2 2>&1 | ForEach-Object { "$_" }
           $code = $LASTEXITCODE
@@ -499,9 +548,13 @@ jobs:
             $differ = @($pages.Keys | Where-Object { -not $pages[$_]['same'] })
             Add-Check $step 'the readers'' regions and texts on the synthetic pages are the same with both' $(if ($found['results']['equal'] -eq $true) { $true } else { $null }) $(if ($differ.Count -gt 0) { 'differ: ' + ($differ -join ', ') } else { "$($pages.Count) pages" })
             $t = $found['translate']
-            Add-Check $step 'the page translated by both gives the same counts' $(if ($t['same_counts']) { $true } else { $null }) "conda-forge: $($t['conda']['read']) read, $($t['conda']['translated']) translated; PyPI: $($t['pypi']['read']) read, $($t['pypi']['translated']) translated"
-            $c = $found['speed']['conda']; $p = $found['speed']['pypi']
-            Add-Check $step 'the reading''s speed, conda-forge''s torch against PyPI''s (findings)' $null "all pages warm: $($c['all_pages_warm_s']['median']) s against $($p['all_pages_warm_s']['median']) s (ratio $($found['speed']['conda_over_pypi_warm'])); import torch $($c['import_torch_s']['median']) s against $($p['import_torch_s']['median']) s; set-up $($c['setup_s']['median']) s against $($p['setup_s']['median']) s"
+            Add-Check $step 'the page translated by both gives the same counts' $(if ($t['same_counts']) { $true } else { $null }) "$($name): $($t[$route]['read']) read, $($t[$route]['translated']) translated; PyPI: $($t['pypi']['read']) read, $($t['pypi']['translated']) translated"
+            $c = $found['speed'][$route]; $p = $found['speed']['pypi']
+            Add-Check $step "the reading's speed, $name torch against PyPI's (findings)" $null "all pages warm: $($c['all_pages_warm_s']['median']) s against $($p['all_pages_warm_s']['median']) s (ratio $($found['speed']["$($route)_over_pypi_warm"])); import torch $($c['import_torch_s']['median']) s against $($p['import_torch_s']['median']) s; set-up $($c['setup_s']['median']) s against $($p['setup_s']['median']) s"
+            $lama = $found['lama_difference']
+            Add-Check $step "LaMa's fill, $name torch against PyPI's (findings)" $null "the window warm: $($c['lama_window_warm_s']['median']) s against $($p['lama_window_warm_s']['median']) s; tiled: $($c['lama_tiled_warm_s']['median']) s against $($p['lama_tiled_warm_s']['median']) s; apart: $(($lama.Keys | ForEach-Object { "$_ most $($lama[$_]['max']), mean $($lama[$_]['mean'])" }) -join '; ')"
+            $mc = $c['memory_at_end']['peak_working_set_mb']; $mp = $p['memory_at_end']['peak_working_set_mb']
+            Add-Check $step "the process's peak working set, $name torch against PyPI's (findings)" $null "$($mc['median']) MB against $($mp['median']) MB"
           }
           Complete-Step $step
 

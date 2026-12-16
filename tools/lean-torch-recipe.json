@@ -1,0 +1,145 @@
+{
+ "about": "The recipe of the lean torch (tools/lean_torch.py, .github/workflows/lean-torch.yml; docs/DEVELOPMENT.md, 'The lean torch'): PyTorch built from its official source release for Windows x64, CPython 3.13, the processor only, without Intel's oneMKL and Intel's OpenMP runtime, for the trial MSIX package. The SHA-256 of this file and of .github/lean-torch/build-requirements.txt (line ends as LF) is the key the built wheel is kept under in the branch's GitHub Actions cache; a change of how tools/lean_torch.py builds is a change of the recipe: raise 'revision'.",
+ "revision": 1,
+ "python": "3.13",
+ "torch": {
+  "version": "2.15.0",
+  "wheel_version": "2.15.0+lean",
+  "file": "pytorch-v2.15.0.tar.gz",
+  "url": "https://github.com/pytorch/pytorch/releases/download/v2.15.0/pytorch-v2.15.0.tar.gz",
+  "sha256": "d0688c9feb1139c6304675c41f4c5fbb8e5b084f19a83d9f95ddcb10ced9e3e7",
+  "size": 801431561,
+  "licence": "BSD-3-Clause, with its third-party parts' licences (the wheel's dist-info/licenses, pyproject.toml's license-files)",
+  "gives": "PyTorch's source release with its submodules (the release's own asset, 2026-10-28)"
+ },
+ "openblas": {
+  "version": "0.3.34",
+  "file": "OpenBLAS-0.3.34.tar.gz",
+  "url": "https://github.com/OpenMathLib/OpenBLAS/releases/download/v0.3.34/OpenBLAS-0.3.34.tar.gz",
+  "sha256": "cd7e129868320cc2d033afa920e31202dfe0b8066a5b66661900ccc0f197dfed",
+  "size": 25326686,
+  "licence": "BSD-3-Clause",
+  "gives": "OpenBLAS's source release: torch's BLAS (float32 matrix products: the readers' linear layers and attention), in place of oneMKL",
+  "cmake": {
+   "CMAKE_BUILD_TYPE": ["Release", "an optimised build"],
+   "BUILD_SHARED_LIBS": ["ON", "one DLL, openblas.dll, in torch\\lib beside torch's own"],
+   "BUILD_STATIC_LIBS": ["OFF", "nothing links it statically"],
+   "NOFORTRAN": ["1", "no Fortran compiler and so no Fortran runtime (libgfortran and libquadmath are GPL with an exception and LGPL): BLAS in C and assembly alone"],
+   "BUILD_WITHOUT_LAPACK": ["ON", "nothing TASlation runs calls LAPACK (no torch.linalg, no inverse, svd, qr or eig in the program, its readers' models or transformers' RT-DETR v2): torch is then built without LAPACK"],
+   "BUILD_WITHOUT_LAPACKE": ["ON", "no LAPACK, no C interface to it"],
+   "BUILD_TESTING": ["OFF", "OpenBLAS's own tests are not built"],
+   "DYNAMIC_ARCH": ["ON", "the kernels of every x86-64 processor family in one DLL, chosen at run time"],
+   "TARGET": ["GENERIC", "the code outside the kernels for any x86-64 processor, as OpenBLAS's own Windows releases build it (not the runner's processor)"],
+   "NO_AVX512": ["1", "as conda-forge's Windows build with clang-cl: processors with AVX-512 take the AVX2 kernels"],
+   "NUM_THREADS": ["128", "the most threads it may use (the build machine's count otherwise)"],
+   "USE_OPENMP": ["1", "its threads from LLVM's OpenMP runtime, the one torch uses: one pool of threads, and the program's thread limit (omp_set_num_threads) reaches it too"]
+  }
+ },
+ "openmp": {
+  "package": "llvm-openmp",
+  "lock": "tools/msix-conda-lock.json",
+  "gives": "LLVM's OpenMP runtime (Apache-2.0 WITH LLVM-exception) from conda-forge's llvm-openmp, as the lock pins it: libomp.lib and omp.h to build against, libomp.dll and LLVM's libiomp5md.dll (which forwards every function to libomp.dll) into torch\\lib"
+ },
+ "sccache": {
+  "version": "0.20.1",
+  "file": "sccache-v0.20.1-x86_64-pc-windows-msvc.zip",
+  "url": "https://github.com/mozilla/sccache/releases/download/v0.20.1/sccache-v0.20.1-x86_64-pc-windows-msvc.zip",
+  "sha256": "ca500a01139e9af8d5f5a5e69b6a0dd941ed79ed3399a91cc35bba484fe732fa",
+  "size": 10629117,
+  "licence": "Apache-2.0",
+  "gives": "the compiler cache a job saves when it stops, so that the next job goes on from it (a build tool: nothing of it is in the wheel)",
+  "cache_size": "6G"
+ },
+ "msvc_toolset": {
+  "version": "14.40",
+  "component": "Microsoft.VisualStudio.Component.VC.14.40.17.10.x86.x64",
+  "why": "Microsoft asks that the Visual C++ runtime a program runs with be at least as new as the newest build tools of any of its parts: the Store's framework package Microsoft.VCLibs.140.00.UWPDesktop holds 14.40's runtime, the runner's Visual Studio 2022 builds with 14.44 unless told; the 14.40 tools are installed by Visual Studio's own installer and chosen with vcvars64.bat -vcvars_ver. Empty: the image's newest."
+ },
+ "switches": {
+  "CMAKE_BUILD_TYPE": ["Release", "an optimised build"],
+  "BLAS": ["OpenBLAS", "OpenBLAS's BLAS (built above) in place of oneMKL: without a BLAS torch's float32 matrix products fall back to its unoptimised loops"],
+  "MKLDNN_CPU_RUNTIME": ["OMP", "oneDNN (Apache-2.0) threads with OpenMP, LLVM's here"],
+  "ATEN_THREADING": ["OMP", "torch's own parallel loops with OpenMP, LLVM's here"],
+  "USE_OPENMP": ["1", "torch's parallel loops (cmake/Modules/FindOpenMP.cmake gives MSVC -openmp:llvm: the patch below)"],
+  "USE_MKLDNN": ["1", "oneDNN: the convolutions of the text detector, LaMa and RT-DETR v2's backbone, and the channels-last layout the detector asks for"],
+  "USE_NUMPY": ["1", "pages come to torch as numpy arrays (torch.from_numpy)"],
+  "USE_MIMALLOC": ["1", "torch's processor allocator on Windows, as in PyPI's wheel"],
+  "USE_CUDA": ["0", "the package reads on the processor: no GPU library"],
+  "USE_ROCM": ["0", "no GPU library"],
+  "USE_XPU": ["0", "no GPU library (Intel's GPUs; on by default)"],
+  "USE_DISTRIBUTED": ["0", "nothing calls torch.distributed (transformers asks is_available() first): no gloo, no libuv (uv.dll)"],
+  "USE_GLOO": ["0", "a part of torch.distributed"],
+  "USE_MPI": ["0", "a part of torch.distributed"],
+  "USE_TENSORPIPE": ["0", "a part of torch.distributed (off on Windows anyway)"],
+  "BUILD_TEST": ["0", "torch's C++ tests: never in a wheel"],
+  "USE_KINETO": ["0", "torch.profiler's library: the program profiles nothing"],
+  "USE_ITT": ["0", "Intel VTune's instrumentation: profiling only"],
+  "USE_FBGEMM": ["0", "int8 (quantized) and fp16-weight kernels: every model here computes in float32, none is quantized"],
+  "USE_FBGEMM_GENAI": ["0", "FBGEMM's GPU kernels"],
+  "USE_NNPACK": ["0", "convolutions for processors without oneDNN: oneDNN takes them here"],
+  "USE_PYTORCH_QNNPACK": ["0", "quantized kernels for phones: nothing is quantized"],
+  "USE_XNNPACK": ["0", "kernels for phones and ARM (off by default)"],
+  "USE_KLEIDIAI": ["0", "ARM's kernels"],
+  "USE_MSLK": ["0", "GPU kernels"],
+  "USE_FLASH_ATTENTION": ["0", "GPU attention kernels"],
+  "USE_MEM_EFF_ATTENTION": ["0", "GPU attention kernels"],
+  "USE_MAGMA": ["0", "LAPACK on the GPU"],
+  "USE_NUMA": ["0", "Linux's NUMA library"]
+ },
+ "expect": {
+  "about": "the values torch's configure summary must print (cmake/Summary.cmake), and CMakeCache.txt's: the configure job stops on any other",
+  "summary": {
+   "USE_BLAS": "1",
+   "BLAS": "open",
+   "USE_LAPACK": "0",
+   "USE_MKL": "OFF",
+   "USE_EIGEN_FOR_BLAS": "OFF",
+   "USE_MKLDNN": "ON",
+   "USE_OPENMP": "ON",
+   "USE_NUMPY": "ON",
+   "BUILD_PYTHON": "ON",
+   "USE_MIMALLOC": "ON",
+   "USE_CUDA": "OFF",
+   "USE_XPU": "OFF",
+   "USE_DISTRIBUTED": "OFF",
+   "USE_KINETO": "OFF",
+   "USE_ITT": "OFF",
+   "USE_FBGEMM": "OFF",
+   "USE_NNPACK": "OFF",
+   "USE_PYTORCH_QNNPACK": "OFF",
+   "USE_XNNPACK": "OFF",
+   "BUILD_TEST": "OFF"
+  },
+  "cache_contains": {
+   "OpenMP_CXX_FLAGS": "-openmp:llvm",
+   "MKLDNN_CPU_RUNTIME": "OMP",
+   "OpenBLAS_LIB": "openblas.lib"
+  }
+ },
+ "patches": [
+  {
+   "file": "cmake/Modules/FindOpenMP.cmake",
+   "old": "      set(OMP_FLAG_MSVC \"-openmp:experimental -I${__header_dir}\" \"-openmp -I${__header_dir}\")",
+   "new": "      set(OMP_FLAG_MSVC \"-openmp:llvm -I${__header_dir}\")",
+   "why": "MSVC builds against LLVM's OpenMP runtime (its __kmpc_ calls, linked with LLVM's libomp.lib, found first on LIB) instead of Microsoft's vcomp140.dll, as conda-forge's feedstock does (its patch 0013), and with no way back to vcomp: oneDNN, torch and OpenBLAS share one runtime. This line is the one taken when omp.h is not Visual Studio's (CMAKE_INCLUDE_PATH names LLVM's)"
+  },
+  {
+   "file": "cmake/Modules/FindOpenMP.cmake",
+   "old": "      set(OMP_FLAG_MSVC \"-openmp:experimental\" \"-openmp\")",
+   "new": "      set(OMP_FLAG_MSVC \"-openmp:llvm\")",
+   "why": "the same for the line taken with Visual Studio's omp.h, so that no build of this recipe ever takes vcomp"
+  }
+ ],
+ "wheel": {
+  "drop": ["torch/include/*", "torch/share/*", "torch/bin/*", "torch/lib/*.lib", "*.pdb"],
+  "drop_why": "headers, CMake files, protoc and the import libraries are for building against torch; the package builds nothing (tools/build_msix.py prunes torch/include and torch/share as well)",
+  "add_from_openmp": ["Library/bin/libomp.dll", "Library/bin/libiomp5md.dll"],
+  "notice": "NOTICE"
+ },
+ "build": {
+  "work": "C:/lt",
+  "memory_per_job_gb": 3.5,
+  "stop_before_job_end_minutes": 35,
+  "why": "a short folder (paths of the source stay under Windows' 260 characters, and every job compiles in the same place, which the compiler cache needs); a compile job per 3.5 GB of memory (oneDNN's and ATen's largest files take about 3 GB with MSVC); the build stopped 35 minutes before the job's end so that the cache is saved"
+ }
+}

@@ -2437,8 +2437,9 @@ Partner Center's values (Product identity) go there; none is committed. The buil
 schema's rules (the name's characters, length and reserved names; the publisher a distinguished name, which must be
 the signing certificate's subject) and writes the identity into build.json, where the workflow's signing reads it.
 
-`.github/workflows/store-package.yml` (a push to a `ci/store-...` branch, or by hand; the other workflows leave
-`ci/store-**` out, so the whole test suite runs on a `ci/` branch of its own) builds both forms on `windows-2025` and
+`.github/workflows/store-package.yml` (a push to a `ci/store-...` branch, or by hand, or called by `lean-torch.yml`
+below; the other workflows leave `ci/store-**` and `ci/torch-**` out, so the whole test suite runs on a `ci/` branch of
+its own) builds both forms on `windows-2025` and
 signs them with a certificate made on the runner and trusted there alone. It installs the trial form and checks, a step
 each: what the package's Python sees through the alias (`.github/store-package/probe.py paths`: its package identity,
 no file can be made in the installed folders, the models folder the package's own data folder,
@@ -2498,6 +2499,58 @@ the package manifest has no element for it. The clean ways - declaring it in pyt
 our own - mean changing signed third-party binaries or shipping a program of our own, so the warning stays.
 TASlation sets per-monitor DPI awareness v2 itself at its start (`taslation.capture.enable_dpi_awareness`, before any
 window), and the workflow's window steps read the awareness its windows have.
+
+### The lean torch
+
+A trial too: torch 2.15.0 built from its official source release for the package - Windows x64, CPython 3.13, the
+processor only - without Intel's oneMKL and Intel's OpenMP runtime, and without what TASlation does not run.
+`tools/lean-torch-recipe.json` is the recipe, `tools/lean_torch.py` does each step, `.github/workflows/lean-torch.yml`
+runs them on `windows-2025` runners (a push to a `ci/torch-...` branch, or by hand). `tools/build_msix.py` keeps
+`--torch conda` as its default; nothing a person installs from the repository changes.
+
+* The switches follow what the package runs of torch (the recipe gives each with its reason): the readers'
+  convolutions (oneDNN, kept), their float32 matrix products (BLAS), LaMa's FFTs (pocketfft, torch's own without MKL),
+  attention and the usual layers; nothing of LAPACK (no `torch.linalg`, inverse, svd, qr or eig in the program, its
+  models or transformers' RT-DETR v2), quantization (FBGEMM, QNNPACK), `torch.distributed` (gloo, TensorPipe, MPI,
+  libuv), profiling (Kineto, ITT), XNNPACK, NNPACK, the GPU or the C++ tests. Headers, CMake files, protoc, import
+  libraries and debug files are left out of the wheel. A selected-operator build is not tried: it would take about
+  half of `torch_cpu.dll` away, at the risk of an operator only some pages reach.
+* BLAS is OpenBLAS 0.3.34 (BSD-3-Clause), built with clang-cl for every x86-64 processor family (`DYNAMIC_ARCH`, AVX-512
+  off as conda-forge builds it on Windows), without LAPACK and without Fortran, so no Fortran runtime comes with it.
+  torch then has no LAPACK (`torch._C.has_lapack` false); the build's exercise inverts its matrix only where it has.
+* OpenMP is LLVM's runtime (Apache-2.0 WITH LLVM-exception), conda-forge's llvm-openmp as `tools/msix-conda-lock.json`
+  pins it. MSVC compiles torch and oneDNN with `-openmp:llvm` (the recipe's patch of torch's `FindOpenMP.cmake`, as
+  conda-forge's patch 0013 but with no way back to `vcomp`) and links LLVM's `libomp.lib`, first on LIB; OpenBLAS uses
+  the same runtime, so a process has one pool of threads. Microsoft's own runtime for `/openmp:llvm`
+  (`libomp140.x86_64.dll`) is not redistributable, and `vcomp140.dll` is not used. The wheel carries `libomp.dll` and
+  LLVM's `libiomp5md.dll`, which forwards every function to it, so the program's thread limit after a page
+  (`taslation.render.artwork.openmp_libraries`, `torch\lib\libiomp5md.dll`) reaches LLVM's runtime unchanged.
+* The MSVC toolset is the recipe's `msvc_toolset` (14.40 now, installed by Visual Studio's own installer where the image
+  lacks it; empty means the image's newest): Microsoft asks that the Visual C++ runtime be at least as new as the
+  newest build tools of any part, and the Store's framework package Microsoft.VCLibs.140.00.UWPDesktop holds 14.40's.
+  The wheel's check lists each DLL's linker version, the runtime DLLs each imports and, where the runner has the
+  framework, which of them it holds.
+* The run: a configure job (the toolset; the sources checked against the recipe's SHA-256 and size; OpenBLAS built and
+  cached; torch configured by CMake alone, printing its summary, every forwarded switch's final value and the licence
+  files, and stopping on a value the recipe does not want), then up to three build jobs (`lean-torch-build.yml`), one
+  after another: `pip wheel` (scikit-build-core, Ninja, a compile job a core and per 3.5 GB of memory) with sccache as
+  the compilers' cache, stopped 35 minutes before the job's 6 hours with the cache saved, the next job going on from
+  it. Once built, the wheel is completed (OpenBLAS's and LLVM's DLLs into `torch\lib`, their licences and torch's NOTICE
+  into its licenses folder) and checked (every import of its DLLs in the wheel or Windows'; no import of `vcomp`,
+  `libomp140`, Intel's OpenMP, oneMKL or TBB; none of oneMKL's own strings; torch run once) and kept in the branch's
+  cache under the recipe's key. Then `store-package.yml` runs with `torch: lean`: the package built with it
+  (`--torch lean --lean-wheel DIR`, the checks of conda-forge's torch and no oneMKL string in torch's files), the PyPI
+  layout beside it, both packed, and `compare-torch.py --lean` (results, translation counts, speed, LaMa's fill time
+  and how far its pictures lie apart, memory). The wheel is never uploaded or published; the artifacts are the logs and
+  the facts.
+* GitHub keeps a branch's caches for that branch: a following run on it (a new commit pushed, or the run re-run) goes
+  on from the last compiler cache, and one that finds the recipe's wheel builds nothing; a new `ci/torch-...` branch
+  starts from nothing. Each build job deletes the compiler cache it went on from once its own is saved.
+* Reproducible from: the recipe (each source's release address, SHA-256 and size; the switches; the patch; the
+  toolset), the lock's llvm-openmp, `.github/lean-torch/build-requirements.txt` (CMake, Ninja, scikit-build-core and
+  torch's build requirements as PyTorch's CI pins them for Python 3.13, hashed), sccache by digest, and the runner
+  image, whose Visual Studio, Windows SDK and tools' versions the wheel's `lean-torch.json` records. A change of how
+  `tools/lean_torch.py` builds goes with the recipe's `revision` raised, which changes the key.
 
 ## The experimental Intel GPU
 
@@ -2817,7 +2870,7 @@ runner it asks the real `torchdev.mps()` (not available there: nothing due, chec
 (`windows-2025`: 4 processors, 16 GB, no GPU, so the OCR, the layout model and PLaMo run on the CPU). The GPU computer
 keeps only the timing figures (the stand-in's times from the sharp frame to the finished page, the benchmark's seconds
 per stage and tokens a second); what must hold on any computer is judged on the runners. It runs for every push to a
-branch named `ci/...` (one push starts it, `tests.yml`, `linux-core.yml` and `macos-core.yml`) but `ci/promo-...` and `ci/store-...`
+branch named `ci/...` (one push starts it, `tests.yml`, `linux-core.yml` and `macos-core.yml`) but `ci/promo-...`, `ci/store-...` and `ci/torch-...`
 (below), for a push to `main` (the caches alone, see below), and
 when started by hand (Actions > GPU checks on runners > Run workflow), with inputs: which checks (both, stand-in,
 benchmark or none), the stand-in's groups and the benchmark's titles, the benchmark's `detect_model`

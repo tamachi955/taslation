@@ -4,7 +4,7 @@ of .github/workflows/store-package.yml - from this checkout:
 
     python tools/build_msix.py --out DIR [--identity FILE] [--package-name NAME] [--publisher DN]
         [--publisher-display-name TEXT] [--display-name TEXT] [--makeappx PATH] [--makepri PATH] [--no-pack]
-        [--torch conda|pypi] [--mkl-whole] [--conda-cache DIR]
+        [--torch conda|pypi|lean] [--mkl-whole] [--conda-cache DIR] [--lean-wheel DIR]
 
 Run by a full Python 3.13 x64 with tcl/tk (python.org's, as actions/setup-python puts it on a runner; not a virtual
 environment's, nor the embeddable one, which has no tkinter): that Python is copied into the package. ONE folder,
@@ -39,7 +39,10 @@ outside the checkout: Partner Center's values are never committed) and the optio
                        reach (`msix_native.mkl_left_out`, or none with --mkl-whole) and the DLLs nothing imports;
                        no file of Intel's OpenMP runtime may be in it, and its run holds
                        one OpenMP runtime (`native_checks`) - or from PyPI's wheel (`pypi`, `TORCH_INDEX`, which
-                       carries Intel's OpenMP runtime), so that both can be built and compared
+                       carries Intel's OpenMP runtime), so that both can be built and compared - or the lean torch
+                       (`lean`: built from torch's source release without oneMKL, with OpenBLAS and LLVM's OpenMP,
+                       by tools/lean_torch.py on a runner; --lean-wheel names the folder its one wheel is in), held
+                       to the same checks as conda-forge's and to none of oneMKL's own strings (`MKL_MARKS`)
     app\\               the program (`app_files`): the taslation package, setup_models.py, engine-pin.json,
                        installer-texts.json, the example settings file, README.md and docs/THIRD_PARTY.md (Help >
                        About names them), LICENSE and docs/licenses; docs\\PACKAGE_LICENSES.txt, every third-party
@@ -55,7 +58,8 @@ could be written there later, and no file time is relied on). Each step stops th
 Kit would flag (`findings`) are printed and kept in DIR\\build.json. The packages are unsigned: the workflow signs
 them with a certificate made on the runner. Downloads: the conda packages the lock names (each checked against its
 size and SHA-256, kept in --conda-cache, DIR\\conda by default), pip's (the requirements, from PyPI; torch from
-download.pytorch.org with --torch pypi) and setup_models.py's (the engine, checked against its pin)."""
+download.pytorch.org with --torch pypi) and setup_models.py's (the engine, checked against its pin); --torch lean
+downloads no torch: its wheel is the one --lean-wheel names."""
 
 from __future__ import annotations
 
@@ -91,7 +95,10 @@ def _native():
 
 native = _native()
 TORCH_INDEX = "https://download.pytorch.org/whl/cpu"
-TORCH_ROUTES = ("conda", "pypi")  # where torch comes from (--torch): conda-forge's packages, or PyPI's wheel
+TORCH_ROUTES = ("conda", "pypi", "lean")  # where torch comes from (--torch): conda-forge's packages, PyPI's wheel,
+# or the lean build's wheel (tools/lean_torch.py)
+ROUTE_NAMES = {"conda": "conda-forge", "pypi": "PyPI", "lean": "the lean build (tools/lean_torch.py)"}
+LEAN_FACTS = "lean-torch.json"  # what the lean wheel was built from, in its dist-info (tools/lean_torch.py's FACTS_FILE)
 
 # ------------------------------------------------------------------------------------------------- the identity
 # The trial's placeholders, plainly a trial's: a Store package takes Partner Center's values (Product identity), given
@@ -684,13 +691,15 @@ def source_of(purl: str) -> str:
             else f"https://pypi.org/project/{name}/{version}/")
 
 
-def package_licences(layout: Path, engine_tag: str = "", conda: list[dict] | None = None) -> tuple[str, dict]:
+def package_licences(layout: Path, engine_tag: str = "", conda: list[dict] | None = None,
+                     bundled_more: list[dict] | None = None) -> tuple[str, dict]:
     """PACKAGE_LICENSES.txt's text and its facts: every third-party component in the package - the copied Python, each
     distribution in its site-packages, each conda-forge package torch came from (*conda*: `conda_rows`, with the
     licence files the package carries, info/licenses, and the files of it the package holds), llama.cpp's release in
     app\\engine - with its licence and the texts of its licence files (the package's own paths named), and the
-    libraries bundled inside them (`BUNDLED`, the wheels' SBOMs). Raises BuildError for a component without a licence
-    text."""
+    libraries bundled inside them (`BUNDLED`, the wheels' SBOMs; *bundled_more*: rows of the same kind - file, what,
+    licence - that take the place of `BUNDLED`'s for their files, the lean torch's `lean_rows`). Raises BuildError for
+    a component without a licence text."""
     from importlib.metadata import Distribution
 
     python = layout / "python"
@@ -734,8 +743,9 @@ def package_licences(layout: Path, engine_tag: str = "", conda: list[dict] | Non
     if missing:
         raise BuildError("no licence text for: " + ", ".join(missing) + " (none in the package, no fallback in "
                          "tools/msix-licences)")
-    bundled = []
+    bundled = [dict(b) for b in bundled_more or [] if (layout / b["file"]).is_file()]
     accounted = {f for row in conda or [] for f in row.get("files") or []}  # (a conda package's own file is its row's)
+    accounted |= {b["file"] for b in bundled}
     for pattern, what, licence in BUNDLED:
         for path in sorted(layout.glob(pattern)):
             if path.relative_to(layout).as_posix() not in accounted:
@@ -840,14 +850,17 @@ def pip_install(py: Path) -> list:
 
 
 def install_requirements(py: Path, deps: list[str], route: str = "pypi", torch_version: str = "",
-                         torch_deps: list[str] | None = None, scratch: Path | None = None) -> dict[str, str]:
+                         torch_deps: list[str] | None = None, scratch: Path | None = None,
+                         torch_wheel: Path | None = None) -> dict[str, str]:
     """The requirements *deps* installed by pip into the package's Python, with torch: from PyPI's CPU index first
     (*route* "pypi", torch_version pinned when given), or - *route* "conda", conda-forge's torch already in
-    site-packages - with torch's own requirements *torch_deps* beside them, after pip's dry run showed that it would
-    leave that torch as it is (BuildError naming what asks for another). What pip installs: name -> version ({} for
-    the PyPI route)."""
+    site-packages; *route* "lean", the lean build's *torch_wheel* installed first, alone - with torch's own
+    requirements *torch_deps* beside them, after pip's dry run showed that it would leave that torch as it is
+    (BuildError naming what asks for another). What pip installs: name -> version ({} for the PyPI route)."""
     pip = pip_install(py)
     run([py, "-I", "-m", "ensurepip", "--default-pip"], "pip could not be put into the copied Python")
+    if route == "lean":
+        run([*pip, "--no-deps", torch_wheel], "the lean torch's wheel could not be installed")
     if route == "pypi":
         run([*pip, f"torch=={torch_version}" if torch_version else "torch", "--index-url", TORCH_INDEX],
             "torch's CPU build could not be installed")
@@ -859,8 +872,8 @@ def install_requirements(py: Path, deps: list[str], route: str = "pypi", torch_v
         "pip could not resolve the requirements beside conda-forge's torch")
     planned = pip_would_install(json.loads(report.read_text("utf-8")))
     if "torch" in planned:
-        raise BuildError(f"pip would install torch {planned['torch']} over conda-forge's: a requirement asks for "
-                         "another torch (pip's report: " + str(report) + ")")
+        raise BuildError(f"pip would install torch {planned['torch']} over {'the lean build' if route == 'lean' else 'conda-forge'}'s: "
+                         "a requirement asks for another torch (pip's report: " + str(report) + ")")
     run([*pip, *wanted], "the requirements could not be installed")
     return planned
 
@@ -961,6 +974,57 @@ def conda_rows(torch: dict, layout: Path) -> list[dict]:
         texts = [(f"{package['file']}: {rel}", text) for rel, text in torch["texts"][package["name"]]]
         rows.append({**package, "texts": texts, "files": files})
     return rows
+
+
+def lean_wheel(folder: Path | None, torch_version: str) -> dict:
+    """The lean torch's wheel in *folder* (the one torch-*.whl there; .github/workflows/lean-torch.yml keeps it in the
+    branch's cache): its file, SHA-256 and what it was built from (its dist-info's `LEAN_FACTS`). BuildError when there
+    is none, more than one, or it is not a lean build of torch *torch_version*."""
+    import zipfile
+
+    if folder is None:
+        raise BuildError("--torch lean needs --lean-wheel DIR: the folder of the wheel .github/workflows/lean-torch.yml "
+                         "built (its cache, restored by store-package.yml)")
+    wheels = sorted(Path(folder).glob("torch-*.whl"))
+    if len(wheels) != 1:
+        raise BuildError(f"--lean-wheel {folder}: {len(wheels)} torch wheels there, not one (run "
+                         ".github/workflows/lean-torch.yml on this branch first)")
+    wheel = wheels[0]
+    with zipfile.ZipFile(wheel) as z:
+        names = [n for n in z.namelist() if n.endswith(f".dist-info/{LEAN_FACTS}")]
+        if len(names) != 1:
+            raise BuildError(f"{wheel.name}: no {LEAN_FACTS} in its dist-info: not a wheel tools/lean_torch.py completed")
+        built = json.loads(z.read(names[0]).decode("utf-8"))
+        metadata = z.read(names[0].rsplit("/", 1)[0] + "/METADATA").decode("utf-8")
+    if built.get("torch") != torch_version or not str(built.get("wheel_version", "")).startswith(f"{torch_version}+"):
+        raise BuildError(f"{wheel.name}: torch {built.get('wheel_version')}, not a lean build of {torch_version} "
+                         "(tools/msix-conda-lock.json's torch_version)")
+    return {"route": "lean", "version": torch_version, "wheel_version": built["wheel_version"],
+            "requires": torch_requirements(metadata), "wheel_path": str(wheel), "added": list(built.get("added") or []),
+            "lean": {"wheel": wheel.name, "wheel_bytes": wheel.stat().st_size, "sha256": native.sha256_of(wheel),
+                     "recipe": built.get("recipe"), "revision": built.get("revision"),
+                     "openblas": (built.get("openblas") or {}).get("version"),
+                     "openmp": " ".join(str((built.get("openmp") or {}).get(k, "")) for k in ("name", "version")),
+                     "msvc_toolset": built.get("msvc_toolset"), "tools": built.get("tools"),
+                     "switches": built.get("switches"), "summary": built.get("summary")}}
+
+
+def lean_rows(torch: dict) -> list[dict]:
+    """The libraries the lean wheel holds beside torch's own (tools/lean_torch.py's "added": OpenBLAS, LLVM's OpenMP
+    runtime and its forwarding file), as `package_licences` lists bundled ones: their paths in the package."""
+    return [{"file": f"python/Lib/site-packages/{a['file']}", "what": a["what"], "licence": a["licence"]}
+            for a in torch.get("added") or []]
+
+
+def mkl_marks(site: Path, part: str = "torch") -> dict[str, list[str]]:
+    """oneMKL's own strings (`msix_native.MKL_MARKS`) in the program files of site-packages\\*part*: each file that
+    holds any, by its path there, with which."""
+    out = {}
+    for path in native.pe_files(site / part) if (site / part).is_dir() else []:
+        said = native.mkl_marks(path)
+        if said:
+            out[path.relative_to(site).as_posix()] = said
+    return out
 
 
 def prune(python_dir: Path, used: set[str], extra: dict[str, str] | None = None) -> dict[str, dict[str, int]]:
@@ -1089,7 +1153,9 @@ def use_torch():
     torch.nn.functional.conv2d(torch.ones(1, 1, 8, 8), torch.ones(1, 1, 3, 3))
     b = torch.rand(512, 512, generator=torch.Generator().manual_seed(0))
     c = b @ b.T + 512 * torch.eye(512)
-    assert torch.allclose(torch.linalg.inv(c) @ c, torch.eye(512), atol=1e-3)
+    assert torch.allclose(c @ (torch.eye(512) / 512), c / 512, atol=1e-4)
+    if torch._C.has_lapack:  # (the lean torch is built without LAPACK: nothing TASlation runs calls it)
+        assert torch.allclose(torch.linalg.inv(c) @ c, torch.eye(512), atol=1e-3)
     assert torch.fft.rfft(torch.ones(4096)).abs()[0] > 4095
 def use_numpy():
     import numpy as np
@@ -1284,6 +1350,7 @@ from taslation.i18n import UI_LANGUAGES
 facts = {"python": sys.version.split()[0], "executable": sys.executable, "torch": torch.__version__,
          "torch_cuda": torch.version.cuda, "torch_file": torch.__file__, "taslation_file": taslation.__file__,
          "torch_mkl": torch.backends.mkl.is_available(), "torch_openmp": torch.backends.openmp.is_available(),
+         "torch_lapack": bool(torch._C.has_lapack),
          "torch_threads": torch.get_num_threads(), "torch_parallel": torch.__config__.parallel_info().splitlines(),
          "taslation": taslation.__version__, "packaged": packaged(), "tk": tkinter.TkVersion,
          "ui_languages": list(UI_LANGUAGES), "isolated": sys.flags.isolated, "no_site": sys.flags.no_site,
@@ -1393,15 +1460,17 @@ def plain_logos(layout: Path) -> None:
 
 def build(out: Path, makeappx: str | None = None, pack: bool = True, identity: Identity = PLACEHOLDER,
           makepri: str | None = None, torch_route: str = "conda", mkl_whole: bool = False,
-          conda_cache: Path | None = None) -> dict:
+          conda_cache: Path | None = None, lean_wheel_dir: Path | None = None) -> dict:
     meta = project()
     version = meta["version"]
     print(f"TASlation {version}: the package {identity.name} {package_version(version)}, publisher "
           f"{identity.publisher}{' (the trial placeholders)' if identity.placeholder else ''}; torch from "
-          f"{'conda-forge' if torch_route == 'conda' else 'PyPI'}{', MKL whole' if mkl_whole else ''}")
+          f"{ROUTE_NAMES.get(torch_route, torch_route)}{', MKL whole' if mkl_whole else ''}")
     if torch_route not in TORCH_ROUTES:
         raise BuildError(f"--torch {torch_route}: one of {', '.join(TORCH_ROUTES)}")
     lock = native.read_lock()
+    strict = torch_route in ("conda", "lean")  # (PyPI's torch: its findings are facts alone)
+    lean = lean_wheel(lean_wheel_dir, lock["torch_version"]) if torch_route == "lean" else None
     out = out.resolve()
     if out.is_relative_to(ROOT):
         raise BuildError(f"--out {out} is inside the checkout: give a folder outside it")
@@ -1440,6 +1509,17 @@ def build(out: Path, makeappx: str | None = None, pack: bool = True, identity: I
         if info is None or info.name != f"torch-{lock['torch_version']}.dist-info" or installer != torch["installer"]:
             raise BuildError(f"pip replaced conda-forge's torch: {info.name if info else 'no torch'} installed by "
                              f"{installer or '?'}")
+    elif torch_route == "lean":
+        torch = lean
+        step(f"The lean torch {torch['wheel_version']} ({torch['lean']['wheel']}), then the requirements "
+             "(pyproject.toml) and torch's own, by pip, the lean torch kept")
+        print("torch's own requirements: " + ", ".join(torch["requires"]))
+        torch["pip_installed"] = install_requirements(py, list(meta["dependencies"]), "lean",
+                                                      torch_deps=torch["requires"], scratch=scratch,
+                                                      torch_wheel=Path(torch.pop("wheel_path")))
+        info = dist_info(python / "Lib" / "site-packages", "torch")
+        if info is None or not (info / LEAN_FACTS).is_file():
+            raise BuildError(f"pip replaced the lean torch: {info.name if info else 'no torch'} has no {LEAN_FACTS}")
     else:
         step(f"The requirements (pyproject.toml), torch's CPU build {lock['torch_version']} first, from PyPI")
         install_requirements(py, list(meta["dependencies"]), "pypi", lock["torch_version"])
@@ -1448,7 +1528,7 @@ def build(out: Path, makeappx: str | None = None, pack: bool = True, identity: I
     torch["pip_check"] = said
     print(f"pip check: {said}")
     if not consistent:
-        if torch_route == "conda":
+        if strict:
             raise BuildError(f"pip check: the installed set is not consistent: {said}")
         print(f"::warning title=MSIX build::pip check: {said}")
     run([py, "-I", "-m", "pip", "uninstall", "-y", "--disable-pip-version-check", "pip"], "pip could not be removed")
@@ -1519,11 +1599,16 @@ def build(out: Path, makeappx: str | None = None, pack: bool = True, identity: I
         raise BuildError("the program's run lost, after the pruning: " + ", ".join(lost[:20]))
 
     step("The native libraries: no file of Intel's OpenMP, every import there, one OpenMP runtime in the run")
-    problems, torch["native"] = native_checks(layout, after.get("census") or {}, strict=torch_route == "conda")
+    problems, torch["native"] = native_checks(layout, after.get("census") or {}, strict=strict)
+    torch["mkl_marks"] = mkl_marks(site)
+    if torch_route == "lean":
+        problems += [f"{rel} holds oneMKL's own strings: {', '.join(said)}" for rel, said in torch["mkl_marks"].items()]
+        problems += [f"the program's run loaded {name}" for name in torch["native"].get("mkl_loaded") or []]
     for key in ("openmp_files", "openmp_runtimes_held", "mkl_loaded", "vc_runtime", "python_vcruntime140"):
         print(f"  {key}: {json.dumps(torch['native'][key])}")
+    print(f"  oneMKL's own strings in torch's files: {json.dumps(torch['mkl_marks']) if torch['mkl_marks'] else 'none'}")
     for line in torch["native"]["problems"]:
-        print(f"  {'problem' if torch_route == 'conda' else 'fact (PyPI torch)'}: {line}")
+        print(f"  {'problem' if strict else 'fact (PyPI torch)'}: {line}")
     if problems:
         raise BuildError("the native libraries are not as they should be: " + "; ".join(problems))
     pillow_gpl = [part for part in ("libimagequant", "fribidi") if after["pillow"].get(part)]
@@ -1578,7 +1663,7 @@ def build(out: Path, makeappx: str | None = None, pack: bool = True, identity: I
 
     step(f"The licences: app\\{LICENCES_FILE}")
     text, licences = package_licences(layout, pinned_engine(), conda_rows(torch, layout) if torch_route == "conda"
-                                      else None)
+                                      else None, lean_rows(torch) if torch_route == "lean" else None)
     (layout / "app" / LICENCES_FILE).write_text(text, "utf-8")
     licences["pillow_gpl_parts"] = pillow_gpl
     if pillow_gpl:
@@ -1647,17 +1732,20 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--makepri", help="makepri.exe (default: the newest Windows SDK's)")
     ap.add_argument("--no-pack", action="store_true", help="the folder only, no .msix")
     ap.add_argument("--torch", choices=TORCH_ROUTES, default="conda",
-                    help="where torch comes from: conda-forge's packages (tools/msix-conda-lock.json, the default) "
-                         "or PyPI's CPU wheel")
+                    help="where torch comes from: conda-forge's packages (tools/msix-conda-lock.json, the default), "
+                         "PyPI's CPU wheel, or the lean build's wheel (--lean-wheel)")
     ap.add_argument("--mkl-whole", action="store_true",
                     help="with --torch conda, keep every file of MKL (none of msix_native.MKL_LEFT_OUT left out)")
     ap.add_argument("--conda-cache", type=Path, help="where the conda packages are kept (default: OUT\\conda)")
+    ap.add_argument("--lean-wheel", type=Path, help="with --torch lean, the folder of the lean torch's one wheel "
+                                                    "(.github/workflows/lean-torch.yml's)")
     args = ap.parse_args(argv)
     try:
         identity = read_identity(args.identity, name=args.package_name, publisher=args.publisher,
                                  publisher_display_name=args.publisher_display_name, display_name=args.display_name)
         build(args.out, args.makeappx, pack=not args.no_pack, identity=identity, makepri=args.makepri,
-              torch_route=args.torch, mkl_whole=args.mkl_whole, conda_cache=args.conda_cache)
+              torch_route=args.torch, mkl_whole=args.mkl_whole, conda_cache=args.conda_cache,
+              lean_wheel_dir=args.lean_wheel)
     except (BuildError, native.NativeError) as e:
         print(f"::error title=MSIX build::{str(e).splitlines()[0]}")
         print(f"The build stopped: {e}", file=sys.stderr)

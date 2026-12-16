@@ -1209,10 +1209,13 @@ def test_the_licences_file_holds_each_conda_package_s_own_texts_and_no_intel_ope
 def test_the_build_takes_torch_from_conda_forge_unless_told_and_its_exercise_reaches_mkl(build):
     import inspect
 
-    assert build.TORCH_ROUTES == ("conda", "pypi")
+    assert build.TORCH_ROUTES == ("conda", "pypi", "lean")
     assert inspect.signature(build.build).parameters["torch_route"].default == "conda"
     for needed in ("torch.linalg.inv", "torch.fft.rfft", "def census()", '"census": held'):
         assert needed in build.EXERCISE, needed
+    # (LAPACK where torch has it: the lean torch is built without, as nothing TASlation runs calls it)
+    assert "if torch._C.has_lapack:" in build.EXERCISE
+    assert build.EXERCISE.index("if torch._C.has_lapack:") < build.EXERCISE.index("torch.linalg.inv")
     for needed in ('"torch_parallel"', '"torch_mkl"', '"torch_openmp"'):
         assert needed in build.VERIFY, needed
     source = TOOL.read_text("utf-8")
@@ -1248,7 +1251,11 @@ def _helpers() -> str:
 def test_it_is_started_by_a_ci_store_push_or_by_hand_and_may_only_read_the_repository():
     wf = _workflow()
     on = wf.get("on", wf.get(True))  # (YAML 1.1 reads the key `on` as true)
-    assert on == {"push": {"branches": ["ci/store-**"]}, "workflow_dispatch": None}
+    # (and called by lean-torch.yml with torch: lean, its one input)
+    assert on == {"push": {"branches": ["ci/store-**"]}, "workflow_dispatch": None,
+                  "workflow_call": {"inputs": {"torch": {
+                      "description": on["workflow_call"]["inputs"]["torch"]["description"], "type": "string",
+                      "default": "conda"}}}}
     assert wf["permissions"] == {"contents": "read"}
     assert "${{ github.ref }}" in wf["concurrency"]["group"]
     assert list(wf["jobs"]) == ["package"]
@@ -1260,7 +1267,11 @@ def test_it_is_started_by_a_ci_store_push_or_by_hand_and_may_only_read_the_repos
     checkout = _steps()[0]
     assert checkout["uses"].startswith("actions/checkout@") and checkout["with"]["persist-credentials"] is False
     uses = [s["uses"] for s in _steps() if "uses" in s]
-    assert all(u.split("/")[0] == "actions" for u in uses) and not any(u.startswith("actions/cache") for u in uses)
+    assert all(u.split("/")[0] == "actions" for u in uses)
+    # one cache read, the lean torch's wheel (torch: lean only), and none written
+    caches = [s for s in _steps() if s.get("uses", "").startswith("actions/cache")]
+    assert [s["uses"].split("@")[0] for s in caches] == ["actions/cache/restore"]
+    assert caches[0]["id"] == "lean_wheel" and caches[0]["if"] == "inputs.torch == 'lean'"
     for step in _steps():
         if "run" in step:
             assert 1 <= step.get("timeout-minutes", 0) <= 60 or step["name"] == "Job summary", step["name"]
@@ -1315,8 +1326,9 @@ def test_the_licences_are_agreed_in_the_models_step_only_with_install_ps1s_exact
 @pytestmark_workflow
 def test_each_fact_has_a_step_of_its_own_and_the_kit_runs_on_the_store_form():
     ids = [s.get("id") for s in _steps() if s.get("id")]
-    assert ids == ["build", "sign", "install", "probe", "isolation", "models", "translate", "gui", "standin", "hooks",
-                   "build_pypi", "compare", "remove_trial", "install_store", "store_gui", "appcert", "remove"]
+    assert ids == ["lean_wheel", "build", "sign", "install", "probe", "isolation", "models", "translate", "gui",
+                   "standin", "hooks", "build_pypi", "compare", "remove_trial", "install_store", "store_gui", "appcert",
+                   "remove"]
     for step_id in ("probe", "isolation", "models", "gui", "hooks", "remove_trial"):
         assert _step(step_id)["if"] == "always() && steps.install.outcome == 'success'", step_id
     for step_id in ("translate", "standin"):
@@ -1360,17 +1372,23 @@ def test_torch_comes_from_conda_forge_and_is_compared_with_pypi_s_findings_only(
     assert lines and all(re.fullmatch(r"[\w.-]+==[\w.]+ --hash=sha256:[0-9a-f]{64}", line) for line in lines)
     assert _steps().index(setup[0]) < _steps().index(_step("build"))  # (set up before the build)
     build_run = _step("build")["run"]
-    assert "tools/build_msix.py --out $BuildDir --torch conda" in build_run
+    # conda-forge's torch unless lean-torch.yml calls it with torch: lean (the wheel its cache restored, or a plain
+    # failure that says where it comes from)
+    assert _step("build")["env"]["TORCH_ROUTE"] == "${{ inputs.torch || 'conda' }}"
+    assert "tools/build_msix.py --out $BuildDir --torch $route @lean" in build_run
+    assert "$lean = @('--lean-wheel', 'C:\\lt\\dist\\final')" in build_run
+    assert "run .github/workflows/lean-torch.yml on this branch first" in build_run
+    assert _step("lean_wheel")["with"]["path"] == "C:\\lt\\dist\\final"
     for needed in ("no file of Intel''s OpenMP runtime in the package", "the program''s run held one OpenMP runtime",
                    "pip check: the installed set is consistent", "every DLL the python folder''s files import"):
         assert needed in build_run, needed
     pypi, compare = _step("build_pypi"), _step("compare")
     assert pypi["if"] == "always() && steps.build.outcome == 'success'" and pypi["continue-on-error"] is True
-    assert "tools/build_msix.py --out $pypiDir --torch pypi --no-pack" in pypi["run"]
+    assert "tools/build_msix.py --out $pypiDir --torch pypi @pack" in pypi["run"] and "$pack = @('--no-pack')" in pypi["run"]
     assert compare["if"] == "always() && steps.build_pypi.outcome == 'success' && steps.models.outcome == 'success'"
     assert compare["continue-on-error"] is True
     run = compare["run"]
-    assert ".github/store-package/compare-torch.py --conda (Join-Path $BuildDir 'layout')" in run
+    assert ".github/store-package/compare-torch.py \"--$route\" (Join-Path $BuildDir 'layout')" in run
     assert "--models $env:MODELS_OUTSIDE" in run and "--rounds 5" in run and "Set-Fact 'compare_torch'" in run
     # findings: a difference is said, never a failure
     assert "$false" not in run and "$false" not in pypi["run"]
@@ -1378,7 +1396,8 @@ def test_torch_comes_from_conda_forge_and_is_compared_with_pypi_s_findings_only(
     assert ids.index("hooks") < ids.index("build_pypi") < ids.index("compare") < ids.index("remove_trial")
     script = (HELPERS / "compare-torch.py").read_text("utf-8")
     for needed in ('"MKL_CBWR": "COMPATIBLE"', '"MKL_ENABLE_INSTRUCTIONS": "AVX2"', 'found["cpu"]["vendor"] == "Intel"',
-                   "ROUTES if i % 2 == 0 else ROUTES[::-1]", "translate_page", "tests/fixtures/sample_page.png"):
+                   "routes if i % 2 == 0 else routes[::-1]", "translate_page", "tests/fixtures/sample_page.png",
+                   "the lean torch has no MKL", "lama_input", "GetProcessMemoryInfo"):
         assert needed in script, needed
     assert "MKL_DEBUG_CPU_TYPE" not in script and "MKL_DEBUG_CPU_TYPE" not in WORKFLOW.read_text("utf-8")
 
@@ -1402,6 +1421,20 @@ def test_the_comparison_says_what_differs_between_two_readings(tmp_path):
     assert speed["failed"] == ["exit code 1"] and speed["warm_s"]["p.png"]["median"] == 1.1
     found = compare.results(runs)
     assert found["equal"] is True and found["stable"] == {"conda": True, "pypi": True}
+    lean = compare.results({"lean": [run], "pypi": [run]}, ("lean", "pypi"))
+    assert lean["equal"] is True and lean["stable"] == {"lean": True, "pypi": True}
+    # LaMa's filled pictures compared byte by byte (levels of 255), and its times counted apart
+    assert compare.lama_difference(bytes([10, 20, 30, 40]), bytes([10, 23, 30, 41])) == \
+        {"max": 3, "mean": 1.0, "over_levels": 0.25, "levels": 2}
+    assert "error" in compare.lama_difference(b"ab", b"abc")
+    timed = dict(run, lama={"load": 2.0, "window": {"cold": 0.9, "warm": [0.5, 0.7]},
+                            "tiled": {"cold": 3.0, "warm": [2.0, 2.2]}},
+                 memory_at_end={"working_set_mb": 900.0, "peak_working_set_mb": 1500.0, "peak_commit_mb": 2000.0})
+    timed_speed = compare.speed([timed, dict(run, lama={"error": "no model"})])
+    assert timed_speed["lama_window_warm_s"]["median"] == 0.6 and timed_speed["lama_tiled_cold_s"]["n"] == 1
+    assert timed_speed["lama_errors"] == ["no model"]
+    assert timed_speed["memory_at_end"]["peak_working_set_mb"] == {"n": 1, "median": 1500.0, "least": 1500.0,
+                                                                   "most": 1500.0}
     assert [p for p in compare.PAGES if not (ROOT / p).is_file()] == []
     assert "MKL_DEBUG" not in (HELPERS / "compare-torch.py").read_text("utf-8")
 

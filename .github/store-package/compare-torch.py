@@ -1,9 +1,10 @@
-"""The trial MSIX package's comparison of torch from conda-forge's packages with torch from PyPI's wheel
-(.github/workflows/store-package.yml; findings only, it fails nothing): two layouts tools/build_msix.py built in one
-job - --torch conda (the package's) and --torch pypi --no-pack - each run by its own python\\python.exe, not
-installed (the same files, started from their folder), on one runner, interleaved.
+"""The trial MSIX package's comparison of its torch - conda-forge's packages, or the lean build
+(tools/lean_torch.py) - with torch from PyPI's wheel (.github/workflows/store-package.yml; findings only, it fails
+nothing): two layouts tools/build_msix.py built in one job - --torch conda or --torch lean (the package's) and
+--torch pypi - each run by its own python\\python.exe, not installed (the same files, started from their folder), on
+one runner, interleaved.
 
-    python compare-torch.py --conda LAYOUT --pypi LAYOUT --models DIR --work DIR --out COMPARE.json
+    python compare-torch.py (--conda LAYOUT | --lean LAYOUT) --pypi LAYOUT --models DIR --work DIR --out COMPARE.json
         [--rounds N] [--repeats N]
 
 - results: the readers' regions (kind, box, the text read, its status) on the repository's synthetic pages
@@ -11,11 +12,16 @@ installed (the same files, started from their folder), on one runner, interleave
   between the two, and whether each gives the same in every round; `taslation translate` on sample_page.png run by
   each with the translation model in DIR, counted as the install check counts it (translate-page.py's `translate`);
 - speed: N rounds of one process per layout, the order alternating: its start, `import torch`, the pipeline built (the
-  readers' models loaded), each page read once cold and REPEATS times warm; medians, least, most;
-- then, once per layout, the variations MKL documents for seeing another of its code paths: MKL_CBWR=COMPATIBLE on
-  any processor; on an Intel processor alone MKL_ENABLE_INSTRUCTIONS=AVX2 and =SSE4_2 (MKL says these are not
-  available on other processors); each with the MKL libraries the process loaded and its results against its own
-  first. No undocumented variable is used.
+  readers' models loaded), each page read once cold and REPEATS times warm; medians, least, most; the process's memory
+  (its working set after `import torch`, its peak working set and peak commit after the pages);
+- LaMa's fill apart (when its model is in DIR): `taslation.mpscheck.lama_input`'s window and the same tiled two by two,
+  each filled once cold and REPEATS times warm by `render.lama.LamaInpainter` on the processor, and how far the two
+  layouts' filled pictures lie apart (levels of 255: the most, the mean, the share of values more than
+  `taslation.mpscheck.LAMA_LEVELS` apart);
+- then, with conda-forge's torch, once per layout, the variations MKL documents for seeing another of its code paths:
+  MKL_CBWR=COMPATIBLE on any processor; on an Intel processor alone MKL_ENABLE_INSTRUCTIONS=AVX2 and =SSE4_2 (MKL says
+  these are not available on other processors); each with the MKL libraries the process loaded and its results
+  against its own first. No undocumented variable is used. (The lean torch has no MKL: not run.)
 
 Run by the runner's Python. Each round runs this file again, by the layout's python with -I (`inner`): it imports
 nothing of this checkout but tools/msix_native.py, by its path, for its census of the process's libraries.
@@ -40,7 +46,8 @@ NATIVE = ROOT / "tools" / "msix_native.py"
 PAGES = ("tests/fixtures/sample_page.png", "tests/fixtures/sample_page2.png",
          "tests/fixtures/slanted/identity-slanted.png", "tests/fixtures/slanted/ink-slanted.png",
          "tests/fixtures/slanted/ink-stacked-slanted.png")
-ROUTES = ("conda", "pypi")
+ROUTES = ("conda", "pypi")  # (the default pair; --lean makes it ("lean", "pypi"))
+LAMA_SHAPES = ("window", "tiled")
 BOX_SLACK = 2  # pixels a box may move and be the same
 CONFIDENCE_SLACK = 0.02
 INNER_TIMEOUT_S = 15 * 60
@@ -55,6 +62,7 @@ def inner(args: argparse.Namespace) -> int:
     import torch
 
     out["import_torch"] = time.perf_counter() - t
+    out["memory_after_import"] = memory()
     out["torch"] = {"version": torch.__version__, "file": torch.__file__, "threads": torch.get_num_threads(),
                     "mkl": torch.backends.mkl.is_available(), "openmp": torch.backends.openmp.is_available(),
                     "config": [line.strip() for line in torch.__config__.show().splitlines()
@@ -82,6 +90,9 @@ def inner(args: argparse.Namespace) -> int:
                                   "error": first.get("error") or "",
                                   "regions": [compact(r) for r in first.get("regions") or []]}
     out["pages"] = pages
+    out["memory_after_pages"] = memory()
+    out["lama"] = lama_times(args)
+    out["memory_at_end"] = memory()
     spec = importlib.util.spec_from_file_location("msix_native", args.native)
     native = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(native)
@@ -92,6 +103,75 @@ def inner(args: argparse.Namespace) -> int:
     Path(args.out).write_text(json.dumps(out, indent=1), "utf-8")
     sys.stdout.flush()
     os._exit(0)  # (the pipeline's threads do not hold the round)
+
+
+def memory() -> dict:
+    """This process's working set, its peak, and its peak commit, in MB (Windows' GetProcessMemoryInfo); {} elsewhere."""
+    if sys.platform != "win32":
+        return {}
+    import ctypes
+    from ctypes import wintypes
+
+    class Counters(ctypes.Structure):
+        _fields_ = [("cb", wintypes.DWORD), ("faults", wintypes.DWORD), ("peak_working_set", ctypes.c_size_t),
+                    ("working_set", ctypes.c_size_t), ("peak_paged", ctypes.c_size_t), ("paged", ctypes.c_size_t),
+                    ("peak_non_paged", ctypes.c_size_t), ("non_paged", ctypes.c_size_t),
+                    ("commit", ctypes.c_size_t), ("peak_commit", ctypes.c_size_t)]
+
+    counters = Counters()
+    counters.cb = ctypes.sizeof(Counters)
+    kernel, psapi = ctypes.WinDLL("kernel32"), ctypes.WinDLL("psapi")
+    kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    psapi.GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.POINTER(Counters), wintypes.DWORD]
+    if not psapi.GetProcessMemoryInfo(kernel.GetCurrentProcess(), ctypes.byref(counters), counters.cb):
+        return {}
+    mb = 1 << 20
+    return {"working_set_mb": round(counters.working_set / mb, 1),
+            "peak_working_set_mb": round(counters.peak_working_set / mb, 1),
+            "peak_commit_mb": round(counters.peak_commit / mb, 1)}
+
+
+def lama_times(args: argparse.Namespace) -> dict:
+    """LaMa's fill of `taslation.mpscheck.lama_input`'s window and of the same tiled two by two, on the processor:
+    the model's load, each shape's cold and warm times; each shape's filled picture written to LAMA_OUT-<shape>.bin
+    (its bytes, h x w x 3) for the comparison outside."""
+    try:
+        import numpy as np
+
+        from taslation.mpscheck import LAMA, files_of, lama_input
+        from taslation.render.lama import LamaInpainter
+
+        path = files_of(LAMA, Path(os.environ["TASLATION_MODELS_DIR"]))[0]
+        if not path.is_file():
+            return {"error": f"no model: {path.name} is not in the models folder"}
+        t = time.perf_counter()
+        inpainter = LamaInpainter(path, "cpu")
+        out: dict = {"load": time.perf_counter() - t}
+        image, hole = lama_input()
+        shapes = {"window": (image, hole), "tiled": (np.tile(image, (2, 2, 1)), np.tile(hole, (2, 2)))}
+        for name in LAMA_SHAPES:
+            picture, mask = shapes[name]
+            times, filled = [], None
+            for _ in range(1 + args.repeats):
+                t = time.perf_counter()
+                filled = inpainter.run(picture, mask)
+                times.append(time.perf_counter() - t)
+            out[name] = {"cold": times[0], "warm": times[1:], "shape": list(filled.shape)}
+            if args.lama_out:
+                Path(f"{args.lama_out}-{name}.bin").write_bytes(np.ascontiguousarray(filled).tobytes())
+        return out
+    except Exception as e:  # (a finding: the comparison goes on without it)
+        return {"error": f"{type(e).__name__}: {e}"[:300]}
+
+
+def lama_difference(a: bytes, b: bytes, levels: int = 2) -> dict:
+    """How far two filled pictures (their bytes) lie apart: the most, the mean (levels of 255), the share of values
+    more than *levels* apart."""
+    if len(a) != len(b) or not a:
+        return {"error": f"{len(a)} bytes against {len(b)}"}
+    diffs = [abs(x - y) for x, y in zip(a, b)]
+    return {"max": max(diffs), "mean": round(sum(diffs) / len(diffs), 4),
+            "over_levels": round(sum(1 for d in diffs if d > levels) / len(diffs), 6), "levels": levels}
 
 
 def compact(region: dict) -> dict:
@@ -122,7 +202,8 @@ def round_once(layout: Path, work: Path, label: str, pages: list[str], repeats: 
     env = {**os.environ, **extra_env, "COMPARE_STARTED": repr(time.time()), "PYTHONIOENCODING": "utf-8"}
     py = layout / "python" / "python.exe"
     command = [str(py), "-I", str(Path(__file__).resolve()), "--inner", "--native", str(NATIVE),
-               "--repeats", str(repeats), "--out", str(out_file), "--pages", *pages]
+               "--repeats", str(repeats), "--out", str(out_file), "--lama-out", str(work / f"lama-{label}"),
+               "--pages", *pages]
     t = time.perf_counter()
     try:
         r = subprocess.run(command, cwd=work, capture_output=True, timeout=INNER_TIMEOUT_S, env=env)
@@ -180,13 +261,24 @@ def speed(runs: list[dict]) -> dict:
         out["warm_s"][name] = stats([w for r in good if name in r["pages"] for w in r["pages"][name]["warm"]])
     out["all_pages_warm_s"] = stats([sum(statistics.median(r["pages"][n]["warm"]) for n in r["pages"]
                                          if r["pages"][n]["warm"]) for r in good])
+    lama = [r["lama"] for r in good if isinstance(r.get("lama"), dict) and "error" not in r["lama"]]
+    out["lama_load_s"] = stats([m["load"] for m in lama])
+    for name in LAMA_SHAPES:
+        out[f"lama_{name}_cold_s"] = stats([m[name]["cold"] for m in lama if name in m])
+        out[f"lama_{name}_warm_s"] = stats([w for m in lama if name in m for w in m[name]["warm"]])
+    errors = {r["lama"]["error"] for r in good if isinstance(r.get("lama"), dict) and "error" in r["lama"]}
+    if errors:
+        out["lama_errors"] = sorted(errors)
+    for key in ("memory_after_import", "memory_after_pages", "memory_at_end"):
+        out[key] = {k: stats([(r.get(key) or {}).get(k) for r in good if (r.get(key) or {}).get(k) is not None])
+                    for k in ("working_set_mb", "peak_working_set_mb", "peak_commit_mb")}
     return out
 
 
-def results(runs: dict[str, list[dict]]) -> dict:
-    firsts = {route: next((r for r in runs[route] if "error" not in r), None) for route in ROUTES}
+def results(runs: dict[str, list[dict]], routes: tuple[str, str] = ROUTES) -> dict:
+    firsts = {route: next((r for r in runs[route] if "error" not in r), None) for route in routes}
     out: dict = {"pages": {}, "stable": {}}
-    for route in ROUTES:  # each layout against its own first round
+    for route in routes:  # each layout against its own first round
         good = [r for r in runs[route] if "error" not in r]
         out["stable"][route] = all(same_regions(firsts[route]["pages"][n]["regions"], r["pages"][n]["regions"])[0]
                                    for r in good[1:] for n in firsts[route]["pages"] if n in r["pages"]) \
@@ -195,8 +287,8 @@ def results(runs: dict[str, list[dict]]) -> dict:
         out["equal"] = None
         return out
     equal = True
-    for name, page in firsts["conda"]["pages"].items():
-        other = firsts["pypi"]["pages"].get(name)
+    for name, page in firsts[routes[0]]["pages"].items():
+        other = firsts[routes[1]]["pages"].get(name)
         if other is None:
             continue
         same, notes, most = same_regions(page["regions"], other["regions"])
@@ -223,11 +315,13 @@ def translate_counts(layout: Path, work: Path, label: str) -> dict:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="torch from conda-forge against torch from PyPI (findings only)")
+    ap = argparse.ArgumentParser(description="the package's torch against torch from PyPI (findings only)")
     ap.add_argument("--inner", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--native", type=Path, default=NATIVE, help=argparse.SUPPRESS)
     ap.add_argument("--pages", nargs="+", default=[])
-    ap.add_argument("--conda", type=Path)
+    ap.add_argument("--lama-out", default="", help=argparse.SUPPRESS)
+    ap.add_argument("--conda", type=Path, help="the layout with conda-forge's torch")
+    ap.add_argument("--lean", type=Path, help="the layout with the lean torch (in place of --conda)")
     ap.add_argument("--pypi", type=Path)
     ap.add_argument("--models", type=Path)
     ap.add_argument("--work", type=Path)
@@ -237,7 +331,11 @@ def main() -> int:
     args = ap.parse_args()
     if args.inner:
         return inner(args)
-    layouts = {"conda": args.conda.resolve(), "pypi": args.pypi.resolve()}
+    if (args.conda is None) == (args.lean is None) or args.pypi is None:
+        ap.error("--conda or --lean, and --pypi")
+    routes = ("lean", "pypi") if args.lean is not None else ROUTES
+    ours = routes[0]
+    layouts = {ours: (args.lean or args.conda).resolve(), "pypi": args.pypi.resolve()}
     work = args.work.resolve()
     work.mkdir(parents=True, exist_ok=True)
     # each layout's TASlation: its state in the work folder, the models the package's first-run window downloaded
@@ -245,32 +343,42 @@ def main() -> int:
     os.environ["TASLATION_MODELS_DIR"] = str(args.models.resolve())
     pages = [str(ROOT / p) for p in PAGES if (ROOT / p).is_file()]
     found: dict = {"cpu": cpu(), "rounds": args.rounds, "repeats": args.repeats,
-                   "pages": [Path(p).name for p in pages], "layouts": {k: str(v) for k, v in layouts.items()}}
+                   "pages": [Path(p).name for p in pages], "layouts": {k: str(v) for k, v in layouts.items()},
+                   "routes": list(routes)}
     print(f"processor: {found['cpu']}", flush=True)
-    runs: dict[str, list[dict]] = {route: [] for route in ROUTES}
+    runs: dict[str, list[dict]] = {route: [] for route in routes}
     for i in range(args.rounds):
-        for route in (ROUTES if i % 2 == 0 else ROUTES[::-1]):
+        for route in (routes if i % 2 == 0 else routes[::-1]):
             run = round_once(layouts[route], work, f"{route}-{i}", pages, args.repeats, {})
             runs[route].append(run)
             print(f"round {i + 1} {route}: " + (run["error"] if "error" in run else
                                                 f"{run['process']:.1f} s, import torch {run['import_torch']:.2f} s, "
                                                 f"setup {run['setup']:.1f} s"), flush=True)
-    found["torch"] = {route: next((r["torch"] for r in runs[route] if "torch" in r), None) for route in ROUTES}
-    found["census"] = {route: next((r["census"] for r in runs[route] if "census" in r), None) for route in ROUTES}
-    found["speed"] = {route: speed(runs[route]) for route in ROUTES}
-    medians = {route: (found["speed"][route]["all_pages_warm_s"] or {}).get("median") for route in ROUTES}
+    found["torch"] = {route: next((r["torch"] for r in runs[route] if "torch" in r), None) for route in routes}
+    found["census"] = {route: next((r["census"] for r in runs[route] if "census" in r), None) for route in routes}
+    found["speed"] = {route: speed(runs[route]) for route in routes}
+    medians = {route: (found["speed"][route]["all_pages_warm_s"] or {}).get("median") for route in routes}
     if all(medians.values()):
-        found["speed"]["conda_over_pypi_warm"] = round(medians["conda"] / medians["pypi"], 3)
-    found["results"] = results(runs)
+        found["speed"][f"{ours}_over_pypi_warm"] = round(medians[ours] / medians["pypi"], 3)
+    lama = {}
+    for name in LAMA_SHAPES:  # (each layout's first round's pictures)
+        files = [work / f"lama-{route}-0-{name}.bin" for route in routes]
+        if all(f.is_file() for f in files):
+            lama[name] = lama_difference(files[0].read_bytes(), files[1].read_bytes())
+    found["lama_difference"] = lama or {"error": "no filled pictures of both (LaMa's model, or a round, missing)"}
+    found["results"] = results(runs, routes)
     print(f"results equal: {found['results'].get('equal')}; stable: {found['results'].get('stable')}", flush=True)
     found["translate"] = {}
-    for route in ROUTES:
+    for route in routes:
         found["translate"][route] = translate_counts(layouts[route], work, route)
     keys = ("bubbles", "regions", "read", "translated", "statuses")
-    a, b = found["translate"]["conda"], found["translate"]["pypi"]
+    a, b = found["translate"][ours], found["translate"]["pypi"]
     found["translate"]["same_counts"] = all(a.get(k) == b.get(k) for k in keys) and a.get("ok") == b.get("ok")
     variations = [("MKL_CBWR=COMPATIBLE", {"MKL_CBWR": "COMPATIBLE"})]
-    if found["cpu"]["vendor"] == "Intel":
+    if ours == "lean":
+        variations = []
+        found["variations_not_run"] = "MKL's variations: the lean torch has no MKL"
+    elif found["cpu"]["vendor"] == "Intel":
         variations += [("MKL_ENABLE_INSTRUCTIONS=AVX2", {"MKL_ENABLE_INSTRUCTIONS": "AVX2"}),
                        ("MKL_ENABLE_INSTRUCTIONS=SSE4_2", {"MKL_ENABLE_INSTRUCTIONS": "SSE4_2"})]
     else:
@@ -279,7 +387,7 @@ def main() -> int:
     found["variations"] = []
     for name, env in variations:
         entry: dict = {"name": name}
-        for route in ROUTES:
+        for route in routes:
             run = round_once(layouts[route], work, f"{route}-{name.split('=')[1].lower()}", pages, 1, env)
             base = next((r for r in runs[route] if "error" not in r), None)
             if "error" in run or base is None:
@@ -293,7 +401,8 @@ def main() -> int:
         found["variations"].append(entry)
         print(f"{name}: {json.dumps({k: v for k, v in entry.items() if k != 'name'})}", flush=True)
     args.out.write_text(json.dumps(found, indent=1), "utf-8")
-    print(json.dumps({"speed": found["speed"], "results": found["results"]}, indent=1)[:6000])
+    print(json.dumps({"speed": found["speed"], "results": found["results"], "lama": found["lama_difference"]},
+                     indent=1)[:8000])
     return 0
 
 

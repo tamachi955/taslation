@@ -1,0 +1,153 @@
+# A part of lean-torch.yml (docs/DEVELOPMENT.md, "The lean torch"), called by it up to three times, one job after
+# another: the lean torch's wheel built (tools/lean_torch.py build: pip wheel, scikit-build-core, Ninja, MSVC with
+# sccache as the compilers' cache), going on from the last compiler cache this branch holds and stopped 35 minutes
+# before the job's end (the recipe's build.stop_before_job_end_minutes) with its cache saved under a key of its own -
+# the one it went on from deleted, so that the branch holds one - and "cut" said, for the next job. Once built, the
+# wheel is completed and checked, and kept in this branch's cache under the recipe's key (never uploaded). The logs
+# and facts are uploaded (tails, sccache's statistics, Ninja's log, the checks).
+name: Lean torch build (a part of lean-torch.yml)
+
+on:
+  workflow_call:
+    inputs:
+      n:
+        description: 'which of the chained build jobs this is (1, 2 or 3)'
+        type: number
+        required: true
+    outputs:
+      state:
+        description: 'done, cut, failed or refused (tools/lean_torch.py build)'
+        value: ${{ jobs.build.outputs.state }}
+      wheel:
+        description: 'true when the checked wheel was kept in the cache'
+        value: ${{ jobs.build.outputs.wheel }}
+
+# actions: write for one call alone: deleting the compiler cache this job went on from, once its own is saved
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  build:
+    name: Build ${{ inputs.n }} (going on from the compiler cache)
+    runs-on: windows-2025
+    timeout-minutes: 355
+    defaults:
+      run:
+        shell: pwsh
+    outputs:
+      state: ${{ steps.build.outputs.state }}
+      wheel: ${{ steps.keep_wheel.outcome == 'success' }}
+    steps:
+      - name: The job's start (the build stops 35 minutes before its end)
+        timeout-minutes: 1
+        run: '"JOB_START=$([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())" >> $env:GITHUB_ENV'
+
+      - name: Check out the repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: 'Set up: Python 3.13 (torch is built for it)'
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: 'Set up: what the build needs, hashed (.github/lean-torch/build-requirements.txt)'
+        timeout-minutes: 10
+        run: python -m pip install --disable-pip-version-check --no-input --require-hashes --only-binary ':all:' -r .github/lean-torch/build-requirements.txt
+
+      - name: The recipe's keys
+        id: key
+        timeout-minutes: 5
+        run: python tools/lean_torch.py key | Tee-Object -Append -FilePath $env:GITHUB_OUTPUT
+
+      - name: The recipe's MSVC toolset (Visual Studio's own installer, when the image lacks it)
+        timeout-minutes: 50
+        run: python -u tools/lean_torch.py toolset
+
+      - name: The sources, checked against the recipe, unpacked and patched
+        timeout-minutes: 40
+        run: python -u tools/lean_torch.py prepare --work C:\lt --logs (Join-Path $env:RUNNER_TEMP 'lean-torch')
+
+      - name: OpenBLAS from this branch's cache (the configure job's)
+        uses: actions/cache/restore@v5
+        with:
+          key: lean-torch-openblas-${{ steps.key.outputs.openblas }}
+          path: C:\lt\ob
+
+      - name: OpenBLAS, built only if the cache had none
+        timeout-minutes: 60
+        run: python -u tools/lean_torch.py openblas --work C:\lt --logs (Join-Path $env:RUNNER_TEMP 'lean-torch')
+
+      - name: The compiler cache this branch holds (the newest)
+        id: sccache
+        uses: actions/cache/restore@v5
+        with:
+          key: lean-torch-sccache-${{ hashFiles('tools/lean-torch-recipe.json', '.github/lean-torch/build-requirements.txt') }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.n }}
+          restore-keys: |
+            lean-torch-sccache-${{ hashFiles('tools/lean-torch-recipe.json', '.github/lean-torch/build-requirements.txt') }}-
+            lean-torch-sccache-
+          path: C:\lt\sccache
+
+      - name: The wheel built (stopped in good time, said "cut")
+        id: build
+        timeout-minutes: 330
+        run: |
+          $stop = [int64]$env:JOB_START + (355 - 35) * 60
+          python -u tools/lean_torch.py build --work C:\lt --logs (Join-Path $env:RUNNER_TEMP 'lean-torch') --stop-at $stop
+
+      - name: The wheel completed (OpenBLAS's and LLVM's DLLs, their licences, torch's NOTICE)
+        if: steps.build.outputs.state == 'done'
+        timeout-minutes: 20
+        run: python -u tools/lean_torch.py complete --work C:\lt --logs (Join-Path $env:RUNNER_TEMP 'lean-torch')
+
+      - name: The wheel checked (its DLLs read, torch run once)
+        id: check
+        if: steps.build.outputs.state == 'done'
+        timeout-minutes: 30
+        run: python -u tools/lean_torch.py check --work C:\lt --logs (Join-Path $env:RUNNER_TEMP 'lean-torch')
+
+      - name: Keep the checked wheel in this branch's cache (the recipe's key)
+        id: keep_wheel
+        if: steps.check.outcome == 'success'
+        uses: actions/cache/save@v5
+        with:
+          key: lean-torch-wheel-${{ hashFiles('tools/lean-torch-recipe.json', '.github/lean-torch/build-requirements.txt') }}
+          path: C:\lt\dist\final
+
+      - name: Keep the compiler cache in this branch's cache
+        id: keep_sccache
+        if: always() && steps.build.outcome != 'skipped'
+        uses: actions/cache/save@v5
+        with:
+          key: lean-torch-sccache-${{ hashFiles('tools/lean-torch-recipe.json', '.github/lean-torch/build-requirements.txt') }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.n }}
+          path: C:\lt\sccache
+
+      - name: Delete the compiler cache it went on from (one a branch)
+        if: always() && steps.keep_sccache.outcome == 'success' && startsWith(steps.sccache.outputs.cache-matched-key, 'lean-torch-sccache-')
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OLD_KEY: ${{ steps.sccache.outputs.cache-matched-key }}
+        run: |
+          gh cache delete $env:OLD_KEY --repo $env:GITHUB_REPOSITORY
+          if ($LASTEXITCODE -ne 0) { Write-Host "::warning title=Lean torch::the compiler cache $env:OLD_KEY could not be deleted" }
+          exit 0
+
+      - name: Job summary
+        if: always()
+        timeout-minutes: 5
+        env:
+          TITLE: Lean torch, build ${{ inputs.n }}
+        run: |
+          python tools/lean_torch.py summary --work C:\lt --logs (Join-Path $env:RUNNER_TEMP 'lean-torch') --title $env:TITLE
+
+      - name: Keep the logs and facts
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: lean-torch-build-${{ inputs.n }}
+          path: ${{ runner.temp }}/lean-torch/
+          retention-days: 14
+          if-no-files-found: warn
