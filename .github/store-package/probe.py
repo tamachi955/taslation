@@ -1,15 +1,22 @@
 """What the trial MSIX package's program sees, run by the package's own Python in the package
-(.github/workflows/store-package.yml, through its alias taslation-trial-python.exe, with -I: nothing of the
-runner's Python settings):
+(.github/workflows/store-package.yml, through the trial form's alias taslation-trial-python.exe; no -I: the package's
+._pth file alone isolates it, and the runs show it):
 
-    <alias> -I -u probe.py paths --out PATHS.json
-    <alias> -I -u probe.py hooks --out HOOKS.json
+    <alias> -u probe.py paths --out PATHS.json
+    <alias> -u probe.py isolation --hostile DIR --out ISOLATION.json
+    <alias> -u probe.py hooks --out HOOKS.json
 
 paths: where this Python and taslation come from, the package identity this process has (GetCurrentPackageFullName),
-whether taslation sees the marker, where its models and state go, its translation program, the script its window runs
-to install a translation model, that it offers no look for a new version, and whether a file can be written in the
-package's folders (it must not) and in the state folder, LocalAppData and the temporary folder (the step looks from
-outside the package at where each of those landed).
+whether taslation sees the marker, where its models and state go (as the program names them: the step finds from
+outside where each is), its translation program, the script its window runs to install a translation model, that it
+offers no look for a new version, and whether a file can be written in the package's folders (it must not) and in the
+state folder, LocalAppData and the temporary folder (the step looks from outside the package at where each landed).
+
+isolation: run with the step's hostile environment (a PYTHONPATH, a user base, a PYTHONHOME and a working directory
+holding a torch.py, a taslation package, a sitecustomize and a usercustomize, each of which leaves a mark in DIR's
+markers folder when imported): this Python's flags and path, where torch, numpy and taslation would come from, the same
+of two processes it starts (by sys.executable and by the package's python.exe, as the program starts its own Python),
+Tcl's library, and whether Tcl takes a TCL_LIBRARY from the environment (a gap the ._pth file cannot close: a fact).
 
 hooks: Windows' low-level keyboard and mouse hooks of the window (`taslation.capture.turnkeys.Hooks`) installed in the
 package, and whether a key (F24, which nothing uses) and a wheel tick sent with SendInput reach them.
@@ -49,6 +56,13 @@ def package_identity() -> str:
     return name.value if rc == 0 else f"error {rc}"
 
 
+def _inside(path: Path | str, folder: Path | str) -> bool:
+    try:
+        return Path(path).resolve().is_relative_to(Path(folder).resolve())
+    except (OSError, ValueError):
+        return False
+
+
 def try_write(folder: Path) -> str:
     """Whether a new file can be made in *folder*: "refused (...)" or "written" (then deleted again)."""
     target = folder / f"store-probe-{os.getpid()}.tmp"
@@ -78,7 +92,8 @@ def paths(out: Path) -> int:
     home_models = Path.home() / ".taslation" / "models"
     facts["models_dir"] = str(config.default_models_dir())
     facts["state_dir"] = str(config.default_state_dir())
-    facts["models_dir_is_users"] = config.default_models_dir() == home_models
+    facts["models_dir_is_users"] = config.default_models_dir() == home_models  # (a fact: the program decides)
+    facts["models_dir_outside_package"] = not _inside(config.default_models_dir(), package_root)
     facts["config_file"] = str(config.Settings.config_file() or "")
     exe = llama_server.find_engine(config.REPO_DIR)
     facts["engine"] = str(exe or "")
@@ -117,9 +132,109 @@ def paths(out: Path) -> int:
     out.write_text(json.dumps(facts, indent=1), "utf-8")
     inside = all(v.startswith("refused") for v in facts["writes_in_package"].values())
     ok = (facts["package"] not in ("",) and not facts["package"].startswith("error") and facts["packaged"]
-          and inside and facts["models_dir_is_users"] and facts["engine_kind"] == llama_server.KIND_VULKAN
+          and inside and facts["models_dir_outside_package"] and facts["engine_kind"] == llama_server.KIND_VULKAN
           and facts["setup_script_there"] and not facts["update_check_due"]
           and "Check for updates..." not in labels)
+    return 0 if ok else 1
+
+
+# What a Python is, printed as JSON: run by this process and by the processes it starts (find_spec imports nothing)
+DESCRIBE = r"""
+import importlib.util, json, sys
+def origin(name):
+    try:
+        spec = importlib.util.find_spec(name)
+    except Exception as e:
+        return "error " + type(e).__name__
+    return (spec.origin or "") if spec else ""
+f = sys.flags
+print(json.dumps({"executable": sys.executable, "base_prefix": sys.base_prefix,
+    "flags": {"isolated": f.isolated, "ignore_environment": f.ignore_environment, "no_user_site": f.no_user_site,
+              "no_site": f.no_site, "safe_path": f.safe_path},
+    "site_imported": "site" in sys.modules, "path": sys.path,
+    "origins": {n: origin(n) for n in ("torch", "numpy", "taslation", "sitecustomize", "usercustomize")}}))
+"""
+TCL_LIBRARY = r"""
+import tkinter
+try:
+    print(tkinter.Tcl().eval("info library"))
+except tkinter.TclError as e:
+    print("TclError: " + str(e).splitlines()[0])
+"""
+
+
+def judge(seen: dict, root: Path) -> list[str]:
+    """What is not isolated in *seen* (`DESCRIBE`'s answer), the package's folder being *root*."""
+    # (no_user_site is not asked: with no site, which the ._pth file leaves out, no user site is ever added; -I sets
+    # it besides)
+    wrong = [f"flag {k} is {v}" for k, v in seen["flags"].items() if k != "no_user_site" and not v]
+    if seen["site_imported"]:
+        wrong.append("site was imported")
+    wrong += [f"path {p}" for p in seen["path"] if not _inside(p, root)]
+    wrong += [f"{name} from {where}" for name, where in seen["origins"].items()
+              if where and not where.startswith("error") and not _inside(where, root)]
+    for name in ("torch", "numpy", "taslation"):
+        if not seen["origins"].get(name):
+            wrong.append(f"{name} not found")
+    if not _inside(seen["base_prefix"], root):
+        wrong.append(f"base prefix {seen['base_prefix']}")
+    return wrong
+
+
+def run_python(command: list[str], code: str, env: dict | None = None) -> dict:
+    import subprocess
+
+    try:
+        r = subprocess.run([*command, "-c", code], capture_output=True, text=True, timeout=120, env=env,
+                           stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError) as e:
+        return {"error": f"{type(e).__name__}: {e}"}
+    out = {"exit_code": r.returncode, "stdout": r.stdout.strip()[-2000:], "stderr": r.stderr.strip()[-2000:]}
+    try:
+        out["seen"] = json.loads(r.stdout)
+    except ValueError:
+        pass
+    return out
+
+
+def isolation(hostile: Path, out: Path) -> int:
+    import contextlib
+    import io
+
+    root = Path(sys.base_prefix).resolve().parent  # (the package's folder, python's parent)
+    buffer = io.StringIO()
+    with contextlib.redirect_stdout(buffer):  # (this process described as its children are)
+        exec(DESCRIBE, {})
+    facts: dict = {"package": package_identity(), "package_folder": str(root), "self": json.loads(buffer.getvalue()),
+                   "environment": {k: os.environ.get(k, "") for k in ("PYTHONPATH", "PYTHONHOME", "PYTHONUSERBASE",
+                                                                       "PYTHONSTARTUP", "TCL_LIBRARY")},
+                   "cwd": os.getcwd()}
+    facts["self_wrong"] = judge(facts["self"], root)
+    children = {"sys.executable": [sys.executable], "python.exe": [str(Path(sys.base_prefix) / "python.exe")]}
+    facts["children"] = {}
+    for name, command in children.items():
+        child = run_python(command, DESCRIBE)
+        child["wrong"] = judge(child["seen"], root) if "seen" in child else ["did not answer"]
+        facts["children"][name] = child
+    import tkinter
+
+    try:
+        library = tkinter.Tcl().eval("info library")
+    except tkinter.TclError as e:
+        library = f"TclError: {e}"
+    facts["tcl_library"] = library
+    facts["tcl_library_inside"] = _inside(library, root)
+    env = {k: v for k, v in os.environ.items() if k.upper() != "TCL_LIBRARY"}
+    env["TCL_LIBRARY"] = str(hostile / "tcl")
+    said = run_python([sys.executable], TCL_LIBRARY, env).get("stdout", "")
+    facts["tcl_library_from_environment"] = {"given": env["TCL_LIBRARY"], "said": said,
+                                             "taken": not _inside(said, root)}
+    markers = hostile / "markers"
+    facts["marks"] = sorted(p.name for p in markers.iterdir()) if markers.is_dir() else []
+    print(json.dumps(facts, indent=1))
+    out.write_text(json.dumps(facts, indent=1), "utf-8")
+    ok = (not facts["self_wrong"] and not any(c["wrong"] for c in facts["children"].values())
+          and facts["tcl_library_inside"] and not facts["marks"])
     return 0 if ok else 1
 
 
@@ -200,9 +315,14 @@ def hooks(out: Path) -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="what the trial package's program sees, run in the package")
-    ap.add_argument("what", choices=("paths", "hooks"))
+    ap.add_argument("what", choices=("paths", "isolation", "hooks"))
     ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--hostile", type=Path, help="isolation: the step's hostile folder (its markers are looked at)")
     args = ap.parse_args()
+    if args.what == "isolation":
+        if args.hostile is None:
+            ap.error("isolation needs --hostile")
+        return isolation(args.hostile, args.out)
     return paths(args.out) if args.what == "paths" else hooks(args.out)
 
 

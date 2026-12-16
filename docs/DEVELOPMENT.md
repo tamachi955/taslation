@@ -2299,38 +2299,107 @@ weekly run where an upstream file or package broke install.sh is red, with the f
 ## A trial MSIX package
 
 A TRIAL, not a release and not a way to install TASlation: whether the program works as an MSIX package, the form the
-Microsoft Store takes. Nothing a person installs changes for it, and no README, manual or installer mentions it.
+Microsoft Store takes, and what the Store would ask of it. Nothing a person installs changes for it, and no README,
+manual or installer mentions it.
 
-`tools/build_msix.py --out DIR` (on Windows, run by python.org's Python 3.13 x64, with the Windows SDK's makeappx)
-makes `DIR\TASlation-trial.msix` from the checkout: that Python copied whole (tcl/tk included; its tests, headers and
-scripts left out), the requirements of pyproject.toml in its site-packages with PyTorch's CPU build, a `.pth` file
-that puts `app\` on its path, the program in `app\` (the taslation package, setup_models.py, engine-pin.json,
-installer-texts.json, the example settings file, README.md, docs/THIRD_PARTY.md, LICENSE and docs/licenses; no
-install, update or uninstall script), llama.cpp's Vulkan build put into `app\engine` by `setup_models.py --engine
-vulkan` itself, every .py byte-compiled, and a manifest under a name that is plainly a trial's (`TASlation.Trial`,
-publisher `CN=TASlation trial`, the version pyproject.toml's as A.B.C.0): a full-trust desktop program whose Start entry
-starts `python\pythonw.exe -m taslation gui`, and a second entry without a Start entry whose alias
-`taslation-trial-python.exe` runs the package's `python.exe` in the package (the check's way in). No model, no font,
-no CUDA file and no NVIDIA library is in it; the build fails on any. The build writes a marker,
-`app\taslation-packaged.txt`, and `taslation/packaged.py` is the one place that asks for it: with it, the models
-folder is the state folder's (`~\.taslation\models`), no taslation.toml is looked for in the program folder, and no
-look for a new version is offered (Help > Check for updates..., the start's daily look and its box in Tools >
-System... are not there). Without it nothing changes.
+`tools/build_msix.py --out DIR` (on Windows, run by python.org's Python 3.13 x64, with the Windows SDK's makeappx and
+makepri) builds one folder, `DIR\layout`, and packs it twice, the two forms differing in their manifest alone:
+`DIR\TASlation-store.msix`, the form the Store takes, one application (the Start entry, `python\pythonw.exe -I -m
+taslation gui`), and `DIR\TASlation-trial.msix`, the same with a second application without a Start entry whose alias
+`taslation-trial-python.exe` runs the package's `python.exe` in the package (the checks' way in). In the folder:
 
-`.github/workflows/store-package.yml` (a push to a `ci/store-...` branch, or by hand) builds it on `windows-2025`,
-signs it with a certificate made on the runner and trusted there alone, installs it with Add-AppxPackage and then
-checks, a step each: what the package's Python sees through the alias (`.github/store-package/probe.py paths`: its
-package identity, no file can be made in the installed folders, the models folder the user's, the engine the
-package's Vulkan build, where a file it makes outside the package lands), the models put into `~\.taslation\models` by
-the package's setup_models.py with install-check.yml's licence sentences and the owner's agreement beside them, the
-test page translated in the package (counted by install-check's `translate-page.py`, the processes of the package seen
-with their identity), the window started from its Start entry (a visible Tk window of the package's `pythonw.exe`,
-one picture kept), the stand-in viewer's scenario c run by the package's Python (with the checkout's taslation, as the
-tool insists: window capture and the see-through layer in the package's context), the window's low-level hooks there
-(`probe.py hooks`), the Windows App Certification Kit's report (findings only, never a failure), and the removal, with
-what stays in `~\.taslation` said. Only the check folder is kept as the artifact; the package never is. A push to a
-`ci/store-...` branch starts the other `ci/**` workflows as well. `tests/test_store_package.py` checks the build's
-pure parts, the marker's effects and the workflow without running them.
+* that Python, copied whole with tcl/tk (its tests, headers, import libraries and scripts left out), made isolated by
+  `python\python313._pth` beside its DLL (the lines `DLLs`, `Lib`, `Lib\site-packages`, `..\app`; no `import site`):
+  no PYTHONPATH, PYTHONHOME or PYTHONUSERBASE, no user site, no .pth file, no working directory on the path, for the
+  window's process and every Python it starts (python.exe or the alias). The Start entry's `-I` closes the PYTHON*
+  variables Python reads before it finds that file (PYTHONWARNINGS, PYTHONOPTIMIZE, PYTHONUTF8 ...) for the window's
+  own process; a process it starts keeps them, as setup_models.py needs PYTHONUTF8. `-I` alone would not reach the
+  processes it starts. Tcl still takes TCL_LIBRARY from the environment: the file isolates Python, not Tcl;
+* the requirements of pyproject.toml in its site-packages, torch in its CPU build, less what nothing runs: the
+  packages' own `tests` folders (numpy's, networkx's, sympy's ...; `testing` stays, numpy.testing and torch.testing
+  are imported at run time), networkx's graph atlas (an archive only `graph_atlas()` reads), setuptools' script
+  launchers and torch's protoc.exe, an installer left beside python.org's Python, Tcl's nmake helper, venv's launchers,
+  ensurepip's wheel, torch's files for building against it, and opencv's FFmpeg video plugin (LGPL; TASlation reads
+  no video). The build runs the program's imports - every taslation module, every module the program's files name in
+  an import, the libraries others import at run time - and a small exercise of torch, numpy, OpenCV, Pillow and Tcl
+  in the layout's Python before the pruning and after it, notes every file it opened or loaded (an audit hook and the
+  DLLs the process holds), and stops when a file to be left out was used or when anything that ran before does not
+  after; what was left out and its size are in build.json;
+* the program in `app\` (the taslation package, setup_models.py, engine-pin.json, installer-texts.json, the example
+  settings file, README.md, docs/THIRD_PARTY.md, LICENSE and docs/licenses; no install, update or uninstall script),
+  llama.cpp's Vulkan build put into `app\engine` by `setup_models.py --engine vulkan` itself, and
+  `app\docs\PACKAGE_LICENSES.txt`, made from the installed packages' metadata and licence files: every component
+  (Python, each package, llama.cpp) with its licence as it states it and the texts of its licence files, the
+  libraries bundled inside them (numpy's OpenBLAS with the GCC runtime, torch's OpenMP and libuv, llama.cpp's LLVM
+  OpenMP) and what the packages' SBOMs list with a copyleft or unstated licence. A component without a licence text
+  stops the build; the texts no wheel or archive carries (tokenizers' and kernels' Apache-2.0, llama.cpp's MIT) are
+  in `tools/msix-licences`, each verbatim from the upstream repository's LICENSE at the version named, used only for
+  the licence it is;
+* the logos in `Assets\`, drawn as taslation/ui/assets has them (tools/make_icon.py): every scale of the Store logo,
+  the tile and the app-list icon, and the app-list icon in every target size, plated and unplated for both themes,
+  indexed by `resources.pri` (makepri, the map named after the package, no resource packs); when makepri fails the
+  logos keep their plain names alone, and the job says so;
+* the manifest: a full-trust desktop program, its Resource languages the window's (taslation.i18n.UI_LANGUAGES as the
+  Store's tags, English first, the default; the Store shows these to customers as the program's languages), the
+  version pyproject.toml's as A.B.C.0.
+
+Every .py is byte-compiled. No model, no font, no CUDA file and no NVIDIA library is in it; the build fails on any.
+The build writes a marker, `app\taslation-packaged.txt`, and `taslation/packaged.py` is the one place that asks for it:
+with it, the models folder is not the program folder's (packaged.py says where it is), no taslation.toml is looked
+for in the program folder, and no look for a new version is offered. Without it nothing changes.
+
+The identity is a build input: `--identity FILE`, a JSON file with the keys `name`, `publisher`,
+`publisher_display_name` and `display_name`, kept OUTSIDE the checkout (the build refuses one inside it), and the
+options `--package-name`, `--publisher`, `--publisher-display-name` and `--display-name` over it; what is not given is
+the trial's placeholder (`TASlation.Trial`, `CN=TASlation trial`, "TASlation trial", "TASlation (trial package)").
+Partner Center's values (Product identity) go there; none is committed. The build checks them against the manifest
+schema's rules (the name's characters, length and reserved names; the publisher a distinguished name, which must be
+the signing certificate's subject) and writes the identity into build.json, where the workflow's signing reads it.
+
+`.github/workflows/store-package.yml` (a push to a `ci/store-...` branch, or by hand; the other workflows leave
+`ci/store-**` out, so the whole test suite runs on a `ci/` branch of its own) builds both forms on `windows-2025` and
+signs them with a certificate made on the runner and trusted there alone. It installs the trial form and checks, a step
+each: what the package's Python sees through the alias (`.github/store-package/probe.py paths`: its package identity,
+no file can be made in the installed folders, the models folder outside the package, the engine the package's Vulkan
+build, where a file it makes outside the package lands, seen from outside: a place under LocalAppData is the
+package's own data folder); its isolation (`probe.py isolation`, run with a PYTHONPATH, a PYTHONUSERBASE, a PYTHONHOME
+and a working directory holding a torch.py, a taslation package, a sitecustomize and a usercustomize that leave a mark
+when imported, the runner's own Python taking them first as the control; the same asked of a python.exe and an alias
+process it starts, and of Tcl's library); the models put into the folder the packaged program names, by the package's
+setup_models.py with install-check.yml's licence sentences and the owner's agreement beside them; the test page
+translated in the package (counted by install-check's `translate-page.py`, the package's processes seen with their
+identity); the window started from its Start entry (a visible Tk window of the package's `pythonw.exe`, its DPI
+awareness, one picture kept); the stand-in viewer's scenario c run by the package's Python (with the checkout's
+taslation, as the tool insists: window capture and the see-through layer in the package's context); the window's
+low-level hooks there (`probe.py hooks`). It removes the trial form, installs the store form (no alias, one
+application in its installed manifest, resources.pri in it), starts its window from its Start entry with a usercustomize
+and the rest planted in the user site Python 3.13 looks in (none may be taken), runs the Windows App Certification Kit
+on it (findings only, never a failure), and removes it, with what stays in the user's folder said. Only the check
+folder is kept as the artifact; the packages never are. `tests/test_store_package.py` checks the build's pure parts,
+the marker's effects and the workflow without running them.
+
+What the kit said of the trial's first form, and what became of it:
+
+| Kit test (its own mark) | Then | Now |
+|---|---|---|
+| Application count (optional) | failed: two applications | the store form has one; the trial form's second application is the checks' alone |
+| Archive files usage (optional) | failed: 8 test data files (.bz2, .gz) | the packages' tests folders and the graph atlas are left out |
+| Blocked executables (optional) | failed: 526 messages | the 14 that named a program nothing starts are gone with it; what stays is needed (below) or the word "cmd", "reg", "bash" or "powershell" in a Python source |
+| DPIAwarenessValidation (required) | warning | stays: see below |
+
+The Blocked executables that stay, each needed: `python313.dll` (CreateProcess and ShellExecute: subprocess, the
+program's own Python and llama-server started as child processes, os.startfile), `DLLs\tcl86t.dll` (Tcl's `exec`;
+Tk needs Tcl), torch's `libiomp5md.dll` and `uv.dll` (torch_cpu.dll imports both), llama.cpp's `llama-server-impl.dll`,
+`llama-common.dll` and `mtmd.dll` (llama-server's own), and some hundreds of Python sources and their byte-compiled
+files that contain those words. Microsoft's Desktop Bridge test page says of this test: "If the flagged file(s) is part
+of your application, you may ignore the warning."; the kit marks it optional, and optional tests are informational.
+
+DPIAwarenessValidation reads the program's own embedded manifest. python.org's `pythonw.exe` and `python.exe` declare
+no DPI awareness there and call no DPI function themselves; an embedded manifest takes precedence over a loose one, and
+the package manifest has no element for it. The clean ways - declaring it in python.org's binaries or a launcher of
+our own - mean changing signed third-party binaries or shipping a program of our own, so the warning stays.
+TASlation sets per-monitor DPI awareness v2 itself at its start (`taslation.capture.enable_dpi_awareness`, before any
+window), and the workflow's window steps read the awareness its windows have.
 
 ## The experimental Intel GPU
 

@@ -1,6 +1,7 @@
 """The trial MSIX package's job summary (.github/workflows/store-package.yml): its checks (results.jsonl), its facts
-(facts.json) and what the Windows App Certification Kit's report says (appcert.xml), from the check folder, as
-Markdown.
+(facts.json: the build's - both forms, what was left out and what it saved, the licences to look at, what the kit
+would flag - and the steps'), and what the Windows App Certification Kit's report on the store form says
+(appcert.xml), from the check folder, as Markdown.
 
     python summary.py CHECK_DIR [--out SUMMARY.md]
 
@@ -93,16 +94,43 @@ def markdown(folder: Path) -> str:
         out.append("")
     build = known.get("build") or {}
     if build:
+        identity = build.get("identity") or {}
         out += ["### The package", ""]
+        if identity:
+            out.append(f"- identity: {identity.get('name')}, {identity.get('publisher')}"
+                       f"{' (the trial placeholders)' if identity.get('placeholder') else ''}")
         for name, n in (build.get("sizes") or {}).items():
             out.append(f"- {name}: {n / 1e6:,.1f} MB")
-        if build.get("msix_bytes"):
-            out.append(f"- the .msix: {build['msix_bytes'] / 1e6:,.1f} MB")
+        for form, about in (build.get("forms") or {}).items():
+            if isinstance(about, dict):
+                size = f"{about['bytes'] / 1e6:,.1f} MB, " if about.get("bytes") else ""
+                out.append(f"- the {form} form, {about.get('file')}: {size}applications "
+                           f"{', '.join(about.get('applications') or [])}")
         longest = build.get("longest_path") or {}
         if longest:
             out.append(f"- longest path: {longest.get('length')} characters in the package, about "
                        f"{longest.get('installed')} installed")
+        pri = build.get("resources_pri") or {}
+        if pri:
+            out.append(f"- resources.pri: {pri.get('said')}")
         out.append("")
+        left = build.get("left_out") or {}
+        if left:
+            out += [f"Left out as nothing runs it ({build.get('left_out_bytes', 0) / 1e6:,.1f} MB in all; the program's "
+                    "imports and exercise ran the same after):", ""]
+            out += [f"- {why}: {n.get('files')} files, {n.get('bytes', 0) / 1e6:,.1f} MB" for why, n in left.items()]
+            out.append("")
+        found = {kind: items for kind, items in (build.get("findings") or {}).items() if items}
+        if found:
+            out += ["What the kit would flag that the build leaves:", ""]
+            out += [f"- {kind}: {', '.join(map(str, items[:20]))}" for kind, items in found.items()]
+            out.append("")
+        licences = build.get("licences") or {}
+        if licences:
+            out += [f"Licences (app\\docs\\PACKAGE_LICENSES.txt): {licences.get('components')} components, "
+                    f"{licences.get('texts')} texts; to look at:", ""]
+            out += [f"- {_cell(line)}" for line in licences.get("to_look_at") or []] or ["- nothing"]
+            out.append("")
     report = folder / "appcert.xml"
     out += ["### Windows App Certification Kit", ""]
     if not report.is_file():
