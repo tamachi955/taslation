@@ -9,7 +9,7 @@
 #   * that a run without anyone's yes (no console) stops at the installer's question on it, with exit code 3, the
 #     installer's words and Microsoft's address, before anything is downloaded;
 #   * that it fails as it did before install.ps1 looked at it: PyTorch's CPU build installed with pip as install.ps1
-#     installs it, and `import torch` ends with [WinError 126];
+#     installs it, and `import torch` ends with a DLL that could not be found;
 #   * that install.cmd -Yes, as the install check runs it, installs the runtime with winget (Microsoft's own package,
 #     Microsoft.VCRedist.2015+.x64) before anything else, after which PyTorch imports in the program files the
 #     installer made. The run is ended there, when its step 4 begins: the models are never downloaded, and PyTorch
@@ -229,9 +229,11 @@ jobs:
           $out = @(& $probePy -c 'import torch' 2>&1 | ForEach-Object { "$_" })
           $code = $LASTEXITCODE
           foreach ($line in $out) { Write-Host $line }
-          $error126 = @($out | Where-Object { $_ -match 'WinError 126' }) | Select-Object -First 1
-          Set-Fact 'without' ([ordered]@{ exit_code = $code; error = "$error126" })
-          Add-Check $step 'import torch fails with [WinError 126]' ($code -ne 0 -and $error126) "$error126"
+          # (torch's words without msvcp140.dll, seen on 2026-12-17, 2.16.0: "DLL load failed while importing _C: The
+          # specified module could not be found."; with msvcp140.dll there and another DLL of the runtime not: WinError 126)
+          $missing = @($out | Where-Object { $_ -match 'WinError 126|DLL load failed' }) | Select-Object -First 1
+          Set-Fact 'without' ([ordered]@{ exit_code = $code; error = "$missing" })
+          Add-Check $step 'import torch fails for a DLL that is not there' ($code -ne 0 -and $missing) "$missing"
           # what PyTorch's CPU build needs of the runtime: the toolset it was built with and the DLLs it imports
           $lib = Join-Path $probe 'Lib\site-packages\torch\lib'
           $report = & $python -I (Join-Path $env:GITHUB_WORKSPACE '.github\install-check\runtime-imports.py') $lib | ConvertFrom-Json -AsHashtable

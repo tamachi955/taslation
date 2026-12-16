@@ -240,7 +240,8 @@ $PythonUserExe = Join-Path $env:LOCALAPPDATA 'Programs\Python\Python313\python.e
 # vcruntime140_threads.dll (torch_cpu.dll) and msvcp140_atomic_wait.dll (torch_python.dll) -, and so does the
 # translation program (msvcp140.dll and vcruntime140.dll in the DLLs of llama.cpp's builds for Windows): neither brings
 # it, and python.org's Python brings vcruntime140.dll and vcruntime140_1.dll for itself alone. Without it `import
-# torch` fails ("[WinError 126] ... c10.dll or one of its dependencies") and TASlation reads no page. Each DLL is
+# torch` fails ("DLL load failed while importing _C: The specified module could not be found.", or "[WinError 126] ...
+# c10.dll or one of its dependencies" where only some of the DLLs are there) and TASlation reads no page. Each DLL is
 # looked for where Windows' loader takes it from for a 64-bit program, System32 (Get-VcRuntimeFolder), at a version not
 # older than $VcRuntimeMin. Why 14.44: msvcp140_atomic_wait.dll came with 14.28 (Visual Studio 2019 16.8) and
 # vcruntime140_threads.dll with 14.38 (2022 17.8), so an older runtime lacks a DLL; from 14.40 (2022 17.10) on, a
