@@ -106,4 +106,4 @@ TASlation 启动的翻译程序只在这台电脑内响应 TASlation，关闭 TA
 
 TASlation 的代码采用 MIT 许可证（`LICENSE`）。所使用的项目和模型及其许可证见 [docs/THIRD_PARTY.md](../THIRD_PARTY.md)。3 个 OCR 模型的权重采用 CC BY-NC-SA 4.0，由每个人在安装时自行同意并获取。翻译程序是 llama.cpp 的服务器（MIT 许可证），由安装程序从 llama.cpp 的官方发布下载。
 
-Built with PLaMo：翻译使用 Preferred Networks 的 PLaMo 3 Translate 2B（PLaMo Community License，2026 年 11 月 9 日修订）。葡萄牙语（巴西）和土耳其语使用 Qwen3.5 4B（Apache-2.0）。
+Built with PLaMo：翻译使用 Preferred Networks 的 PLaMo 3 Translate 2B（PLaMo Community License，2026 年 11 月 17 日修订）。葡萄牙语（巴西）和土耳其语使用 Qwen3.5 4B（Apache-2.0）。

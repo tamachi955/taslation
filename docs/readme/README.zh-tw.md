@@ -106,4 +106,4 @@ TASlation 啟動的翻譯程式只在這台電腦內回應 TASlation，關閉 TA
 
 TASlation 的程式碼採用 MIT 授權（`LICENSE`）。所使用的專案和模型及其授權見 [docs/THIRD_PARTY.md](../THIRD_PARTY.md)。3 個 OCR 模型的權重採用 CC BY-NC-SA 4.0，由每個人在安裝時自行同意並取得。翻譯程式是 llama.cpp 的伺服器（MIT 授權），由安裝程式從 llama.cpp 的官方發行版本下載。
 
-Built with PLaMo：翻譯使用 Preferred Networks 的 PLaMo 3 Translate 2B（PLaMo Community License，2026 年 11 月 9 日修訂）。葡萄牙語（巴西）和土耳其語使用 Qwen3.5 4B（Apache-2.0）。
+Built with PLaMo：翻譯使用 Preferred Networks 的 PLaMo 3 Translate 2B（PLaMo Community License，2026 年 11 月 17 日修訂）。葡萄牙語（巴西）和土耳其語使用 Qwen3.5 4B（Apache-2.0）。

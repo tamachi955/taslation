@@ -71,7 +71,7 @@ class TranslatorModel:
 PLAMO = TranslatorModel(kind="plamo", id="taslation-plamo3-translate-2b", display_name="PLaMo 3 Translate 2B",
                         licence="PLaMo-Community-License", size_gb=1.8, folder="plamo-3-translate-2b",
                         file="plamo-3-translate-2b-Q4_K_M.gguf", repo="pfnet/plamo-3-translate-2b-GGUF",
-                        revision="4f672106b847200bfdc0f6af6c321cd94eba1aed",
+                        revision="784723518cc5a92bdca184a79b4b9934c9543b2d",
                         sha256="1ffd9073afcc70e35ccc942428aa2b73d7aa2b9ea779bf504b775369e0276c13",
                         size_bytes=1_807_203_040, ctx=8192, chat=False)
 QWEN = TranslatorModel(kind="qwen", id="qwen3.5:4b", display_name="Qwen3.5 4B", licence="Apache-2.0", size_gb=2.7,

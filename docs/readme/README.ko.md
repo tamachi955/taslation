@@ -106,4 +106,4 @@ Intel Core i7-9700F, RAM 48 GB, GeForce GTX 1660 Ti(6 GB)에서 측정했습니�
 
 TASlation의 코드는 MIT 라이선스입니다(`LICENSE`). 사용한 프로젝트와 모델, 그 라이선스는 [docs/THIRD_PARTY.md](../THIRD_PARTY.md)에 있습니다. 3개 OCR 모델의 가중치는 CC BY-NC-SA 4.0이며, 설치할 때 각자 동의하고 받습니다. 번역 프로그램은 llama.cpp의 서버(MIT 라이선스)이며, 설치 프로그램이 llama.cpp의 공식 릴리스에서 다운로드합니다.
 
-Built with PLaMo: 번역에는 Preferred Networks의 PLaMo 3 Translate 2B(PLaMo Community License, 2026년 11월 9일 개정)를 사용합니다. 포르투갈어(브라질)와 튀르키예어는 Qwen3.5 4B(Apache-2.0)입니다.
+Built with PLaMo: 번역에는 Preferred Networks의 PLaMo 3 Translate 2B(PLaMo Community License, 2026년 11월 17일 개정)를 사용합니다. 포르투갈어(브라질)와 튀르키예어는 Qwen3.5 4B(Apache-2.0)입니다.

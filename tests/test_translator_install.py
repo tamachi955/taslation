@@ -106,16 +106,17 @@ def test_the_pins_are_the_repositories_default_files():
     assert ti.model_url(QWEN) == f"https://huggingface.co/{QWEN.repo}/resolve/{QWEN.revision}/{QWEN.file}"
 
 
-def test_the_pin_is_the_revision_checked_on_2026_11_14():
-    """The file and the licence texts of revision 4f672106 (2026-11-09), downloaded whole and hashed: the revision
-    pinned before, f2b4599d, is refused by Hugging Face's storage since then."""
-    assert PLAMO.revision == "4f672106b847200bfdc0f6af6c321cd94eba1aed"
+def test_the_pin_is_the_revision_of_2026_11_17():
+    """The licence texts of revision 78472351 (2026-11-17, the licence revised again), downloaded whole and hashed; its
+    model file is that of 4f672106 (2026-11-09), the same SHA-256 and size. The revision pinned before 4f672106,
+    f2b4599d, is refused by Hugging Face's storage since 2026-11-09."""
+    assert PLAMO.revision == "784723518cc5a92bdca184a79b4b9934c9543b2d"
     assert PLAMO.sha256 == "1ffd9073afcc70e35ccc942428aa2b73d7aa2b9ea779bf504b775369e0276c13"
     assert PLAMO.size_bytes == 1_807_203_040
     assert dict((path, sha) for path, sha, _name in ti.PLAMO_LICENCE_FILES) == {
-        "LICENSE/en": "ca0c5e90f6de6799fc2d2d4f2b2647cc088444c19f286f689e525d4ad28f9ed6",
-        "LICENSE/ja": "7dd74339bbf9a39fe33e271a89657aacf06f452b082fcb1273fb792b8d6b7db2"}
-    assert ti.PLAMO_LICENCE_REVISED == "November 9, 2026"
+        "LICENSE/en": "0a91796807d0f1641a0543f2ace9a973190d3acd71a6336251988af410d6c2f7",
+        "LICENSE/ja": "835e967f5a744c4a337e474f9f23a4cb879a6ac442fcc3e3a557df07d561c68a"}
+    assert ti.PLAMO_LICENCE_REVISED == "November 17, 2026"
 
 
 def test_qwen_s_pin_is_one_copy_in_the_models_table():
@@ -140,14 +141,17 @@ def test_the_terms_are_the_revised_licence_s_with_its_articles():
                   "the rights to what you put into it and to what comes out of it",
                   "no rights to other people's works (article 9)", "without a note that it is PLaMo's output",
                   "a book or another long publication must say that PLaMo was used",
+                  "make it public for training or in a form usable for training, you must tell them",
                   "models trained on it fall under this licence (article 5)", "your responsibility (article 7)"):
         assert words in terms, words
-    assert "only with a clear note" not in terms  # (the text before the revision)
+    assert "only with a clear note" not in terms  # (the text before the revision of 2026-11-09)
+    assert "make it public, you must tell them" not in terms  # (... and before that of 2026-11-17)
 
 
 def test_install_ps1_shows_the_same_revision_and_knows_the_refusal_s_exit_code():
     install = (ROOT / "install.ps1").read_text("ascii")
     assert f"as revised on {ti.PLAMO_LICENCE_REVISED}:" in install and "(article 9)" in install
+    assert "make it public for training or in a form')" in install and "    usable for training, you must" in install
     assert f"$RefusedCode = {ti.REFUSED}" in install
     # a run stopped at a no ends as a stop that left nothing behind does
     assert f"$DeclinedCode = {ti.CANCELLED}" in install
@@ -244,6 +248,19 @@ def test_a_changed_licence_is_asked_about_again(tmp_path, monkeypatch):
     assert ti.has_agreed(tmp_path)
     monkeypatch.setattr(ti, "PLAMO_LICENCE_FILES", (("LICENSE/en", "1" * 64, "x.txt"),))
     assert not ti.has_agreed(tmp_path)
+
+
+def test_an_agreement_to_the_texts_of_2026_11_09_is_asked_about_again(tmp_path):
+    """An agreement recorded before the revision of 2026-11-17 names the texts of 4f672106: the revised ones are asked
+    about the next time PLaMo is installed. A PLaMo already installed is no install: its file is the same."""
+    record = {"agreed": {ti.PLAMO_LICENCE: {
+        "when": "2026-11-20T00:00:00+00:00", "where": "install", "revision": "4f672106b847200bfdc0f6af6c321cd94eba1aed",
+        "texts": {"LICENSE/en": "ca0c5e90f6de6799fc2d2d4f2b2647cc088444c19f286f689e525d4ad28f9ed6",
+                  "LICENSE/ja": "7dd74339bbf9a39fe33e271a89657aacf06f452b082fcb1273fb792b8d6b7db2"}}}}
+    ti.record_path(tmp_path).write_text(json.dumps(record), "utf-8")
+    assert not ti.has_agreed(tmp_path)
+    ti.record_agreement(tmp_path, "window")
+    assert ti.has_agreed(tmp_path) and ti.load_record(tmp_path)["agreed"][ti.PLAMO_LICENCE]["revision"] == PLAMO.revision
 
 
 def _refusing(hf, monkeypatch, code: int, url: str) -> None:

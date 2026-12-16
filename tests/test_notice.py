@@ -30,6 +30,34 @@ def test_every_window_language_and_nothing_else():
     assert notice.text("xx") == notice.text("en") and notice.wraps_by_character("ja") and not notice.wraps_by_character("de")
 
 
+# PLaMo's licence as revised on November 17, 2026, article 5 (4): whoever is given a translation, or sees it made
+# public, is told that models trained on it fall under the licence only when it is given or made public for training
+# or in a form usable for training. Each language's words for the second half, which the notice and the licence's
+# window both say.
+FOR_TRAINING = {
+    "en": "in a form usable for training", "ja": "学習に使える形式", "es": "en un formato que sirva para entrenar",
+    "pt": "em um formato que sirva para treinamento", "fr": "sous une forme utilisable pour l'entraînement",
+    "de": "in einer zum Training nutzbaren Form", "it": "in una forma utilizzabile per l'addestramento",
+    "nl": "in een vorm die voor training bruikbaar is", "pl": "w postaci nadającej się do trenowania",
+    "ru": "в форме, пригодной для обучения", "tr": "eğitimde kullanılabilecek bir biçimde",
+    "id": "dalam bentuk yang dapat dipakai untuk pelatihan", "vi": "ở dạng có thể dùng để huấn luyện",
+    "zh": "以可用于训练的形式", "zh-tw": "以可用於訓練的形式", "ko": "학습에 쓸 수 있는 형식으로",
+    "th": "ในรูปแบบที่ใช้ฝึกโมเดลได้",
+}
+
+
+def test_plamo_s_sentence_asks_its_duty_only_for_training_in_every_language():
+    from taslation.locales.features import translator_models
+
+    assert set(FOR_TRAINING) == set(UI_LANGUAGES)
+    [window] = [key for key in translator_models.TEXTS if key.startswith("TASlation translates with PLaMo")]
+    assert "November 17, 2026" in window
+    for code, words in FOR_TRAINING.items():
+        plamo = next(part for part in notice.text(code).split("\n\n") if "PLaMo" in part)
+        assert words in plamo, code
+        assert words in (window if code == "en" else translator_models.TEXTS[window][code]), code
+
+
 def test_every_country_has_an_english_part_and_window_languages():
     assert jurisdictions.JURISDICTIONS and jurisdictions.OTHER not in jurisdictions.JURISDICTIONS
     for code, j in jurisdictions.JURISDICTIONS.items():
