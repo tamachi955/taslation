@@ -9,7 +9,8 @@ to agree to first: it is for non-commercial use only (CC BY-NC-SA 4.0).
 
 .DESCRIPTION
 Unpack the ZIP of the repository (a git clone works the same) and double-click
-install.cmd, which runs this script; no administrator rights are needed. From a
+install.cmd, which runs this script; no administrator rights are needed (but
+for Microsoft's C++ runtime where it is missing: see below). From a
 PowerShell window:
 
     powershell -ExecutionPolicy Bypass -File install.ps1
@@ -30,6 +31,17 @@ It can be run again at any time: what is already in place is checked and kept.
 It writes into this folder (.venv, engine and models) and makes one Start-menu
 shortcut, plus Python when you agree (installed by winget into your user
 profile). Nothing is set for your user and nothing starts with Windows.
+PyTorch's DLLs and the translation program's load Microsoft's C++ runtime, the
+"Microsoft Visual C++ v14 Redistributable (x64)", from Windows (System32),
+and neither brings it. Where one of its DLLs that they load is missing, or
+older than they need (14.44, or the toolset that built the PyTorch installed
+when that is newer), the run says so and asks once to install it with winget
+(Microsoft.VCRedist.2015+.x64, about 19 MB) for the whole computer: Windows
+asks for its permission, after the last question and before anything else is
+installed. A no, Windows' permission not given, no winget or a failed install
+stops the run with Microsoft's address of it, to install it by hand; when
+Windows needs a restart to finish it, the run says so and stops, and the next
+run goes on. Where it is there and new enough, nothing is said.
 
 The translation program is llama.cpp's server (llama-server.exe, MIT licence),
 from the release that engine-pin.json in this folder names: its CUDA build on
@@ -75,6 +87,9 @@ Once the move is made, those files of 1.x are deleted.
 What it downloads, and from where:
   * Python 3.13 with winget, about 30 MB, only when no Python 3.11 or newer is
     found and after your Y (which also accepts the terms winget shows for it);
+  * the Microsoft Visual C++ v14 Redistributable (x64) with winget, from
+    Microsoft, about 19 MB, only when it is missing or too old and after your Y
+    (which also accepts the terms winget shows for it);
   * Python packages from PyPI (pypi.org), and PyTorch from download.pytorch.org:
     on a computer with an NVIDIA GPU its GPU build (about 2.6 GB; about 2.0 GB
     for the newest GPUs), tried on the GPU once installed, with the CPU build
@@ -104,18 +119,20 @@ What it downloads, and from where:
 TASlation itself never uses the network after this.
 
 A no to what TASlation cannot work without (the OCR models' licence, PLaMo's,
-installing Python or the translation model when they are missing) stops the
-run at once, before anything is installed. A download that fails is tried
-again, three times in all, 15 seconds apart, going on from where it broke
-where it can; one the server refused or no longer has (HTTP 401, 403, 404,
-410) is not, as trying again does not help. A download that still fails stops
-the run. A stopped run makes no Start-menu shortcut, keeps what is installed
-and downloaded so far for the next run, and says so in its last lines (an
-earlier installation's shortcut stays only while that installation starts).
+installing Python, Microsoft's C++ runtime or the translation model when they
+are missing) stops the run at once, before anything is installed. A
+download that fails is tried again, three times in all, 15 seconds apart,
+going on from where it broke where it can; one the server refused or no
+longer has (HTTP 401, 403, 404, 410) is not, as trying again does not help.
+A download that still fails stops the run. A stopped run makes no Start-menu
+shortcut, keeps what is installed and downloaded so far for the next run,
+and says so in its last lines (an earlier installation's shortcut stays only
+while that installation starts).
 The exit code: 0 when the run got to its end (its last line says whether
 TASlation can translate yet); 1 when it stopped, a download that failed three
-times among the reasons; 3 when it stopped at an answer, with nothing
-installed; 5 when a server refused a download.
+times among the reasons; 3 when it stopped at an answer (Windows' permission
+for Microsoft's C++ runtime not given among them), with nothing installed; 5
+when a server refused a download.
 
 The NVIDIA GPU is what nvidia-smi, which comes with NVIDIA's driver, says of
 it; a GPU of another maker is a display adapter Windows lists with its maker's
@@ -161,8 +178,10 @@ through which variable. A run without -Yes asks the person and ignores both.
 
 .PARAMETER Yes
 For unattended runs and checks; install.cmd asks instead. Takes the language
-offered and answers Y to the questions for Python and the Qwen translation
-model (a Y there accepts winget's agreements for Python, as a person's does).
+offered and answers Y to the questions for Python, Microsoft's C++ runtime
+and the Qwen translation model (a Y there accepts winget's agreements for
+Python and the runtime, as a person's does; Windows still asks for its own
+permission for the runtime where it asks one).
 It never answers the question about the layout and inpainting models, the one
 about moving an installation of TASlation 1.x (a no, which stops the run: see
 the description) nor the one about removing an Ollama that was there before,
@@ -215,6 +234,49 @@ $PythonWingetArgs = @('install', '--id', 'Python.Python.3.13', '--exact', '--sou
 $OllamaUninstallArgs = @('uninstall', '--id', 'Ollama.Ollama', '--exact', '--accept-source-agreements')
 # winget does not refresh this process's PATH, so the folder it installs into is looked at directly.
 $PythonUserExe = Join-Path $env:LOCALAPPDATA 'Programs\Python\Python313\python.exe'
+# The C++ runtime of Microsoft's compilers, which Microsoft calls the "Microsoft Visual C++ v14 Redistributable (x64)"
+# ("2015-2022" before Visual Studio 2026). PyTorch's DLLs take it from Windows - read in the import tables of torch\lib
+# of torch 2.14.1: msvcp140.dll (c10.dll, torch_cpu.dll and others), vcruntime140.dll, vcruntime140_1.dll,
+# vcruntime140_threads.dll (torch_cpu.dll) and msvcp140_atomic_wait.dll (torch_python.dll) -, and so does the
+# translation program (msvcp140.dll and vcruntime140.dll in the DLLs of llama.cpp's builds for Windows): neither brings
+# it, and python.org's Python brings vcruntime140.dll and vcruntime140_1.dll for itself alone. Without it `import
+# torch` fails ("DLL load failed while importing _C: The specified module could not be found.", or "[WinError 126] ...
+# c10.dll or one of its dependencies" where only some of the DLLs are there) and TASlation reads no page. Each DLL is
+# looked for where Windows' loader takes it from for a 64-bit program, System32 (Get-VcRuntimeFolder), at a version not
+# older than $VcRuntimeMin. Why 14.44: msvcp140_atomic_wait.dll came with 14.28 (Visual Studio 2019 16.8) and
+# vcruntime140_threads.dll with 14.38 (2022 17.8), so an older runtime lacks a DLL; from 14.40 (2022 17.10) on, a
+# program built with the newer toolset dereferences null in std::mutex where an older msvcp140.dll is loaded; and
+# Microsoft's rule is that the runtime be at least as new as the newest toolset that built any part of a program
+# (learn.microsoft.com, "Latest supported Visual C++ Redistributable downloads"): torch 2.14.1's own DLLs carry 14.42
+# in their PE headers (the linker's version: Visual Studio 2022 17.12; read on 2026-12-17 in the cu126 wheel), the
+# pinned translation program's ggml-cuda.dll 14.44 (2022 17.14; read the same day), the newer of the two. A
+# PyTorch in .venv linked by a newer toolset raises it to that toolset (Get-VcRuntimeNeed). The registry is not asked:
+# what counts is the files the loader finds.
+$VcRuntimeDlls = @('msvcp140.dll', 'msvcp140_atomic_wait.dll', 'vcruntime140.dll', 'vcruntime140_1.dll',
+                   'vcruntime140_threads.dll')
+$VcRuntimeMin = [version]'14.44'
+# Microsoft's own package in winget's source, its newest x64 build (Microsoft.VCRedist.2015+.x64: no other id carries
+# the v14 runtime, Visual Studio 2026's included; 14.52.37029.0 on 2026-12-17). Its manifest installs it for the whole
+# computer with an installer that asks Windows for the rights itself (ElevationRequirement elevatesSelf), so Windows
+# asks the person for permission (the question says so), and counts the installer's 3010 (a restart wanted) as
+# success, so that winget then ends with 0 (Test-VcRuntimeRestart). The same agreements as Python's.
+$VcRuntimeWingetArgs = @('install', '--id', 'Microsoft.VCRedist.2015+.x64', '--exact', '--source', 'winget') + $WingetAgreements
+# Microsoft's own addresses of it, to install it by hand: the latest x64 package (aka.ms/vc14, Microsoft's permalink on
+# that page), and the page
+$VcRuntimeUrl = 'https://aka.ms/vc14/vc_redist.x64.exe'
+$VcRuntimePage = 'https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist'
+# what it takes, for the disk step: the package is 18.9 MB to download (14.52), and its files and Windows' copy of the
+# package take about as much again (an estimate, rounded up)
+$SizeVcRuntime = 0.1
+# winget's exit codes (and the installer's, as such) that say: Windows wants a restart to finish or before the install
+# (3010, 1641; winget's INSTALL_REBOOT_REQUIRED_TO_FINISH, _FOR_INSTALL and _INITIATED, 0x8A150109 to 0x8A15010B); the
+# person cancelled, as Windows' question for the rights declined (winget's INSTALL_CANCELLED_BY_USER, 0x8A15010C, which
+# it gives for the installer's 1602; 1602 and 1223 as such); or there was nothing to install (0; UPDATE_NOT_APPLICABLE,
+# PACKAGE_ALREADY_INSTALLED, INSTALL_ALREADY_INSTALLED: 0x8A15002B, 0x8A150061, 0x8A15010D), which another attempt does
+# not change where the files are still missing (Get-VcRuntimeState after winget)
+$VcRuntimeRestartCodes = @(3010, 1641, -1978334967, -1978334966, -1978334965)
+$VcRuntimeCancelCodes = @(-1978334964, 1602, 1223)
+$VcRuntimeDoneCodes = @(0, -1978335189, -1978335135, -1978334963)
 # The translation program (taslation/llama_server.py): llama.cpp's server, in this folder's engine folder, put there by
 # setup_models.py --engine from the release engine-pin.json names (the one place that names it), with a stamp of the
 # release and variant installed. While its files come and are unpacked they are in the .engine-* folders beside it.
@@ -2303,6 +2365,95 @@ function Show-PythonWay {
     Write-Info (T '(the 64-bit Windows installer; tick ''Add python.exe to PATH''), then run install.cmd again.')
 }
 
+# ---- the Microsoft Visual C++ v14 Redistributable (x64) ($VcRuntimeDlls), looked at as Windows' loader finds it
+# Where a 64-bit program's DLLs come from when Windows takes them from its own folder: System32. A 32-bit PowerShell
+# (install.cmd started by a 32-bit program) is shown SysWOW64, the 32-bit runtime's folder, under that name; it reaches
+# the 64-bit System32 as Sysnative.
+function Get-VcRuntimeFolder {
+    $windows = $env:SystemRoot
+    if (-not $windows) { $windows = [Environment]::GetFolderPath('Windows') }
+    if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
+        return (Join-Path $windows 'Sysnative')
+    }
+    return (Join-Path $windows 'System32')
+}
+
+# The version in a file's version resource (its four numbers), or $null where there is none.
+function Get-FileVersion([string]$Path) {
+    try {
+        $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($Path)
+        if ($info.FileMajorPart -eq 0 -and $info.FileMinorPart -eq 0) { return $null }
+        return (New-Object Version $info.FileMajorPart, $info.FileMinorPart, $info.FileBuildPart, $info.FilePrivatePart)
+    } catch { return $null }
+}
+
+# The version of the linker that made a DLL, as its PE header has it (MajorLinkerVersion.MinorLinkerVersion): the
+# toolset it was built with (14.42 for Visual Studio 2022 17.12), or $null for a file that is not there or no PE file.
+function Get-LinkerVersion([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $null }
+    try {
+        $head = New-Object byte[] 4096
+        $stream = [IO.File]::OpenRead($Path)
+        try { $read = $stream.Read($head, 0, $head.Length) } finally { $stream.Dispose() }
+        if ($read -lt 64 -or $head[0] -ne 0x4D -or $head[1] -ne 0x5A) { return $null }
+        $pe = [BitConverter]::ToInt32($head, 0x3C)
+        if ($pe -lt 0 -or $pe + 28 -gt $read -or [BitConverter]::ToUInt32($head, $pe) -ne 0x4550) { return $null }
+        return [version]('{0}.{1}' -f $head[$pe + 26], $head[$pe + 27])
+    } catch { return $null }
+}
+
+# The oldest runtime that serves: $VcRuntimeMin, or the toolset of the PyTorch in .venv where that is newer (its
+# torch_cpu.dll, which loads most of the runtime's DLLs; Microsoft's rule asks the runtime to be at least as new).
+function Get-VcRuntimeNeed {
+    $need = $VcRuntimeMin
+    $linked = Get-LinkerVersion (Join-Path $Venv 'Lib\site-packages\torch\lib\torch_cpu.dll')
+    if ($linked -and $linked -gt $need) { $need = $linked }
+    return $need
+}
+
+# The runtime where Windows' loader takes it from: State 'ok'; 'missing', a DLL not there or without a version (Missing
+# names them); or 'old', one older than *Need* (Oldest: the oldest version found). Folder: where it looked.
+function Get-VcRuntimeState([version]$Need) {
+    $folder = Get-VcRuntimeFolder
+    $missing = @()
+    $oldest = $null
+    foreach ($name in $VcRuntimeDlls) {
+        $path = Join-Path $folder $name
+        $version = $null
+        if (Test-Path -LiteralPath $path -PathType Leaf) { $version = Get-FileVersion $path }
+        if ($null -eq $version) { $missing += $name; continue }
+        if ($null -eq $oldest -or $version -lt $oldest) { $oldest = $version }
+    }
+    $state = 'ok'
+    if ($missing.Count -gt 0) { $state = 'missing' } elseif ($oldest -lt $Need) { $state = 'old' }
+    return [pscustomobject]@{ State = $state; Missing = $missing; Oldest = $oldest; Need = $Need; Folder = $folder }
+}
+
+# The files Windows renames at its next start (PendingFileRenameOperations): where an installer found a DLL in use, it
+# puts the new one in its place then, and the old one is what programs load until the restart.
+function Get-PendingRenames {
+    try {
+        $key = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager'
+        return @((Get-ItemProperty -LiteralPath $key -Name PendingFileRenameOperations -ErrorAction Stop).PendingFileRenameOperations)
+    } catch { return @() }
+}
+
+# Whether Windows wants a restart to finish putting the runtime in place: the exit code of winget's run (*Code*) says
+# so, or one of the runtime's DLLs waits to be renamed at the next start.
+function Test-VcRuntimeRestart([int]$Code) {
+    if ($VcRuntimeRestartCodes -contains $Code) { return $true }
+    foreach ($entry in @(Get-PendingRenames)) {
+        if ($entry -and $VcRuntimeDlls -contains (($entry -split '\\')[-1])) { return $true }
+    }
+    return $false
+}
+
+# Microsoft's way to install the runtime by hand, for a run that does not install it.
+function Show-VcRuntimeWay {
+    Write-Info ((T 'Install it from {0}') -f $VcRuntimeUrl)
+    Write-Info ((T '(Microsoft''s installer for 64-bit Windows, linked on {0})') -f $VcRuntimePage)
+}
+
 # The virtual environment, made quietly (Invoke-Quiet): what venv printed is shown when it failed.
 function New-Venv {
     $cmd = $script:basePython.Command
@@ -2510,6 +2661,34 @@ if (Test-Path -LiteralPath $VenvPy) {
     }
 }
 
+# The Microsoft Visual C++ v14 Redistributable (x64), which PyTorch and the translation program load from Windows:
+# asked for as Python is, where it is missing or older than they need, and installed after the last question (at the
+# end of step 2, while the person who answered is there for Windows' own question); where it serves, nothing is said.
+$vcName = (T 'Microsoft Visual C++ v14 Redistributable (x64)')
+$vcNeed = Get-VcRuntimeNeed
+$vcRuntime = Get-VcRuntimeState $vcNeed
+$wantVcRuntime = $false
+$vcRestart = $false
+if ($vcRuntime.State -ne 'ok') {
+    if ($vcRuntime.State -eq 'missing') {
+        Write-Info ((T 'TASlation needs the {0}, and this computer does not have it.') -f $vcName)
+        Write-Detail ((T '{0} not found in {1}') -f ($vcRuntime.Missing -join ', '), $vcRuntime.Folder)
+    } else {
+        Write-Info ((T 'TASlation needs the {0} in version {1} or newer, and this computer has version {2}.') -f $vcName, $vcNeed, $vcRuntime.Oldest)
+    }
+    if (-not $winget) {
+        Show-VcRuntimeWay
+        if ($vcRuntime.State -eq 'missing') { Stop-Install ((T 'the {0} is missing.') -f $vcName) }
+        Stop-Install ((T 'the {0} is too old.') -f $vcName)
+    }
+    Write-Info (T 'It is installed with winget for the whole computer, so Windows asks for your permission; a Y also accepts the terms winget shows for it.')
+    $wantVcRuntime = Confirm-Choice ((T 'Install the {0} now (about 19 MB to download; it stays after an uninstall)?') -f $vcName) $true
+    if (-not $wantVcRuntime) {
+        Show-VcRuntimeWay
+        Stop-Declined ((T 'Installation stopped: TASlation cannot run without the {0}.') -f $vcName) (T 'Nothing was installed. To install it later, run install.cmd again: it asks again.')
+    }
+}
+
 # what is already there: the translation program and the translation model
 $pin = Read-EnginePin
 if ($null -eq $pin) {
@@ -2689,6 +2868,9 @@ $parts = @(
 if ($wantPython) {
     $parts += [pscustomobject]@{ What = 'Python 3.13'; GB = $SizePython; Where = (Split-Path $PythonUserExe -Parent); Present = $false; Wanted = $true }
 }
+if ($wantVcRuntime) {
+    $parts += [pscustomobject]@{ What = $vcName; GB = $SizeVcRuntime; Where = $vcRuntime.Folder; Present = $false; Wanted = $true }
+}
 $total = ($parts | Measure-Object -Property GB -Sum).Sum
 Write-Info ((T 'TASlation takes about {0:N1} GB in all:') -f $total)
 $need = @{}
@@ -2747,6 +2929,45 @@ if ($tooFull.Count -gt 0) {
         if ($Yes -or -not (Confirm-Choice (T 'There is too little disk space. Go on anyway?'))) {
             Stop-Install (T 'too little disk space. Free some space.')
         }
+    }
+}
+
+# The Microsoft Visual C++ v14 Redistributable (x64) after the person's yes: before "No more questions", as Windows asks
+# for its permission (the installer installs for the whole computer), and before anything else is installed. Looked at
+# again afterwards with the same look as in step 1; what Windows still needs for it (a restart, its permission) stops
+# the run with that said, and what failed is tried again as Python is.
+if ($wantVcRuntime) {
+    Write-Host ''
+    if ($DryRun) {
+        Write-PlanCommand ('winget ' + ($VcRuntimeWingetArgs -join ' '))
+    } else {
+        Write-Info ((T 'Installing the {0}: Windows asks for your permission.') -f $vcName)
+        Invoke-Attempts {
+            param($attemptNo)
+            $wingetCode = Invoke-Console $winget.Source $VcRuntimeWingetArgs
+            $script:vcRuntime = Get-VcRuntimeState $vcNeed
+            if ($script:vcRuntime.State -eq 'ok') {
+                $script:vcRestart = Test-VcRuntimeRestart $wingetCode
+                return $null
+            }
+            if (Test-VcRuntimeRestart $wingetCode) {
+                Stop-Install ((T 'Windows needs a restart to finish installing the {0}: restart the computer first.') -f $vcName)
+            }
+            if ($VcRuntimeCancelCodes -contains $wingetCode) {
+                Show-VcRuntimeWay
+                Stop-Declined ((T 'Installation stopped: Windows'' permission to install the {0} was not given.') -f $vcName) (T 'Nothing was installed. To install it later, run install.cmd again: it asks again.')
+            }
+            $done = $VcRuntimeDoneCodes -contains $wingetCode
+            if ($attemptNo -ge $Attempts -or $done) { Show-VcRuntimeWay }  # (the other way, before the run stops)
+            if ($done) {
+                # winget installed it, or found it installed, and the files are still missing or old: another attempt
+                # changes nothing (Microsoft's installer repairs it)
+                Stop-Install ((T 'after winget (exit code {0}), the {1} in {2} is still missing or older than version {3}.') -f $wingetCode, $vcName, $script:vcRuntime.Folder, $vcNeed)
+            }
+            return (New-Failure ((T 'the {0} did not install (winget''s exit code {1})') -f $vcName, $wingetCode))
+        }
+        Write-Ok ((T '{0} installed (version {1})') -f $vcName, $vcRuntime.Oldest)
+        if ($vcRestart) { Write-Info (T 'Windows wants a restart to finish it: restart the computer when this installation has ended.') }
     }
 }
 
@@ -2980,7 +3201,24 @@ if ($DryRun) {
         # shown as the program prints them (in English: the patterns match its own words)
         $missing = @($r.Out | Where-Object { $_ -cmatch 'MISSING|NOT INSTALLED|it did not start:|Translation program: error' })
         if ($missing.Count -eq 0) { $missing = $r.Out }  # a crash: the details are all there is
+        # PyTorch that does not import while the Microsoft Visual C++ v14 Redistributable (x64) is missing or older
+        # than the PyTorch installed now needs (Get-VcRuntimeNeed): that cause, in this PC's language, in place of
+        # doctor's lines on it (torch's "MISSING ([WinError 126] ...)" and its own on the runtime, cli.VC_RUNTIME_MISSING)
+        $vcAfter = $null
+        if (@($missing | Where-Object { $_ -cmatch '^\s*torch\s+MISSING' }).Count -gt 0) {
+            $vcAfter = Get-VcRuntimeState (Get-VcRuntimeNeed)
+            if ($vcAfter.State -eq 'ok') { $vcAfter = $null }
+        }
         Write-Info (T 'Not ready yet:')
+        if ($vcAfter) {
+            $missing = @($missing | Where-Object { $_ -cnotmatch '^\s*torch\s+MISSING|^Microsoft Visual C\+\+ v14 Redistributable' })
+            if ($vcAfter.State -eq 'missing') {
+                Write-Info ('  ' + ((T 'The program files cannot start: the {0} is missing ({1} not in {2}).') -f $vcName, ($vcAfter.Missing -join ', '), $vcAfter.Folder))
+            } else {
+                Write-Info ('  ' + ((T 'The program files cannot start: they need the {0} in version {1} or newer, and this computer has version {2}.') -f $vcName, $vcAfter.Need, $vcAfter.Oldest))
+            }
+            Write-Info ('  ' + ((T 'Run install.cmd again, which offers to install it, or install it from {0}') -f $VcRuntimeUrl))
+        }
         foreach ($line in $missing) { Write-Info "  $($line.Trim())" }
     }
     # the GPU build that could not use the GPU (doctor: "the GPU could not be used: <the error line>"): TASlation

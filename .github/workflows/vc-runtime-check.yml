@@ -1,0 +1,390 @@
+# The C++ runtime check: install.cmd on a Windows runner from which Microsoft's C++ runtime, the "Microsoft Visual C++
+# v14 Redistributable (x64)", has been removed first. PyTorch's DLLs and the translation program's load it from
+# System32 and bring none of it; a clean PC may lack it, while every runner has it (Visual Studio is on the image),
+# which hid that the installer said nothing of it. Here the runner is made such a PC for real, and then shown, one
+# check a fact:
+#   * that the runtime is absent: Microsoft's packages of it uninstalled, what Visual Studio keeps in System32 moved
+#     aside, the runner's tool folders that bring a copy left off the PATH, and a plain process that cannot load
+#     msvcp140.dll;
+#   * that a run without anyone's yes (no console) stops at the installer's question on it, with exit code 3, the
+#     installer's words and Microsoft's address, before anything is downloaded;
+#   * that it fails as it did before install.ps1 looked at it: PyTorch's CPU build installed with pip as install.ps1
+#     installs it, and `import torch` ends with a DLL that could not be found;
+#   * that install.cmd -Yes, as the install check runs it, installs the runtime with winget (Microsoft's own package,
+#     Microsoft.VCRedist.2015+.x64) before anything else, after which PyTorch imports in the program files the
+#     installer made. The run is ended there, when its step 4 begins: the models are never downloaded, and PyTorch
+#     comes from pip's cache of the download before;
+#   * what only a runner can tell: the toolset PyTorch's CPU build for Windows was built with, and the runtime's DLLs
+#     it imports (.github/install-check/runtime-imports.py), beside install.ps1's $VcRuntimeMin; winget's own lines and
+#     exit code; whether Windows wanted a restart.
+# Windows' question for its permission is not shown here: the runner's account is an administrator whose programs run
+# with all its rights (the summary says how Windows is set), so Windows asks no one. tests/test_install_scripts.py
+# covers what a person sees: the question, a no, a permission not given, a restart wanted, the texts in Japanese.
+#
+# Started by hand (Actions > C++ runtime check > Run workflow), once a week by itself, and on a push to a ci/install-
+# branch (ci/install-1, ci/install-2, ...), for a change to the installer; the other ci/ workflows run on such a push
+# as on any ci/ branch. It downloads PyTorch's CPU build once (about 0.13 GB) and the runtime (about 19 MB), keeps no
+# cache, and changes nothing but the throw-away runner. The checks and the console output are kept as the artifact
+# "vc-runtime-check-output" (the runner's folders and versions, nothing of a person); the helpers are in
+# .github/install-check/ (checks.ps1, vc-runtime.ps1, runtime-imports.py).
+
+name: C++ runtime check
+
+on:
+  schedule:
+    - cron: '0 23 * * 0'  # Sunday 23:00 UTC, an hour after the install check
+  workflow_dispatch:
+  push:
+    branches: ['ci/install-**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vc-runtime-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  vc-runtime:
+    name: Install on a Windows runner without Microsoft's C++ runtime
+    # Windows Server 2025, which comes with winget (the windows-2022 image has none): the installer installs the
+    # runtime with it, as on a person's PC. A fixed label, as in install-check.yml.
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false  # nothing here pushes, so no token stays in the checkout
+
+      - name: Unpack the repository twice as "Download ZIP" gives it
+        run: |
+          . .github/install-check/checks.ps1
+          $step = 'The ZIP'
+          # one copy for the run that is answered no, one for the installation (as install-check.yml unpacks it)
+          $zip = Join-Path $env:RUNNER_TEMP 'taslation-main.zip'
+          git archive --format=zip --prefix=taslation-main/ -o $zip HEAD
+          if ($LASTEXITCODE -ne 0) { Add-Check $step 'git archive made the ZIP' $false "exit code $LASTEXITCODE"; Complete-Step $step }
+          foreach ($pair in @(@('unpacked', 'INSTALL_DIR'), @('unpacked-no', 'NO_DIR'))) {
+              $into = Join-Path $env:RUNNER_TEMP $pair[0]
+              Expand-Archive -LiteralPath $zip -DestinationPath $into
+              Add-Content -LiteralPath $env:GITHUB_ENV -Value "$($pair[1])=$(Join-Path $into 'taslation-main')"
+          }
+          Add-Check $step 'the ZIP has install.cmd' (Test-Path -LiteralPath (Join-Path $env:RUNNER_TEMP 'unpacked\taslation-main\install.cmd'))
+          Complete-Step $step
+
+      - name: Make sure the installer has winget
+        run: |
+          . .github/install-check/checks.ps1
+          $step = 'winget'
+          $winget = Get-Command winget -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $winget) {
+              $apps = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps'
+              if (Test-Path -LiteralPath (Join-Path $apps 'winget.exe')) {
+                  # On a person's PC this folder is on the user's PATH from the start; here it was not.
+                  Add-Content -LiteralPath $env:GITHUB_PATH -Value $apps
+                  $winget = Get-Item -LiteralPath (Join-Path $apps 'winget.exe')
+              }
+          }
+          # The installer installs the runtime with winget alone: without it there is nothing to check here (it would
+          # stop with Microsoft's address, which tests/test_install_scripts.py covers). The image used to bring it.
+          Add-Check $step 'winget is on this runner (Windows Server 2025''s image brings it)' ([bool]$winget) "$(if ($winget) { $winget.Source } else { 'none: the image changed; the check needs a runner with winget' })"
+          if ($winget) {
+              $path = $winget.Source
+              if (-not $path) { $path = $winget.FullName }
+              Set-Fact 'winget' ("$(& $path --version 2>&1 | Select-Object -First 1)".Trim())
+          }
+          Complete-Step $step
+
+      - name: Take Microsoft's C++ runtime off the runner
+        run: |
+          . .github/install-check/checks.ps1
+          . .github/install-check/vc-runtime.ps1
+          $step = 'Runtime absent'
+          $ErrorActionPreference = 'Continue'
+          $principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+          $admin = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+          $policy = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' -ErrorAction SilentlyContinue
+          $uac = [ordered]@{ EnableLUA = $null; ConsentPromptBehaviorAdmin = $null; PromptOnSecureDesktop = $null }
+          foreach ($name in @($uac.Keys)) { if ($policy -and $policy.PSObject.Properties[$name]) { $uac[$name] = $policy.$name } }
+          Write-Host "Administrator with all its rights: $admin; UAC: $(($uac.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ', ')"
+          Set-Fact 'uac' $uac
+          Add-Check $step 'this account runs with an administrator''s rights (needed to take the runtime off)' $admin
+          Set-Fact 'dlls_before' (Get-VcDllVersions)
+          $entries = Get-VcEntries
+          Write-Host "Before: $(@($entries | ForEach-Object { "$($_.Name) $($_.Version)" }) -join '; ')"
+          Set-Fact 'entries_before' @($entries | ForEach-Object { "$($_.Name) $($_.Version)" })
+          # Microsoft's bundles first, with their own uninstaller; then the MSI packages left (Visual Studio's own,
+          # which its setup counts on: removed all the same, on this throw-away runner)
+          $removed = @()
+          foreach ($e in @($entries | Where-Object { -not $_.Msi -and $_.Quiet })) {
+              if ($e.Quiet -match '^\s*"([^"]+)"') {
+                  $p = Start-Process -FilePath $Matches[1] -ArgumentList '/uninstall /quiet /norestart' -Wait -PassThru
+                  $removed += "$($e.Name): exit code $($p.ExitCode)"
+              }
+          }
+          foreach ($e in @(Get-VcEntries | Where-Object { $_.Msi -and $_.Key -match '^\{[0-9A-Fa-f-]+\}$' })) {
+              $p = Start-Process -FilePath msiexec.exe -ArgumentList "/x $($e.Key) /qn /norestart IGNOREDEPENDENCIES=ALL" -Wait -PassThru
+              $removed += "$($e.Name): exit code $($p.ExitCode)"
+          }
+          foreach ($r in $removed) { Write-Host "Uninstalled $r" }
+          Set-Fact 'uninstalled' $removed
+          $left = Get-VcEntries
+          Add-Check $step 'Apps and Features lists none of the runtime''s x64 packages' ($left.Count -eq 0) (@($left | ForEach-Object { "$($_.Name) $($_.Version)" }) -join '; ')
+          # what stays in System32 (files other products still count on, or held by a running program, which can be
+          # renamed all the same) is moved aside, on the same disk
+          $aside = Join-Path $env:SystemDrive 'vc-runtime-aside'
+          $null = New-Item -ItemType Directory -Force -Path $aside
+          $moved = @()
+          foreach ($file in @(Get-ChildItem -LiteralPath $System32 -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match $VcPackageDll })) {
+              $null = & takeown.exe /f $file.FullName /a 2>&1
+              $null = & icacls.exe $file.FullName /grant '*S-1-5-32-544:F' 2>&1
+              try {
+                  [IO.File]::Move($file.FullName, (Join-Path $aside $file.Name))
+                  $moved += $file.Name
+              } catch {
+                  Write-Host "::warning title=${step}::$($file.Name) was not moved: $($_.Exception.Message)"
+              }
+          }
+          Write-Host "Moved aside from System32: $(if ($moved) { $moved -join ', ' } else { 'nothing' })"
+          Set-Fact 'moved_aside' $moved
+          $dlls = Get-VcDllVersions
+          Set-Fact 'dlls_absent' $dlls
+          Add-Check $step 'none of the DLLs install.ps1 looks for is in System32' (@($dlls.Values | Where-Object { $_ -ne 'missing' }).Count -eq 0) (($dlls.GetEnumerator() | ForEach-Object { "$($_.Key) $($_.Value)" }) -join ', ')
+          # the runner's tool folders that bring a copy (a clean PC's PATH has none): left off the PATH of every step
+          # after this one (Use-CleanPath), so that a DLL that is not in System32 is not found there either
+          $kept = @(); $dropped = @()
+          foreach ($dir in ($env:PATH -split ';')) {
+              if (-not $dir) { continue }
+              $copy = @('msvcp140.dll', 'msvcp140_atomic_wait.dll', 'vcruntime140_threads.dll' | Where-Object { Test-Path -LiteralPath (Join-Path $dir $_) -PathType Leaf })
+              if ($copy.Count -gt 0) { $dropped += $dir } else { $kept += $dir }
+          }
+          Set-Content -LiteralPath $CleanPathFile -Value ($kept -join ';') -Encoding utf8
+          Write-Host "Left off the PATH (they bring a copy of the runtime): $(if ($dropped) { $dropped -join ', ' } else { 'nothing' })"
+          Set-Fact 'path_dropped' $dropped
+          Use-CleanPath
+          $python = Find-InstallerPython
+          Add-Check $step 'the installer finds a Python of the runner (py -3 or python)' ([bool]$python) "$python"
+          if ($python) {
+              $loads = Test-DllLoads $python @('msvcp140.dll', 'msvcp140_atomic_wait.dll', 'vcruntime140_threads.dll')
+              foreach ($line in $loads) { Write-Host $line }
+              Set-Fact 'loads_absent' $loads
+              $first = @($loads | Where-Object { $_.StartsWith('msvcp140.dll: ') }) | Select-Object -First 1
+              Add-Check $step 'a plain process cannot load msvcp140.dll (Windows'' search order, the PATH included)' ($first -match 'WinError 126|Could not find module') "$first"
+              Add-Check $step '... nor msvcp140_atomic_wait.dll and vcruntime140_threads.dll' (@($loads | Where-Object { $_ -match ': loads from ' }).Count -eq 0) ($loads -join ' | ')
+              $own = Split-Path -Parent $python
+              Add-Check $step "that Python's own folder brings no msvcp140.dll (python.org's brings vcruntime140.dll alone)" (-not (Test-Path -LiteralPath (Join-Path $own 'msvcp140.dll'))) $own
+          }
+          Complete-Step $step
+
+      - name: A run nobody answers stops at the question, before any download
+        run: |
+          . .github/install-check/checks.ps1
+          . .github/install-check/vc-runtime.ps1
+          $step = 'No yes'
+          Use-CleanPath
+          # The OCR models' files as empty stand-ins, so that this run gets past their licence's question (a run
+          # without a console agrees to nothing) to the runtime's, which comes before PLaMo's. Nothing is downloaded.
+          $models = @{ 'manga-ocr-charspot-small' = @('model.safetensors', 'vocab.json', 'config.json')
+                       'manga-ocr-nar-small' = @('model.safetensors', 'nar_vocabulary_6817.json', 'config.json')
+                       'manga-ocr-base-CPT' = @('model.safetensors', 'vocab.txt', 'config.json') }
+          foreach ($model in $models.Keys) {
+              $dir = Join-Path $env:NO_DIR "models\$model"
+              $null = New-Item -ItemType Directory -Force -Path $dir
+              foreach ($name in $models[$model]) { $null = New-Item -ItemType File -Force -Path (Join-Path $dir $name) }
+          }
+          $env:PSModulePath = [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine')  # (as a double-click starts it)
+          $log = Join-Path $CheckDir 'no-yes-output.txt'
+          $run = Invoke-Lines $env:NO_DIR (Join-Path $env:NO_DIR 'install.cmd') '' $log
+          $out = Get-Content -LiteralPath $log -Raw -Encoding utf8
+          $name = 'Microsoft Visual C++ v14 Redistributable (x64)'
+          Set-Fact 'no_yes' ([ordered]@{ exit_code = $run.Code; seconds = $run.Seconds })
+          Add-Check $step 'install.cmd without a console ends with exit code 3 (stopped at an answer, nothing installed)' ($run.Code -eq 3) "exit code $($run.Code), $($run.Seconds) s"
+          Add-Check $step 'it says the runtime is missing' ($out.Contains("TASlation needs the $name, and this computer does not have it."))
+          Add-Check $step 'it asks, and nobody''s answer counts as no' ($out.Contains("Install the $name now (about 19 MB to download; it stays after an uninstall)? [Y/n] n (no console to ask)"))
+          Add-Check $step 'it gives Microsoft''s address' ($out.Contains('Install it from https://aka.ms/vc14/vc_redist.x64.exe'))
+          Add-Check $step 'it says why it stopped and that nothing was installed' ($out.Contains("Installation stopped: TASlation cannot run without the $name.") -and $out.Contains('Nothing was installed. To install it later, run install.cmd again: it asks again.'))
+          Add-Check $step 'it stopped in step 1, before the disk step and any download' (-not $out.Contains('[2/7]') -and -not (Test-Path -LiteralPath (Join-Path $env:NO_DIR '.venv')))
+          Add-Check $step 'and installed nothing: System32 still lacks msvcp140.dll' (-not (Test-Path -LiteralPath (Join-Path $System32 'msvcp140.dll')))
+          Complete-Step $step
+
+      - name: Without the runtime PyTorch does not start (as before install.ps1 looked at it)
+        run: |
+          . .github/install-check/checks.ps1
+          . .github/install-check/vc-runtime.ps1
+          $step = 'Without it'
+          $ErrorActionPreference = 'Continue'
+          Use-CleanPath
+          # PyTorch's CPU build in a folder of its own, with the Python and the pip command install.ps1 uses (its
+          # Install-Torch): pip keeps the download in its cache, from which the installer's run takes it below
+          $python = Find-InstallerPython
+          $probe = Join-Path $env:RUNNER_TEMP 'probe'
+          & $python -m venv $probe
+          $probePy = Join-Path $probe 'Scripts\python.exe'
+          & $probePy -m pip install --disable-pip-version-check --progress-bar off torch --index-url https://download.pytorch.org/whl/cpu
+          Add-Check $step 'pip installed PyTorch''s CPU build' ($LASTEXITCODE -eq 0) "exit code $LASTEXITCODE"
+          $out = @(& $probePy -c 'import torch' 2>&1 | ForEach-Object { "$_" })
+          $code = $LASTEXITCODE
+          foreach ($line in $out) { Write-Host $line }
+          # (torch's words without msvcp140.dll, seen on 2026-12-17, 2.16.0: "DLL load failed while importing _C: The
+          # specified module could not be found."; with msvcp140.dll there and another DLL of the runtime not: WinError 126)
+          $missing = @($out | Where-Object { $_ -match 'WinError 126|DLL load failed' }) | Select-Object -First 1
+          Set-Fact 'without' ([ordered]@{ exit_code = $code; error = "$missing" })
+          Add-Check $step 'import torch fails for a DLL that is not there' ($code -ne 0 -and $missing) "$missing"
+          # what PyTorch's CPU build needs of the runtime: the toolset it was built with and the DLLs it imports
+          $lib = Join-Path $probe 'Lib\site-packages\torch\lib'
+          $report = & $python -I (Join-Path $env:GITHUB_WORKSPACE '.github\install-check\runtime-imports.py') $lib | ConvertFrom-Json -AsHashtable
+          if ($report) {
+              $report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $CheckDir 'torch-cpu-runtime.json') -Encoding utf8
+              $version = "$(& $probePy -c "from importlib.metadata import version; print(version('torch'))" 2>$null)".Trim()
+              $linker = $report['newest_linker_of_runtime_users']
+              Write-Host "torch $version (CPU build): runtime DLLs imported: $($report['runtime_dlls'] -join ', '); newest toolset among them: $linker"
+              Set-Fact 'torch_cpu' ([ordered]@{ version = $version; runtime_dlls = $report['runtime_dlls']; newest_linker = $linker
+                                               torch_cpu = $report['files']['torch_cpu.dll'] })
+              $beyond = @($report['runtime_dlls'] | Where-Object { $VcDlls -notcontains $_ })
+              Add-Check $step 'PyTorch''s CPU build imports no DLL of the runtime that install.ps1 does not look for ($VcRuntimeDlls)' ($beyond.Count -eq 0) (@($report['runtime_dlls']) -join ', ')
+              if ($linker -and $VcRuntimeMin -and [version]$linker -gt $VcRuntimeMin) {
+                  # not a failure: install.ps1 raises what it needs to the toolset of the PyTorch installed (its
+                  # Get-VcRuntimeNeed), but the first installation asks for $VcRuntimeMin
+                  Write-Host "::warning title=${step}::torch $version is built with the toolset $linker, newer than install.ps1's `$VcRuntimeMin ${VcRuntimeMin}: raise it."
+              }
+          }
+          Complete-Step $step
+
+      - name: Install TASlation (install.cmd -Yes), ended once PyTorch is in place
+        timeout-minutes: 25
+        working-directory: ${{ env.INSTALL_DIR }}
+        env:
+          # As in install-check.yml: the repository owner has read these two licences and agrees to them (that
+          # workflow says so); install.ps1 -Yes asks for them in its first step. This run is ended when its step 4
+          # begins, before either model is downloaded.
+          #   the three OCR models: CC BY-NC-SA 4.0, https://creativecommons.org/licenses/by-nc-sa/4.0/
+          #   PLaMo 3 Translate 2B: the PLaMo Community License, https://plamo.preferredai.jp/info/plamo-community-license-en
+          TASLATION_AGREE_OCR_LICENCE: "I agree to CC BY-NC-SA 4.0"
+          TASLATION_AGREE_PLAMO_LICENCE: "I agree to the PLaMo Community License"
+        run: |
+          . "$env:GITHUB_WORKSPACE\.github\install-check\checks.ps1"
+          . "$env:GITHUB_WORKSPACE\.github\install-check\vc-runtime.ps1"
+          $step = 'Install'
+          $ErrorActionPreference = 'Continue'
+          Use-CleanPath
+          $env:PSModulePath = [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine')  # (as a double-click starts it)
+          $log = Join-Path $CheckDir 'installer-output.txt'
+          $before = Get-ReceivedBytes
+          $run = Invoke-Lines $env:INSTALL_DIR (Join-Path $env:INSTALL_DIR 'install.cmd') '-Yes' $log '^\[4/7\] '
+          $out = Get-Content -LiteralPath $log -Raw -Encoding utf8
+          $lines = @($out -split "`r?`n")
+          Set-Fact 'install' ([ordered]@{ exit_code = $run.Code; ended_at_step_4 = $run.Ended; seconds = $run.Seconds })
+          Add-Check $step 'the run got to its step 4 (it is ended there)' $run.Ended "exit code $($run.Code), $($run.Seconds) s"
+          $name = 'Microsoft Visual C++ v14 Redistributable (x64)'
+          Add-Check $step 'it says the runtime is missing' ($out.Contains("TASlation needs the $name, and this computer does not have it."))
+          Add-Check $step '-Yes answers its question' ($out.Contains("Install the $name now (about 19 MB to download; it stays after an uninstall)? [Y/n] y (-Yes)"))
+          $places = @("Installing the ${name}: Windows asks for your permission.", "ok: $name installed (version", 'No more questions.', '[3/7] Program files', 'ok: program files ready') | ForEach-Object { $out.IndexOf($_) }
+          Add-Check $step 'winget installs it after the last question, before "No more questions" and the program files' ((@($places | Where-Object { $_ -lt 0 }).Count -eq 0) -and (($places -join ',') -eq (($places | Sort-Object) -join ','))) ($places -join ', ')
+          $installed = @($lines | Where-Object { $_ -match "ok: .*installed \(version ([\d.]+)\)" }) | Select-Object -First 1
+          Set-Fact 'installed_line' ("$installed".Trim())
+          Set-Fact 'restart_said' $out.Contains('Windows wants a restart')
+          # PyTorch from pip's cache of the step before: what came over the network in this run is the runtime and
+          # little else
+          $received = $null
+          if ($null -ne $before -and $null -ne ($after = Get-ReceivedBytes)) { $received = [math]::Round(($after - $before) / 1GB, 2) }
+          Set-Fact 'received_gb' $received
+          if ($null -ne $received -and $received -gt 0.1) { Write-Host "::warning title=${step}::$received GB came over the network in this run: PyTorch was downloaded again, not taken from pip's cache." }
+          Add-Check $step 'no warning from the installer' (-not ($out -match '(?m)^\d+ warning\(s\):'))
+          Complete-Step $step
+
+      - name: With the runtime PyTorch starts
+        if: ${{ !cancelled() && env.INSTALL_DIR != '' }}
+        run: |
+          . .github/install-check/checks.ps1
+          . .github/install-check/vc-runtime.ps1
+          $step = 'With it'
+          $ErrorActionPreference = 'Continue'
+          Use-CleanPath
+          $dlls = Get-VcDllVersions
+          Set-Fact 'dlls_after' $dlls
+          $old = @($dlls.GetEnumerator() | Where-Object { $_.Value -eq 'missing' -or ($VcRuntimeMin -and [version]$_.Value -lt $VcRuntimeMin) })
+          Add-Check $step "the DLLs install.ps1 looks for are in System32, none older than $VcRuntimeMin" ($old.Count -eq 0) (($dlls.GetEnumerator() | ForEach-Object { "$($_.Key) $($_.Value)" }) -join ', ')
+          $entries = Get-VcEntries
+          Set-Fact 'entries_after' @($entries | ForEach-Object { "$($_.Name) $($_.Version)" })
+          Add-Check $step 'Apps and Features lists Microsoft''s package of it' (@($entries | Where-Object { -not $_.Msi }).Count -gt 0) (@($entries | ForEach-Object { "$($_.Name) $($_.Version)" }) -join '; ')
+          $pending = @()
+          try {
+              $pending = @((Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -Name PendingFileRenameOperations -ErrorAction Stop).PendingFileRenameOperations | Where-Object { $_ -match '(msvcp140|vcruntime140)[^\\]*\.dll$' })
+          } catch { }
+          Set-Fact 'pending_renames' $pending
+          Write-Host "Runtime DLLs waiting for a restart: $(if ($pending) { $pending -join ', ' } else { 'none' })"
+          $venvPy = Join-Path $env:INSTALL_DIR '.venv\Scripts\python.exe'
+          $out = @(& $venvPy -c 'import torch; print(torch.__version__); print(torch.ones(2).sum().item())' 2>&1 | ForEach-Object { "$_" })
+          $code = $LASTEXITCODE
+          foreach ($line in $out) { Write-Host $line }
+          Add-Check $step 'import torch works in the program files the installer made, and torch computes' ($code -eq 0 -and $out -contains '2.0') ($out -join ' | ')
+          $python = Find-InstallerPython
+          if ($python) {
+              # (the three python.org's Python does not bring in its own folder, which Windows looks in first)
+              $three = @('msvcp140.dll', 'msvcp140_atomic_wait.dll', 'vcruntime140_threads.dll')
+              $loads = Test-DllLoads $python $three
+              foreach ($line in $loads) { Write-Host $line }
+              $fromSystem = @($loads | Where-Object { $_ -like "*: loads from $System32\*" })
+              Add-Check $step 'a plain process loads msvcp140.dll, msvcp140_atomic_wait.dll and vcruntime140_threads.dll from System32' ($fromSystem.Count -eq $three.Count) ($loads -join ' | ')
+          }
+          Complete-Step $step
+
+      - name: Job summary
+        if: ${{ always() }}
+        run: |
+          . .github/install-check/checks.ps1
+          $ErrorActionPreference = 'Continue'
+          $f = Get-Facts
+          $results = Get-Results
+          $md = [Collections.Generic.List[string]]::new()
+          $failed = @($results | Where-Object { $_.ok -eq $false }).Count
+          $md.Add('# C++ runtime check')
+          $md.Add('')
+          $md.Add("**$(@($results | Where-Object { $_.ok -eq $true }).Count) checks passed, $failed failed.**")
+          $md.Add('')
+          if ($f.Contains('winget')) { $md.Add("* winget: $($f['winget'])") }
+          if ($f.Contains('uac')) { $md.Add("* How Windows asks for permission here: $(($f['uac'].GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ', ') (Windows' question itself is not shown on a runner)") }
+          if ($f.Contains('entries_before')) { $md.Add("* Before: $(@($f['entries_before']) -join '; ')") }
+          if ($f.Contains('dlls_before')) { $md.Add("* System32 before: $(($f['dlls_before'].GetEnumerator() | ForEach-Object { "$($_.Key) $($_.Value)" }) -join ', ')") }
+          if ($f.Contains('uninstalled')) { $md.Add("* Uninstalled: $(@($f['uninstalled']) -join '; ')") }
+          if ($f.Contains('moved_aside')) { $md.Add("* Moved aside from System32: $(@($f['moved_aside']) -join ', ')") }
+          if ($f.Contains('path_dropped')) { $md.Add("* Left off the PATH (a copy of the runtime in them): $(@($f['path_dropped']) -join ', ')") }
+          if ($f.Contains('no_yes')) { $md.Add("* install.cmd without a console: exit code $($f['no_yes']['exit_code']) after $($f['no_yes']['seconds']) s") }
+          if ($f.Contains('without')) { $md.Add("* import torch without the runtime: exit code $($f['without']['exit_code']), ``$($f['without']['error'])``") }
+          if ($f.Contains('torch_cpu')) {
+              $t = $f['torch_cpu']
+              $md.Add("* PyTorch's CPU build, torch $($t['version']): it imports $(@($t['runtime_dlls']) -join ', '); the newest toolset among its DLLs that import them: $($t['newest_linker']); torch_cpu.dll: $($t['torch_cpu'] | ConvertTo-Json -Compress)")
+          }
+          if ($f.Contains('install')) { $md.Add("* install.cmd -Yes: ended at its step 4: $($f['install']['ended_at_step_4']), after $($f['install']['seconds']) s; received over the network during it: $(if ($f.Contains('received_gb') -and $null -ne $f['received_gb']) { "$($f['received_gb']) GB" } else { 'not known' }); Windows wanted a restart: $(if ($f.Contains('restart_said')) { $f['restart_said'] } else { 'not known' })") }
+          if ($f.Contains('installed_line')) { $md.Add("* The installer: ``$($f['installed_line'])``") }
+          if ($f.Contains('dlls_after')) { $md.Add("* System32 after: $(($f['dlls_after'].GetEnumerator() | ForEach-Object { "$($_.Key) $($_.Value)" }) -join ', ')") }
+          if ($f.Contains('entries_after')) { $md.Add("* After: $(@($f['entries_after']) -join '; ')") }
+          if ($f.Contains('pending_renames')) { $md.Add("* Runtime DLLs waiting for a restart: $(if ($f['pending_renames']) { @($f['pending_renames']) -join ', ' } else { 'none' })") }
+          $md.Add('')
+          $md.Add('| Step | Check | Result |')
+          $md.Add('|---|---|---|')
+          foreach ($r in $results) {
+              $mark = 'ok'
+              if ($r.ok -eq $false) { $mark = '**FAILED**' } elseif ($null -eq $r.ok) { $mark = 'not shown here' }
+              $what = $r.what.Replace('|', '\|')
+              if ($r.detail) { $what += ' (' + $r.detail.Replace('|', '\|') + ')' }
+              $md.Add("| $($r.step) | $what | $mark |")
+          }
+          $md -join "`n" | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
+          $md -join "`n" | Set-Content -LiteralPath (Join-Path $CheckDir 'summary.md') -Encoding utf8
+          exit 0
+
+      - name: Keep the console output
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: vc-runtime-check-output
+          # the installer's output, the checks and the report on PyTorch's DLLs: the runner's folders and versions,
+          # nothing of a person
+          path: ${{ runner.temp }}/install-check/
+          if-no-files-found: warn
+          retention-days: 30

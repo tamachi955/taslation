@@ -3,6 +3,17 @@
 What changed for someone who uses TASlation, newest first. The version is under Help → "About TASlation", and
 `update.cmd` shows it before it updates.
 
+## 2.11.2 - 2026-12-17
+
+- `install.cmd` (and `update.cmd`) now notices when Windows lacks the "Microsoft Visual C++ v14 Redistributable (x64)",
+  which PyTorch and the translation program load from Windows, or has one older than version 14.44. It says so and asks
+  whether to install it with winget, as it does for Python: about 19 MB to download, for the whole computer, so Windows
+  asks for your permission. Until now such an installation downloaded everything and then ended with "Not ready yet"
+  without naming the cause, each time it was run.
+- If you answer no, or Windows' permission is not given, the installation stops before its large downloads and shows
+  Microsoft's address to install it yourself; the next run asks again. Where a recent one is in place, nothing changes.
+- `taslation doctor` names the redistributable when one of its files is missing.
+
 ## 2.11.1 - 2026-12-16
 
 - The translation model PLaMo 3 Translate 2B is pinned to its publisher's revision of November 17, 2026, which revised
