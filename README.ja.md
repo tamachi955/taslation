@@ -106,4 +106,4 @@ Intel Core i7-9700F、RAM 48 GB、GeForce GTX 1660 Ti（6 GB）での計測で�
 
 TASlation のコードは MIT ライセンスです（`LICENSE`）。使用したプロジェクトとモデル、そのライセンスは [docs/THIRD_PARTY.md](docs/THIRD_PARTY.md) にあります。3 つの OCR モデルの重みは CC BY-NC-SA 4.0 で、インストールのときに各自が同意して取得します。翻訳プログラムは llama.cpp のサーバー（MIT ライセンス）で、インストーラーが llama.cpp の公式リリースからダウンロードします。
 
-Built with PLaMo: 翻訳には Preferred Networks の PLaMo 3 Translate 2B（PLaMo Community License、2026年11月9日改定）を使います。ポルトガル語（ブラジル）とトルコ語は Qwen3.5 4B（Apache-2.0）です。
+Built with PLaMo: 翻訳には Preferred Networks の PLaMo 3 Translate 2B（PLaMo Community License、2026年11月17日改定）を使います。ポルトガル語（ブラジル）とトルコ語は Qwen3.5 4B（Apache-2.0）です。

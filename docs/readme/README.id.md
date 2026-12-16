@@ -106,4 +106,4 @@ Diukur pada Intel Core i7-9700F dengan RAM 48 GB dan GeForce GTX 1660 Ti (6 GB).
 
 Kode TASlation berlisensi MIT (`LICENSE`). Proyek dan model yang dipakainya, beserta lisensinya, tercantum di [docs/THIRD_PARTY.md](../THIRD_PARTY.md). Bobot ketiga model OCR berlisensi CC BY-NC-SA 4.0, dan setiap orang menyetujuinya sendiri dan mengambilnya saat instalasi. Program penerjemahnya adalah server llama.cpp (lisensi MIT), yang diunduh penginstal dari rilis resmi llama.cpp.
 
-Built with PLaMo: terjemahan memakai PLaMo 3 Translate 2B dari Preferred Networks (PLaMo Community License, direvisi 9 November 2026). Bahasa Portugis (Brasil) dan Turki memakai Qwen3.5 4B (Apache-2.0).
+Built with PLaMo: terjemahan memakai PLaMo 3 Translate 2B dari Preferred Networks (PLaMo Community License, direvisi 17 November 2026). Bahasa Portugis (Brasil) dan Turki memakai Qwen3.5 4B (Apache-2.0).

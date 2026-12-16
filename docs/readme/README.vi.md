@@ -106,4 +106,4 @@ Khi dịch sang tiếng Bồ Đào Nha (Brazil) và tiếng Thổ Nhĩ Kỳ, m�
 
 Mã nguồn của TASlation theo giấy phép MIT (`LICENSE`). Các dự án và mô hình mà nó dùng, cùng giấy phép của chúng, được liệt kê trong [docs/THIRD_PARTY.md](../THIRD_PARTY.md). Trọng số của 3 mô hình OCR theo giấy phép CC BY-NC-SA 4.0, và mỗi người tự đồng ý rồi tải về khi cài đặt. Chương trình dịch là máy chủ của llama.cpp (giấy phép MIT), được trình cài đặt tải về từ các bản phát hành chính thức của llama.cpp.
 
-Built with PLaMo: việc dịch dùng PLaMo 3 Translate 2B của Preferred Networks (PLaMo Community License, sửa đổi ngày 9 tháng 11 năm 2026). Tiếng Bồ Đào Nha (Brazil) và tiếng Thổ Nhĩ Kỳ dùng Qwen3.5 4B (Apache-2.0).
+Built with PLaMo: việc dịch dùng PLaMo 3 Translate 2B của Preferred Networks (PLaMo Community License, sửa đổi ngày 17 tháng 11 năm 2026). Tiếng Bồ Đào Nha (Brazil) và tiếng Thổ Nhĩ Kỳ dùng Qwen3.5 4B (Apache-2.0).

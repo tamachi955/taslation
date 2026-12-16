@@ -80,7 +80,8 @@ class AboutDialog(tk.Toplevel):
         self._fields: list[ttk.Entry] = []
         self._line(frm, _("Free software under the MIT licence"), pady=(12, 0))
         # PLaMo's licence, article 4 (1) (ii): these words as they are (since the revision of November 9, 2026 asked of
-        # whoever provides the model or a model made from it; TASlation provides neither and keeps the credit)
+        # whoever provides the model or a model made from it, as the one of November 17, 2026 still asks; TASlation
+        # provides neither and keeps the credit)
         self._line(frm, CREDIT, pady=(2, 0))
         self._line(frm, _("Your translations, notes and settings are kept in this folder:"), pady=(12, 2))
         self._path(frm, str(Path(state_dir)))

@@ -93,7 +93,7 @@ from Hugging Face at a fixed revision, checked against its size and SHA256 and k
 
 | Model | Licence | Lineage | Training data |
 |---|---|---|---|
-| [PLaMo 3 Translate 2B GGUF](https://huggingface.co/pfnet/plamo-3-translate-2b-GGUF) (`plamo-3-translate-2b-Q4_K_M.gguf`, 1.81 GB), revision `4f672106`; every target language but the two below | [PLaMo Community License](https://plamo.preferredai.jp/info/plamo-community-license-en) ([Japanese](https://plamo.preferredai.jp/info/plamo-community-license-ja)); its English and Japanese texts are in the repository's `LICENSE/` folder and saved next to the model file | Preferred Networks (PFN). Built on PLaMo 3 NICT, a pretrained model of joint research by PFN and the National Institute of Information and Communications Technology (NICT), then trained further for translation; quantized for llama.cpp by PFN. | "Tens of billions of tokens of translation-focused data", says its card; where that data, or PLaMo 3 NICT's, comes from is not stated there. |
+| [PLaMo 3 Translate 2B GGUF](https://huggingface.co/pfnet/plamo-3-translate-2b-GGUF) (`plamo-3-translate-2b-Q4_K_M.gguf`, 1.81 GB), revision `78472351`; every target language but the two below | [PLaMo Community License](https://plamo.preferredai.jp/info/plamo-community-license-en) ([Japanese](https://plamo.preferredai.jp/info/plamo-community-license-ja)); its English and Japanese texts are in the repository's `LICENSE/` folder and saved next to the model file | Preferred Networks (PFN). Built on PLaMo 3 NICT, a pretrained model of joint research by PFN and the National Institute of Information and Communications Technology (NICT), then trained further for translation; quantized for llama.cpp by PFN. | "Tens of billions of tokens of translation-focused data", says its card; where that data, or PLaMo 3 NICT's, comes from is not stated there. |
 | [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) (Alibaba), as the GGUF of [lmstudio-community/Qwen3.5-4B-GGUF](https://huggingface.co/lmstudio-community/Qwen3.5-4B-GGUF) (`Qwen3.5-4B-Q4_K_M.gguf`, 2.71 GB), revision `f9f88ac3`; Portuguese (Brazil) and Turkish | Apache-2.0, as that repository states | Alibaba's Qwen3.5 family; converted to GGUF and quantized by a third party, that repository's publisher, not by Alibaba. | Not reviewed for this table; see its card. |
 
 PLaMo is downloaded from Hugging Face as that one file at that revision, checked against its SHA256
@@ -107,7 +107,9 @@ The revision pinned before, `f2b4599d` (SHA256 `2c288ecc...c4cc060787`, 1,807,19
 Face's storage since PFN's revision of November 9, 2026, which moved the chat template into system messages and
 revised the licence. Its file and the new one hold the same tensors and the same metadata byte for byte, but for the
 embedded chat template, which TASlation does not use, and they translate the same (504 OpenMantra lines, 445 requests
-with context, glossary and earlier lines: the same answer to each).
+with context, glossary and earlier lines: the same answer to each). PFN's revision of November 17, 2026, `78472351`,
+pinned now, revised the licence again; its model file is the one of `4f672106`, the revision of November 9 pinned
+before it (the same SHA256 and size).
 
 ## The translation program
 
@@ -141,12 +143,11 @@ On Linux and macOS (experimental) install.sh does the same through `setup_models
   they, lose macOS's quarantine mark after the check. (`engine-pin.json` also names the build for Intel Macs, which
   install.sh does not install: it refuses an Intel Mac.)
 
-What the PLaMo Community License, as revised on November 9, 2026, means here, in short (the licence itself decides):
+What the PLaMo Community License, as revised on November 17, 2026, means here, in short (the licence itself decides):
 
 * personal and other non-commercial use is free, with no registration; commercial use needs registering with PFN first
-  (article 3; free up to 1 billion yen of yearly revenue, a separate contract above). The licence counts as commercial
-  also the use "for developing ... products, services", so developing TASlation itself with PLaMo may count as such:
-  the owner's call;
+  (article 3; free up to 1 billion yen of yearly revenue, a separate contract above). TASlation is free and developed
+  without a commercial purpose, so no registration was made for it; each user's own use counts for that user;
 * the user must be 18 or older, or of age where they live, or have a parent's or guardian's consent (article 2): the
   agreement step says so;
 * the user is responsible for having the rights, permissions and consents needed for what they put into it and for
@@ -154,13 +155,18 @@ What the PLaMo Community License, as revised on November 9, 2026, means here, in
   says so; for a book, that is what the legal notice is about;
 * "Built with PLaMo" is shown where TASlation is described: Help > About TASlation and the README. Article 4 asks it,
   with a copy of the licence and "PLaMo" in a model's name, of whoever provides the model or a model made from it to
-  others (since the revision, no longer of whoever provides outputs). TASlation provides neither, as each computer
-  downloads the file from Hugging Face itself, and keeps the credit all the same;
+  others (since the revision of November 9, 2026, no longer of whoever provides outputs). TASlation provides neither,
+  as each computer downloads the file from Hugging Face itself, and keeps the credit all the same. The revision of
+  November 17, 2026 adds to article 4 an "end-user limited provision": a product that holds the model may have the
+  individuals it is provided to agree to "limited provision conditions" instead of the licence. That is not open
+  where the product's source code is public. Whoever installs PLaMo with TASlation agrees to the licence itself, as
+  before;
 * a translation made with it may be published without a note that it is PLaMo's output (article 5 (2): PLaMo 3
   Translate is a "conversion model"), but one published as all or a large part of a book or another long standalone
-  publication must say, in a reasonable place such as the colophon, that PLaMo was used; and whoever is given a
-  translation, or can see it made public, must be told that models trained on it fall under the licence (article 5
-  (4)). The legal notice says so in every language;
+  publication must say, in a reasonable place such as the colophon, that PLaMo was used; and when a translation is
+  given to someone or made public for training or in a form usable for training, whoever is given it, or can see it,
+  must be told that models trained on it fall under the licence (article 5 (4)). The legal notice says so in every
+  language;
 * the model and its output come as is, without any warranty, and the user is responsible for how they use them
   (article 7);
 * the agreement is asked for before anything is downloaded, in install.ps1, in TASlation (a tick and a button of its

@@ -250,13 +250,15 @@ def test_the_licence_in_the_window_is_the_revised_one_with_its_articles_in_every
     for words in ("non-commercial use is free", "(article 3)", "18 or older", "(article 2)",
                   "what comes out of it", "no rights to other people's works (article 9)",
                   "without a note that it is PLaMo's output", "a book or another long publication",
+                  "make it public for training or in a form usable for training, you must tell them",
                   "models trained on it fall under this licence (article 5)", "without any warranty",
                   "(article 7)"):
         assert words in text, words
-    assert "only with a clear note" not in text  # (the text before the revision)
+    assert "only with a clear note" not in text  # (the text before the revision of 2026-11-09)
+    assert "make it public, you must tell them" not in text  # (... and before that of 2026-11-17)
     for code, translated in translator_models.TEXTS[text].items():
         head, *bullets = translated.split("•")
-        assert "2026" in head and "9" in head and len(bullets) == 5, code
+        assert "2026" in head and "17" in head and len(bullets) == 5, code
         for bullet, article in zip(bullets, "32957"):  # each point with its article, as in English
             assert article in bullet, (code, article)
 

@@ -123,8 +123,10 @@ _MORE_TAGS = {"pt": "Portuguese (Brazil)", "zh": "Chinese (Simplified)", "zh-cn"
               "zh-hk": "Chinese (Traditional)", "zh-mo": "Chinese (Traditional)", "zh-hant-tw": "Chinese (Traditional)",
               "iw": "Hebrew", "in": "Indonesian"}
 
-# a PLaMo model's licence asks that whoever is given its translations be told that a model trained on them falls under
-# it (`translator_install.PLAMO_TERMS`, article 5 (4))
+# a PLaMo model's licence asks, when its translations are given to someone or made public for training or in a form
+# usable for training, that the recipients be told that a model trained on them falls under it
+# (`translator_install.PLAMO_TERMS`, article 5 (4) as revised on November 17, 2026); every mangamod file of PLaMo's
+# translations carries it
 PLAMO_NOTICE = ("Machine translation made with {name} (PLaMo Community License: {url}). A model trained on these "
                 "translations falls under that licence.")
 

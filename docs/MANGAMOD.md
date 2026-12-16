@@ -64,7 +64,8 @@ to 20000. TASlation keeps its own positions as fractions of the same box with fo
 - `translation.language` is a BCP 47 tag (`en`, `pt-BR`, `zh-Hans`, `zh-Hant`, ...). `translators` holds the names
   a person typed at the export, none by default. `engine` names the translation model; `license_notice` is the
   sentence its licence asks to go with its translations (for a PLaMo model: that a model trained on them falls under
-  the PLaMo Community License).
+  the PLaMo Community License, asked when they are given or made public for training or in a form usable for
+  training).
 - `fingerprint.kind` names how a page is recognised (below).
 - `fonts` maps a role (`speech`, `thought`, `shout`, `narration`, `sfx`, `sign`, `hand`, or a role a file makes for a
   family of its own) to `families` (family names, the first the most wanted), `generic` (`comic`, `serif`, `sans`,

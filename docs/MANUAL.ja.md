@@ -885,7 +885,7 @@ TASlation で最後に選んだ言語、なければこの PC の表示言語に
 install.cmd・update.cmd・uninstall.cmd の表示は、質問も含めて、Windows の表示言語が日本語なら日本語です（訳文は `installer-texts.json` にあり、ほかの言語も足せます。
 訳のない言語では英語です）。コマンド、パス、名前はそのままです。これらが実行する TASlation 自身のダウンロード用プログラム（`setup_models.py`、`check_update.py`）の表示も、進み具合を含めて同じ言語になります。新しいバージョンの変更点は CHANGELOG に書かれたとおりに表示します。pip の行は動いている間は表示せず（大きなダウンロードでは代わりに進み具合を1行表示します）、失敗したときにエラーの下に pip が表示したとおり全部表示します。winget は自分の表示をします。
 左のペインで別のモデルが要る言語を選ぶと、TASlation がそのモデルのダウンロード（大きさを表示）と、要らなくなったほうの削除（空く大きさを表示）を、1回の質問で尋ねます。
-TASlation が入れる翻訳モデルは一度に1つだけで、`models\translators` にあるファイルはすべて TASlation のものです。PLaMo を初めて入れるときは、先にそのライセンス（2026年11月9日改定の PLaMo Community License。
+TASlation が入れる翻訳モデルは一度に1つだけで、`models\translators` にあるファイルはすべて TASlation のものです。PLaMo を初めて入れるときは、先にそのライセンス（2026年11月17日改定の PLaMo Community License。
 要点は `docs/THIRD_PARTY.md`）への同意を尋ねます。改定前の文面に同意して入れた PLaMo は、そのまま使えます。改定後の文面への同意は、次に PLaMo を入れるときに尋ねます。
 配布元のサーバーがダウンロードを拒否したか、ファイルをもう置いていないときは、もう一度試しても変わらないので、TASlation を更新するか、プロジェクトの Issues ページを見るよう表示します。
 コマンドでは `--language` で同じことを尋ね、`python setup_models.py --translator-for "Turkish"` でも入れられます。

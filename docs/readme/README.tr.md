@@ -106,4 +106,4 @@ Intel Core i7-9700F, 48 GB RAM ve GeForce GTX 1660 Ti (6 GB) ile ölçülmüşt�
 
 TASlation'ın kodu MIT lisanslıdır (`LICENSE`). Kullandığı projeler ve modeller ile bunların lisansları [docs/THIRD_PARTY.md](../THIRD_PARTY.md) içinde listelenmiştir. 3 OCR modelinin ağırlıkları CC BY-NC-SA 4.0 lisanslıdır; herkes kurulum sırasında kendisi kabul edip indirir. Çeviri programı, yükleyicinin llama.cpp'nin resmi sürümlerinden indirdiği llama.cpp sunucusudur (MIT lisansı).
 
-Built with PLaMo: çeviri için Preferred Networks'ün PLaMo 3 Translate 2B modeli kullanılır (PLaMo Community License, 9 Kasım 2026'da revize edildi). Portekizce (Brezilya) ve Türkçe için Qwen3.5 4B (Apache-2.0) kullanılır.
+Built with PLaMo: çeviri için Preferred Networks'ün PLaMo 3 Translate 2B modeli kullanılır (PLaMo Community License, 17 Kasım 2026'da revize edildi). Portekizce (Brezilya) ve Türkçe için Qwen3.5 4B (Apache-2.0) kullanılır.

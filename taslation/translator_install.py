@@ -39,12 +39,12 @@ from .translate.models import (AUTO, MODELS, PLAMO, QWEN, TRANSLATORS_DIRNAME, T
 
 # PLaMo's licence, in the two languages its repository has it in (path in the repository, sha256, file name kept beside
 # the model): the texts at the pinned revision (`translate.models.PLAMO`), "Established on February 25, 2025 / Revised
-# on November 9, 2026"
+# on November 9, 2026 / Revised on November 17, 2026"
 PLAMO_LICENCE = "plamo-community-license"
-PLAMO_LICENCE_REVISED = "November 9, 2026"  # the revision the summaries below describe (`PLAMO_TERMS`, the window's)
+PLAMO_LICENCE_REVISED = "November 17, 2026"  # the revision the summaries below describe (`PLAMO_TERMS`, the window's)
 PLAMO_LICENCE_FILES = (
-    ("LICENSE/en", "ca0c5e90f6de6799fc2d2d4f2b2647cc088444c19f286f689e525d4ad28f9ed6", "PLaMo-Community-License-en.txt"),
-    ("LICENSE/ja", "7dd74339bbf9a39fe33e271a89657aacf06f452b082fcb1273fb792b8d6b7db2", "PLaMo-Community-License-ja.txt"),
+    ("LICENSE/en", "0a91796807d0f1641a0543f2ace9a973190d3acd71a6336251988af410d6c2f7", "PLaMo-Community-License-en.txt"),
+    ("LICENSE/ja", "835e967f5a744c4a337e474f9f23a4cb879a6ac442fcc3e3a557df07d561c68a", "PLaMo-Community-License-ja.txt"),
 )
 PLAMO_LICENCE_URLS = ("https://plamo.preferredai.jp/info/plamo-community-license-en",
                       "https://plamo.preferredai.jp/info/plamo-community-license-ja")
@@ -63,8 +63,8 @@ language but Portuguese (Brazil) and Turkish. Its licence is the PLaMo Community
     the licence gives no rights to other people's works (article 9);
   * a translation made with it may be published without a note that it is PLaMo's output, but one
     published as all or a large part of a book or another long publication must say that PLaMo was
-    used; when you give a translation to someone or make it public, you must tell them that models
-    trained on it fall under this licence (article 5);
+    used; when you give a translation to someone or make it public for training or in a form usable
+    for training, you must tell them that models trained on it fall under this licence (article 5);
   * the model comes as is, without any warranty; how you use it is your responsibility (article 7).
 The full licence, in English and in Japanese:
   {PLAMO_LICENCE_URLS[0]}

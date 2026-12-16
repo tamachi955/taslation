@@ -2562,7 +2562,7 @@ if ($modelPresent) {
     # no stops the run as the OCR models' does: TASlation cannot translate without it.
     Write-Host ''
     Write-Info ((T 'TASlation translates into {0} with PLaMo 3 Translate 2B by Preferred Networks (about 1.8 GB).') -f $language.Name)
-    Write-Info (T 'Its licence is the PLaMo Community License, as revised on November 9, 2026:')
+    Write-Info (T 'Its licence is the PLaMo Community License, as revised on November 17, 2026:')
     Write-Info (T '  - personal and other non-commercial use is free, with no registration;')
     Write-Info (T '    commercial use needs registering with Preferred Networks first (article 3);')
     Write-Info (T '  - you must be 18 or older (or of age where you live), or have a parent''s or guardian''s consent')
@@ -2571,8 +2571,9 @@ if ($modelPresent) {
     Write-Info (T '    the licence gives no rights to other people''s works (article 9);')
     Write-Info (T '  - a translation made with it may be published without a note that it is PLaMo''s output, but one')
     Write-Info (T '    published as all or a large part of a book or another long publication must say that PLaMo')
-    Write-Info (T '    was used; when you give a translation to someone or make it public, you must tell them that')
-    Write-Info (T '    models trained on it fall under this licence (article 5);')
+    Write-Info (T '    was used; when you give a translation to someone or make it public for training or in a form')
+    Write-Info (T '    usable for training, you must tell them that models trained on it fall under this licence')
+    Write-Info (T '    (article 5);')
     Write-Info (T '  - the model comes as is, without any warranty; how you use it is your responsibility (article 7).')
     Write-Info (T 'The full licence, in English and in Japanese:')
     foreach ($u in $PlamoLicenceUrls) { Write-Info "  $u" }

@@ -108,4 +108,4 @@ Measured on an Intel Core i7-9700F with 48 GB of RAM and a GeForce GTX 1660 Ti (
 
 TASlation's code is under the MIT licence (`LICENSE`). The projects and models it uses, and their licences, are listed in [docs/THIRD_PARTY.md](docs/THIRD_PARTY.md). The weights of the three OCR models are under CC BY-NC-SA 4.0, and each person agrees to them and fetches them when installing. The translation program is llama.cpp's server (MIT licence), which the installer downloads from llama.cpp's official releases.
 
-Built with PLaMo: translation uses PLaMo 3 Translate 2B by Preferred Networks (PLaMo Community License, revised November 9, 2026). Portuguese (Brazil) and Turkish use Qwen3.5 4B (Apache-2.0).
+Built with PLaMo: translation uses PLaMo 3 Translate 2B by Preferred Networks (PLaMo Community License, revised November 17, 2026). Portuguese (Brazil) and Turkish use Qwen3.5 4B (Apache-2.0).

@@ -106,4 +106,4 @@ Gemeten op een Intel Core i7-9700F met 48 GB RAM en een GeForce GTX 1660 Ti (6 G
 
 De code van TASlation valt onder de MIT-licentie (`LICENSE`). De projecten en modellen die het gebruikt, en hun licenties, staan in [docs/THIRD_PARTY.md](../THIRD_PARTY.md). De gewichten van de 3 OCR-modellen vallen onder CC BY-NC-SA 4.0; iedereen gaat er zelf mee akkoord en haalt ze op bij het installeren. Het vertaalprogramma is de server van llama.cpp (MIT-licentie), die het installatieprogramma downloadt van de officiële releases van llama.cpp.
 
-Built with PLaMo: voor de vertaling wordt PLaMo 3 Translate 2B van Preferred Networks gebruikt (PLaMo Community License, herzien op 9 november 2026). Voor Portugees (Brazilië) en Turks wordt Qwen3.5 4B (Apache-2.0) gebruikt.
+Built with PLaMo: voor de vertaling wordt PLaMo 3 Translate 2B van Preferred Networks gebruikt (PLaMo Community License, herzien op 17 november 2026). Voor Portugees (Brazilië) en Turks wordt Qwen3.5 4B (Apache-2.0) gebruikt.

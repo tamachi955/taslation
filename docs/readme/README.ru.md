@@ -106,4 +106,4 @@ TASlation для Linux и macOS в версии 2.8.0 — эксперимент
 
 Код TASlation распространяется по лицензии MIT (`LICENSE`). Используемые проекты и модели и их лицензии перечислены в [docs/THIRD_PARTY.md](../THIRD_PARTY.md). Веса 3 моделей OCR распространяются по лицензии CC BY-NC-SA 4.0; каждый сам принимает её и получает их при установке. Программа перевода — сервер llama.cpp (лицензия MIT), который установщик скачивает из официальных выпусков llama.cpp.
 
-Built with PLaMo: для перевода используется PLaMo 3 Translate 2B от Preferred Networks (PLaMo Community License, редакция от 9 ноября 2026 г.). Для португальского (Бразилия) и турецкого используется Qwen3.5 4B (Apache-2.0).
+Built with PLaMo: для перевода используется PLaMo 3 Translate 2B от Preferred Networks (PLaMo Community License, редакция от 17 ноября 2026 г.). Для португальского (Бразилия) и турецкого используется Qwen3.5 4B (Apache-2.0).
