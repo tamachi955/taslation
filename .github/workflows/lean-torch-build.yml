@@ -70,6 +70,22 @@ jobs:
         timeout-minutes: 40
         run: python -u tools/lean_torch.py prepare --work C:\lt --logs (Join-Path $env:RUNNER_TEMP 'lean-torch')
 
+      # The build filled the runner's drive C: at 2200 of its 2396 steps (the first full run): what it has no use for goes.
+      - name: Room on drive C (the runner's own Android, Haskell, Julia, Miniconda, CodeQL and Java taken off)
+        timeout-minutes: 20
+        run: |
+          function Say-Room([string]$when) {
+            $line = "- room $($when): " + ((Get-PSDrive C, D -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name): {0:n1} GB free" -f ($_.Free / 1GB) }) -join ', ')
+            Write-Host $line
+            $line >> $env:GITHUB_STEP_SUMMARY
+          }
+          Say-Room 'at the start'
+          $unused = 'C:\Android', 'C:\ghcup', 'C:\Julia', 'C:\Miniconda', 'C:\hostedtoolcache\windows\CodeQL',
+            'C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk', 'C:\hostedtoolcache\windows\PyPy', 'C:\hostedtoolcache\windows\go'
+          foreach ($folder in $unused) { if (Test-Path -LiteralPath $folder) { cmd /c rmdir /s /q $folder 2>$null } }
+          Say-Room 'after it'
+          exit 0
+
       - name: OpenBLAS from this branch's cache (the configure job's)
         uses: actions/cache/restore@v5
         with:
@@ -96,6 +112,16 @@ jobs:
         run: |
           $stop = [int64]$env:JOB_START + (355 - 35) * 60
           python -u tools/lean_torch.py build --work C:\lt --logs (Join-Path $env:RUNNER_TEMP 'lean-torch') --stop-at $stop
+
+      - name: The room left after the build
+        if: always() && steps.build.outcome != 'skipped'
+        timeout-minutes: 5
+        run: |
+          $line = '- room after the build: ' + ((Get-PSDrive C, D -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name): {0:n1} GB free" -f ($_.Free / 1GB) }) -join ', ')
+          $line += '; C:\lt\b {0:n1} GB' -f ((Get-ChildItem C:\lt\b -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum / 1GB)
+          Write-Host $line
+          $line >> $env:GITHUB_STEP_SUMMARY
+          exit 0
 
       - name: The wheel completed (OpenBLAS's and LLVM's DLLs, their licences, torch's NOTICE)
         if: steps.build.outputs.state == 'done'

@@ -549,6 +549,10 @@ def test_each_build_job_goes_on_from_the_compiler_cache_stops_in_good_time_and_k
     assert keep["with"] == {"key": sccache["with"]["key"], "path": "C:\\lt\\sccache"}
     assert keep["if"] == "always() && steps.build.outcome != 'skipped'"
     assert order.index("sccache") < order.index("build") < order.index("keep_sccache")
+    # drive C: is emptied of the runner's own unused programs before the build (it was full at 2200 of 2396 steps)
+    room = next(s for s in job["steps"] if s["name"].startswith("Room on drive C"))
+    assert job["steps"].index(room) < order.index("build") and "C:\\Android" in room["run"]
+    assert "C:\\lt" not in room["run"] and "\\Python" not in room["run"]
     # the wheel kept only once checked, under the key store-package.yml restores
     assert steps["keep_wheel"]["if"] == "steps.check.outcome == 'success'"
     assert steps["keep_wheel"]["with"] == {"key": WHEEL_KEY, "path": WHEEL_PATH}
