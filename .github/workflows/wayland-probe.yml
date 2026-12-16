@@ -15,7 +15,8 @@
 # keyboard's focus, and a layer surface asking for it), and last a second session of the compositor with two outputs -
 # on sway drawn on a render node where the job could make one (the kernel's vgem module: a try, never relied on).
 # Each fact is printed as "wayland: <compositor> <topic>: <result>", each step as it starts as "wayland-step: ...";
-# the jobs' tables are set side by side at the end. Every job ends within 15 minutes (`timeout-minutes`).
+# the jobs' tables are set side by side at the end. Every job ends within 15 minutes, the container's
+# within 20 (`timeout-minutes`).
 #
 # It runs for a push to a ci/ branch whose head commit's message says "[wayland]" (every job is gated on it, as
 # audit.yml is on "[audit]"), and when started by hand. Nothing in it fails a run but a setup error or an error of the
@@ -153,10 +154,12 @@ jobs:
     name: Wayland probe (kwin6, Ubuntu 26.04 in a container)
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[wayland]')
     runs-on: ubuntu-24.04
-    # (the packages: at most 5 minutes; the probe's own deadline 400 s, `timeout` ending its session at 8 minutes;
+    # (the packages: at most 10 minutes - 62 to 257 s in the runs of 2026-12-14 and -15, and cut at the 5 minutes they
+    # had in both of ci/linux-71's container jobs -, their output kept, so that the log shows where
+    # they stand; the probe's own deadline 400 s, `timeout` ending its session at 8 minutes;
     # no render node: the container is made before any step, and the 26.04 archive has no modules of the runner's
     # kernel)
-    timeout-minutes: 15
+    timeout-minutes: 20
     container:
       image: ubuntu:26.04  # (Docker Hub's official image: KWin 6.6 from Ubuntu 26.04's archive)
       # SYS_PTRACE: gdb's stacks of a KWin that does not answer. SYS_NICE: kwin_wayland carries the file capability
@@ -173,7 +176,7 @@ jobs:
           persist-credentials: false
 
       - name: The packages (Ubuntu 26.04's archive)
-        timeout-minutes: 5
+        timeout-minutes: 10
         run: |
           # As the runner's jobs have them, with KWin 6, Qt 6's Wayland platform (xdg-desktop-portal-kde), Python,
           # the session bus, ps, gdb and sudo (for gdb alone), and Plasma's workspace (the QML modules of the portal's
@@ -192,9 +195,9 @@ jobs:
           printf 'path-exclude=/usr/share/doc/*\npath-exclude=/usr/share/man/*\n' > /etc/dpkg/dpkg.cfg.d/probe-nodoc
           export DEBIAN_FRONTEND=noninteractive
           apt-get update -q
-          if ! apt-get install -y -q --no-install-recommends $all > /dev/null; then
+          if ! apt-get install -y -q --no-install-recommends $all; then
             for p in $all; do
-              apt-get install -y -q --no-install-recommends "$p" > /dev/null \
+              apt-get install -y -q --no-install-recommends "$p" \
                 || echo "::warning::the package $p did not install; the probe says what that leaves out"
             done
           fi

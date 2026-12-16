@@ -127,8 +127,10 @@ jobs:
     name: Wayland core (kwin6, Ubuntu 26.04 in a container)
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[wayland]')
     runs-on: ubuntu-24.04
-    # (the packages: at most 5 minutes; the tests' session at most 9, `timeout` ending it whatever it does)
-    timeout-minutes: 15
+    # (the packages: at most 10 minutes - 62 to 257 s in the runs of 2026-12-14 and -15, and cut at the 5 minutes they
+    # had in both of ci/linux-71's container jobs -, their output kept, so that the log shows where
+    # they stand; the tests' session at most 9, `timeout` ending it whatever it does)
+    timeout-minutes: 20
     container:
       image: ubuntu:26.04  # (Docker Hub's official image: KWin 6 from Ubuntu 26.04's archive)
       # SYS_PTRACE: gdb's stacks of a KWin that does not answer (the probe's helpers print them). SYS_NICE: kwin_wayland
@@ -145,7 +147,7 @@ jobs:
           persist-credentials: false
 
       - name: The packages (Ubuntu 26.04's archive)
-        timeout-minutes: 5
+        timeout-minutes: 10
         run: |
           # As the runner's jobs have them, with KWin 6, Qt 6's Wayland platform (xdg-desktop-portal-kde), Plasma's
           # workspace (the QML modules of the portal's choosers), Python, the session bus, ps, gdb and sudo (for gdb
@@ -164,9 +166,9 @@ jobs:
           printf 'path-exclude=/usr/share/doc/*\npath-exclude=/usr/share/man/*\n' > /etc/dpkg/dpkg.cfg.d/core-nodoc
           export DEBIAN_FRONTEND=noninteractive
           apt-get update -q
-          if ! apt-get install -y -q --no-install-recommends $all > /dev/null; then
+          if ! apt-get install -y -q --no-install-recommends $all; then
             for p in $all; do
-              apt-get install -y -q --no-install-recommends "$p" > /dev/null \
+              apt-get install -y -q --no-install-recommends "$p" \
                 || echo "::warning::the package $p did not install"
             done
           fi

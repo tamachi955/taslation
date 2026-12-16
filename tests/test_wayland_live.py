@@ -100,7 +100,8 @@ def test_the_workflow_runs_when_asked_bounded_without_cache_or_token_and_this_fi
     for name, job in wf["jobs"].items():
         assert job["if"] == ("github.event_name == 'workflow_dispatch' || "
                              "contains(github.event.head_commit.message, '[wayland]')")
-        assert job["runs-on"] == "ubuntu-24.04" and 0 < job["timeout-minutes"] <= 15
+        # (the container's job longer: its packages are the whole of KWin 6's, 5 minutes not always enough)
+        assert job["runs-on"] == "ubuntu-24.04" and 0 < job["timeout-minutes"] <= (20 if name == "kwin6" else 15)
         for step in job["steps"]:
             if step.get("uses", "").startswith("actions/checkout@"):
                 assert step["with"]["persist-credentials"] is False

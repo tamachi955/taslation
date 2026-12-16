@@ -1,8 +1,8 @@
 """tools/wayland_probe.py, what a Linux Wayland session gives TASlation, and its workflow
 (.github/workflows/wayland-probe.yml): the workflow runs only when a push's head commit asks for it ("[wayland]") or a
 person starts it, on Ubuntu 24.04, with no cache, no secret and no stored credentials, every job bounded well within
-15 minutes; the probe refuses to run anywhere but in that workflow on GitHub's Linux runner; a deadline names the step
-it cut; and its pure parts - the Wayland wire format (descriptors beside the messages), the colours, a PPM, GStreamer's
+15 minutes, the container's within 20; the probe refuses to run anywhere but in that workflow on GitHub's Linux runner;
+a deadline names the step it cut; and its pure parts - the Wayland wire format (descriptors beside the messages), the colours, a PPM, GStreamer's
 caps, a log's JSON, the table, the press test's order, the pattern, the match of a window frame in a monitor frame, the
 stream figures -, and the layer client of its own (the product's candidate, `WaylandLayer`) and the test-only keyboards
 against a compositor's side kept in the test's own process. Nothing here starts a compositor, opens a window or
@@ -86,10 +86,12 @@ def test_the_workflow_keeps_no_cache_no_secret_and_no_credentials():
         assert 'exit "$code"' in probe and "set +e" in probe, job
 
 
-def test_every_job_ends_well_within_15_minutes():
+def test_every_job_ends_well_within_15_minutes_the_container_s_within_20():
     wf = _workflow()
     for name, job in wf["jobs"].items():
-        assert isinstance(job.get("timeout-minutes"), int) and job["timeout-minutes"] <= 15, name  # (explicit)
+        # (the container's job longer: its packages are the whole of KWin 6's, 5 minutes not always enough)
+        most = 20 if name == "probe-kwin6" else 15
+        assert isinstance(job.get("timeout-minutes"), int) and job["timeout-minutes"] <= most, name  # (explicit)
     for job in ("probe", "probe-kwin6"):
         probe_job = wf["jobs"][job]
         # every step that runs a command of the job's bounded by itself (the probe's by `timeout`, below)

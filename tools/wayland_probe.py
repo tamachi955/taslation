@@ -140,8 +140,8 @@ SCHEMA = 1
 WORKFLOW_NAME = "Wayland probe"  # .github/workflows/wayland-probe.yml's `name`: GITHUB_WORKFLOW in its jobs
 COMPOSITORS = ("sway", "weston", "gnome", "kwin")
 # The run's own deadline (seconds): round 5's runs took 22 s (weston) to 140 s (KWin 5.27) on the runners, before
-# round 6's steps and its second session; the workflow's job ends at 15 minutes whatever happens, its packages taking
-# one to three, sway's render node at most two more
+# round 6's steps and its second session; the workflow's job ends at 15 minutes whatever happens (the container's
+# at 20), its packages taking one to three, now and then more, sway's render node at most two more
 DEADLINE_S = 400.0
 DESKTOP_NAMES = {"sway": "sway", "weston": "weston", "gnome": "GNOME", "kwin": "KDE"}  # XDG_CURRENT_DESKTOP
 SOCKET = "wayland-probe"  # the Wayland socket's name where the compositor takes one
