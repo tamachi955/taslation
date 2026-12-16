@@ -7,10 +7,13 @@ What changed for someone who uses TASlation, newest first. The version is under 
 
 - The translation model PLaMo 3 Translate 2B is pinned to its publisher's revision of November 17, 2026, which revised
   the PLaMo Community License again. The model file is the same: a PLaMo already installed is left as it is.
-- The licence's points (in install.cmd, in TASlation and at the console), the legal notice, the manuals and the READMEs
-  follow the revised licence: whoever is given a translation must be told that models trained on it fall under the
-  licence only when it is given or made public for training or in a form usable for training. The legal notice is not
-  shown again for this.
+- The licence's points, shown where you agree to it (in install.cmd, in TASlation and at the console), follow the
+  revised licence: whoever is given a translation must be told that models trained on it fall under the licence only
+  when it is given or made public for training or in a form usable for training. The manuals and the READMEs name the
+  revised licence.
+- The legal notice at the start no longer speaks of PLaMo's licence, whose points are shown where you agree to it, and
+  the installation guide's short list of those points leaves out what to say when a translation is handed on. The
+  notice is not shown again for this.
 - If you agreed to the licence of November 9, 2026, the revised licence is shown and asked about the next time PLaMo is
   installed (a language change back to it, a new computer).
 

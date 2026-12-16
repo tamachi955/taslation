@@ -18,9 +18,9 @@ def test_every_window_language_and_nothing_else():
     for code in UI_LANGUAGES:
         text = notice.text(code)
         # what TASlation does (with the sentence the country's part follows), the book as published, the translations
-        # with PLaMo's licence, the disclaimer, how to read it again: no paragraph of its own on the law
+        # that can be wrong, the disclaimer, how to read it again: no paragraph of its own on the law
         assert len(text.split("\n\n")) == 5, code
-        for needle in ("PLaMo", "MIT", "docs/LEGAL.ja.md" if code == "ja" else "docs/LEGAL.md"):
+        for needle in ("MIT", "docs/LEGAL.ja.md" if code == "ja" else "docs/LEGAL.md"):
             assert needle in text, (code, needle)
         assert "README" not in text, code  # (the README no longer explains the law: docs/LEGAL does)
         assert "47" not in text and "Article 30" not in text, code  # Japan's articles are in Japan's part alone
@@ -30,10 +30,51 @@ def test_every_window_language_and_nothing_else():
     assert notice.text("xx") == notice.text("en") and notice.wraps_by_character("ja") and not notice.wraps_by_character("de")
 
 
+# The paragraph on translations, whole: that they come from a local AI model and can be wrong. Since 2.11.1 it says
+# nothing of PLaMo's licence, whose points are shown where the person agrees to it (the licence's window, install.ps1,
+# the console), so the notice names no translation model.
+CAN_BE_WRONG = {
+    "en": "Translations come from a local AI model and can be wrong, including names, numbers and the sense of a line.",
+    "ja": "翻訳はこのパソコン上の AI モデルによるもので、名前・数字・文の意味を含めて誤ることがあります。",
+    "es": "Las traducciones proceden de un modelo de IA local y pueden ser erróneas, incluso en nombres, números y el "
+          "sentido de una frase.",
+    "pt": "As traduções vêm de um modelo de IA local e podem estar erradas, inclusive em nomes, números e no sentido de "
+          "uma frase.",
+    "fr": "Les traductions proviennent d'un modèle d'IA local et peuvent être erronées, y compris dans les noms, les "
+          "chiffres et le sens d'une réplique.",
+    "de": "Die Übersetzungen stammen von einem lokalen KI-Modell und können fehlerhaft sein, auch bei Namen, Zahlen und "
+          "dem Sinn eines Satzes.",
+    "it": "Le traduzioni provengono da un modello di IA locale e possono contenere errori, anche nei nomi, nei numeri e "
+          "nel senso di una battuta.",
+    "nl": "De vertalingen komen van een lokaal AI-model en kunnen fouten bevatten, ook in namen, getallen en de "
+          "betekenis van een zin.",
+    "pl": "Tłumaczenia pochodzą z lokalnego modelu AI i mogą zawierać błędy, także w imionach, liczbach i sensie "
+          "wypowiedzi.",
+    "ru": "Переводы делает локальная ИИ-модель, и они могут содержать ошибки, в том числе в именах, числах и смысле "
+          "реплики.",
+    "tr": "Çeviriler yerel bir yapay zekâ modelinden gelir ve adlar, sayılar ile bir cümlenin anlamı da dâhil olmak "
+          "üzere yanlış olabilir.",
+    "id": "Terjemahan dihasilkan oleh model AI lokal dan bisa salah, termasuk nama, angka, dan makna sebuah kalimat.",
+    "vi": "Bản dịch do một mô hình AI cục bộ tạo ra và có thể sai, kể cả về tên, con số và ý nghĩa của một câu thoại.",
+    "zh": "译文由本机的 AI 模型生成，可能出错，包括人名、数字和一句话的意思。",
+    "zh-tw": "譯文由本機的 AI 模型產生，可能出錯，包括人名、數字和一句話的意思。",
+    "ko": "번역은 이 컴퓨터의 AI 모델이 만든 것으로, 이름·숫자·대사의 뜻을 포함해 틀릴 수 있습니다.",
+    "th": "คำแปลมาจากโมเดล AI ในเครื่อง และอาจผิดพลาดได้ รวมถึงชื่อ ตัวเลข และความหมายของบทพูด",
+}
+
+
+def test_the_notice_names_no_translation_model_and_says_translations_can_be_wrong():
+    assert set(CAN_BE_WRONG) == set(UI_LANGUAGES)
+    for code, sentence in CAN_BE_WRONG.items():
+        text = notice.text(code)
+        assert "PLaMo" not in text and "Qwen" not in text, code
+        assert text.split("\n\n")[2] == sentence, code
+
+
 # PLaMo's licence as revised on November 17, 2026, article 5 (4): whoever is given a translation, or sees it made
 # public, is told that models trained on it fall under the licence only when it is given or made public for training
-# or in a form usable for training. Each language's words for the second half, which the notice and the licence's
-# window both say.
+# or in a form usable for training. Each language's words for the second half, which the licence's window says where
+# the person agrees to it.
 FOR_TRAINING = {
     "en": "in a form usable for training", "ja": "学習に使える形式", "es": "en un formato que sirva para entrenar",
     "pt": "em um formato que sirva para treinamento", "fr": "sous une forme utilisable pour l'entraînement",
@@ -46,15 +87,13 @@ FOR_TRAINING = {
 }
 
 
-def test_plamo_s_sentence_asks_its_duty_only_for_training_in_every_language():
+def test_the_licence_s_window_asks_its_duty_only_for_training_in_every_language():
     from taslation.locales.features import translator_models
 
     assert set(FOR_TRAINING) == set(UI_LANGUAGES)
     [window] = [key for key in translator_models.TEXTS if key.startswith("TASlation translates with PLaMo")]
     assert "November 17, 2026" in window
     for code, words in FOR_TRAINING.items():
-        plamo = next(part for part in notice.text(code).split("\n\n") if "PLaMo" in part)
-        assert words in plamo, code
         assert words in (window if code == "en" else translator_models.TEXTS[window][code]), code
 
 

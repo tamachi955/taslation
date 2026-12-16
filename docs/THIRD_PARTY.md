@@ -146,8 +146,7 @@ On Linux and macOS (experimental) install.sh does the same through `setup_models
 What the PLaMo Community License, as revised on November 17, 2026, means here, in short (the licence itself decides):
 
 * personal and other non-commercial use is free, with no registration; commercial use needs registering with PFN first
-  (article 3; free up to 1 billion yen of yearly revenue, a separate contract above). TASlation is free and developed
-  without a commercial purpose, so no registration was made for it; each user's own use counts for that user;
+  (article 3; free up to 1 billion yen of yearly revenue, a separate contract above);
 * the user must be 18 or older, or of age where they live, or have a parent's or guardian's consent (article 2): the
   agreement step says so;
 * the user is responsible for having the rights, permissions and consents needed for what they put into it and for
@@ -165,8 +164,9 @@ What the PLaMo Community License, as revised on November 17, 2026, means here, i
   Translate is a "conversion model"), but one published as all or a large part of a book or another long standalone
   publication must say, in a reasonable place such as the colophon, that PLaMo was used; and when a translation is
   given to someone or made public for training or in a form usable for training, whoever is given it, or can see it,
-  must be told that models trained on it fall under the licence (article 5 (4)). The legal notice says so in every
-  language;
+  must be told that models trained on it fall under the licence (article 5 (4)). The licence's points shown where it
+  is agreed to (install.ps1, TASlation, the console) say so; the legal notice at the start does not speak of the
+  licence;
 * the model and its output come as is, without any warranty, and the user is responsible for how they use them
   (article 7);
 * the agreement is asked for before anything is downloaded, in install.ps1, in TASlation (a tick and a button of its
