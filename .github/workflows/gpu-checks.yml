@@ -44,7 +44,7 @@ name: GPU checks on runners
 
 on:
   push:
-    branches: ['ci/**', '!ci/promo-**', main]
+    branches: ['ci/**', '!ci/promo-**', '!ci/store-**', main]
   workflow_dispatch:
     inputs:
       checks:

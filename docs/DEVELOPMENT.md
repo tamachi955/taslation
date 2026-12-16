@@ -2650,7 +2650,7 @@ runner it asks the real `torchdev.mps()` (not available there: nothing due, chec
 (`windows-2025`: 4 processors, 16 GB, no GPU, so the OCR, the layout model and PLaMo run on the CPU). The GPU computer
 keeps only the timing figures (the stand-in's times from the sharp frame to the finished page, the benchmark's seconds
 per stage and tokens a second); what must hold on any computer is judged on the runners. It runs for every push to a
-branch named `ci/...` (one push starts it, `tests.yml`, `linux-core.yml` and `macos-core.yml`) but `ci/promo-...`
+branch named `ci/...` (one push starts it, `tests.yml`, `linux-core.yml` and `macos-core.yml`) but `ci/promo-...` and `ci/store-...`
 (below), for a push to `main` (the caches alone, see below), and
 when started by hand (Actions > GPU checks on runners > Run workflow), with inputs: which checks (both, stand-in,
 benchmark or none), the stand-in's groups and the benchmark's titles, the benchmark's `detect_model`

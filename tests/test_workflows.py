@@ -40,8 +40,8 @@ def test_every_ci_push_is_checked_on_windows_linux_and_macos():
     for name in ("tests.yml", "linux-core.yml", "macos-core.yml"):
         wf = _load(name)
         on = _on(wf)
-        # (ci/see-..., ci/linux-..., any other ci/ branch but ci/promo-...: promo-record.yml's alone)
-        assert on["push"] == {"branches": ["ci/**", "!ci/promo-**"]}, name
+        # (ci/see-..., ci/linux-..., any other ci/ branch but ci/promo-... and ci/store-...: each a workflow of its own)
+        assert on["push"] == {"branches": ["ci/**", "!ci/promo-**", "!ci/store-**"]}, name
         assert "workflow_dispatch" in on and "pull_request" not in on, name
         # a newer push to the same branch replaces the run still going (never another branch's)
         assert "${{ github.ref }}" in wf["concurrency"]["group"] and wf["concurrency"]["cancel-in-progress"] is True
@@ -50,7 +50,7 @@ def test_every_ci_push_is_checked_on_windows_linux_and_macos():
     assert runners == {"ubuntu-latest", "macos-latest"}
     # gpu-checks.yml on every ci/ push as well, and on main for its caches; the others only when a marker or a person
     # asks (their jobs check it themselves)
-    assert _on(_load("gpu-checks.yml"))["push"] == {"branches": ["ci/**", "!ci/promo-**", "main"]}
+    assert _on(_load("gpu-checks.yml"))["push"] == {"branches": ["ci/**", "!ci/promo-**", "!ci/store-**", "main"]}
     assert sorted(_on(_load("install-check.yml"))) == ["schedule", "workflow_dispatch"]
 
 

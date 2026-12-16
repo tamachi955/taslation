@@ -39,7 +39,7 @@ name: macOS core
 
 on:
   push:
-    branches: ['ci/**', '!ci/promo-**']
+    branches: ['ci/**', '!ci/promo-**', '!ci/store-**']
   workflow_dispatch:
 
 permissions:
