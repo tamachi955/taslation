@@ -241,6 +241,24 @@ def test_the_patch_gives_msvc_llvm_s_openmp_with_no_way_back_to_vcomp(lean, reci
         lean.apply_patches(tmp_path, recipe["patches"])
 
 
+def test_the_build_s_configuration_is_judged_once_its_summary_stands_whole_in_the_log(lean, tmp_path):
+    part = "-- ******** Summary ********\n--   USE_CUDA              : 0\n"
+    assert not lean.configured("") and not lean.configured(part)
+    # an earlier configuration's end (a sub-project's) is not torch's
+    assert not lean.configured("-- Configuring done (1.0s)\n" + part)
+    assert lean.configured(part + "--   USE_OPENMP            : 1\n-- Configuring done (39.9s)\n")
+    # and the log is written line by line, so that the watcher reads what has been said
+    log, seen = tmp_path / "log.txt", []
+    code = "import time; print('first', flush=True); time.sleep(60)"
+
+    def watch():
+        seen.append(log.read_text("utf-8"))
+        return "enough" if "first" in seen[-1] or len(seen) > 40 else None
+
+    assert lean.run_logged([sys.executable, "-c", code], None, tmp_path, log, watch=watch, every_s=0.5)[0] == "refused"
+    assert "first" in seen[-1]
+
+
 def test_a_build_is_stopped_in_good_time_and_said_cut(lean, tmp_path):
     import time
 

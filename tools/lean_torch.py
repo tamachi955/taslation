@@ -465,8 +465,8 @@ def run_logged(command: list[str], env: dict | None, cwd: Path, log: Path, stop_
             for raw in iter(process.stdout.readline, b""):
                 line = raw.decode("utf-8", "replace")
                 out.write(line)
+                out.flush()  # (whoever watches the log reads whole lines, not a buffer's part)
                 sys.stdout.write(line)
-            out.flush()
 
         reader = threading.Thread(target=pump, daemon=True)
         reader.start()
@@ -650,6 +650,13 @@ def licence_list(src: Path) -> list[str]:
     return [f"{f}{'' if (src / f).is_file() else ' (NOT in the source)'}" for f in files]
 
 
+def configured(log: str) -> bool:
+    """Whether CMake has ended its configuration in *log*, so that torch's summary stands there whole: "Configuring
+    done" after the last summary's first line."""
+    at = log.rfind("******** Summary ********")
+    return at >= 0 and "Configuring done" in log[at:]
+
+
 def check_configure(recipe: dict, build_dir: Path, log_text: str) -> tuple[list[str], dict]:
     """The configuration's problems and its facts (the summary's values, the forwarded switches' final values, the
     cache entries the recipe names), read from the log and *build_dir*."""
@@ -739,7 +746,10 @@ def build(recipe: dict, work: Path, logs: Path, stop_at: float) -> dict:
     def watch() -> str | None:
         if checked or not (build_dir / "env_forwarded.txt").is_file() or not (build_dir / "build.ninja").is_file():
             return None
-        problems, facts = check_configure(recipe, build_dir, log.read_text("utf-8", errors="replace"))
+        said = log.read_text("utf-8", errors="replace")
+        if not configured(said):
+            return None
+        problems, facts = check_configure(recipe, build_dir, said)
         checked.update(facts, problems=problems)
         (logs / "build-configure.json").write_text(json.dumps(checked, indent=1), "utf-8")
         return f"the configuration is not the recipe's: {'; '.join(problems)}" if problems else None
