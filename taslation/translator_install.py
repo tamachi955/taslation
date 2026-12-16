@@ -335,7 +335,11 @@ class Installer:
     to its licence before), each of its progress lines to *on_progress* (in the thread that calls `run`). `cancel`
     stops it from any thread: the script removes what it began, and if it does not end within CANCEL_WAIT_S, its
     process is ended and what it left is removed here (`remove_leftovers`; a model file that came in meanwhile and was
-    not there before goes too). Nothing here starts the translation program: the file is all an install makes."""
+    not there before goes too). Nothing here starts the translation program: the file is all an install makes.
+    A subclass with ``keep_parts`` (the package's setup window, `package_setup.SetupRun`) keeps what a stopped or
+    failed run left, for its next try to go on from."""
+
+    keep_parts = False
 
     def __init__(self, language: str, models_dir: Path | str, state_dir: Path | str,
                  on_progress: Callable[[dict[str, Any]], None] | None = None, python: str | None = None,
@@ -401,7 +405,8 @@ class Installer:
         code = self._proc.wait()
         if code == 0 and not self._cancel.is_set():
             return Outcome("done")
-        remove_leftovers(self.models_dir, needed, model_too=not there_before)
+        if not self.keep_parts:
+            remove_leftovers(self.models_dir, needed, model_too=not there_before)
         if self._cancel.is_set() or code == CANCELLED:
             return Outcome("cancelled")
         if code == NO_ROOM:

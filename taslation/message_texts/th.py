@@ -112,3 +112,15 @@ TEMPLATES_MAC_WORDS: dict[str, str] = {
     "ollama.http_error": "โปรแกรมแปลปฏิเสธ ({status}) กด แปล เพื่อลองอีกครั้ง หากเกิดซ้ำ ให้รีสตาร์ต Mac",
     "health.ollama_no_answer": "โปรแกรมแปลไม่เริ่มทำงาน รีสตาร์ต Mac แล้วเปิด TASlation อีกครั้ง หน้าที่แปลแล้วยังอ่านได้",
 }
+
+# in an installed package (`taslation.messages.TEMPLATES_PACKAGED`): no install.cmd there
+TEMPLATES_PACKAGED: dict[str, str] = {
+    "ollama.model_missing": "ยังไม่ได้ติดตั้งโมเดลแปล {model} ปิด TASlation แล้วเปิดใหม่ จากนั้นโปรแกรมจะเสนอให้ดาวน์โหลด",
+    "translator.model_missing": "ยังไม่ได้ติดตั้งโมเดลแปลสำหรับภาษานี้ ({name}) ไฟล์ > ดาวน์โหลดโมเดล จะติดตั้งให้",
+    "translator.other_model": "ยังไม่ได้ติดตั้งโมเดลแปลสำหรับภาษานี้ ({name}) ตอนนี้จึงแปลด้วย {used} ไฟล์ > ดาวน์โหลดโมเดล จะติดตั้ง {name} ให้",
+    "ocr.model_missing": "ไม่มีส่วนที่อ่านภาษาญี่ปุ่น ปิด TASlation แล้วเปิดใหม่ จากนั้นโปรแกรมจะเสนอให้ดาวน์โหลด หน้าที่แปลแล้วยังแสดงได้",
+    "ocr.one_reader": "การอ่านภาษาญี่ปุ่นทำงานในแบบพื้นฐาน ปิด TASlation แล้วเปิดใหม่ จากนั้นโปรแกรมจะเสนอให้ดาวน์โหลดส่วนที่ขาด",
+    "layout.classical": "ตัวอักษรบนภาพวาดถูกค้นหาด้วยวิธีพื้นฐาน",
+    "health.ollama_not_installed": "ไม่มีโปรแกรมแปลในไฟล์ของ TASlation ให้ซ่อมแซมหรือติดตั้ง TASlation ใหม่ใน การตั้งค่า > แอป",
+    "health.ocr_missing": "ไม่มีส่วนที่อ่านภาษาญี่ปุ่น ปิด TASlation แล้วเปิดใหม่ จากนั้นโปรแกรมจะเสนอให้ดาวน์โหลด หน้าที่แปลแล้วยังแสดงได้",
+}

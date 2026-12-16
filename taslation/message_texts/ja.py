@@ -113,3 +113,15 @@ TEMPLATES_MAC_WORDS: dict[str, str] = {
     "ollama.http_error": "翻訳プログラムが要求を断りました（{status}）。「翻訳」を押してもう一度試してください。繰り返すときは Mac を再起動してください。",
     "health.ollama_no_answer": "翻訳プログラムが起動しませんでした。Mac を再起動してから、もう一度 TASlation を開いてください。翻訳済みのページは読めます。",
 }
+
+# in an installed package (`taslation.messages.TEMPLATES_PACKAGED`): no install.cmd there
+TEMPLATES_PACKAGED: dict[str, str] = {
+    "ollama.model_missing": "翻訳モデル {model} がインストールされていません。TASlation を閉じてからもう一度起動すると、ダウンロードの案内が表示されます。",
+    "translator.model_missing": "この言語の翻訳モデル {name} がインストールされていません。「ファイル」>「モデルをダウンロード」でインストールできます。",
+    "translator.other_model": "この言語の翻訳モデル {name} がインストールされていないため、当面は {used} で翻訳します。{name} は「ファイル」>「モデルをダウンロード」でインストールできます。",
+    "ocr.model_missing": "日本語を読み取る部分がありません。TASlation を閉じてからもう一度起動すると、ダウンロードの案内が表示されます。翻訳済みのページは表示できます。",
+    "ocr.one_reader": "日本語の読み取りは簡易版で動いています。TASlation を閉じてからもう一度起動すると、足りないもののダウンロードの案内が表示されます。",
+    "layout.classical": "絵の上の文字は簡易な方法で探しています。",
+    "health.ollama_not_installed": "翻訳プログラムが TASlation のファイルの中に見つかりません。「設定」>「アプリ」で TASlation を修復するか、インストールし直してください。",
+    "health.ocr_missing": "日本語を読み取る部分がありません。TASlation を閉じてからもう一度起動すると、ダウンロードの案内が表示されます。翻訳済みのページは表示できます。",
+}

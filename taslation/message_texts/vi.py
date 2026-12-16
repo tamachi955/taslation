@@ -112,3 +112,15 @@ TEMPLATES_MAC_WORDS: dict[str, str] = {
     "ollama.http_error": "Chương trình dịch đã từ chối ({status}). Bấm Dịch để thử lại; nếu lặp lại, hãy khởi động lại máy Mac.",
     "health.ollama_no_answer": "Chương trình dịch đã không khởi động. Hãy khởi động lại máy Mac rồi mở lại TASlation. Các trang đã dịch vẫn đọc được.",
 }
+
+# in an installed package (`taslation.messages.TEMPLATES_PACKAGED`): no install.cmd there
+TEMPLATES_PACKAGED: dict[str, str] = {
+    "ollama.model_missing": "Mô hình dịch {model} chưa được cài đặt. Hãy đóng TASlation rồi mở lại: khi đó nó sẽ đề nghị tải xuống.",
+    "translator.model_missing": "Mô hình dịch cho ngôn ngữ này, {name}, chưa được cài đặt. Tệp > Tải mô hình sẽ cài đặt nó.",
+    "translator.other_model": "Mô hình dịch cho ngôn ngữ này, {name}, chưa được cài; tạm thời dịch bằng {used}. Tệp > Tải mô hình sẽ cài {name}.",
+    "ocr.model_missing": "Thiếu phần đọc tiếng Nhật. Hãy đóng TASlation rồi mở lại: khi đó nó sẽ đề nghị tải xuống. Các trang đã dịch vẫn hiển thị.",
+    "ocr.one_reader": "Phần đọc tiếng Nhật đang chạy ở dạng cơ bản. Hãy đóng TASlation rồi mở lại: khi đó nó sẽ đề nghị tải những gì còn thiếu.",
+    "layout.classical": "Chữ trên hình vẽ đang được tìm theo cách cơ bản.",
+    "health.ollama_not_installed": "Chương trình dịch không có trong các tệp của TASlation. Hãy sửa chữa TASlation trong Cài đặt > Ứng dụng, hoặc cài đặt lại.",
+    "health.ocr_missing": "Thiếu phần đọc tiếng Nhật. Hãy đóng TASlation rồi mở lại: khi đó nó sẽ đề nghị tải xuống. Các trang đã dịch vẫn hiển thị.",
+}

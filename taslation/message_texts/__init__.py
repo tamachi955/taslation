@@ -15,7 +15,9 @@ whose Windows text names install.cmd), its template on Linux and macOS - install
 folder (`taslation.systemtexts`) -, a whole sentence of its own with the placeholders of Windows' template. And
 ``TEMPLATES_WORDS`` and ``TEMPLATES_MAC_WORDS``: for the codes of `taslation.messages.TEMPLATES_WORDS` (those whose
 Windows text names a part of Windows: the PC, a Windows user), the text of Linux and macOS, and macOS's own where the
-Mac has its own word (`taslation.messages.TEMPLATES_MAC_WORDS`).
+Mac has its own word (`taslation.messages.TEMPLATES_MAC_WORDS`). And ``TEMPLATES_PACKAGED``: for the codes of
+`taslation.messages.TEMPLATES_PACKAGED`, the text an installed package says in place of Windows' (no install.cmd
+comes with it: `taslation.systemtexts`).
 
 ``catalog(lang)`` gives the catalog `taslation.messages.render` takes, for a window language code, on the system that
 runs (``catalog(lang, system)`` for another one: `taslation.osys.family`'s names).
@@ -48,7 +50,7 @@ def catalog(lang: str | None, system: str | None = None) -> dict[str, str]:
         return english
     module = importlib.import_module(f"{__name__}.{code.replace('-', '_')}")
     texts = layered(module.TEMPLATES, module.TEMPLATES_ELSEWHERE, module.TEMPLATES_WORDS, module.TEMPLATES_MAC_WORDS,
-                    system)
+                    system, module.TEMPLATES_PACKAGED)
     return {key: texts.get(key) or text for key, text in english.items()}
 
 
