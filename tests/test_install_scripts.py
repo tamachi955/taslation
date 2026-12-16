@@ -162,7 +162,7 @@ def _sandbox(script: Path, tmp: Path) -> None:
 # the version winget's package installs, the oldest that serves torch 2.14.1 ($VcRuntimeMin) and one older
 VC_DLLS = ("msvcp140.dll", "msvcp140_atomic_wait.dll", "vcruntime140.dll", "vcruntime140_1.dll", "vcruntime140_threads.dll")
 VC_NEW = "14.52.37029.0"
-VC_MIN = "14.42"
+VC_MIN = "14.44"
 VC_OLD = "14.36.32532.0"  # (Visual Studio 2022 17.6's: it has every DLL, older than torch's toolset)
 VC_NAME = "Microsoft Visual C++ v14 Redistributable (x64)"
 VC_NAME_JA = "Microsoft Visual C++ v14 再頒布可能パッケージ (x64)"  # (Microsoft's own name for it in Japanese)
@@ -2984,7 +2984,7 @@ def test_install_ps1_reads_the_linker_s_version_and_what_pytorch_needs_from_it(t
         r = _ps(RUN_SHELL, probe + f"\"$(Get-LinkerVersion '{lib / 'torch_cpu.dll'}')|$(Get-VcRuntimeNeed)\"")
         assert r.returncode == 0 and not r.stderr.strip(), r.stdout + r.stderr
         cases.append(r.stdout.strip())
-    assert cases == ["14.53|14.53", "14.0|14.42", "14.42|14.42", "|14.42"]
+    assert cases == ["14.53|14.53", "14.0|14.44", "14.42|14.44", "|14.44"]
     r = _ps(RUN_SHELL, probe + f"\"$(Get-LinkerVersion '{tmp_path / 'text.dll'}')|\"")
     assert r.stdout.strip() == "|"
     real = Path(sys.prefix) / "Lib" / "site-packages" / "torch" / "lib" / "torch_cpu.dll"  # (this environment's torch)

@@ -34,7 +34,7 @@ profile). Nothing is set for your user and nothing starts with Windows.
 PyTorch's DLLs and the translation program's load Microsoft's C++ runtime, the
 "Microsoft Visual C++ v14 Redistributable (x64)", from Windows (System32),
 and neither brings it. Where one of its DLLs that they load is missing, or
-older than they need (14.42, or the toolset that built the PyTorch installed
+older than they need (14.44, or the toolset that built the PyTorch installed
 when that is newer), the run says so and asks once to install it with winget
 (Microsoft.VCRedist.2015+.x64, about 19 MB) for the whole computer: Windows
 asks for its permission, after the last question and before anything else is
@@ -242,17 +242,18 @@ $PythonUserExe = Join-Path $env:LOCALAPPDATA 'Programs\Python\Python313\python.e
 # it, and python.org's Python brings vcruntime140.dll and vcruntime140_1.dll for itself alone. Without it `import
 # torch` fails ("[WinError 126] ... c10.dll or one of its dependencies") and TASlation reads no page. Each DLL is
 # looked for where Windows' loader takes it from for a 64-bit program, System32 (Get-VcRuntimeFolder), at a version not
-# older than $VcRuntimeMin. Why 14.42: msvcp140_atomic_wait.dll came with 14.28 (Visual Studio 2019 16.8) and
+# older than $VcRuntimeMin. Why 14.44: msvcp140_atomic_wait.dll came with 14.28 (Visual Studio 2019 16.8) and
 # vcruntime140_threads.dll with 14.38 (2022 17.8), so an older runtime lacks a DLL; from 14.40 (2022 17.10) on, a
 # program built with the newer toolset dereferences null in std::mutex where an older msvcp140.dll is loaded; and
 # Microsoft's rule is that the runtime be at least as new as the newest toolset that built any part of a program
 # (learn.microsoft.com, "Latest supported Visual C++ Redistributable downloads"): torch 2.14.1's own DLLs carry 14.42
-# in their PE headers (the linker's version: Visual Studio 2022 17.12; read on 2026-12-17 in the cu126 wheel). A
+# in their PE headers (the linker's version: Visual Studio 2022 17.12; read on 2026-12-17 in the cu126 wheel), the
+# pinned translation program's ggml-cuda.dll 14.44 (2022 17.14; read the same day), the newer of the two. A
 # PyTorch in .venv linked by a newer toolset raises it to that toolset (Get-VcRuntimeNeed). The registry is not asked:
 # what counts is the files the loader finds.
 $VcRuntimeDlls = @('msvcp140.dll', 'msvcp140_atomic_wait.dll', 'vcruntime140.dll', 'vcruntime140_1.dll',
                    'vcruntime140_threads.dll')
-$VcRuntimeMin = [version]'14.42'
+$VcRuntimeMin = [version]'14.44'
 # Microsoft's own package in winget's source, its newest x64 build (Microsoft.VCRedist.2015+.x64: no other id carries
 # the v14 runtime, Visual Studio 2026's included; 14.52.37029.0 on 2026-12-17). Its manifest installs it for the whole
 # computer with an installer that asks Windows for the rights itself (ElevationRequirement elevatesSelf), so Windows
