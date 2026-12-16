@@ -4,12 +4,14 @@ this again": a general part (here) and a part for the reader's country (``jurisd
 What it says is summed up in docs/LEGAL.md (the README links to it). The general text says the same thing in every
 language, written in each language's own register rather than translated word for word. The first paragraph's
 sentences on what is saved and when the network is used (notice versions 7 and 8), and the sentences of version 9
-(what is allowed depends on the country; the book shown as published; where the country-by-country notes are), and
-the PLaMo sentence's words for the licence's revision of November 17, 2026 (given or made public for training or in a
-form usable for training), are machine-translated in every language but English; no native review. The reader's
-choices are remembered in ``~/.taslation/notice.json`` (the country, the notice version dismissed, the time, the
-language it was shown in); raising ``NOTICE_VERSION`` shows it again. The command line prints the notice once, the
-first time a command reads a book, and remembers that separately.
+(what is allowed depends on the country; the book shown as published; where the country-by-country notes are), are
+machine-translated in every language but English; no native review. The notice says nothing of the translation
+model's licence: PLaMo's points are a licence's, shown and agreed to where PLaMo is installed
+(`translator_install.PLAMO_TERMS`, the window's licence dialog, install.ps1); a person who only reads has nothing to do
+with them here, and the licence asks no such notice of a program. The reader's choices are remembered in
+``~/.taslation/notice.json`` (the country, the notice version dismissed, the time, the language it was shown in);
+raising ``NOTICE_VERSION`` shows it again. The command line prints the notice once, the first time a command reads a
+book, and remembers that separately.
 """
 
 from __future__ import annotations
@@ -28,9 +30,12 @@ from .atomic import write_atomic
 # 6: PLaMo's licence on published translations (article 5). Its sentence follows the licence as revised on November 9,
 # 2026 without a 7: the revision asks less of a published translation, and its new duty (whoever is given a
 # translation is told that models trained on it fall under the licence) arises only from sharing, which the notice of
-# that time already told everyone not to do. It follows the revision of November 17, 2026 without a 10 as well: that
-# revision asks the same duty only when a translation is given or made public for training or in a form usable for
-# training, which asks less again.
+# that time already told everyone not to do. Since 2.11.1 (the licence as revised on November 17, 2026) the notice
+# says nothing of PLaMo's licence, still without a 10: its points are the licence's, shown and agreed to where PLaMo
+# is installed (`translator_install.PLAMO_TERMS`, the window's licence dialog, install.ps1); a person who only reads
+# has nothing to do with them here, and the licence asks no such notice of a program. Nothing new is told, so nobody
+# is shown the notice again; the paragraph on translations keeps only that they come from a local AI model and can be
+# wrong.
 # 7: the first paragraph says what is saved and when the network is used. 6 said that only translated text was kept
 # and that nothing was sent anywhere but to the translation program; it left out the colophon's details, the line
 # codes, the corrections, notes and series sheets, the book's name in file names and in unprotected settings, the
@@ -42,7 +47,7 @@ from .atomic import write_atomic
 # 9: the general part says what TASlation does and leaves the law to the country's part: the first paragraph ends with
 # one sentence that what is allowed depends on the country (the country's part follows it), then one sentence that
 # the book is shown as published and that some countries restrict certain content even for private reading, the
-# translations that can be wrong with PLaMo's licence sentence (article 5, as the licence asks), the disclaimer and
+# translations that can be wrong with PLaMo's licence sentence (article 5; gone since 2.11.1, see 6), the disclaimer and
 # how to read it again, whose first sentence names docs/LEGAL.md (LEGAL.ja.md in Japanese), where the README was
 # named before. 8's paragraphs on Japan's articles, on not sharing translations and on the order of the risks
 # are gone, and so is "do not rely on them"; the country parts lost their sentences on sharing translations. A
@@ -95,7 +100,7 @@ TEXTS: dict[str, str] = {
 
 TASlation shows the book as published, without filtering it, and some countries restrict certain content even for private reading.
 
-Translations come from a local AI model and can be wrong, including names, numbers and the sense of a line. The translation model PLaMo, which TASlation uses for most languages, has a licence of its own: if a translation made with it is ever published as all or a large part of a book or another long publication, it must say that PLaMo was used; and when a translation is given to anyone or made public for training or in a form usable for training, they must be told that models trained on it fall under that licence (PLaMo Community License, article 5).
+Translations come from a local AI model and can be wrong, including names, numbers and the sense of a line.
 
 TASlation is provided as is, without any warranty, under the MIT licence. To the extent the law allows, its author accepts no liability for any damage or legal consequence arising from its use, from the books you read with it or from this notice, which summarises laws that change and is not legal advice. By continuing you accept this.
 
@@ -104,7 +109,7 @@ The country-by-country notes are in docs/LEGAL.md. This notice appears at every 
 
 TASlation は本をフィルタリングせず出版されたままの形で表示しますが、国によっては、私的に読むだけでも特定の内容が規制されています。
 
-翻訳はこのパソコン上の AI モデルによるもので、名前・数字・文の意味を含めて誤ることがあります。TASlation がほとんどの言語で使う翻訳モデル PLaMo には独自のライセンスがあり、これで作った翻訳を書籍などの長い公表物の全部または大部分として公表する場合は、PLaMo を翻訳に使ったことを明示しなければなりません。また、学習を目的として、または学習に使える形式で翻訳を人に渡したり公開したりする場合は、それで学習したモデルにもこのライセンスが適用されることを、相手にわかるように示さなければなりません（PLaMo Community License 第5条）。
+翻訳はこのパソコン上の AI モデルによるもので、名前・数字・文の意味を含めて誤ることがあります。
 
 TASlation は MIT ライセンスのもと、現状のまま、いかなる保証もなく提供されます。法令が許す限りにおいて、作者は、本ソフトウェアの使用、本ソフトウェアで読んだ本、およびこの案内（変わり得る法律の要約であり、法的助言ではありません）から生じるいかなる損害や法的な結果についても責任を負いません。続行することで、これに同意したものとします。
 
@@ -113,7 +118,7 @@ TASlation は MIT ライセンスのもと、現状のまま、いかなる保�
 
 TASlation muestra el libro tal como se publicó, sin filtrarlo, y algunos países restringen ciertos contenidos incluso para la lectura privada.
 
-Las traducciones proceden de un modelo de IA local y pueden ser erróneas, incluso en nombres, números y el sentido de una frase. El modelo de traducción PLaMo, que TASlation usa para la mayoría de los idiomas, tiene su propia licencia: si alguna vez se publica una traducción hecha con él como la totalidad o una parte sustancial de un libro u otra publicación extensa, debe indicar que se usó PLaMo; y si una traducción se entrega a alguien o se publica con fines de entrenamiento o en un formato que sirva para entrenar, quien la reciba o la vea publicada debe ser informado de que los modelos entrenados con ella quedan sujetos a esa licencia (PLaMo Community License, artículo 5).
+Las traducciones proceden de un modelo de IA local y pueden ser erróneas, incluso en nombres, números y el sentido de una frase.
 
 TASlation se ofrece tal cual, sin garantía alguna, bajo la licencia MIT. En la medida en que la ley lo permita, su autor declina toda responsabilidad por cualquier daño o consecuencia jurídica que se derive de su uso, de los libros que leas con él o de este aviso, que resume leyes cambiantes y no constituye asesoramiento jurídico. Al continuar, lo aceptas.
 
@@ -122,7 +127,7 @@ El resumen por países está en docs/LEGAL.md. Este aviso aparece cada vez que s
 
 O TASlation mostra o livro como foi publicado, sem filtrá-lo, e alguns países restringem certos conteúdos mesmo para leitura privada.
 
-As traduções vêm de um modelo de IA local e podem estar erradas, inclusive em nomes, números e no sentido de uma frase. O modelo de tradução PLaMo, que o TASlation usa para a maioria dos idiomas, tem uma licença própria: se uma tradução feita com ele for publicada como o todo ou uma parte substancial de um livro ou de outra publicação longa, ela deve informar que o PLaMo foi usado; e, se uma tradução for entregue a alguém ou publicada para fins de treinamento ou em um formato que sirva para treinamento, quem a receber ou a vir publicada deve ser informado de que modelos treinados com ela ficam sujeitos a essa licença (PLaMo Community License, artigo 5).
+As traduções vêm de um modelo de IA local e podem estar erradas, inclusive em nomes, números e no sentido de uma frase.
 
 O TASlation é fornecido como está, sem garantia alguma, sob a licença MIT. Na medida em que a lei permitir, o autor não assume responsabilidade por qualquer dano ou consequência jurídica decorrente do seu uso, dos livros que você ler com ele ou deste aviso, que resume leis que mudam e não constitui aconselhamento jurídico. Ao continuar, você aceita isso.
 
@@ -131,7 +136,7 @@ O resumo por país está em docs/LEGAL.md. Este aviso aparece sempre que o progr
 
 TASlation affiche le livre tel qu'il a été publié, sans le filtrer, et certains pays restreignent des contenus déterminés, même pour une lecture privée.
 
-Les traductions proviennent d'un modèle d'IA local et peuvent être erronées, y compris dans les noms, les chiffres et le sens d'une réplique. Le modèle de traduction PLaMo, que TASlation utilise pour la plupart des langues, a sa propre licence : si une traduction faite avec lui est un jour publiée comme tout ou partie substantielle d'un livre ou d'une autre publication longue, elle doit indiquer que PLaMo a été utilisé ; et si une traduction est remise à quelqu'un ou rendue publique à des fins d'entraînement ou sous une forme utilisable pour l'entraînement, quiconque la reçoit ou la voit rendue publique doit être informé que les modèles entraînés avec elle relèvent de cette licence (PLaMo Community License, article 5).
+Les traductions proviennent d'un modèle d'IA local et peuvent être erronées, y compris dans les noms, les chiffres et le sens d'une réplique.
 
 TASlation est fourni tel quel, sans aucune garantie, sous licence MIT. Dans la mesure permise par la loi, son auteur décline toute responsabilité pour tout dommage ou toute conséquence juridique découlant de son utilisation, des livres que vous lisez avec lui ou du présent avis, qui résume des lois susceptibles de changer et ne constitue pas un conseil juridique. En continuant, vous l'acceptez.
 
@@ -140,7 +145,7 @@ Le résumé pays par pays se trouve dans docs/LEGAL.md. Cet avis s'affiche à ch
 
 TASlation zeigt das Buch ungefiltert so, wie es veröffentlicht wurde, und manche Länder beschränken bestimmte Inhalte auch beim privaten Lesen.
 
-Die Übersetzungen stammen von einem lokalen KI-Modell und können fehlerhaft sein, auch bei Namen, Zahlen und dem Sinn eines Satzes. Das Übersetzungsmodell PLaMo, das TASlation für die meisten Sprachen verwendet, hat eine eigene Lizenz: Wird eine damit gemachte Übersetzung jemals als Ganzes oder wesentlicher Teil eines Buchs oder einer anderen langen Veröffentlichung veröffentlicht, muss sie angeben, dass PLaMo verwendet wurde; und wird eine Übersetzung zu Trainingszwecken oder in einer zum Training nutzbaren Form weitergegeben oder veröffentlicht, muss, wer sie bekommt oder veröffentlicht sieht, darauf hingewiesen werden, dass damit trainierte Modelle unter diese Lizenz fallen (PLaMo Community License, Artikel 5).
+Die Übersetzungen stammen von einem lokalen KI-Modell und können fehlerhaft sein, auch bei Namen, Zahlen und dem Sinn eines Satzes.
 
 TASlation wird unter der MIT-Lizenz so bereitgestellt, wie es ist, ohne jede Gewährleistung. Soweit gesetzlich zulässig, übernimmt der Autor keine Haftung für Schäden oder rechtliche Folgen, die aus der Nutzung, aus den damit gelesenen Büchern oder aus diesem Hinweis entstehen, der sich ändernde Gesetze zusammenfasst und keine Rechtsberatung ist. Indem Sie fortfahren, akzeptieren Sie dies.
 
@@ -149,7 +154,7 @@ Die Übersicht Land für Land steht in docs/LEGAL.md. Dieser Hinweis erscheint b
 
 TASlation mostra il libro così come è stato pubblicato, senza filtrarlo, e alcuni paesi limitano determinati contenuti anche per la lettura privata.
 
-Le traduzioni provengono da un modello di IA locale e possono contenere errori, anche nei nomi, nei numeri e nel senso di una battuta. Il modello di traduzione PLaMo, che TASlation usa per la maggior parte delle lingue, ha una licenza propria: se una traduzione fatta con esso venisse pubblicata come tutto o parte sostanziale di un libro o di un'altra pubblicazione lunga, dovrebbe dire che è stato usato PLaMo; e se una traduzione viene data a qualcuno o resa pubblica a fini di addestramento o in una forma utilizzabile per l'addestramento, chi la riceve o la vede resa pubblica deve essere informato che i modelli addestrati su di essa ricadono sotto questa licenza (PLaMo Community License, articolo 5).
+Le traduzioni provengono da un modello di IA locale e possono contenere errori, anche nei nomi, nei numeri e nel senso di una battuta.
 
 TASlation è fornito così com'è, senza alcuna garanzia, con licenza MIT. Nei limiti consentiti dalla legge, l'autore non risponde di alcun danno o conseguenza legale derivante dal suo uso, dai libri che leggi con esso o da questo avviso, che riassume leggi soggette a cambiamenti e non è una consulenza legale. Proseguendo accetti tutto ciò.
 
@@ -158,7 +163,7 @@ Il riepilogo paese per paese è in docs/LEGAL.md. Questo avviso compare a ogni a
 
 TASlation toont het boek ongefilterd zoals het is uitgegeven, en sommige landen beperken bepaalde inhoud ook als u die alleen voor uzelf leest.
 
-De vertalingen komen van een lokaal AI-model en kunnen fouten bevatten, ook in namen, getallen en de betekenis van een zin. Het vertaalmodel PLaMo, dat TASlation voor de meeste talen gebruikt, heeft een eigen licentie: wordt een vertaling die ermee is gemaakt ooit gepubliceerd als geheel of groot deel van een boek of een andere lange publicatie, dan moet die vermelden dat PLaMo is gebruikt; en wordt een vertaling voor training of in een vorm die voor training bruikbaar is aan iemand gegeven of openbaar gemaakt, dan moet wie haar krijgt of openbaar gemaakt ziet, worden verteld dat modellen die ermee worden getraind onder die licentie vallen (PLaMo Community License, artikel 5).
+De vertalingen komen van een lokaal AI-model en kunnen fouten bevatten, ook in namen, getallen en de betekenis van een zin.
 
 TASlation wordt geleverd zoals het is, zonder enige garantie, onder de MIT-licentie. Voor zover de wet het toestaat, aanvaardt de auteur geen aansprakelijkheid voor schade of juridische gevolgen die voortvloeien uit het gebruik, uit de boeken die u ermee leest of uit deze kennisgeving, die veranderende wetten samenvat en geen juridisch advies is. Door verder te gaan aanvaardt u dit.
 
@@ -167,7 +172,7 @@ Het overzicht per land staat in docs/LEGAL.md. Deze kennisgeving verschijnt bij 
 
 TASlation pokazuje książkę bez filtrowania, taką, jaką wydano, a niektóre kraje ograniczają określone treści nawet przy prywatnej lekturze.
 
-Tłumaczenia pochodzą z lokalnego modelu AI i mogą zawierać błędy, także w imionach, liczbach i sensie wypowiedzi. Model tłumaczenia PLaMo, którego TASlation używa dla większości języków, ma własną licencję: jeśli wykonane nim tłumaczenie zostanie kiedykolwiek opublikowane jako całość lub istotna część książki albo innej długiej publikacji, musi podawać, że użyto PLaMo; a gdy tłumaczenie zostaje komuś przekazane lub opublikowane w celu trenowania albo w postaci nadającej się do trenowania, każdy, kto je otrzyma lub zobaczy opublikowane, musi zostać poinformowany, że modele na nim trenowane podlegają tej licencji (PLaMo Community License, artykuł 5).
+Tłumaczenia pochodzą z lokalnego modelu AI i mogą zawierać błędy, także w imionach, liczbach i sensie wypowiedzi.
 
 TASlation jest dostarczany w stanie, w jakim się znajduje, bez jakiejkolwiek gwarancji, na licencji MIT. W zakresie dozwolonym przez prawo jego autor nie ponosi odpowiedzialności za żadne szkody ani skutki prawne wynikające z korzystania z programu, z książek, które za jego pomocą czytasz, ani z tej informacji, która streszcza zmieniające się przepisy i nie jest poradą prawną. Kontynuując, akceptujesz to.
 
@@ -176,7 +181,7 @@ Omówienie kraj po kraju znajduje się w pliku docs/LEGAL.md. Ta informacja poja
 
 TASlation показывает книгу без фильтрации, такой, какой она была издана, а в некоторых странах определённое содержимое ограничено даже для чтения в частном порядке.
 
-Переводы делает локальная ИИ-модель, и они могут содержать ошибки, в том числе в именах, числах и смысле реплики. У модели перевода PLaMo, которую TASlation использует для большинства языков, своя лицензия: если сделанный с её помощью перевод когда-либо публикуется как вся книга или другая длинная публикация либо как их существенная часть, в нём должно быть указано, что использовалась PLaMo; а если перевод передаётся кому-либо или публикуется для обучения или в форме, пригодной для обучения, тому, кто его получает или видит опубликованным, нужно сообщить, что на модели, обученные на нём, распространяется эта лицензия (PLaMo Community License, статья 5).
+Переводы делает локальная ИИ-модель, и они могут содержать ошибки, в том числе в именах, числах и смысле реплики.
 
 TASlation предоставляется «как есть», без каких-либо гарантий, по лицензии MIT. В той мере, в какой это допускает закон, его автор не несёт ответственности за любой ущерб или правовые последствия, возникшие в связи с его использованием, с книгами, которые вы с его помощью читаете, или с этим уведомлением, которое кратко излагает меняющиеся законы и не является юридической консультацией. Продолжая, вы соглашаетесь с этим.
 
@@ -185,7 +190,7 @@ TASlation предоставляется «как есть», без каких-
 
 TASlation kitabı filtrelemeden, yayımlandığı hâliyle gösterir ve bazı ülkeler belirli içerikleri yalnızca kişisel okuma için bile kısıtlar.
 
-Çeviriler yerel bir yapay zekâ modelinden gelir ve adlar, sayılar ile bir cümlenin anlamı da dâhil olmak üzere yanlış olabilir. TASlation'ın çoğu dil için kullandığı çeviri modeli PLaMo'nun kendi lisansı vardır: onunla yapılan bir çeviri bir gün bir kitabın veya başka uzun bir yayının tamamı ya da büyük bir kısmı olarak yayımlanırsa PLaMo'nun kullanıldığını belirtmelidir; bir çeviri eğitim amacıyla veya eğitimde kullanılabilecek bir biçimde birine verilir ya da yayımlanırsa, onu alan ya da yayımlanmış hâlini gören herkese, onunla eğitilen modellerin bu lisansa tabi olduğu bildirilmelidir (PLaMo Community License, madde 5).
+Çeviriler yerel bir yapay zekâ modelinden gelir ve adlar, sayılar ile bir cümlenin anlamı da dâhil olmak üzere yanlış olabilir.
 
 TASlation, MIT lisansı altında, olduğu gibi ve hiçbir garanti olmaksızın sunulur. Yasanın izin verdiği ölçüde yazar, kullanımından, onunla okuduğunuz kitaplardan ya da değişen yasaları özetleyen ve hukuki tavsiye olmayan bu bildirimden doğan hiçbir zarar veya hukuki sonuçtan sorumlu değildir. Devam ederek bunu kabul etmiş olursunuz.
 
@@ -194,7 +199,7 @@ TASlation, MIT lisansı altında, olduğu gibi ve hiçbir garanti olmaksızın s
 
 TASlation menampilkan buku sebagaimana diterbitkan, tanpa menyaringnya, dan beberapa negara membatasi konten tertentu bahkan untuk dibaca secara pribadi.
 
-Terjemahan dihasilkan oleh model AI lokal dan bisa salah, termasuk nama, angka, dan makna sebuah kalimat. Model terjemahan PLaMo, yang dipakai TASlation untuk sebagian besar bahasa, memiliki lisensi sendiri: jika terjemahan yang dibuat dengannya dipublikasikan sebagai seluruh atau sebagian besar sebuah buku atau publikasi panjang lainnya, terjemahan itu harus menyebutkan bahwa PLaMo digunakan; dan jika terjemahan diberikan kepada seseorang atau dipublikasikan untuk pelatihan atau dalam bentuk yang dapat dipakai untuk pelatihan, siapa pun yang menerimanya atau melihatnya dipublikasikan harus diberi tahu bahwa model yang dilatih dengannya tunduk pada lisensi itu (PLaMo Community License, pasal 5).
+Terjemahan dihasilkan oleh model AI lokal dan bisa salah, termasuk nama, angka, dan makna sebuah kalimat.
 
 TASlation disediakan apa adanya, tanpa jaminan apa pun, di bawah lisensi MIT. Sejauh diizinkan oleh hukum, pembuatnya tidak bertanggung jawab atas kerugian atau akibat hukum apa pun yang timbul dari penggunaannya, dari buku yang Anda baca dengannya, atau dari pemberitahuan ini, yang merangkum hukum yang dapat berubah dan bukan merupakan nasihat hukum. Dengan melanjutkan, Anda menerima hal ini.
 
@@ -203,7 +208,7 @@ Ringkasan per negara ada di docs/LEGAL.md. Pemberitahuan ini muncul setiap kali 
 
 TASlation hiển thị cuốn sách đúng như khi được xuất bản, không lọc nội dung, và một số quốc gia hạn chế một số nội dung nhất định ngay cả khi chỉ đọc riêng.
 
-Bản dịch do một mô hình AI cục bộ tạo ra và có thể sai, kể cả về tên, con số và ý nghĩa của một câu thoại. Mô hình dịch PLaMo, mà TASlation dùng cho hầu hết các ngôn ngữ, có giấy phép riêng: nếu một bản dịch tạo bằng nó được công bố như toàn bộ hoặc phần lớn một cuốn sách hay một ấn phẩm dài khác, bản dịch đó phải ghi rõ đã dùng PLaMo; và khi một bản dịch được đưa cho người khác hoặc được công khai nhằm mục đích huấn luyện hoặc ở dạng có thể dùng để huấn luyện, ai nhận được hoặc thấy nó được công khai đều phải được cho biết rằng các mô hình huấn luyện bằng nó cũng thuộc giấy phép đó (PLaMo Community License, điều 5).
+Bản dịch do một mô hình AI cục bộ tạo ra và có thể sai, kể cả về tên, con số và ý nghĩa của một câu thoại.
 
 TASlation được cung cấp nguyên trạng, không có bất kỳ bảo đảm nào, theo giấy phép MIT. Trong phạm vi pháp luật cho phép, tác giả không chịu trách nhiệm về bất kỳ thiệt hại hay hậu quả pháp lý nào phát sinh từ việc sử dụng nó, từ những cuốn sách bạn đọc bằng nó, hoặc từ thông báo này, vốn chỉ tóm tắt các luật có thể thay đổi và không phải là tư vấn pháp lý. Bằng việc tiếp tục, bạn chấp nhận điều này.
 
@@ -212,7 +217,7 @@ Phần tóm tắt theo từng nước có trong docs/LEGAL.md. Thông báo này 
 
 TASlation 不做任何过滤，按出版时的原样显示图书，而有些国家即使是私下阅读也会限制某些内容。
 
-译文由本机的 AI 模型生成，可能出错，包括人名、数字和一句话的意思。TASlation 在大多数语言中使用的翻译模型 PLaMo 有其自身的许可：用它生成的译文如作为书籍或其他长篇出版物的全部或主要部分公开，必须注明使用了 PLaMo；以训练为目的或以可用于训练的形式把译文交给他人或公开时，须让对方知道用它训练的模型也适用该许可（PLaMo Community License 第 5 条）。
+译文由本机的 AI 模型生成，可能出错，包括人名、数字和一句话的意思。
 
 TASlation 依 MIT 许可证按现状提供，不附带任何保证。在法律允许的范围内，作者对因使用本软件、因您用它阅读的图书或因本提示而产生的任何损害或法律后果不承担责任；本提示只是对可能变化的法律的概括，不构成法律意见。继续使用即表示您接受这一点。
 
@@ -221,7 +226,7 @@ TASlation 依 MIT 许可证按现状提供，不附带任何保证。在法律�
 
 TASlation 不做任何過濾，按出版時的原樣顯示書籍，而有些國家即使是私下閱讀也會限制某些內容。
 
-譯文由本機的 AI 模型產生，可能出錯，包括人名、數字和一句話的意思。TASlation 在大多數語言中使用的翻譯模型 PLaMo 有其自身的授權：用它產生的譯文如作為書籍或其他長篇出版物的全部或主要部分公開，必須註明使用了 PLaMo；以訓練為目的或以可用於訓練的形式把譯文交給他人或公開時，須讓對方知道用它訓練的模型也適用該授權（PLaMo Community License 第 5 條）。
+譯文由本機的 AI 模型產生，可能出錯，包括人名、數字和一句話的意思。
 
 TASlation 依 MIT 授權按現狀提供，不附帶任何保證。在法律允許的範圍內，作者對因使用本軟體、因您用它閱讀的書籍或因本提示而產生的任何損害或法律後果不負任何責任；本提示只是對可能變動的法律的概括，不構成法律意見。繼續使用即表示您接受這一點。
 
@@ -230,7 +235,7 @@ TASlation 依 MIT 授權按現狀提供，不附帶任何保證。在法律允�
 
 TASlation은 책을 걸러 내지 않고 출판된 그대로 보여 주며, 일부 나라에서는 개인적으로 읽는 경우에도 특정 내용을 제한합니다.
 
-번역은 이 컴퓨터의 AI 모델이 만든 것으로, 이름·숫자·대사의 뜻을 포함해 틀릴 수 있습니다. TASlation이 대부분의 언어에 사용하는 번역 모델 PLaMo에는 별도의 라이선스가 있습니다. 이 모델로 만든 번역을 책이나 그 밖의 긴 출판물의 전부 또는 상당 부분으로 공개하는 경우에는 PLaMo를 사용했음을 밝혀야 하고, 학습을 목적으로 하거나 학습에 쓸 수 있는 형식으로 번역을 다른 사람에게 주거나 공개할 때는 그것으로 학습한 모델에도 이 라이선스가 적용된다는 것을 상대가 알 수 있게 표시해야 합니다(PLaMo Community License 제5조).
+번역은 이 컴퓨터의 AI 모델이 만든 것으로, 이름·숫자·대사의 뜻을 포함해 틀릴 수 있습니다.
 
 TASlation는 MIT 라이선스에 따라 있는 그대로, 어떠한 보증도 없이 제공됩니다. 법이 허용하는 범위에서 작성자는 이 소프트웨어의 사용, 이것으로 읽은 책, 또는 변할 수 있는 법을 요약한 것일 뿐 법률 자문이 아닌 이 안내로부터 생기는 어떠한 손해나 법적 결과에 대해서도 책임지지 않습니다. 계속 진행하면 이에 동의한 것으로 봅니다.
 
@@ -239,7 +244,7 @@ TASlation는 MIT 라이선스에 따라 있는 그대로, 어떠한 보증도 �
 
 TASlation แสดงหนังสือตามที่ตีพิมพ์โดยไม่กรองเนื้อหา และบางประเทศจำกัดเนื้อหาบางประเภทแม้จะอ่านเป็นการส่วนตัวก็ตาม
 
-คำแปลมาจากโมเดล AI ในเครื่อง และอาจผิดพลาดได้ รวมถึงชื่อ ตัวเลข และความหมายของบทพูด โมเดลแปลภาษา PLaMo ซึ่ง TASlation ใช้กับภาษาส่วนใหญ่ มีสัญญาอนุญาตของตนเอง หากเผยแพร่คำแปลที่สร้างด้วยโมเดลนี้เป็นหนังสือหรือสิ่งพิมพ์ขนาดยาวอื่นทั้งเล่มหรือเป็นส่วนสำคัญของสิ่งพิมพ์นั้น ต้องระบุว่าใช้ PLaMo และเมื่อมอบคำแปลให้ผู้อื่นหรือเผยแพร่เพื่อการฝึกโมเดลหรือในรูปแบบที่ใช้ฝึกโมเดลได้ ต้องแจ้งให้ผู้รับทราบว่าโมเดลที่ฝึกด้วยคำแปลนั้นอยู่ภายใต้สัญญาอนุญาตนี้ด้วย (PLaMo Community License ข้อ 5)
+คำแปลมาจากโมเดล AI ในเครื่อง และอาจผิดพลาดได้ รวมถึงชื่อ ตัวเลข และความหมายของบทพูด
 
 TASlation จัดให้ตามสภาพที่เป็นอยู่ โดยไม่มีการรับประกันใด ๆ ภายใต้สัญญาอนุญาต MIT เท่าที่กฎหมายอนุญาต ผู้สร้างจะไม่รับผิดต่อความเสียหายหรือผลทางกฎหมายใด ๆ ที่เกิดจากการใช้งาน จากหนังสือที่คุณอ่านด้วยโปรแกรมนี้ หรือจากประกาศนี้ ซึ่งเป็นการสรุปกฎหมายที่เปลี่ยนแปลงได้และไม่ใช่คำแนะนำทางกฎหมาย การดำเนินการต่อถือว่าคุณยอมรับเงื่อนไขนี้
 
