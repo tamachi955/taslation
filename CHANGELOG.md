@@ -3,6 +3,17 @@
 What changed for someone who uses TASlation, newest first. The version is under Help → "About TASlation", and
 `update.cmd` shows it before it updates.
 
+## 2.12.0 - 2026-12-17
+
+- Translating is faster on NVIDIA's GeForce GTX 16 series (and the MX450, MX550, T400, T600 and T1000): about 40 % less
+  time for a line, 111 ms against 185 on a GTX 1660 Ti, and the wait of more than half a minute at the translation
+  program's first start is gone. The graphics memory it takes is the same. A few lines come out in other words than
+  before; measured on the public sample pages, the translations are as close to the reference ones as before.
+- For these GPUs alone, `install.cmd` and `update.cmd` download one file of the translation program, `ggml-cuda.dll`
+  (about 60 MB), from TASlation's own releases: TASlation's build of llama.cpp's source with a change for GPUs without
+  tensor cores. It is checked against its pinned size and SHA-256; when it cannot be had, llama.cpp's own file stays.
+  `taslation doctor` says which of the two is there. Nothing changes for other GPUs or on the processor.
+
 ## 2.11.2 - 2026-12-17
 
 - `install.cmd` (and `update.cmd`) now notices when Windows lacks the "Microsoft Visual C++ v14 Redistributable (x64)",
