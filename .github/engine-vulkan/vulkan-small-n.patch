@@ -11,18 +11,40 @@ read once from TASLATION_VK_* environment variables when the device is made:
   for n up to TASLATION_VK_NARROW_N, using the narrow-tile selection upstream has for its matrix-core paths;
 * split-k for few output rows with a long k also without a narrow tile, with its targets as settings;
 * a new shader, tas_mmq_small.comp, for q4_K and q6_K weights with TASLATION_VK_MMQ_SMALL_MIN_N to
-  TASLATION_VK_MMQ_SMALL_MAX_N columns (5 to 64 by default), taken before the matrix-vector path: a tile of weight rows is
+  TASLATION_VK_MMQ_SMALL_MAX_N columns (5 to 128 by default), taken before the matrix-vector path: a tile of weight rows is
   unpacked to int8 in shared memory once per 128 values of k and multiplied against all columns of the q8_1
   activations with integer dot products, the tile width (8 to 64 columns) chosen from n, split along k when there
   are few rows (TASLATION_VK_MMQ_SMALL=0 leaves these matmuls to the paths above);
-* the k up to which one column stays on the float matrix-vector path is TASLATION_VK_MMVQ_MIN_K (upstream: 4096).
-Every other device runs upstream's code paths unchanged, and the new shader is not made for it.
+* the k up to which one column stays on the float matrix-vector path is TASLATION_VK_MMVQ_MIN_K (upstream: 4096);
+* a new shader, tas_mmv_q4k.comp, for one column of q4_K weights (TASLATION_VK_MMV_Q4K): each task of 32 values
+  reads its activations once for TASLATION_VK_MMV_Q4K_ROWS rows and the 16 bytes of nibbles with one load, and a
+  fused ADD of a bias or residual is added as upstream's matrix-vector shaders add it;
+* the command buffers of a graph are kept and submitted again for the next graph that is the same in every node,
+  source, shape, stride, buffer and parameter (TASLATION_VK_GRAPH_REPLAY), as the CUDA backend replays its CUDA
+  graphs; anything a replay could not repeat makes the graph be recorded anew, and each reason is logged once;
+* TASLATION_VK_HOST_TIMING=1 logs, for every graph on any device, the host's time to record and submit it and
+  to wait for it.
+Every other device runs upstream's code paths unchanged unless one of these variables forces a choice on it, and
+the new shaders are not made for it.
 Ideas from upstream llama.cpp (MIT): the narrow-n tiles and their split-k rule of the coopmat1/coopmat2 paths, the
-four-row MMVQ of RDNA3/4, both already in b12894, and the tiling of the integer MMQ kernels of its CUDA backend;
+four-row MMVQ of RDNA3/4, both already in b12894, the tiling of the integer MMQ kernels of its CUDA backend and
+the CUDA graph reuse of ggml-cuda;
 no code from later pull requests.
 
+diff --git a/ggml/src/ggml-vulkan/ggml-vulkan-common.h b/ggml/src/ggml-vulkan/ggml-vulkan-common.h
+index 301df8d..532ee11 100644
+--- a/ggml/src/ggml-vulkan/ggml-vulkan-common.h
++++ b/ggml/src/ggml-vulkan/ggml-vulkan-common.h
+@@ -304,6 +304,7 @@ inline void ggml_vk_dispatch_pipeline(ggml_backend_vk_context* ctx, vk_context&
+     GGML_ASSERT(pipeline->push_constant_size == push_constant_size(push_constants));
+ 
+     const uint32_t descriptor_set_idx = ctx->descriptor_set_idx++;
++    ctx->tas_dispatches++;  // (TASlation small-n trial: a replay checks that no other dispatch came between)
+     vk::DescriptorSet& descriptor_set = ctx->descriptor_sets[descriptor_set_idx];
+ 
+     // a new buffer can get the handle of a destroyed one, so drop all cached bindings after any destroy
 diff --git a/ggml/src/ggml-vulkan/ggml-vulkan-types.h b/ggml/src/ggml-vulkan/ggml-vulkan-types.h
-index fb2dfec..401197c 100644
+index fb2dfec..bbd401e 100644
 --- a/ggml/src/ggml-vulkan/ggml-vulkan-types.h
 +++ b/ggml/src/ggml-vulkan/ggml-vulkan-types.h
 @@ -300,6 +300,8 @@ struct vk_tile_config {
@@ -34,16 +56,18 @@ index fb2dfec..401197c 100644
  };
  
  using matmul_tile_selector_t = std::function<uint32_t(
-@@ -866,6 +868,8 @@ struct vk_device_struct {
+@@ -866,6 +868,10 @@ struct vk_device_struct {
      vk_pipeline pipeline_matmul_stream_k_fixup;
      vk_pipeline pipeline_mul_mat_scale_f32;
      vk_pipeline pipeline_quantize_q8_1_x4;
 +    // TASlation small-n trial: the small-n integer matmul, [q4_K, q6_K][BN = 8, 16, 32, 64]
 +    vk_pipeline tas_mmq_small_pl[2][4];
++    // TASlation small-n trial: the q4_K matrix-vector product for one column, [32, 64, 128 invocations]
++    vk_pipeline tas_mmv_q4k_pl[3];
  
      vk_pipeline pipeline_dequant[GGML_TYPE_COUNT];
      vk_pipeline pipeline_dequant_transpose[GGML_TYPE_COUNT]; // fused dequant+transpose for FA quant-KV
-@@ -1086,6 +1090,30 @@ struct vk_device_struct {
+@@ -1086,6 +1092,36 @@ struct vk_device_struct {
      bool xe_fa_support {};
      bool disable_narrow_mul_mat;
  
@@ -70,15 +94,56 @@ index fb2dfec..401197c 100644
 +    uint32_t tas_mmq_wg_per_sm {};      // TASLATION_VK_MMQ_SMALL_WG_PER_SM
 +    uint32_t tas_mmvq_min_k {};         // TASLATION_VK_MMVQ_MIN_K
 +    bool tas_mmq_logged[2][4] {};       // (the first use of each of its pipelines is logged once)
++    bool tas_mmv_q4k {};                // TASLATION_VK_MMV_Q4K
++    uint32_t tas_mmv_q4k_rows {};       // TASLATION_VK_MMV_Q4K_ROWS
++    uint32_t tas_mmv_q4k_wg {};         // TASLATION_VK_MMV_Q4K_WG (0: from k)
++    bool tas_mmv_logged[3] {};          // (the first use of each of its pipelines is logged once)
++    bool tas_graph_replay {};           // TASLATION_VK_GRAPH_REPLAY (unset: with tas_small_n)
++    bool tas_host_timing {};            // TASLATION_VK_HOST_TIMING
 +
      std::unique_ptr<vk_memory_logger> memory_logger;
  
      ~vk_device_struct();
+@@ -1397,6 +1433,34 @@ struct ggml_backend_vk_context {
+     std::vector<int> query_node_idx;
+     int32_t num_queries {};
+     int32_t query_idx {};
++
++    // TASlation small-n trial: the replay of a repeated graph's command buffers (recorded from tas_pool, kept
++    // until the next capture), and the host timing (TASLATION_VK_HOST_TIMING)
++    vk_command_pool tas_pool;
++    bool tas_pool_made {};
++    std::vector<uint64_t> tas_sig;
++    std::vector<uint64_t> tas_sig_new;
++    std::vector<vk::CommandBuffer> tas_bufs;
++    std::vector<vk_staging_memset> tas_memsets;  // (host memsets of the graph, done again before each replay)
++    bool tas_replay_valid {};
++    bool tas_capturing {};
++    bool tas_capture_ok {};
++    bool tas_replay_logged {};
++    uint32_t tas_replay_noted {};
++    uint64_t tas_capture_destroys {};
++    uint64_t tas_dispatches {};
++    uint64_t tas_capture_dispatches {};
++    uint64_t tas_graphs {};
++    uint64_t tas_replays {};
++    int64_t tas_ht_t0 {};
++    int64_t tas_ht_first {};
++    int64_t tas_ht_end {};
++    int64_t tas_ht_check {};
++    int64_t tas_ht_last_sync {};
++    uint32_t tas_ht_submits {};
++    int tas_ht_nodes {};
++    bool tas_ht_pending {};
++    bool tas_ht_replay {};
+ };
+ 
+ struct ggml_backend_vk_buffer_context {
 diff --git a/ggml/src/ggml-vulkan/ggml-vulkan.cpp b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
-index 7f38fe8..40b9a63 100644
+index 7f38fe8..9ae63ca 100644
 --- a/ggml/src/ggml-vulkan/ggml-vulkan.cpp
 +++ b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
-@@ -1681,9 +1681,32 @@ static vk_xe_fa_tuning_params get_xe_fa_tuning_params(const vk_device_struct * d
+@@ -1681,9 +1681,50 @@ static vk_xe_fa_tuning_params get_xe_fa_tuning_params(const vk_device_struct * d
  
  // CM2 uses narrow tiles for 5 <= N <= 32; CM1 uses them for 9 <= N <= 32.
  static uint32_t ggml_vk_mul_mat_vec_max_cols(const vk_device & device) {
@@ -108,10 +173,28 @@ index 7f38fe8..40b9a63 100644
 +    return (uint32_t)x;
 +}
 +
++// TASlation small-n trial: the push constants of the q4_K matrix-vector product (tas_mmv_q4k.comp)
++struct vk_tas_mmv_q4k_push_constants {
++    uint32_t k;
++    uint32_t m;
++    uint32_t n_bias;
++};
++
++// TASlation small-n trial: true while a graph's command buffers are recorded to be submitted again (they are
++// begun without the one-time-submit flag then)
++static thread_local bool tas_vk_reusable_cmd = false;
++
++static int64_t tas_now_us() {
++    return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
++}
++
++static void ggml_vk_tas_capture_submission(ggml_backend_vk_context * ctx, vk_context & subctx);
++static void ggml_vk_tas_host_timing_report(ggml_backend_vk_context * ctx, int64_t sync_start, int64_t wait_us);
++
  static uint32_t ggml_vk_gated_delta_net_shmem_size(uint32_t v, bool coopmat2, bool replay = false) {
      const uint32_t C = 16;
      const uint32_t LDP = GGML_VK_GDN_CM_LDP;
-@@ -2584,7 +2607,7 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
+@@ -2584,7 +2625,7 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
              }
  
              // Intel coopmat1 pins the required subgroup size to each warptile's WARP element.
@@ -120,7 +203,7 @@ index 7f38fe8..40b9a63 100644
              const uint32_t rsgs = pin_sg ? tc.warptile[WARP_SIZE_IDX] : required_subgroup_size;
              const bool     rfs  = require_full_subgroups || pin_sg;
  
-@@ -2697,6 +2720,34 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
+@@ -2697,6 +2738,34 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
          add_narrow_n_cm1_tile(configs, type, 32);
      };
  
@@ -155,7 +238,7 @@ index 7f38fe8..40b9a63 100644
      std::vector<vk_tile_config> tc_mm = {{s_warptile, s_wg_denoms, s_align}, {m_warptile, m_wg_denoms, m_align}, {l_warptile, l_wg_denoms, l_align}};
      std::vector<vk_tile_config> tc_mmq = {{s_warptile_mmq, s_mmq_wg_denoms, s_align}, {m_warptile_mmq, m_mmq_wg_denoms, m_align}, {l_warptile_mmq, l_mmq_wg_denoms, l_align}};
  
-@@ -3063,6 +3114,7 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
+@@ -3063,6 +3132,7 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
                                   const std::string& name, size_t len, const void* data, uint32_t pc_size, uint32_t pc,
                                   uint32_t rsgs = 0) {
              auto tc = filter_tc(tc_base, key.type_a, key.mul_mat_id, true);
@@ -163,7 +246,7 @@ index 7f38fe8..40b9a63 100644
              if (!tc.empty()) {
                  // constant_id 11 is MMQ_SUDOT
                  spec_fn_t mmq_spec = [&](const std::vector<uint32_t>& wt, bool) {
-@@ -3516,7 +3568,11 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
+@@ -3516,7 +3586,11 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
                      // Four rows can be slower for these quants on the AMD proprietary driver.
                      const bool use_default_rows = rdna4_amd_prop &&
                          (shader.type == GGML_TYPE_Q3_K || shader.type == GGML_TYPE_Q5_K || shader.type == GGML_TYPE_IQ4_XS);
@@ -176,7 +259,7 @@ index 7f38fe8..40b9a63 100644
  
                      ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_q8_1_f32[w][shader.type][i],
                                              shader.name, shader.spv_size, shader.spv_data, "main", mul_mat_vec_num_bindings,
-@@ -3755,6 +3811,63 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
+@@ -3755,6 +3829,78 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
          ggml_vk_create_pipeline(device, device->pipeline_quantize_q8_1_x4, "quantize_q8_1_x4", quantize_q8_1_x4_len, quantize_q8_1_x4_data, "main", 2, sizeof(vk_quantize_q8_1_push_constants), {32 * device->subgroup_size / 8, 1, 1}, { device->subgroup_size }, 1);
      }
  
@@ -237,10 +320,25 @@ index 7f38fe8..40b9a63 100644
 +        }
 +    }
 +
++    // TASlation small-n trial: the q4_K matrix-vector product for one column (tas_mmv_q4k.comp), the rows a workgroup
++    // as set, a pipeline for each workgroup size (32, 64, 128 invocations), compiled when first used
++    if (device->tas_small_n && device->tas_mmv_q4k) {
++        const void * spv_data[4] = { tas_mmv_q4k_r1_data, tas_mmv_q4k_r2_data, tas_mmv_q4k_r4_data, tas_mmv_q4k_r8_data };
++        const uint64_t spv_len[4] = { tas_mmv_q4k_r1_len, tas_mmv_q4k_r2_len, tas_mmv_q4k_r4_len, tas_mmv_q4k_r8_len };
++        const uint32_t rows = device->tas_mmv_q4k_rows;
++        const uint32_t ri = rows == 1 ? 0 : rows == 2 ? 1 : rows == 4 ? 2 : 3;
++        for (uint32_t w = 0; w < 3; ++w) {
++            const uint32_t wg = 32u << w;
++            ggml_vk_create_pipeline2(device, device->tas_mmv_q4k_pl[w],
++                std::string("tas_mmv_q4k_r") + std::to_string(rows) + "_wg" + std::to_string(wg),
++                spv_len[ri], spv_data[ri], "main", 5, sizeof(vk_tas_mmv_q4k_push_constants), {rows, 1, 1}, {wg}, 1);
++        }
++    }
++
      for (uint32_t i = 0; i < p021_max_gqa_ratio; ++i) {
          if (device->subgroup_arithmetic && device->subgroup_require_full_support) {
              ggml_vk_create_pipeline2(device, device->pipeline_mul_mat_vec_p021_f16_f32[i], "mul_mat_vec_p021_f16_f32"+std::to_string(i+1), mul_mat_vec_p021_f16_f32_subgroup_add_len, mul_mat_vec_p021_f16_f32_subgroup_add_data, "main", mul_mat_vec_num_bindings, sizeof(vk_mat_vec_p021_push_constants), {1, 1, 1}, {device->subgroup_size, i + 1}, 1, true, true);
-@@ -5593,6 +5706,76 @@ vk_device ggml_vk_get_device(size_t idx) {
+@@ -5593,6 +5739,100 @@ vk_device ggml_vk_get_device(size_t idx) {
          // Queues
          device->compute_queue = ggml_vk_create_queue(device, compute_queue_family_index, 0, { vk::PipelineStageFlagBits::eComputeShader | vk::PipelineStageFlagBits::eTransfer }, false);
  
@@ -282,7 +380,7 @@ index 7f38fe8..40b9a63 100644
 +                device->tas_mmq_small          = ggml_vk_tas_env_u32("TASLATION_VK_MMQ_SMALL", 1, 0, 1) != 0 &&
 +                                                 (dot_ok || device->tas_mmq_nodot);
 +                device->tas_mmq_min_n          = ggml_vk_tas_env_u32("TASLATION_VK_MMQ_SMALL_MIN_N", 5, 1, 128);
-+                device->tas_mmq_max_n          = ggml_vk_tas_env_u32("TASLATION_VK_MMQ_SMALL_MAX_N", 64, 1, 128);
++                device->tas_mmq_max_n          = ggml_vk_tas_env_u32("TASLATION_VK_MMQ_SMALL_MAX_N", 128, 1, 128);
 +                uint32_t mbm                   = ggml_vk_tas_env_u32("TASLATION_VK_MMQ_SMALL_BM", 64, 32, 128);
 +                while ((mbm & (mbm - 1)) != 0) {
 +                    mbm &= mbm - 1;  // (32, 64 or 128; lowered for a tile the shared memory does not hold)
@@ -296,6 +394,18 @@ index 7f38fe8..40b9a63 100644
 +                device->tas_mmq_split_k        = ggml_vk_tas_env_u32("TASLATION_VK_MMQ_SMALL_SPLIT_K", 0, 0, 16);
 +                device->tas_mmq_wg_per_sm      = ggml_vk_tas_env_u32("TASLATION_VK_MMQ_SMALL_WG_PER_SM", 4, 1, 64);
 +                device->tas_mmvq_min_k         = ggml_vk_tas_env_u32("TASLATION_VK_MMVQ_MIN_K", 4096, 0, 1u << 24);
++                // the q4_K matrix-vector product for one column (tas_mmv_q4k.comp)
++                device->tas_mmv_q4k            = ggml_vk_tas_env_u32("TASLATION_VK_MMV_Q4K", 1, 0, 1) != 0;
++                uint32_t q4_rows               = ggml_vk_tas_env_u32("TASLATION_VK_MMV_Q4K_ROWS", 4, 1, 8);
++                while ((q4_rows & (q4_rows - 1)) != 0) {
++                    q4_rows &= q4_rows - 1;  // (1, 2, 4 or 8)
++                }
++                device->tas_mmv_q4k_rows       = q4_rows;
++                uint32_t q4_wg                 = ggml_vk_tas_env_u32("TASLATION_VK_MMV_Q4K_WG", 0, 0, 128);
++                while ((q4_wg & (q4_wg - 1)) != 0) {
++                    q4_wg &= q4_wg - 1;
++                }
++                device->tas_mmv_q4k_wg         = q4_wg == 0 ? 0 : std::max(q4_wg, 32u);  // (0, or 32, 64, 128)
 +                GGML_LOG_INFO("ggml_vulkan: TASlation small-n on%s: mmv_max_cols=%u mmvq_rows=%u mmv_rows_from_cols=%u "
 +                              "mmvq_q6k=%u narrow_n=%u narrow_bm=%u split_k_max=%u split_k_wg_per_sm=%u "
 +                              "split_k_min_k=%u split_k_max_n=%u shader_cores=%u\n", forced_set ? " (forced)" : "",
@@ -309,15 +419,36 @@ index 7f38fe8..40b9a63 100644
 +                              device->tas_mmq_nodot ? "on (no integer dot product, for tests)" : "on",
 +                              device->tas_mmq_min_n, device->tas_mmq_max_n, device->tas_mmq_bm, device->tas_mmq_bn,
 +                              device->tas_mmq_split_k, device->tas_mmq_wg_per_sm, device->tas_mmvq_min_k);
++                GGML_LOG_INFO("ggml_vulkan: TASlation q4_K mat-vec %s: rows=%u wg=%u\n", device->tas_mmv_q4k ? "on" : "off",
++                              device->tas_mmv_q4k_rows, device->tas_mmv_q4k_wg);
 +            } else if (forced_set) {
 +                GGML_LOG_INFO("ggml_vulkan: TASlation small-n off (TASLATION_VK_SMALL_N=0)\n");
++            }
++            // the replay of a repeated graph's command buffers: on with the trial; TASLATION_VK_GRAPH_REPLAY=1 or 0
++            // forces it either way. TASLATION_VK_HOST_TIMING=1 logs the host's times for every graph.
++            const char * replay = getenv("TASLATION_VK_GRAPH_REPLAY");
++            const bool replay_set = replay != nullptr && *replay != '\0';
++            device->tas_graph_replay = replay_set ? strcmp(replay, "0") != 0 : device->tas_small_n;
++            device->tas_host_timing  = ggml_vk_tas_env_u32("TASLATION_VK_HOST_TIMING", 0, 0, 1) != 0;
++            if (device->tas_graph_replay || replay_set) {
++                GGML_LOG_INFO("ggml_vulkan: TASlation graph replay %s%s\n", device->tas_graph_replay ? "on" : "off",
++                              replay_set ? " (forced)" : "");
 +            }
 +        }
 +
          // Shaders
          // Disable matmul tile sizes early if performance low or not supported
          for (uint32_t i = 0; i < GGML_TYPE_COUNT; ++i) {
-@@ -6750,12 +6933,19 @@ static uint32_t ggml_vk_guess_split_k(ggml_backend_vk_context * ctx, uint32_t m,
+@@ -6653,7 +6893,7 @@ void ggml_vk_ctx_begin(vk_device& device, vk_context& subctx) {
+         ggml_vk_ctx_end(subctx);
+     }
+ 
+-    subctx->seqs.push_back({ ggml_vk_begin_submission(device, *subctx->p) });
++    subctx->seqs.push_back({ ggml_vk_begin_submission(device, *subctx->p, !tas_vk_reusable_cmd) });
+     subctx->s = subctx->seqs[subctx->seqs.size() - 1].data();
+ 
+     if (vk_instance.debug_utils_support) {
+@@ -6750,12 +6990,19 @@ static uint32_t ggml_vk_guess_split_k(ggml_backend_vk_context * ctx, uint32_t m,
      }
  
      const bool rdna = ctx->device->architecture == AMD_RDNA3 || ctx->device->architecture == AMD_RDNA4;
@@ -340,7 +471,7 @@ index 7f38fe8..40b9a63 100644
          }
      }
  
-@@ -7637,7 +7827,7 @@ static bool ggml_vk_should_use_mmvq(const vk_device& device, uint32_t m, uint32_
+@@ -7637,7 +7884,7 @@ static bool ggml_vk_should_use_mmvq(const vk_device& device, uint32_t m, uint32_
  
      // q6_k only has 2-byte alignment which makes it somewhat problematic,
      // using MMVQ is only a win on Intel.
@@ -349,7 +480,7 @@ index 7f38fe8..40b9a63 100644
      if (src0_type == GGML_TYPE_Q6_K && !mmvq_q6) {
          return false;
      }
-@@ -7654,7 +7844,8 @@ static bool ggml_vk_should_use_mmvq(const vk_device& device, uint32_t m, uint32_
+@@ -7654,7 +7901,8 @@ static bool ggml_vk_should_use_mmvq(const vk_device& device, uint32_t m, uint32_
              return true;
          }
  
@@ -359,7 +490,7 @@ index 7f38fe8..40b9a63 100644
              return false;
          }
  
-@@ -8414,6 +8605,148 @@ void ggml_vk_top_k_mask(ggml_backend_vk_context * ctx, vk_context& subctx, ggml_
+@@ -8414,6 +8662,243 @@ void ggml_vk_top_k_mask(ggml_backend_vk_context * ctx, vk_context& subctx, ggml_
          { (uint32_t)dst->ne[1], (uint32_t)dst->ne[2], (uint32_t)dst->ne[3] });
  }
  
@@ -505,19 +636,449 @@ index 7f38fe8..40b9a63 100644
 +    }
 +}
 +
++// TASlation small-n trial: whether a matmul goes to the q4_K matrix-vector product (tas_mmv_q4k.comp): one column,
++// q4_K weights, f32 activations, one matrix, everything contiguous and aligned; a fused ADD of a bias (or two) of
++// the output's shape is added there as upstream's matrix-vector shaders add it.
++static bool ggml_vk_tas_mmv_q4k_ok(const ggml_backend_vk_context * ctx, const ggml_cgraph * cgraph, int node_idx) {
++    const vk_device & device = ctx->device;
++    if (!device->tas_small_n || !device->tas_mmv_q4k || ctx->num_additional_fused_ops > 2) {
++        return false;
++    }
++    const ggml_tensor * dst = cgraph->nodes[node_idx];
++    const ggml_tensor * src0 = dst->src[0];
++    const ggml_tensor * src1 = dst->src[1];
++    if (src0->type != GGML_TYPE_Q4_K || src1->type != GGML_TYPE_F32 || dst->type != GGML_TYPE_F32 || dst->src[2] != nullptr) {
++        return false;
++    }
++    if (dst->ne[1] != 1 || src1->ne[1] != 1 || src0->ne[2] != 1 || src0->ne[3] != 1 || src1->ne[2] != 1 || src1->ne[3] != 1 ||
++        src0->ne[0] % 256 != 0) {
++        return false;
++    }
++    const ggml_tensor * out = cgraph->nodes[node_idx + ctx->num_additional_fused_ops];
++    if (out->type != GGML_TYPE_F32 || ggml_nelements(out) != dst->ne[0]) {
++        return false;
++    }
++    std::vector<const ggml_tensor *> tensors = { src0, src1, out };
++    for (int f = 1; f <= ctx->num_additional_fused_ops; ++f) {
++        const ggml_tensor * add = cgraph->nodes[node_idx + f];
++        const ggml_tensor * prev = cgraph->nodes[node_idx + f - 1];
++        if (add->op != GGML_OP_ADD) {
++            return false;
++        }
++        const ggml_tensor * bias = add->src[0] == prev ? add->src[1] : add->src[0];
++        if (bias->type != GGML_TYPE_F32 || ggml_nelements(bias) != dst->ne[0]) {
++            return false;
++        }
++        tensors.push_back(bias);
++    }
++    for (const ggml_tensor * t : tensors) {
++        if (!ggml_is_contiguous(t) || get_misalign_bytes(ctx, t) != 0 || ggml_nbytes(t) > device->properties.limits.maxStorageBufferRange) {
++            return false;
++        }
++    }
++    // every workgroup reads all of the column: the output must not be written over it (b += a * b)
++    const uint8_t * o0 = (const uint8_t *) out->data;
++    const uint8_t * b0 = (const uint8_t *) src1->data;
++    if (out->buffer == src1->buffer && o0 < b0 + ggml_nbytes(src1) && b0 < o0 + ggml_nbytes(out)) {
++        return false;
++    }
++    if (CEIL_DIV((uint64_t) src0->ne[1], device->tas_mmv_q4k_rows) > device->properties.limits.maxComputeWorkGroupCount[0]) {
++        return false;
++    }
++    return device->tas_mmv_q4k_pl[0] != nullptr;
++}
++
++// TASlation small-n trial: the q4_K matrix-vector product, TASLATION_VK_MMV_Q4K_ROWS rows a workgroup, 64
++// invocations for k up to 4096 and 128 above unless TASLATION_VK_MMV_Q4K_WG says otherwise.
++static void ggml_vk_tas_mul_mat_vec_q4k(ggml_backend_vk_context * ctx, vk_context& subctx, const ggml_cgraph * cgraph, int node_idx) {
++    vk_device & device = ctx->device;
++    const ggml_tensor * dst = cgraph->nodes[node_idx];
++    const ggml_tensor * src0 = dst->src[0];
++    const ggml_tensor * src1 = dst->src[1];
++    const ggml_tensor * out = cgraph->nodes[node_idx + ctx->num_additional_fused_ops];
++    const uint32_t k = (uint32_t) src0->ne[0];
++    const uint32_t m = (uint32_t) src0->ne[1];
++
++    const uint32_t wg = device->tas_mmv_q4k_wg != 0 ? device->tas_mmv_q4k_wg : (k <= 4096 ? 64u : 128u);
++    const uint32_t wi = wg == 32 ? 0 : wg == 64 ? 1 : 2;
++    vk_pipeline & pipeline = device->tas_mmv_q4k_pl[wi];
++    ggml_pipeline_request_descriptor_sets(ctx, pipeline, 1);
++
++    vk_subbuffer d_A = ggml_vk_tensor_subbuffer(ctx, src0);
++    vk_subbuffer d_B = ggml_vk_tensor_subbuffer(ctx, src1);
++    vk_subbuffer d_D = ggml_vk_tensor_subbuffer(ctx, out);
++    vk_subbuffer d_F0 = d_D;
++    vk_subbuffer d_F1 = d_D;
++    uint32_t n_bias = 0;
++    if (ctx->num_additional_fused_ops > 0) {
++        const ggml_tensor * add = cgraph->nodes[node_idx + 1];
++        d_F0 = ggml_vk_tensor_subbuffer(ctx, add->src[0] == dst ? add->src[1] : add->src[0]);
++        n_bias = 1;
++    }
++    if (ctx->num_additional_fused_ops > 1) {
++        const ggml_tensor * add = cgraph->nodes[node_idx + 2];
++        d_F1 = ggml_vk_tensor_subbuffer(ctx, add->src[0] == cgraph->nodes[node_idx + 1] ? add->src[1] : add->src[0]);
++        n_bias = 2;
++    }
++
++    const vk_tas_mmv_q4k_push_constants pc = { k, m, n_bias };
++    ggml_vk_dispatch_pipeline(ctx, subctx, pipeline, { d_A, d_B, d_D, d_F0, d_F1 }, pc, { m, 1, 1 });
++
++    if (!device->tas_mmv_logged[wi]) {
++        device->tas_mmv_logged[wi] = true;
++        GGML_LOG_INFO("ggml_vulkan: TASlation q4_K mat-vec in use (rows=%u wg=%u, first m=%u k=%u bias=%u)\n",
++                      device->tas_mmv_q4k_rows, wg, m, k, n_bias);
++    }
++}
++
  void ggml_vk_mul_mat(ggml_backend_vk_context * ctx, vk_context& subctx, const struct ggml_cgraph * cgraph, int node_idx) {
      ggml_tensor * dst = cgraph->nodes[node_idx];
      ggml_tensor * src0 = dst->src[0];
-@@ -8480,6 +8813,9 @@ void ggml_vk_mul_mat(ggml_backend_vk_context * ctx, vk_context& subctx, const st
+@@ -8480,6 +8965,12 @@ void ggml_vk_mul_mat(ggml_backend_vk_context * ctx, vk_context& subctx, const st
                 ggml_is_contiguous(src0) && ggml_is_contiguous(src1) && ggml_is_contiguous(dst) &&
                 get_misalign_bytes(ctx, src0) == 0 && get_misalign_bytes(ctx, src1) == 0 && get_misalign_bytes(ctx, dst) == 0) {
          ggml_vk_mul_mat_vec_q_f16(ctx, subctx, cgraph, node_idx, true);
++    // TASlation small-n trial: one column of q4_K goes to its matrix-vector product
++    } else if (ggml_vk_tas_mmv_q4k_ok(ctx, cgraph, node_idx)) {
++        ggml_vk_tas_mul_mat_vec_q4k(ctx, subctx, cgraph, node_idx);
 +    // TASlation small-n trial: q4_K and q6_K with a few columns go to the small-n integer matmul
 +    } else if (ggml_vk_tas_mmq_small_ok(ctx, src0, src1, dst)) {
 +        ggml_vk_tas_mul_mat_small(ctx, subctx, src0, src1, dst);
      // mul_mat_vec supports batching ne12*ne13 when ne11==1, or treating ne11 as the batch size (up to four)
      // when ne12 and ne13 are one.
      } else if ((dst->ne[1] == 1 || (dst->ne[1] <= ggml_vk_mul_mat_vec_max_cols(ctx->device) && src1->ne[2] * src1->ne[3] == 1)) &&
+@@ -14638,6 +15129,17 @@ void ggml_vk_compute_forward(ggml_backend_vk_context * ctx, ggml_cgraph * cgraph
+             memset(mset.dst, mset.val, mset.n);
+         }
+ 
++        // TASlation small-n trial: the command buffers of a graph being captured, in the order of submission
++        if (ctx->tas_capturing) {
++            ggml_vk_tas_capture_submission(ctx, subctx);
++        }
++        if (ctx->device->tas_host_timing) {
++            if (ctx->tas_ht_first == 0) {
++                ctx->tas_ht_first = tas_now_us();
++            }
++            ctx->tas_ht_submits++;
++        }
++
+         if (ctx->device->serialize_submissions) {
+             ggml_vk_submit(subctx, ctx->fence);
+         } else if (almost_ready && !ctx->almost_ready_fence_pending) {
+@@ -14747,6 +15249,15 @@ void ggml_vk_cleanup(ggml_backend_vk_context * ctx) {
+     ctx->descriptor_sets.clear();
+     ctx->descriptor_set_bindings.clear();
+ 
++    // TASlation small-n trial
++    if (ctx->device->tas_graph_replay && ctx->tas_graphs != 0) {
++        GGML_LOG_INFO("ggml_vulkan: TASlation graph replay: %llu of %llu graphs replayed\n",
++                      (unsigned long long) ctx->tas_replays, (unsigned long long) ctx->tas_graphs);
++    }
++    if (ctx->tas_pool_made) {
++        ctx->tas_pool.destroy(ctx->device->device);
++        ctx->tas_pool_made = false;
++    }
+     ctx->compute_cmd_pool.destroy(ctx->device->device);
+     if (ctx->device->async_use_transfer_queue) {
+         ctx->device->device.destroySemaphore(ctx->transfer_semaphore.s);
+@@ -15273,6 +15784,13 @@ static bool ggml_backend_vk_cpy_tensor_async(ggml_backend_t backend_src, ggml_ba
+ void ggml_vk_synchronize(ggml_backend_vk_context * ctx) {
+     VK_LOG_DEBUG("ggml_vk_synchronize()");
+ 
++    // TASlation small-n trial: a graph that waits while it is recorded is not kept for a replay
++    if (ctx->tas_capturing) {
++        ctx->tas_capture_ok = false;
++    }
++    const int64_t tas_sync_start = ctx->device->tas_host_timing ? tas_now_us() : 0;
++    int64_t tas_wait_us = 0;
++
+     bool do_transfer = !ctx->compute_ctx.expired();
+ 
+     if (ggml_vk_submit_transfer_ctx(ctx)) {
+@@ -15324,7 +15842,11 @@ void ggml_vk_synchronize(ggml_backend_vk_context * ctx) {
+             ctx->device->compute_queue->handle->submit({}, ctx->fence);
+         }
+         if (!ctx->device->serialize_submissions) {
++            const int64_t tas_wait_start = ctx->device->tas_host_timing ? tas_now_us() : 0;
+             ggml_vk_wait_for_fence(ctx);
++            if (ctx->device->tas_host_timing) {
++                tas_wait_us += tas_now_us() - tas_wait_start;
++            }
+         }
+         ctx->submit_pending = false;
+         if (cmd_buf) {
+@@ -15339,6 +15861,10 @@ void ggml_vk_synchronize(ggml_backend_vk_context * ctx) {
+         }
+         ctx->compute_ctx.reset();
+     }
++
++    if (ctx->device->tas_host_timing) {
++        ggml_vk_tas_host_timing_report(ctx, tas_sync_start, tas_wait_us);
++    }
+ }
+ 
+ static void ggml_backend_vk_synchronize(ggml_backend_t backend) {
+@@ -16113,6 +16639,215 @@ static int32_t find_first_set(uint32_t x) {
+     return ret;
+ }
+ 
++// TASlation small-n trial: the replay of a graph that repeats (the decode of one token after another), as the CUDA
++// backend replays its CUDA graphs. Every graph in scope is recorded into command buffers of tas_pool that may be
++// submitted again; the next graph with the same signature submits those buffers again instead of recording. The
++// recorded commands depend on nothing but what the signature holds (the values that change from token to token -
++// positions, the KV cache's rows, the mask - are tensor data, read by the shaders) and on the descriptor sets, the
++// buffers and the pipelines, which stay as they were unless a buffer is freed or another dispatch comes between;
++// each of these, and anything recorded that a replay could not repeat (staging copies, semaphores, events, a wait; host memsets of buffers are done again),
++// makes the graph be recorded anew, and the first time each reason happens it is logged.
++static void ggml_vk_tas_graph_sig(const ggml_cgraph * cgraph, std::vector<uint64_t> & sig) {
++    sig.clear();
++    sig.reserve((size_t) cgraph->n_nodes * 64 + 1);
++    sig.push_back((uint64_t) cgraph->n_nodes);
++    auto put = [&sig](const ggml_tensor * t) {
++        sig.push_back((uint64_t) (uintptr_t) t);
++        if (t == nullptr) {
++            return;
++        }
++        sig.push_back((uint64_t) (uintptr_t) t->data);
++        sig.push_back((uint64_t) (uintptr_t) t->buffer);
++        sig.push_back(((uint64_t) t->type << 32) | (uint64_t) (uint32_t) t->op);
++        sig.push_back((uint64_t) (uint32_t) t->flags);
++        for (int i = 0; i < GGML_MAX_DIMS; i++) {
++            sig.push_back((uint64_t) t->ne[i]);
++            sig.push_back((uint64_t) t->nb[i]);
++        }
++        sig.push_back((uint64_t) (uintptr_t) t->view_src);
++        sig.push_back((uint64_t) t->view_offs);
++    };
++    for (int i = 0; i < cgraph->n_nodes; i++) {
++        const ggml_tensor * node = cgraph->nodes[i];
++        put(node);
++        uint64_t params[GGML_MAX_OP_PARAMS / sizeof(uint64_t)];
++        memcpy(params, node->op_params, sizeof(params));
++        sig.insert(sig.end(), params, params + GGML_MAX_OP_PARAMS / sizeof(uint64_t));
++        for (int j = 0; j < GGML_MAX_SRC; j++) {
++            put(node->src[j]);
++        }
++    }
++}
++
++static void ggml_vk_tas_replay_note(ggml_backend_vk_context * ctx, uint32_t reason, const char * text) {
++    if ((ctx->tas_replay_noted & (1u << reason)) == 0) {
++        ctx->tas_replay_noted |= 1u << reason;
++        GGML_LOG_INFO("ggml_vulkan: TASlation graph replay: recorded anew, %s (said once)\n", text);
++    }
++}
++
++// the commands recorded since the last graph (uploads of its inputs) are submitted on their own
++static void ggml_vk_tas_flush_pending(ggml_backend_vk_context * ctx) {
++    if (ctx->compute_ctx.expired()) {
++        return;
++    }
++    vk_context cc = ctx->compute_ctx.lock();
++    ggml_vk_ctx_end(cc);
++    for (auto & cpy : cc->in_memcpys) {
++        memcpy(cpy.dst, cpy.src, cpy.n);
++    }
++    for (auto & mset : cc->memsets) {
++        memset(mset.dst, mset.val, mset.n);
++    }
++    cc->in_memcpys.clear();
++    cc->memsets.clear();
++    ggml_vk_submit(cc, {});
++    ctx->submit_pending = true;
++    ctx->compute_ctx.reset();
++}
++
++static void ggml_vk_tas_capture_submission(ggml_backend_vk_context * ctx, vk_context & subctx) {
++    if (!subctx->in_memcpys.empty() || !subctx->out_memcpys.empty()) {
++        ctx->tas_capture_ok = false;
++    }
++    // a host memset (of a device buffer that the host sees, on a device sharing its memory) is done again
++    ctx->tas_memsets.insert(ctx->tas_memsets.end(), subctx->memsets.begin(), subctx->memsets.end());
++    for (const auto & seq : subctx->seqs) {
++        for (const auto & s : seq) {
++            if (!s.wait_semaphores.empty() || !s.signal_semaphores.empty() || s.ready != nullptr) {
++                ctx->tas_capture_ok = false;
++            }
++            ctx->tas_bufs.push_back(s.buffer->buf);
++        }
++    }
++}
++
++// 1: the captured graph was submitted again; 0: this graph is being captured; -1: the normal path, not captured
++static int ggml_vk_tas_replay_begin(ggml_backend_vk_context * ctx, const ggml_cgraph * cgraph) {
++    ctx->tas_graphs++;
++    uint32_t reason = 0;
++    const char * why = nullptr;
++    if (vk_perf_logger_enabled) {
++        reason = 0; why = "GGML_VK_PERF_LOGGER is on";
++    } else if (ctx->device->async_use_transfer_queue) {
++        reason = 1; why = "uploads go through the transfer queue";
++    } else if (ctx->device->serialize_submissions) {
++        reason = 2; why = "submissions are serialized";
++    } else if (ctx->submit_pending || ctx->almost_ready_fence_pending) {
++        reason = 3; why = "earlier work was still in flight";
++    } else if (!ctx->compute_ctx.expired() && !ctx->compute_ctx.lock()->out_memcpys.empty()) {
++        reason = 4; why = "a read was pending";
++    }
++    if (why != nullptr) {
++        ctx->tas_replay_valid = false;
++        ggml_vk_tas_replay_note(ctx, reason, why);
++        return -1;
++    }
++
++    const int64_t t0 = ctx->device->tas_host_timing ? tas_now_us() : 0;
++    ggml_vk_tas_graph_sig(cgraph, ctx->tas_sig_new);
++    const uint64_t destroys = ctx->device->buffer_destroy_count.load(std::memory_order_acquire);
++    bool same = false;
++    if (ctx->tas_replay_valid) {
++        if (ctx->tas_sig_new != ctx->tas_sig) {
++            ggml_vk_tas_replay_note(ctx, 5, "the graph changed");
++        } else if (destroys != ctx->tas_capture_destroys) {
++            ggml_vk_tas_replay_note(ctx, 6, "a buffer was freed since");
++        } else if (ctx->tas_dispatches != ctx->tas_capture_dispatches) {
++            ggml_vk_tas_replay_note(ctx, 7, "other work used the descriptor sets since");
++        } else {
++            same = true;
++        }
++    }
++    if (ctx->device->tas_host_timing) {
++        ctx->tas_ht_check = tas_now_us() - t0;
++    }
++
++    ggml_vk_tas_flush_pending(ctx);
++
++    if (same) {
++        for (const auto & mset : ctx->tas_memsets) {
++            memset(mset.dst, mset.val, mset.n);
++        }
++        vk::SubmitInfo si(0, nullptr, nullptr, (uint32_t) ctx->tas_bufs.size(), ctx->tas_bufs.data());
++        ctx->device->compute_queue->handle->submit(si, vk::Fence{});
++        ctx->submit_pending = true;
++        ctx->tas_replays++;
++        if (!ctx->tas_replay_logged) {
++            ctx->tas_replay_logged = true;
++            GGML_LOG_INFO("ggml_vulkan: TASlation graph replay in use (a graph of %d nodes, %zu command buffers)\n",
++                          cgraph->n_nodes, ctx->tas_bufs.size());
++        }
++        return 1;
++    }
++
++    // capture: the command buffers come from tas_pool; the first one is a barrier after the uploads before it
++    ctx->tas_replay_valid = false;
++    ctx->tas_sig.swap(ctx->tas_sig_new);
++    if (!ctx->tas_pool_made) {
++        ctx->tas_pool.init(ctx->device, ctx->device->compute_queue.get());
++        ctx->tas_pool_made = true;
++    }
++    ggml_vk_command_pool_cleanup(ctx->device, ctx->tas_pool);
++    ctx->tas_bufs.clear();
++    ctx->tas_memsets.clear();
++    vk_command_buffer * cb = ggml_vk_get_or_create_cmd_buffer(ctx->device, ctx->tas_pool);
++    cb->buf.begin(vk::CommandBufferBeginInfo{});
++    cb->buf.pipelineBarrier(vk::PipelineStageFlagBits::eAllCommands, vk::PipelineStageFlagBits::eAllCommands, {},
++        { vk::MemoryBarrier{ vk::AccessFlagBits::eMemoryWrite, vk::AccessFlagBits::eMemoryRead | vk::AccessFlagBits::eMemoryWrite } },
++        {}, {});
++    cb->buf.end();
++    ctx->tas_bufs.push_back(cb->buf);
++    vk::SubmitInfo si(0, nullptr, nullptr, 1, &cb->buf);
++    ctx->device->compute_queue->handle->submit(si, vk::Fence{});
++    ctx->submit_pending = true;
++
++    std::swap(ctx->compute_cmd_pool, ctx->tas_pool);
++    tas_vk_reusable_cmd = true;
++    ctx->tas_capturing = true;
++    ctx->tas_capture_ok = true;
++    ctx->tas_capture_destroys = destroys;
++    return 0;
++}
++
++static void ggml_vk_tas_capture_end(ggml_backend_vk_context * ctx) {
++    std::swap(ctx->compute_cmd_pool, ctx->tas_pool);
++    tas_vk_reusable_cmd = false;
++    ctx->tas_capturing = false;
++    const char * why = nullptr;
++    if (!ctx->tas_capture_ok) {
++        why = "a part of the graph cannot be repeated (staging copies, semaphores or a wait inside it)";
++    } else if (!ctx->compute_ctx.expired()) {
++        why = "commands of the graph were left for a later submit";
++    } else if (ctx->event_idx != 0 || ctx->semaphore_idx != 0 || ctx->binary_semaphore_idx != 0) {
++        why = "the graph used events or semaphores";
++    } else if (ctx->device->buffer_destroy_count.load(std::memory_order_acquire) != ctx->tas_capture_destroys) {
++        why = "a buffer was freed while the graph was recorded";
++    }
++    if (why != nullptr) {
++        ctx->tas_replay_valid = false;
++        ggml_vk_tas_replay_note(ctx, 8, why);
++        return;
++    }
++    ctx->tas_replay_valid = true;
++    ctx->tas_capture_dispatches = ctx->tas_dispatches;
++}
++
++static void ggml_vk_tas_host_timing_report(ggml_backend_vk_context * ctx, int64_t sync_start, int64_t wait_us) {
++    const int64_t now = tas_now_us();
++    if (ctx->tas_ht_pending) {
++        ctx->tas_ht_pending = false;
++        GGML_LOG_INFO("ggml_vulkan: TASlation host timing: before graph %.3f ms | graph %.3f ms (%s, %d nodes, check %.3f ms, "
++                      "first submit at %.3f ms, %u submits) | until sync %.3f ms | wait %.3f ms | sync %.3f ms\n",
++                      ctx->tas_ht_last_sync != 0 ? (ctx->tas_ht_t0 - ctx->tas_ht_last_sync) / 1000.0 : 0.0,
++                      (ctx->tas_ht_end - ctx->tas_ht_t0) / 1000.0, ctx->tas_ht_replay ? "replayed" : "recorded",
++                      ctx->tas_ht_nodes, ctx->tas_ht_check / 1000.0,
++                      ctx->tas_ht_first != 0 ? (ctx->tas_ht_first - ctx->tas_ht_t0) / 1000.0 : -1.0, ctx->tas_ht_submits,
++                      (sync_start - ctx->tas_ht_end) / 1000.0, wait_us / 1000.0, (now - sync_start) / 1000.0);
++    }
++    ctx->tas_ht_last_sync = now;
++}
++
+ static ggml_status ggml_backend_vk_graph_compute(ggml_backend_t backend, ggml_cgraph * cgraph) {
+     VK_LOG_DEBUG("ggml_backend_vk_graph_compute(" << cgraph->n_nodes << " nodes)");
+     ggml_backend_vk_context * ctx = (ggml_backend_vk_context *)backend->context;
+@@ -16148,6 +16883,28 @@ static ggml_status ggml_backend_vk_graph_compute(ggml_backend_t backend, ggml_cg
+ 
+     ggml_vk_submit_transfer_ctx(ctx);
+ 
++    // TASlation small-n trial: the host timing, and the replay of a repeated graph
++    if (ctx->device->tas_host_timing) {
++        ctx->tas_ht_t0 = tas_now_us();
++        ctx->tas_ht_first = 0;
++        ctx->tas_ht_submits = 0;
++        ctx->tas_ht_check = 0;
++        ctx->tas_ht_nodes = cgraph->n_nodes;
++        ctx->tas_ht_replay = false;
++    }
++    if (ctx->device->tas_graph_replay && ggml_vk_tas_replay_begin(ctx, cgraph) == 1) {
++        if (ctx->device->tas_host_timing) {
++            ctx->tas_ht_replay = true;
++            ctx->tas_ht_submits = 1;
++            ctx->tas_ht_end = ctx->tas_ht_first = tas_now_us();
++            ctx->tas_ht_pending = true;
++        }
++        if (!ctx->device->support_async) {
++            ggml_vk_synchronize(ctx);
++        }
++        return GGML_STATUS_SUCCESS;
++    }
++
+     vk_context compute_ctx;
+     if (vk_perf_logger_enabled) {
+         // allocate/resize the query pool
+@@ -16620,6 +17377,15 @@ static ggml_status ggml_backend_vk_graph_compute(ggml_backend_t backend, ggml_cg
+         ctx->perf_logger->print_timings();
+     }
+ 
++    // TASlation small-n trial
++    if (ctx->tas_capturing) {
++        ggml_vk_tas_capture_end(ctx);
++    }
++    if (ctx->device->tas_host_timing) {
++        ctx->tas_ht_end = tas_now_us();
++        ctx->tas_ht_pending = true;
++    }
++
+     if (!ctx->device->support_async) {
+         ggml_vk_synchronize(ctx);
+     }
 diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/tas_mmq_small.comp b/ggml/src/ggml-vulkan/vulkan-shaders/tas_mmq_small.comp
 new file mode 100644
 index 0000000..1100865
@@ -873,11 +1434,151 @@ index 0000000..1100865
 +        }
 +    }
 +}
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/tas_mmv_q4k.comp b/ggml/src/ggml-vulkan/vulkan-shaders/tas_mmv_q4k.comp
+new file mode 100644
+index 0000000..75ab891
+--- /dev/null
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/tas_mmv_q4k.comp
+@@ -0,0 +1,134 @@
++#version 450
++
++// TASlation small-n trial: a matrix-vector product for one column with q4_K weights and f32 activations, for GPUs
++// without matrix cores where the matrix-vector product reads the weights near the memory's speed or not at all.
++// A workgroup takes TAS_R rows. Its invocations walk the row's k in tasks of 32 values (16 bytes of the weights'
++// nibbles, one 16-byte load, and the header of the super-block with d, dmin and the scales, one more): each task
++// loads its 32 activations once (eight 16-byte loads) and their two sums, and applies them to the same 32 values of
++// each of the TAS_R rows, so that the activations are read once for TAS_R rows. The sums of the invocations are
++// added in shared memory; up to two biases of a fused ADD are added to the result. One SPIR-V module for each
++// TAS_R; the workgroup size (BLOCK_SIZE, 32 to 128) is a specialization constant.
++
++#extension GL_EXT_control_flow_attributes : enable
++
++layout(local_size_x_id = 0, local_size_y = 1, local_size_z = 1) in;
++layout (constant_id = 0) const uint BLOCK_SIZE = 64;
++
++#define R TAS_R
++
++// q4_K super-blocks of 144 bytes: 9 x 16 bytes, the first holding d and dmin (f16) and the 12 bytes of scales
++layout (binding = 0) readonly buffer A {uvec4 data_a[];};
++layout (binding = 1) readonly buffer B {vec4 data_b[];};
++layout (binding = 2) writeonly buffer D {float data_d[];};
++layout (binding = 3) readonly buffer F0 {float data_f0[];};
++layout (binding = 4) readonly buffer F1 {float data_f1[];};
++
++layout (push_constant) uniform parameter
++{
++    uint K;       // values a row (a multiple of 256)
++    uint M;       // rows
++    uint n_bias;  // 0, 1 (data_f0) or 2 (data_f0 and data_f1)
++} p;
++
++shared float red[R * 128];
++
++uint tas_byte(const uvec3 s, const uint b) {
++    return (s[b >> 2] >> (8u * (b & 3u))) & 0xFFu;
++}
++
++// the 6-bit scale and min of sub-block j (0..7) of a q4_K super-block
++vec2 tas_scale_min(const uvec3 s, const uint j) {
++    uint sc;
++    uint mn;
++    if (j < 4) {
++        sc = tas_byte(s, j) & 63u;
++        mn = tas_byte(s, j + 4) & 63u;
++    } else {
++        sc = (tas_byte(s, j + 4) & 0xFu) | ((tas_byte(s, j - 4) >> 6) << 4);
++        mn = (tas_byte(s, j + 4) >> 4)   | ((tas_byte(s, j) >> 6) << 4);
++    }
++    return vec2(float(sc), float(mn));
++}
++
++vec4 tas_lo(const uint x) {
++    return vec4(uvec4(x, x >> 8, x >> 16, x >> 24) & 15u);
++}
++
++vec4 tas_hi(const uint x) {
++    return vec4(uvec4(x >> 4, x >> 12, x >> 20, x >> 28) & 15u);
++}
++
++void main() {
++    const uint tid = gl_LocalInvocationID.x;
++    const uint row0 = gl_WorkGroupID.x * R;
++    const uint nb = p.K / 256;
++    const uint ntasks = p.K / 32;
++
++    float acc[R];
++    [[unroll]] for (uint r = 0; r < R; r++) {
++        acc[r] = 0.0f;
++    }
++
++    for (uint t = tid; t < ntasks; t += BLOCK_SIZE) {
++        // task t: super-block b, 16-byte part q of its 128 bytes of nibbles; the low nibbles of part q are the values
++        // 64 g + 16 h + i (sub-block 2 g), the high nibbles the values 32 later (sub-block 2 g + 1), i = 0..15
++        const uint b = t >> 3;
++        const uint q = t & 7u;
++        const uint g = q >> 1;
++        const uint h = q & 1u;
++        const uint kb = (b * 256u + 64u * g + 16u * h) >> 2;
++
++        const vec4 bl0 = data_b[kb];
++        const vec4 bl1 = data_b[kb + 1];
++        const vec4 bl2 = data_b[kb + 2];
++        const vec4 bl3 = data_b[kb + 3];
++        const vec4 bh0 = data_b[kb + 8];
++        const vec4 bh1 = data_b[kb + 9];
++        const vec4 bh2 = data_b[kb + 10];
++        const vec4 bh3 = data_b[kb + 11];
++        const float sl = dot(bl0 + bl1 + bl2 + bl3, vec4(1.0f));
++        const float sh = dot(bh0 + bh1 + bh2 + bh3, vec4(1.0f));
++
++        [[unroll]] for (uint r = 0; r < R; r++) {
++            const uint row = row0 + r;
++            if (row < p.M) {
++                const uint base = (row * nb + b) * 9u;
++                const uvec4 hd = data_a[base];
++                const uvec4 qs = data_a[base + 1u + q];
++                const vec2 dm = unpackHalf2x16(hd.x);
++                const vec2 scl = tas_scale_min(hd.yzw, 2u * g);
++                const vec2 sch = tas_scale_min(hd.yzw, 2u * g + 1u);
++                const float dl = dot(tas_lo(qs.x), bl0) + dot(tas_lo(qs.y), bl1) + dot(tas_lo(qs.z), bl2) + dot(tas_lo(qs.w), bl3);
++                const float dh = dot(tas_hi(qs.x), bh0) + dot(tas_hi(qs.y), bh1) + dot(tas_hi(qs.z), bh2) + dot(tas_hi(qs.w), bh3);
++                acc[r] += dm.x * (scl.x * dl + sch.x * dh) - dm.y * (scl.y * sl + sch.y * sh);
++            }
++        }
++    }
++
++    [[unroll]] for (uint r = 0; r < R; r++) {
++        red[r * BLOCK_SIZE + tid] = acc[r];
++    }
++    barrier();
++    for (uint s = BLOCK_SIZE / 2; s > 0; s >>= 1) {
++        if (tid < s) {
++            [[unroll]] for (uint r = 0; r < R; r++) {
++                red[r * BLOCK_SIZE + tid] += red[r * BLOCK_SIZE + tid + s];
++            }
++        }
++        barrier();
++    }
++
++    if (tid < R) {
++        const uint row = row0 + tid;
++        if (row < p.M) {
++            float v = red[tid * BLOCK_SIZE];
++            if (p.n_bias > 0) {
++                v += data_f0[row];
++            }
++            if (p.n_bias > 1) {
++                v += data_f1[row];
++            }
++            data_d[row] = v;
++        }
++    }
++}
 diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp b/ggml/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp
-index 8e15600..60f6a02 100644
+index 8e15600..a5bebbb 100644
 --- a/ggml/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp
 +++ b/ggml/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp
-@@ -991,6 +991,30 @@ void process_shaders() {
+@@ -991,6 +991,36 @@ void process_shaders() {
      string_to_spv("quantize_q8_1_x4", "quantize_q8_1.comp", {{"QBLOCK_X4", "1"}});
      string_to_spv("quantize_q8_1_x4_subgroup", "quantize_q8_1.comp", {{"QBLOCK_X4", "1"}, {"USE_SUBGROUPS", "1"}});
  
@@ -903,6 +1604,12 @@ index 8e15600..60f6a02 100644
 +                string_to_spv(name + "_nodot", "tas_mmq_small.comp", defines);
 +            }
 +        }
++    }
++
++    // TASlation small-n trial: the q4_K matrix-vector product for one column, one module for each count of rows a
++    // workgroup takes
++    for (const uint32_t r : {1u, 2u, 4u, 8u}) {
++        string_to_spv("tas_mmv_q4k_r" + std::to_string(r), "tas_mmv_q4k.comp", {{"TAS_R", std::to_string(r)}});
 +    }
 +
      string_to_spv("mul_f32", "mul.comp", {{"A_TYPE", "float"}, {"B_TYPE", "float"}, {"D_TYPE", "float"}, {"FLOAT_TYPE", "float"}});

@@ -13,16 +13,20 @@
 #   tag and commit, the toolchain). Artifact taslation-ggml-vulkan-<tag>-small-n, kept 7 days: ggml-vulkan.dll,
 #   llama.cpp's licence text, BUILD-INFO.txt.
 # * windows-tests: the same patched tree with test-cases.patch, built as shared libraries with the CPU backend, the
-#   target test-backend-ops, to check the trial's paths against the CPU on a real GPU by hand (README.md, "Checking on
-#   a real GPU"). Artifact taslation-test-backend-ops-<tag>-small-n, kept 7 days: test-backend-ops.exe, the ggml DLLs
-#   of that build, llama.cpp's licence text, TEST-BUILD-INFO.txt. Nothing of it belongs in an engine folder.
+#   targets test-backend-ops and test-tas-decode, to check the trial's paths against the CPU and the graph replay
+#   with llama.cpp's own decode on a real GPU by hand (README.md, "Checking on a real GPU"). Artifact
+#   taslation-test-backend-ops-<tag>-small-n, kept 7 days: test-backend-ops.exe, test-tas-decode.exe, the DLLs of that
+#   build, llama.cpp's licence text, TEST-BUILD-INFO.txt. Nothing of it belongs in an engine folder.
 # * lavapipe (legs): the same patched tree built on Linux with the same SDK's glslc, and test-backend-ops run against
 #   llama.cpp's CPU backend on Mesa's lavapipe (runners have no GPU): MUL_MAT (in two legs by weight type, so that
 #   each ends in its time) and MUL_MAT_ID with the trial's paths forced on (TASLATION_VK_SMALL_N=1, 24 shader cores
 #   as a GTX 1660 Ti has), MUL_MAT with extreme settings, the small-n integer matmul's build without integer dot
 #   products (lavapipe has none), MUL_MAT with FP16 on, and MUL_MAT as the build runs on any device that is not such
-#   a GPU (lavapipe is not one: upstream's code paths); each op within the leg's minutes. Cases lavapipe cannot run,
-#   and a run cut by its time, are said in the run's summary and as errors of the job's log, not hidden.
+#   a GPU (lavapipe is not one: upstream's code paths); one column of q4_K with fused adds through the trial's q4_K
+#   matrix-vector product; each op within the leg's minutes. Cases lavapipe cannot run, and a run cut by its time,
+#   are said in the run's summary and as errors of the job's log, not hidden. The leg replay runs llama.cpp's own
+#   decode end to end on a small random model of its test tooling with the graph replay off and on
+#   (test-replay.sh): the logits must be the same to the bit.
 name: Engine Vulkan trial build
 
 on:
@@ -142,14 +146,14 @@ jobs:
         shell: pwsh
         run: .github/engine-vulkan/install-vulkan-sdk.ps1
 
-      - name: Source, patches (checked, then applied) and build of test-backend-ops
+      - name: Source, patches (checked, then applied) and build of test-backend-ops and test-tas-decode
         id: build
         shell: pwsh
         run: >-
           .github/engine-vulkan/build.ps1 -Commit "$env:LLAMA_COMMIT" -Tree "$env:LLAMA_TREE" -Work "$env:WORK"
           -TestBackendOps
 
-      - name: test-backend-ops.exe with the DLLs of its build, and TEST-BUILD-INFO.txt
+      - name: test-backend-ops.exe and test-tas-decode.exe with the DLLs of their build, and TEST-BUILD-INFO.txt
         id: pack
         shell: pwsh
         run: |
@@ -157,9 +161,11 @@ jobs:
           $bin = Join-Path $env:WORK 'build\bin\Release'
           $out = Join-Path $env:WORK 'out'
           New-Item -ItemType Directory -Force -Path $out | Out-Null
-          Copy-Item -LiteralPath (Join-Path $bin 'test-backend-ops.exe') -Destination $out
+          foreach ($exe in 'test-backend-ops.exe', 'test-tas-decode.exe') {
+            Copy-Item -LiteralPath (Join-Path $bin $exe) -Destination $out
+          }
           $dlls = @(Get-ChildItem -LiteralPath $bin -Filter '*.dll')
-          foreach ($name in 'ggml.dll', 'ggml-base.dll', 'ggml-vulkan.dll') {
+          foreach ($name in 'ggml.dll', 'ggml-base.dll', 'ggml-vulkan.dll', 'llama.dll') {
             if (-not ($dlls | Where-Object Name -eq $name)) { throw "no $name in $bin" }
           }
           if (-not ($dlls | Where-Object Name -like 'ggml-cpu*.dll')) { throw "no ggml-cpu DLL in $bin" }
@@ -234,6 +240,8 @@ jobs:
             params: 'type_a=(f32|f16|bf16|q4_0|q4_1|q5_0|q5_1|q8_0|q4_K|q5_K|q6_K),'
             extra: ''
             mmq: dot
+            mmv: 'on'
+            e2e: ''
             minutes: '40'
           - leg: forced-other-types
             ops: MUL_MAT
@@ -242,6 +250,8 @@ jobs:
             params: 'type_a=(?!(f32|f16|bf16|q4_0|q4_1|q5_0|q5_1|q8_0|q4_K|q5_K|q6_K),)'
             extra: ''
             mmq: dot
+            mmv: 'off'
+            e2e: ''
             minutes: '40'
           - leg: forced-mul-mat-id
             ops: MUL_MAT_ID
@@ -250,6 +260,8 @@ jobs:
             params: ''
             extra: ''
             mmq: dot
+            mmv: 'off'
+            e2e: ''
             minutes: '40'
           # forced on with settings at the ends of their ranges: the smallest tiles, the most rows and splits, the
           # small-n integer matmul from one column with its largest row tile and a split along k everywhere
@@ -263,8 +275,10 @@ jobs:
               TASLATION_VK_NARROW_BM=16 TASLATION_VK_SPLIT_K_MAX=16 TASLATION_VK_SPLIT_K_WG_PER_SM=64
               TASLATION_VK_SPLIT_K_MIN_K=256 TASLATION_VK_SPLIT_K_MAX_N=256
               TASLATION_VK_MMQ_SMALL_MIN_N=1 TASLATION_VK_MMQ_SMALL_MAX_N=128 TASLATION_VK_MMQ_SMALL_BM=128
-              TASLATION_VK_MMQ_SMALL_SPLIT_K=3
+              TASLATION_VK_MMQ_SMALL_SPLIT_K=3 TASLATION_VK_MMV_Q4K_ROWS=2 TASLATION_VK_MMV_Q4K_WG=32
             mmq: dot
+            mmv: 'on'
+            e2e: ''
             minutes: '20'
           # the small-n integer matmul built without integer dot products (the same shader, the dot product written
           # out), so that it is compared with the CPU even where lavapipe offers no integer dot product: one column
@@ -278,6 +292,8 @@ jobs:
             extra: >-
               TASLATION_VK_MMQ_SMALL_NODOT=1 TASLATION_VK_MMQ_SMALL_MIN_N=1 TASLATION_VK_MMQ_SMALL_MAX_N=128
             mmq: nodot
+            mmv: 'on'
+            e2e: ''
             minutes: '20'
           - leg: forced-nodot-bm32
             ops: MUL_MAT
@@ -287,7 +303,10 @@ jobs:
             extra: >-
               TASLATION_VK_MMQ_SMALL_NODOT=1 TASLATION_VK_MMQ_SMALL_MIN_N=1 TASLATION_VK_MMQ_SMALL_MAX_N=128
               TASLATION_VK_MMQ_SMALL_BM=32 TASLATION_VK_MMQ_SMALL_BN=16 TASLATION_VK_MMQ_SMALL_SPLIT_K=1
+              TASLATION_VK_MMV_Q4K_ROWS=1 TASLATION_VK_MMV_Q4K_WG=32
             mmq: nodot
+            mmv: 'on'
+            e2e: ''
             minutes: '20'
           - leg: forced-nodot-bm128
             ops: MUL_MAT
@@ -297,16 +316,22 @@ jobs:
             extra: >-
               TASLATION_VK_MMQ_SMALL_NODOT=1 TASLATION_VK_MMQ_SMALL_MIN_N=1 TASLATION_VK_MMQ_SMALL_MAX_N=128
               TASLATION_VK_MMQ_SMALL_BM=128 TASLATION_VK_MMQ_SMALL_SPLIT_K=3
+              TASLATION_VK_MMV_Q4K_ROWS=8 TASLATION_VK_MMV_Q4K_WG=128
             mmq: nodot
+            mmv: 'on'
+            e2e: ''
             minutes: '20'
-          # the small-n integer matmul switched off: q4_K and q6_K through the round-1 paths
+          # the small-n integer matmul and the q4_K matrix-vector product switched off: q4_K and q6_K through the
+          # round-1 paths
           - leg: forced-mmq-off
             ops: MUL_MAT
             small_n: '1'
             f16_off: '1'
             params: 'type_a=(q4_K|q6_K),'
-            extra: TASLATION_VK_MMQ_SMALL=0
+            extra: TASLATION_VK_MMQ_SMALL=0 TASLATION_VK_MMV_Q4K=0
             mmq: 'off'
+            mmv: 'off'
+            e2e: ''
             minutes: '20'
           # forced on with FP16 (the GTX 1660 Ti's shaders are the FP16 ones)
           - leg: forced-f16
@@ -316,6 +341,42 @@ jobs:
             params: 'type_a=(f32|f16|q4_0|q8_0|q4_K|q6_K),'
             extra: ''
             mmq: dot
+            mmv: 'on'
+            e2e: ''
+            minutes: '20'
+          # one column of q4_K with a residual (and a bias) added in the matmul, through the q4_K matrix-vector
+          # product with its default rows and workgroup and with the most rows and the largest workgroup
+          - leg: forced-add
+            ops: MUL_MAT_ADD MUL_MAT_ADD_ADD
+            small_n: '1'
+            f16_off: '1'
+            params: ''
+            extra: ''
+            mmq: 'off'
+            mmv: 'on'
+            e2e: ''
+            minutes: '15'
+          - leg: forced-add-rows8
+            ops: MUL_MAT_ADD MUL_MAT_ADD_ADD
+            small_n: '1'
+            f16_off: '1'
+            params: ''
+            extra: TASLATION_VK_MMV_Q4K_ROWS=8 TASLATION_VK_MMV_Q4K_WG=128
+            mmq: 'off'
+            mmv: 'on'
+            e2e: ''
+            minutes: '15'
+          # llama.cpp's own decode end to end (test-replay.sh) on a small random model of its test tooling, F32 and
+          # Q4_K_M, the graph replay off and on: the logits the same to the bit, and near the CPU backend's
+          - leg: replay
+            ops: ''
+            small_n: '1'
+            f16_off: '1'
+            params: ''
+            extra: ''
+            mmq: 'off'
+            mmv: 'on'
+            e2e: '1'
             minutes: '20'
           # nothing set: lavapipe is not an NVIDIA GPU, so upstream's code paths
           - leg: default
@@ -325,6 +386,8 @@ jobs:
             params: 'type_a=(f32|f16|q4_0|q8_0|q4_K|q6_K),'
             extra: ''
             mmq: 'off'
+            mmv: 'off'
+            e2e: ''
             minutes: '20'
     steps:
       - uses: actions/checkout@v5
@@ -350,7 +413,9 @@ jobs:
           tar -xJf vulkan-sdk.tar.xz -C "$RUNNER_TEMP/vulkan_sdk" --strip-components=1
           rm vulkan-sdk.tar.xz
 
-      - name: Source, patch (checked, then applied) and build of test-backend-ops
+      - name: Source, patch (checked, then applied) and build of test-backend-ops (and of the replay leg's programs)
+        env:
+          E2E: ${{ matrix.e2e }}
         run: |
           source "$RUNNER_TEMP/vulkan_sdk/setup-env.sh"
           git init -q llama.cpp
@@ -372,7 +437,11 @@ jobs:
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DGGML_VULKAN=ON -DGGML_NATIVE=OFF \
             -DLLAMA_BUILD_TESTS=ON -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_BORINGSSL=OFF \
             -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF
-          cmake --build build --target test-backend-ops -j "$(nproc)"
+          if [ -n "$E2E" ]; then
+            cmake --build build --target test-llama-archs llama-quantize test-tas-decode -j "$(nproc)"
+          else
+            cmake --build build --target test-backend-ops -j "$(nproc)"
+          fi
           glslc --version | head -n 1
 
       - name: test-backend-ops against the CPU backend on lavapipe
@@ -386,14 +455,20 @@ jobs:
           EXTRA: ${{ matrix.extra }}
           PARAMS: ${{ matrix.params }}
           MMQ: ${{ matrix.mmq }}
+          MMV: ${{ matrix.mmv }}
+          E2E: ${{ matrix.e2e }}
           OP_MINUTES: ${{ matrix.minutes }}
         run: |
           source "$RUNNER_TEMP/vulkan_sdk/setup-env.sh"
           if [ -n "$SMALL_N" ]; then export TASLATION_VK_SMALL_N="$SMALL_N" TASLATION_VK_SHADER_CORES=24; fi
           if [ -n "$F16_OFF" ]; then export GGML_VK_DISABLE_F16=1; fi
           for setting in $EXTRA; do export "$setting"; done
-          # shellcheck disable=SC2086
-          bash .github/engine-vulkan/test-lavapipe.sh llama.cpp/build/bin/test-backend-ops "$LEG" $OPS
+          if [ -n "$E2E" ]; then
+            timeout "${OP_MINUTES}m" bash .github/engine-vulkan/test-replay.sh llama.cpp/build/bin "$LEG"
+          else
+            # shellcheck disable=SC2086
+            bash .github/engine-vulkan/test-lavapipe.sh llama.cpp/build/bin/test-backend-ops "$LEG" $OPS
+          fi
 
       - uses: actions/upload-artifact@v6
         if: always()

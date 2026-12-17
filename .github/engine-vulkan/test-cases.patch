@@ -1,14 +1,72 @@
 TASlation's test cases for its trial patch of llama.cpp's Vulkan backend (vulkan-small-n.patch), against llama.cpp
-b12894 (commit ba16f3f8c9ba560657c211d507039c3856d38d05). Applied only where test-backend-ops is built to compare
-the patched backend with the CPU (the lavapipe and windows-tests jobs of .github/workflows/engine-vulkan.yml), never
+b12894 (commit ba16f3f8c9ba560657c211d507039c3856d38d05). Applied only where the tests are built to compare the
+patched backend with the CPU (the lavapipe and windows-tests jobs of .github/workflows/engine-vulkan.yml), never
 to the built DLL. It adds MUL_MAT cases with the shapes of the small-n integer matmul: q4_K and q6_K, 1 to 129
-columns, rows that are not a multiple of its tile, and k = 2560, 3072, 10240.
+columns, rows that are not a multiple of its tile, and k = 2560, 3072, 10240; MUL_MAT_ADD cases of one column of
+q4_K and a new MUL_MAT_ADD_ADD case (a bias and a residual) for the q4_K matrix-vector product; and a new program,
+test-tas-decode, that decodes a fixed sequence of tokens with a model and writes the logits of every step, to
+compare the graph replay on and off (and a GPU with the CPU).
 
+diff --git a/tests/CMakeLists.txt b/tests/CMakeLists.txt
+index 46fd38d..b756d8f 100644
+--- a/tests/CMakeLists.txt
++++ b/tests/CMakeLists.txt
+@@ -230,6 +230,8 @@ if (NOT WIN32 OR NOT BUILD_SHARED_LIBS)
+ endif()
+ 
+ llama_build(test-llama-archs.cpp)
++# TASlation's trial of the Vulkan backend: logits of a fixed decode, to compare runs
++llama_build(test-tas-decode.cpp)
+ if (GGML_CPU AND (NOT WIN32 OR NOT BUILD_SHARED_LIBS))
+     llama_build(test-fp8.cpp)
+     set(FP8_MODEL_DIR "${CMAKE_CURRENT_BINARY_DIR}/test-models-fp8")
 diff --git a/tests/test-backend-ops.cpp b/tests/test-backend-ops.cpp
-index d0f2bf4..3330a39 100644
+index d0f2bf4..a8e1e2c 100644
 --- a/tests/test-backend-ops.cpp
 +++ b/tests/test-backend-ops.cpp
-@@ -13819,6 +13819,17 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
+@@ -9306,6 +9306,41 @@ struct test_moe_reduce : public test_case {
+     }
+ };
+ 
++// TASlation small-n trial: one column times a matrix with a bias and a residual added after it, the chain that the
++// Vulkan backend fuses into one matrix-vector product with two biases
++struct test_tas_mul_mat_add_add : public test_case {
++    const ggml_type type_a;
++    const int64_t m;
++    const int64_t k;
++
++    test_tas_mul_mat_add_add(ggml_type type_a, int64_t m, int64_t k) : type_a(type_a), m(m), k(k) {}
++
++    std::string vars() override {
++        return VARS_TO_STR3(type_a, m, k);
++    }
++
++    std::string op_desc(ggml_tensor * t) override {
++        GGML_UNUSED(t);
++        return "MUL_MAT_ADD_ADD";
++    }
++
++    bool run_whole_graph() override { return true; }
++
++    double max_nmse_err() override {
++        return 5e-4;
++    }
++
++    ggml_tensor * build_graph(ggml_context * ctx) override {
++        ggml_tensor * a    = ggml_new_tensor_2d(ctx, type_a,        k, m);
++        ggml_tensor * b    = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, k, 1);
++        ggml_tensor * bias = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, m, 1);
++        ggml_tensor * res  = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, m, 1);
++        ggml_tensor * out  = ggml_add(ctx, ggml_add(ctx, ggml_mul_mat(ctx, a, b), bias), res);
++        ggml_set_name(out, "out");
++        return out;
++    }
++};
++
+ // mul_mat with src1 in [0, 1]: a zero-mean src1 hides errors in the zero point or the min of a quantized src0
+ struct test_mul_mat_pos : public test_mul_mat {
+     using test_mul_mat::test_mul_mat;
+@@ -13819,6 +13854,26 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
      test_cases.emplace_back(new test_mul_mat_pos(GGML_TYPE_Q5_K, GGML_TYPE_F32, 1000, 13, 4608, {1, 1}, {1, 1}));
      test_cases.emplace_back(new test_mul_mat(GGML_TYPE_Q4_K, GGML_TYPE_F32, 6170, 13, 4608, {1, 1}, {1, 1}, {0, 1, 2, 3}, 0, 1, false, 0, 0, 0, true));
      test_cases.emplace_back(new test_mul_mat(GGML_TYPE_Q6_K, GGML_TYPE_F32, 1000, 21, 4608, {1, 1}, {1, 1}, {0, 1, 2, 3}, 0, 1, false, 0, 0, 0, true));
@@ -18,11 +76,160 @@ index d0f2bf4..3330a39 100644
 +        for (int n : {1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 15, 16, 17, 24, 31, 32, 33, 47, 48, 63, 64, 65, 96, 127, 128, 129}) {
 +            test_cases.emplace_back(new test_mul_mat(type_a, GGML_TYPE_F32, 100, n, 2560, {1, 1}, {1, 1}));
 +        }
-+        for (int n : {5, 13, 32, 64, 128}) {
++        for (int n : {1, 5, 13, 32, 64, 128}) {
 +            test_cases.emplace_back(new test_mul_mat(type_a, GGML_TYPE_F32, 257, n, 3072, {1, 1}, {1, 1}));
 +            test_cases.emplace_back(new test_mul_mat(type_a, GGML_TYPE_F32, 70, n, 10240, {1, 1}, {1, 1}));
 +        }
 +    }
++    // TASlation small-n trial: one column of q4_K with the residual (and a bias) added in the matmul, as the
++    // translation model's attention output and FFN down projection, through its q4_K matrix-vector product
++    for (mul_mat_add_mode mode : {MUL_MAT_ADD_MM_RES, MUL_MAT_ADD_RES_MM, MUL_MAT_ADD_ROW, MUL_MAT_ADD_RES_INPLACE, MUL_MAT_ADD_MM_MM}) {
++        test_cases.emplace_back(new test_mul_mat_add(GGML_TYPE_Q4_K, 1000, 1, 1024, mode));
++    }
++    test_cases.emplace_back(new test_mul_mat_add(GGML_TYPE_Q4_K, 2048, 1, 2048, MUL_MAT_ADD_B_INPLACE));
++    for (int64_t m : {2560, 1001}) {
++        test_cases.emplace_back(new test_tas_mul_mat_add_add(GGML_TYPE_Q4_K, m, 2560));
++    }
      // CUDA few-row MMQ for MUL_MAT_ID: strided experts, more than 32 experts
      test_cases.emplace_back(new test_mul_mat_id(GGML_TYPE_Q4_K, GGML_TYPE_F32,  16, 4, true,  72, 13, 2048, 80));
      test_cases.emplace_back(new test_mul_mat_id(GGML_TYPE_Q4_K, GGML_TYPE_F32, 128, 8, false, 72, 16, 2048));
+diff --git a/tests/test-tas-decode.cpp b/tests/test-tas-decode.cpp
+new file mode 100644
+index 0000000..66c96a1
+--- /dev/null
++++ b/tests/test-tas-decode.cpp
+@@ -0,0 +1,134 @@
++// TASlation's trial of llama.cpp's Vulkan backend (vulkan-small-n.patch): decodes a fixed sequence of tokens with a
++// model and writes the logits of every step (float32, one row of n_vocab a step) to a file, so that two runs can be
++// compared: the Vulkan backend with its graph replay on and off (the same to the bit), or a GPU and the CPU (close).
++// A prompt of 8 tokens, then one token a step, with one step of 3 tokens in the middle (the graph changes there and
++// back). The tokens are drawn from the seed, not from the model's answers, so that every run decodes the same ones.
++#include "common.h"
++#include "llama.h"
++
++#include <cmath>
++#include <cstdio>
++#include <cstdlib>
++#include <random>
++#include <string>
++#include <vector>
++
++static void usage(const char * argv0) {
++    fprintf(stderr, "usage: %s -m model.gguf -o logits.bin [-n steps (48)] [-s seed (1)] [--cpu]\n", argv0);
++}
++
++int main(int argc, char ** argv) {
++    std::string model_path;
++    std::string out_path;
++    int n_steps = 48;
++    unsigned long seed = 1;
++    bool cpu = false;
++    for (int i = 1; i < argc; i++) {
++        const std::string a = argv[i];
++        if (a == "-m" && i + 1 < argc) {
++            model_path = argv[++i];
++        } else if (a == "-o" && i + 1 < argc) {
++            out_path = argv[++i];
++        } else if (a == "-n" && i + 1 < argc) {
++            n_steps = atoi(argv[++i]);
++        } else if (a == "-s" && i + 1 < argc) {
++            seed = strtoul(argv[++i], nullptr, 10);
++        } else if (a == "--cpu") {
++            cpu = true;
++        } else {
++            usage(argv[0]);
++            return 2;
++        }
++    }
++    if (model_path.empty() || out_path.empty() || n_steps < 2) {
++        usage(argv[0]);
++        return 2;
++    }
++
++    llama_backend_init();
++
++    llama_model_params mparams = llama_model_default_params();
++    ggml_backend_dev_t no_devices[1] = { nullptr };
++    if (cpu) {
++        // no device at all: the CPU backend alone
++        mparams.devices      = no_devices;
++        mparams.n_gpu_layers = 0;
++    } else {
++        mparams.n_gpu_layers = 999;
++    }
++    llama_model * model = llama_model_load_from_file(model_path.c_str(), mparams);
++    if (model == nullptr) {
++        fprintf(stderr, "test-tas-decode: cannot load %s\n", model_path.c_str());
++        return 1;
++    }
++
++    llama_context_params cparams = llama_context_default_params();
++    cparams.n_ctx           = 256;
++    cparams.n_batch         = 256;
++    cparams.n_ubatch        = 256;
++    cparams.n_threads       = 4;
++    cparams.n_threads_batch = 4;
++    if (cpu) {
++        cparams.op_offload = false;
++    }
++    llama_context * ctx = llama_init_from_model(model, cparams);
++    if (ctx == nullptr) {
++        fprintf(stderr, "test-tas-decode: cannot make a context\n");
++        llama_model_free(model);
++        return 1;
++    }
++
++    const int n_vocab = llama_vocab_n_tokens(llama_model_get_vocab(model));
++    std::mt19937 gen((std::mt19937::result_type) seed);
++    std::uniform_int_distribution<int> dis(0, n_vocab - 1);
++
++    common_batch batch(ctx);
++    std::vector<float> logits;
++    int pos = 0;
++    auto step = [&](int n) -> bool {
++        batch.clear();
++        for (int i = 0; i < n; i++) {
++            batch.add(dis(gen), pos++, 0, i == n - 1);
++        }
++        if (llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, batch.get()) != 0) {
++            return false;
++        }
++        const float * l = llama_get_logits_ith(ctx, n - 1);
++        if (l == nullptr) {
++            return false;
++        }
++        logits.insert(logits.end(), l, l + n_vocab);
++        return true;
++    };
++
++    bool ok = step(8);
++    for (int s = 1; ok && s < n_steps; s++) {
++        ok = step(s == n_steps / 2 ? 3 : 1);
++    }
++
++    int rc = 0;
++    if (!ok) {
++        fprintf(stderr, "test-tas-decode: a decode failed\n");
++        rc = 1;
++    } else {
++        FILE * f = fopen(out_path.c_str(), "wb");
++        if (f == nullptr || fwrite(logits.data(), sizeof(float), logits.size(), f) != logits.size()) {
++            fprintf(stderr, "test-tas-decode: cannot write %s\n", out_path.c_str());
++            rc = 1;
++        }
++        if (f != nullptr) {
++            fclose(f);
++        }
++        double sum = 0.0;
++        for (const float v : logits) {
++            sum += std::fabs(v);
++        }
++        printf("test-tas-decode: %d steps, %d logits a step, sum of |logits| %.6f, written to %s\n", n_steps, n_vocab,
++               sum, out_path.c_str());
++    }
++
++    llama_free(ctx);
++    llama_model_free(model);
++    llama_backend_free();
++    return rc;
++}

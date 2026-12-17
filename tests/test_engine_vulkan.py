@@ -95,8 +95,8 @@ def test_test_backend_ops_for_a_real_gpu_is_a_separate_artifact():
     assert tests["runs-on"] == "windows-2025" and tests["env"]["WORK"] != jobs["windows"]["env"]["WORK"]
     runs = " ".join(str(s.get("run", "")) for s in tests["steps"])
     assert "install-vulkan-sdk.ps1" in runs and "-TestBackendOps" in runs and "pack.py" not in runs
-    for name in ("test-backend-ops.exe", "ggml.dll", "ggml-base.dll", "ggml-vulkan.dll", "ggml-cpu*.dll",
-                 "TEST-BUILD-INFO.txt", "LICENSE-llama.cpp.txt", "test-cases.patch"):
+    for name in ("test-backend-ops.exe", "test-tas-decode.exe", "ggml.dll", "ggml-base.dll", "ggml-vulkan.dll",
+                 "llama.dll", "ggml-cpu*.dll", "TEST-BUILD-INFO.txt", "LICENSE-llama.cpp.txt", "test-cases.patch"):
         assert name in runs, name
     artifacts = [s for s in tests["steps"] if s.get("uses", "").startswith("actions/upload-artifact@")]
     assert [s["with"]["name"] for s in artifacts] == [
@@ -112,6 +112,13 @@ def test_test_backend_ops_for_a_real_gpu_is_a_separate_artifact():
     # the README says how to run it and what passing looks like
     readme = README.read_text("utf-8")
     assert "test-backend-ops.exe test -o MUL_MAT -b Vulkan0" in readme and "2/2 backends passed" in readme
+    assert "$targets = @('test-backend-ops', 'test-tas-decode')" in build and "--target @targets" in build
+    # and how to check the graph replay with the real model: the logits of replay off and on the same to the bit
+    flat = " ".join(readme.split())
+    for text in ("TASLATION_VK_GRAPH_REPLAY = '0'", "TASLATION_VK_GRAPH_REPLAY = '1'",
+                 "(Get-FileHash replay-off.bin).Hash -eq (Get-FileHash replay-on.bin).Hash",
+                 "TASlation graph replay: N of M graphs replayed"):
+        assert text in flat, text
 
 
 def test_both_jobs_check_that_the_patch_applies_before_applying_it():
@@ -130,7 +137,10 @@ def test_the_tests_run_forced_on_and_as_upstream_and_say_what_lavapipe_cannot_ru
     assert lavapipe["runs-on"].startswith("ubuntu-") and lavapipe["strategy"]["fail-fast"] is False
     legs = {leg["leg"]: leg for leg in lavapipe["strategy"]["matrix"]["include"]}
     assert set(legs) == {"forced", "forced-other-types", "forced-mul-mat-id", "forced-extremes", "forced-nodot",
-                         "forced-nodot-bm32", "forced-nodot-bm128", "forced-mmq-off", "forced-f16", "default"}
+                         "forced-nodot-bm32", "forced-nodot-bm128", "forced-mmq-off", "forced-f16", "forced-add",
+                         "forced-add-rows8", "replay", "default"}
+    assert all(set(leg) == {"leg", "ops", "small_n", "f16_off", "params", "extra", "mmq", "mmv", "e2e", "minutes"}
+               for leg in legs.values())
     # the forced legs with the trial's defaults cover all of MUL_MAT (the types in two legs, the second the
     # complement of the first) and all of MUL_MAT_ID
     assert legs["forced"]["ops"] == "MUL_MAT" and legs["forced-other-types"]["ops"] == "MUL_MAT"
@@ -140,14 +150,25 @@ def test_the_tests_run_forced_on_and_as_upstream_and_say_what_lavapipe_cannot_ru
     for name in ("forced", "forced-other-types", "forced-mul-mat-id"):
         assert legs[name]["extra"] == ""
     # each op within its leg's minutes, and the leg within the job's time with the build (about 4 minutes)
-    assert all(0 < int(legs[n]["minutes"]) * len(legs[n]["ops"].split()) <= 45 for n in legs)
+    assert all(0 < int(legs[n]["minutes"]) * max(1, len(legs[n]["ops"].split())) <= 45 for n in legs)
     assert legs["default"]["small_n"] == "" and all(legs[n]["small_n"] == "1" for n in legs if n != "default")
     assert legs["forced-f16"]["f16_off"] == ""
     # the small-n integer matmul: expected to run with integer dot products, in its build without them, or not
     assert {n: legs[n]["mmq"] for n in legs} == {
         "forced": "dot", "forced-other-types": "dot", "forced-mul-mat-id": "dot", "forced-extremes": "dot",
         "forced-f16": "dot", "forced-nodot": "nodot", "forced-nodot-bm32": "nodot", "forced-nodot-bm128": "nodot",
-        "forced-mmq-off": "off", "default": "off"}
+        "forced-mmq-off": "off", "forced-add": "off", "forced-add-rows8": "off", "replay": "off", "default": "off"}
+    # (mmv: whether the q4_K matrix-vector product must run)
+    assert {n: legs[n]["mmv"] for n in legs} == {
+        "forced": "on", "forced-other-types": "off", "forced-mul-mat-id": "off", "forced-extremes": "on",
+        "forced-f16": "on", "forced-nodot": "on", "forced-nodot-bm32": "on", "forced-nodot-bm128": "on",
+        "forced-mmq-off": "off", "forced-add": "on", "forced-add-rows8": "on", "replay": "on", "default": "off"}
+    assert "TASLATION_VK_MMV_Q4K=0" in legs["forced-mmq-off"]["extra"].split()
+    for name in ("forced-add", "forced-add-rows8"):
+        assert legs[name]["ops"] == "MUL_MAT_ADD MUL_MAT_ADD_ADD" and legs[name]["params"] == ""
+    assert {"TASLATION_VK_MMV_Q4K_ROWS=8", "TASLATION_VK_MMV_Q4K_WG=128"} <= set(legs["forced-add-rows8"]["extra"].split())
+    assert {"TASLATION_VK_MMV_Q4K_ROWS=1", "TASLATION_VK_MMV_Q4K_WG=32"} <= set(legs["forced-nodot-bm32"]["extra"].split())
+    assert [n for n in legs if legs[n]["e2e"]] == ["replay"] and legs["replay"]["ops"] == ""
     for name in ("forced-nodot", "forced-nodot-bm32", "forced-nodot-bm128"):
         assert {"TASLATION_VK_MMQ_SMALL_NODOT=1", "TASLATION_VK_MMQ_SMALL_MIN_N=1",
                 "TASLATION_VK_MMQ_SMALL_MAX_N=128"} <= set(legs[name]["extra"].split()), name
@@ -163,6 +184,8 @@ def test_the_tests_run_forced_on_and_as_upstream_and_say_what_lavapipe_cannot_ru
     assert "TASlation small-n on (forced)" in script and "TIMED OUT" in script
     assert test["env"]["MMQ"] == "${{ matrix.mmq }}" and "TASlation small-n matmul in use" in script
     assert test["env"]["OP_MINUTES"] == "${{ matrix.minutes }}"
+    assert test["env"]["MMV"] == "${{ matrix.mmv }}" and "TASlation q4_K mat-vec in use" in script
+    assert test["env"]["E2E"] == "${{ matrix.e2e }}" and "test-replay.sh" in test["run"]
     # a leg fails by an error line of the job's log; lavapipe without integer dot products is only a warning
     assert script.count("status=1") == 3 and "::error::" in script
     nodot = script[script.index("if [ \"$MMQ\" = \"dot\" ] && grep -q 'TASlation small-n matmul off (no signed"):]
@@ -209,20 +232,31 @@ def test_the_patch_is_for_the_pinned_release_and_scoped_to_gpus_without_matrix_c
         assert guard in added, guard
     body = text[text.index("\ndiff --git "):]
     removed = [line[1:].strip() for line in body.splitlines() if line.startswith("-") and not line.startswith("---")]
-    # (the lines above replace six of upstream's, the n = 1 k limit of NVIDIA a seventh; everything else is added)
-    assert len(removed) == 7
+    # (the lines above replace six of upstream's, the n = 1 k limit of NVIDIA a seventh, the begin of a context's
+    # command buffer (which a graph to be replayed records without the one-time flag) an eighth; everything else is
+    # added)
+    assert len(removed) == 8
     assert "if (k <= (device->tas_small_n ? device->tas_mmvq_min_k : 4096u)) {" in added
+    assert "subctx->seqs.push_back({ ggml_vk_begin_submission(device, *subctx->p, !tas_vk_reusable_cmd) });" in added
 
 
 def test_the_test_cases_are_added_for_the_lavapipe_job_alone():
     data = TEST_CASES.read_bytes()
     assert b"\r" not in data and data.isascii() and data.endswith(b"\n")
     text = data.decode("ascii")
-    assert re.findall(r"(?m)^diff --git a/(\S+) b/\1$", text) == ["tests/test-backend-ops.cpp"]
+    assert re.findall(r"(?m)^diff --git a/(\S+) b/\1$", text) == [
+        "tests/CMakeLists.txt", "tests/test-backend-ops.cpp", "tests/test-tas-decode.cpp"]
     body = text[text.index("\ndiff --git "):]
     assert not [line for line in body.splitlines() if line.startswith("-") and not line.startswith("---")]
-    for shape in ("GGML_TYPE_Q4_K, GGML_TYPE_Q6_K", "2560", "3072", "10240", "63, 64, 65", "127, 128, 129"):
+    for shape in ("GGML_TYPE_Q4_K, GGML_TYPE_Q6_K", "2560", "3072", "10240", "63, 64, 65", "127, 128, 129",
+                  "for (int n : {1, 5, 13, 32, 64, 128})", "new test_mul_mat_add(GGML_TYPE_Q4_K, 1000, 1, 1024, mode)",
+                  "struct test_tas_mul_mat_add_add : public test_case", "+llama_build(test-tas-decode.cpp)"):
         assert shape in body, shape
+    # the end-to-end decode writes the logits of every step and has a CPU-only run for comparison
+    decode = body[body.index("b/tests/test-tas-decode.cpp"):]
+    for text in ("llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, batch.get())", "llama_get_logits_ith(ctx, n - 1)",
+                 "--cpu", "fwrite(logits.data()"):
+        assert text in decode, text
     linux = " ".join(str(s.get("run", "")) for s in _load()["jobs"]["lavapipe"]["steps"])
     assert (linux.index("git apply --check --verbose ../.github/engine-vulkan/test-cases.patch")
             < linux.index("git apply ../.github/engine-vulkan/test-cases.patch"))
@@ -257,15 +291,69 @@ def test_the_small_n_integer_matmul_runs_only_where_the_trial_is_on():
     assert "#if RT * CT != BLOCK_SIZE" in shader
 
 
+def test_the_q4_k_matrix_vector_product_runs_only_where_the_trial_is_on():
+    text = _patch_text()
+    paths = re.findall(r"(?m)^diff --git a/(\S+) b/\1$", text)
+    assert "ggml/src/ggml-vulkan/vulkan-shaders/tas_mmv_q4k.comp" in paths
+    added = [line[1:].strip() for line in text.splitlines() if line.startswith("+") and not line.startswith("+++")]
+    for guard in ("if (!device->tas_small_n || !device->tas_mmv_q4k || ctx->num_additional_fused_ops > 2) {",
+                  "if (device->tas_small_n && device->tas_mmv_q4k) {",  # its pipelines
+                  "} else if (ggml_vk_tas_mmv_q4k_ok(ctx, cgraph, node_idx)) {",
+                  # a fused chain of anything but ADDs, and an output written over the column, keep upstream's path
+                  "if (add->op != GGML_OP_ADD) {",
+                  "if (out->buffer == src1->buffer && o0 < b0 + ggml_nbytes(src1) && b0 < o0 + ggml_nbytes(out)) {"):
+        assert guard in added, guard
+    # before the small-n integer matmul and upstream's matrix-vector path
+    route = text.index("} else if (ggml_vk_tas_mmv_q4k_ok(ctx, cgraph, node_idx)) {")
+    assert route < text.index("} else if (ggml_vk_tas_mmq_small_ok(ctx, src0, src1, dst)) {", route)
+    # one module for each row count, every one named by the backend
+    made = {f"tas_mmv_q4k_r{r}" for r in (1, 2, 4, 8)}
+    assert 'string_to_spv("tas_mmv_q4k_r" + std::to_string(r), "tas_mmv_q4k.comp"' in text
+    assert set(re.findall(r"\b(tas_mmv_q4k_r\d)_data\b", text)) == made
+    assert set(re.findall(r"\b(tas_mmv_q4k_r\d)_len\b", text)) == made
+    # f32 activations: no integer dot product, no 16-bit storage needed
+    shader = text[text.index("b/ggml/src/ggml-vulkan/vulkan-shaders/tas_mmv_q4k.comp"):]
+    shader = shader[:shader.find("\ndiff --git ") if "\ndiff --git " in shader else len(shader)]
+    assert "GL_EXT_integer_dot_product" not in shader and "GL_EXT_shader_16bit_storage" not in shader
+
+
+def test_the_graph_replay_falls_back_to_recording_and_says_why():
+    text = _patch_text()
+    added = [line[1:].strip() for line in text.splitlines() if line.startswith("+") and not line.startswith("+++")]
+    # on with the trial; the variable forces it either way
+    assert ('device->tas_graph_replay = replay_set ? strcmp(replay, "0") != 0 : device->tas_small_n;' in added)
+    assert 'const char * replay = getenv("TASLATION_VK_GRAPH_REPLAY");' in added
+    assert "if (ctx->device->tas_graph_replay && ggml_vk_tas_replay_begin(ctx, cgraph) == 1) {" in added
+    # every reason it records anew, each logged once
+    for reason in ("GGML_VK_PERF_LOGGER is on", "uploads go through the transfer queue", "submissions are serialized",
+                   "earlier work was still in flight", "a read was pending", "the graph changed",
+                   "a buffer was freed since", "other work used the descriptor sets since",
+                   "commands of the graph were left for a later submit", "the graph used events or semaphores",
+                   "a buffer was freed while the graph was recorded"):
+        assert f'"{reason}"' in text, reason
+    assert "GGML_LOG_INFO(\"ggml_vulkan: TASlation graph replay: recorded anew, %s (said once)\\n\", text);" in added
+    # the signature holds every node's and source's address, data, buffer, type, op, flags, shape, strides, view
+    # and the node's op_params; any dispatch since the capture is counted
+    for field in ("t->data", "t->buffer", "t->type << 32", "t->flags", "t->ne[i]", "t->nb[i]", "t->view_src",
+                  "t->view_offs", "node->op_params", "node->src[j]"):
+        assert field in text, field
+    assert "ctx->tas_dispatches++;" in "\n".join(added)
+    # a wait while a graph is recorded spoils its capture
+    assert "if (ctx->tas_capturing) {" in added and "ctx->tas_capture_ok = false;" in added
+
+
 def test_the_readme_gives_the_patch_s_defaults_and_ranges():
     consts = {"mul_mat_vec_max_cols": "8", "1u << 24": "16777216"}
     read = re.findall(r'ggml_vk_tas_env_u32\("(TASLATION_VK_[A-Z0-9_]+)", ([^,]+), ([^,]+), ([^)]+)\)', _patch_text())
-    assert {m[0] for m in read} == _variables_read() - {"TASLATION_VK_SMALL_N"}  # (that one is 0 or 1, by device)
+    # (those two are 0 or 1, by device)
+    assert {m[0] for m in read} == _variables_read() - {"TASLATION_VK_SMALL_N", "TASLATION_VK_GRAPH_REPLAY"}
     rows = {m[0]: m[1:] for m in re.findall(r"(?m)^\| `(TASLATION_VK_[A-Z0-9_]+)` \| `([^`]+)` \| ([0-9]+)\.\.([0-9]+) \|",
                                              README.read_text("utf-8"))}
     for name, default, lo, hi in read:
         assert rows[name] == tuple(consts.get(v.strip(), v.strip()) for v in (default, lo, hi)), name
     assert rows["TASLATION_VK_MMV_MAX_COLS"][0] == "8"  # (measured better than 4 on a GeForce GTX 1660 Ti)
+    assert rows["TASLATION_VK_MMQ_SMALL_MAX_N"][0] == "128"  # (measured better than 64 there)
+    assert rows["TASLATION_VK_HOST_TIMING"][0] == "0"  # (a log line a graph only when asked for)
 
 
 def test_the_readme_names_every_variable_the_patch_reads_and_no_other():

@@ -10,8 +10,9 @@
 #
 # With -TestBackendOps (the windows-tests job): the same patched tree with test-cases.patch applied too, built as
 # shared libraries with the CPU backend linked in (-DGGML_BACKEND_DL=OFF, the CPU backend's generic x64 build), the
-# target test-backend-ops: build\bin\Release\test-backend-ops.exe with the ggml DLLs it was linked with. That
-# ggml-vulkan.dll is not the one of the trial's package (it is linked to that ggml.dll) and goes nowhere else.
+# targets test-backend-ops and test-tas-decode: build\bin\Release\test-backend-ops.exe and test-tas-decode.exe with
+# the DLLs they were linked with. That ggml-vulkan.dll is not the one of the trial's package (it is linked to that
+# ggml.dll) and goes nowhere else.
 param(
     [Parameter(Mandatory = $true)][string] $Commit,
     [Parameter(Mandatory = $true)][string] $Tree,
@@ -81,23 +82,23 @@ $options = @(
     '-DLLAMA_BUILD_BORINGSSL=OFF', '-DLLAMA_OPENSSL=OFF', '-DLLAMA_BUILD_UI=OFF', '-DLLAMA_USE_PREBUILT_UI=OFF',
     '-DLLAMA_BUILD_TESTS=OFF', '-DLLAMA_BUILD_EXAMPLES=OFF'
 )
-$target = 'ggml-vulkan'
-$product = 'bin\Release\ggml-vulkan.dll'
+$targets = @('ggml-vulkan')
+$products = @('bin\Release\ggml-vulkan.dll')
 if ($TestBackendOps) {
     $options = @(
         '-DGGML_VULKAN=ON', '-DGGML_NATIVE=OFF', '-DGGML_CPU=ON', '-DGGML_BACKEND_DL=OFF', '-DBUILD_SHARED_LIBS=ON',
         '-DLLAMA_BUILD_BORINGSSL=OFF', '-DLLAMA_OPENSSL=OFF', '-DLLAMA_BUILD_UI=OFF', '-DLLAMA_USE_PREBUILT_UI=OFF',
         '-DLLAMA_BUILD_TESTS=ON', '-DLLAMA_BUILD_EXAMPLES=OFF', '-DLLAMA_BUILD_SERVER=OFF'
     )
-    $target = 'test-backend-ops'
-    $product = 'bin\Release\test-backend-ops.exe'
+    $targets = @('test-backend-ops', 'test-tas-decode')
+    $products = @('bin\Release\test-backend-ops.exe', 'bin\Release\test-tas-decode.exe')
 }
 ($options -join ' ') | Out-File -FilePath (Join-Path $logs 'cmake-options.txt') -Encoding utf8
 Invoke-Native (Join-Path $logs 'configure.log') { cmake -S $source -B $build @options }
 
 $clock = [Diagnostics.Stopwatch]::StartNew()
 Invoke-Native (Join-Path $logs 'build.log') {
-    cmake --build $build --config Release --target $target -j $env:NUMBER_OF_PROCESSORS
+    cmake --build $build --config Release --target @targets -j $env:NUMBER_OF_PROCESSORS
 }
 'built in {0:N1} min' -f $clock.Elapsed.TotalMinutes | Tee-Object -FilePath (Join-Path $logs 'build.log') -Append
 
@@ -124,6 +125,8 @@ $toolLines = @(
 $toolLines | Set-Content -LiteralPath (Join-Path $logs 'tools.txt') -Encoding utf8
 $toolLines
 
-$built = Join-Path $build $product
-if (-not (Test-Path -LiteralPath $built)) { throw "no $built" }
+foreach ($product in $products) {
+    $built = Join-Path $build $product
+    if (-not (Test-Path -LiteralPath $built)) { throw "no $built" }
+}
 exit 0

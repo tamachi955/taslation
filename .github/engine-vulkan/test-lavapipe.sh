@@ -6,7 +6,9 @@
 # match it (test-backend-ops -p); OP_MINUTES bounds each op's run (20 by default). It fails when an op fails, when the run names no
 # Vulkan device, or when a leg that forces the trial's paths on (TASLATION_VK_SMALL_N=1) does not say so. MMQ=dot or
 # MMQ=nodot expects the small-n integer matmul (tas_mmq_small.comp) to run, with or without integer dot products; any
-# other MMQ expects it not to run; where lavapipe has no signed integer dot product, MMQ=dot only warns. Cases lavapipe
+# other MMQ expects it not to run; where lavapipe has no signed integer dot product, MMQ=dot only warns. MMV=on or
+# MMV=off expects the q4_K matrix-vector product (tas_mmv_q4k.comp) to run or not, with the rows and workgroup of
+# TASLATION_VK_MMV_Q4K_ROWS and _WG where they are set. Cases lavapipe
 # cannot run are counted and named ("not supported"), never left out silently. Every reason a leg fails is also an
 # error line of the job's log (::error::), and the lines that say what ran are repeated there.
 #
@@ -113,6 +115,31 @@ case "${MMQ:-}" in
   *)
     if grep -q "$in_use" "$first"; then
       fail "the small-n integer matmul ran in a leg that expects it not to"
+    fi
+    ;;
+esac
+mmv_use='TASlation q4_K mat-vec in use'
+case "${MMV:-}" in
+  on)
+    if grep -q "$mmv_use" "$first"; then
+      echo "* the q4_K matrix-vector product ran ($(grep -c "$mmv_use" "$first") of its pipelines; the first use of each):" >> "$summary"
+      echo '```' >> "$summary"
+      grep "$mmv_use" "$first" >> "$summary"
+      echo '```' >> "$summary"
+      grep "$mmv_use" "$first" | while read -r line; do echo "::notice::${leg}: ${line#ggml_vulkan: }"; done
+      if [ -n "${TASLATION_VK_MMV_Q4K_ROWS:-}" ] && grep "$mmv_use" "$first" | grep -qv "(rows=${TASLATION_VK_MMV_Q4K_ROWS} "; then
+        fail "the q4_K matrix-vector product ran with other rows than TASLATION_VK_MMV_Q4K_ROWS=${TASLATION_VK_MMV_Q4K_ROWS}"
+      fi
+      if [ -n "${TASLATION_VK_MMV_Q4K_WG:-}" ] && grep "$mmv_use" "$first" | grep -qv " wg=${TASLATION_VK_MMV_Q4K_WG},"; then
+        fail "the q4_K matrix-vector product ran with another workgroup than TASLATION_VK_MMV_Q4K_WG=${TASLATION_VK_MMV_Q4K_WG}"
+      fi
+    else
+      fail "the q4_K matrix-vector product did not run although this leg expects it (MMV=on)"
+    fi
+    ;;
+  off)
+    if grep -q "$mmv_use" "$first"; then
+      fail "the q4_K matrix-vector product ran in a leg that expects it not to"
     fi
     ;;
 esac
