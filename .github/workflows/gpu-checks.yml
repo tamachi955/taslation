@@ -19,8 +19,8 @@
 # runners' own figures (.github/gpu-checks/benchmark-expected.json). The GPU computer keeps only the timing figures.
 #
 # It runs for every push to a branch named ci/... (as tests.yml, linux-core.yml and macos-core.yml do) but
-# ci/promo-... (promo-record.yml's alone), for a push to main (the caches alone, see below), and when started by hand,
-# with inputs for a part of it. The translator is the one
+# ci/promo-... (promo-record.yml's alone) and ci/engine-... (a test build of llama.cpp's alone), for a push to main
+# (the caches alone, see below), and when started by hand, with inputs for a part of it. The translator is the one
 # TASlation starts itself (llama.cpp's server, on a free loopback port with a key of its own), installed as install.ps1
 # installs it - by setup_models.py, with the installer's own switches: the translation program from the release
 # engine-pin.json pins (--engine cpu, into engine), the translation model (--translator-for English: PLaMo 3 Translate
@@ -44,7 +44,7 @@ name: GPU checks on runners
 
 on:
   push:
-    branches: ['ci/**', '!ci/promo-**', main]
+    branches: ['ci/**', '!ci/promo-**', '!ci/engine-**', main]
   workflow_dispatch:
     inputs:
       checks:

@@ -1,0 +1,84 @@
+# A trial, for this branch alone: llama.cpp's official processor build of the release engine-pin.json pins against a
+# newer one, with the translation model, on as many of GitHub's runners as the matrix has (which processor a runner has
+# is chance): .github/engine-cpu/bench.py. The model comes from main's cache; the newer build is checked by its size and
+# SHA-256. Figures only: no build and no model is kept.
+name: Engine on the processor (trial)
+
+on:
+  push:
+    branches: ['ci/engine-cpu-**']
+
+permissions:
+  contents: read
+
+env:
+  NEW_TAG: b13398
+  NEW_FILE: llama-b13398-bin-win-cpu-x64.zip
+  NEW_BYTES: 27542939
+  NEW_SHA256: 95f0579ef6c14da80ae8d54ca2035a6785383c602e8261d2c0db1642ed9fe9c1
+
+jobs:
+  compare:
+    name: compare (${{ matrix.leg }})
+    runs-on: windows-2025
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        leg: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: The translation model's key
+        id: keys
+        run: |
+          $text = Get-Content -LiteralPath taslation/translate/models.py -Raw
+          $found = [regex]::Match($text, '(?ms)^PLAMO = TranslatorModel\(.*?\bsha256="([0-9a-f]{64})"')
+          if (-not $found.Success) { throw "no pinned SHA-256" }
+          "translator=translator-plamo-$($found.Groups[1].Value.Substring(0, 16))" >> $env:GITHUB_OUTPUT
+
+      - name: The translation model, from main's cache
+        uses: actions/cache/restore@v5
+        with:
+          path: models/translators
+          key: ${{ steps.keys.outputs.translator }}
+          fail-on-cache-miss: true
+
+      - name: The two official processor builds, checked
+        run: |
+          $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
+          "### Leg ${{ matrix.leg }}: $($cpu.Name), $($cpu.NumberOfCores) cores, $($cpu.NumberOfLogicalProcessors) threads`n" >> $env:GITHUB_STEP_SUMMARY
+          $pin = Get-Content -LiteralPath engine-pin.json -Raw | ConvertFrom-Json
+          $old = $pin.variants.cpu[0]
+          $list = @(@('old', ($pin.base_url + $old.file), $old.bytes, $old.sha256),
+                    @('new', "https://github.com/ggml-org/llama.cpp/releases/download/$env:NEW_TAG/$env:NEW_FILE", [long]$env:NEW_BYTES, $env:NEW_SHA256))
+          foreach ($i in $list) {
+            $zip = Join-Path $env:RUNNER_TEMP "$($i[0]).zip"
+            Invoke-WebRequest -Uri $i[1] -OutFile $zip
+            if ((Get-Item $zip).Length -ne $i[2] -or (Get-FileHash $zip -Algorithm SHA256).Hash -ne $i[3]) { throw "$($i[1]) is not the file expected" }
+            Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $env:RUNNER_TEMP "e\$($i[0])")
+          }
+
+      - name: The comparison
+        run: |
+          $model = (Get-ChildItem models/translators -Recurse -Filter *.gguf | Select-Object -First 1).FullName
+          $env:PYTHONUTF8 = '1'
+          python -u .github/engine-cpu/bench.py --old "$env:RUNNER_TEMP\e\old" --new "$env:RUNNER_TEMP\e\new" --model $model --out "$env:RUNNER_TEMP\out" | Tee-Object -Variable said
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ($said | Where-Object { $_ -like '|*' }) -join "`n" >> $env:GITHUB_STEP_SUMMARY
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: engine-cpu-${{ matrix.leg }}
+          path: ${{ runner.temp }}/out
+          retention-days: 14
