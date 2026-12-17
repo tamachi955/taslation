@@ -12,13 +12,17 @@
 #   the pin, checks that the DLL stands in for the official one, and writes BUILD-INFO.txt (the patch's SHA-256, the
 #   tag and commit, the toolchain). Artifact taslation-ggml-vulkan-<tag>-small-n, kept 7 days: ggml-vulkan.dll,
 #   llama.cpp's licence text, BUILD-INFO.txt.
-# * lavapipe (four legs): the same patched tree built on Linux with the same SDK's glslc, and test-backend-ops run
-#   against llama.cpp's CPU backend on Mesa's lavapipe (runners have no GPU): MUL_MAT and MUL_MAT_ID with the trial's
-#   paths forced on (TASLATION_VK_SMALL_N=1, 24 shader cores as a GTX 1660 Ti has), MUL_MAT with extreme settings,
-#   MUL_MAT with FP16 on, and MUL_MAT as the build runs on any device that is not such a GPU (lavapipe is not one:
-#   upstream's code paths); the last three on the cases of the weight types that matter here (f32, f16, q4_0, q8_0,
-#   q4_K, q6_K), each op at most 20 minutes. Cases lavapipe cannot run, and a run cut by its time, are said in the
-#   run's summary, not hidden.
+# * windows-tests: the same patched tree with test-cases.patch, built as shared libraries with the CPU backend, the
+#   target test-backend-ops, to check the trial's paths against the CPU on a real GPU by hand (README.md, "Checking on
+#   a real GPU"). Artifact taslation-test-backend-ops-<tag>-small-n, kept 7 days: test-backend-ops.exe, the ggml DLLs
+#   of that build, llama.cpp's licence text, TEST-BUILD-INFO.txt. Nothing of it belongs in an engine folder.
+# * lavapipe (legs): the same patched tree built on Linux with the same SDK's glslc, and test-backend-ops run against
+#   llama.cpp's CPU backend on Mesa's lavapipe (runners have no GPU): MUL_MAT (in two legs by weight type, so that
+#   each ends in its time) and MUL_MAT_ID with the trial's paths forced on (TASLATION_VK_SMALL_N=1, 24 shader cores
+#   as a GTX 1660 Ti has), MUL_MAT with extreme settings, the small-n integer matmul's build without integer dot
+#   products (lavapipe has none), MUL_MAT with FP16 on, and MUL_MAT as the build runs on any device that is not such
+#   a GPU (lavapipe is not one: upstream's code paths); each op within the leg's minutes. Cases lavapipe cannot run,
+#   and a run cut by its time, are said in the run's summary and as errors of the job's log, not hidden.
 name: Engine Vulkan trial build
 
 on:
@@ -119,6 +123,98 @@ jobs:
           if (Test-Path -LiteralPath $info) { $lines += ''; $lines += '```'; $lines += @(Get-Content -LiteralPath $info); $lines += '```' }
           $lines | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
 
+  windows-tests:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      WORK: C:\vkt
+    steps:
+      - name: Line endings as committed (the patches apply to upstream's LF files)
+        shell: pwsh
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Vulkan SDK (upstream's release version, checked by size and SHA-256)
+        id: sdk
+        shell: pwsh
+        run: .github/engine-vulkan/install-vulkan-sdk.ps1
+
+      - name: Source, patches (checked, then applied) and build of test-backend-ops
+        id: build
+        shell: pwsh
+        run: >-
+          .github/engine-vulkan/build.ps1 -Commit "$env:LLAMA_COMMIT" -Tree "$env:LLAMA_TREE" -Work "$env:WORK"
+          -TestBackendOps
+
+      - name: test-backend-ops.exe with the DLLs of its build, and TEST-BUILD-INFO.txt
+        id: pack
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bin = Join-Path $env:WORK 'build\bin\Release'
+          $out = Join-Path $env:WORK 'out'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          Copy-Item -LiteralPath (Join-Path $bin 'test-backend-ops.exe') -Destination $out
+          $dlls = @(Get-ChildItem -LiteralPath $bin -Filter '*.dll')
+          foreach ($name in 'ggml.dll', 'ggml-base.dll', 'ggml-vulkan.dll') {
+            if (-not ($dlls | Where-Object Name -eq $name)) { throw "no $name in $bin" }
+          }
+          if (-not ($dlls | Where-Object Name -like 'ggml-cpu*.dll')) { throw "no ggml-cpu DLL in $bin" }
+          $dlls | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $out }
+          Copy-Item -LiteralPath (Join-Path $env:WORK 'llama.cpp\LICENSE') -Destination (Join-Path $out 'LICENSE-llama.cpp.txt')
+          $info = @(
+            'A TEST build, for checking TASlation''s trial patch of the Vulkan backend against the CPU on a real GPU.',
+            'Not an engine: none of these files goes into an engine folder.',
+            "llama.cpp $env:LLAMA_TAG, commit $env:LLAMA_COMMIT, tree $env:LLAMA_TREE",
+            "vulkan-small-n.patch SHA-256 $((Get-FileHash .github/engine-vulkan/vulkan-small-n.patch -Algorithm SHA256).Hash.ToLower())",
+            "test-cases.patch SHA-256 $((Get-FileHash .github/engine-vulkan/test-cases.patch -Algorithm SHA256).Hash.ToLower())",
+            "CMake options: $(Get-Content -LiteralPath (Join-Path $env:WORK 'logs\cmake-options.txt') -Raw)".Trim(),
+            '', 'Files (SHA-256):'
+          )
+          $info += Get-ChildItem -LiteralPath $out | Sort-Object Name | ForEach-Object {
+            "$((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
+          }
+          $info += ''
+          $info += @(Get-Content -LiteralPath (Join-Path $env:WORK 'logs\tools.txt'))
+          $info | Set-Content -LiteralPath (Join-Path $out 'TEST-BUILD-INFO.txt') -Encoding utf8
+          $info
+
+      - uses: actions/upload-artifact@v6
+        if: always() && steps.pack.outcome == 'success'
+        with:
+          name: taslation-test-backend-ops-${{ env.LLAMA_TAG }}-small-n
+          path: ${{ env.WORK }}\out
+          retention-days: 7
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: engine-vulkan-windows-tests-logs
+          path: ${{ env.WORK }}\logs
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Summary
+        if: always()
+        shell: pwsh
+        env:
+          SDK: ${{ steps.sdk.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+          PACK: ${{ steps.pack.outcome }}
+        run: |
+          $lines = @('### Windows x64, test-backend-ops', '', "Vulkan SDK: $env:SDK, build: $env:BUILD, pack: $env:PACK", '')
+          $log = Join-Path $env:WORK 'logs\build.log'
+          if (Test-Path -LiteralPath $log) {
+            $errors = @(Select-String -LiteralPath $log -Pattern ' error[ :]|error C\d+|FAILED:' | Select-Object -First 40)
+            if ($errors.Count -gt 0) { $lines += '```'; $lines += $errors.Line; $lines += '```' }
+            $lines += (Get-Content -LiteralPath $log -Tail 1)
+          }
+          $lines | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+
   lavapipe:
     name: lavapipe (${{ matrix.leg }})
     runs-on: ubuntu-24.04
@@ -127,15 +223,34 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # the trial's paths forced on with its defaults, FP16 off as upstream's own lavapipe CI runs
-          # (mmq: whether the small-n integer matmul must run, with integer dot products or without)
+          # the trial's paths forced on with its defaults, FP16 off as upstream's own lavapipe CI runs; MUL_MAT of
+          # every weight type in two legs and MUL_MAT_ID in a third, as all of it ran past 20 minutes in one
+          # (mmq: whether the small-n integer matmul must run, with integer dot products or without; minutes: the
+          # most an op may take)
           - leg: forced
-            ops: MUL_MAT MUL_MAT_ID
+            ops: MUL_MAT
+            small_n: '1'
+            f16_off: '1'
+            params: 'type_a=(f32|f16|bf16|q4_0|q4_1|q5_0|q5_1|q8_0|q4_K|q5_K|q6_K),'
+            extra: ''
+            mmq: dot
+            minutes: '40'
+          - leg: forced-other-types
+            ops: MUL_MAT
+            small_n: '1'
+            f16_off: '1'
+            params: 'type_a=(?!(f32|f16|bf16|q4_0|q4_1|q5_0|q5_1|q8_0|q4_K|q5_K|q6_K),)'
+            extra: ''
+            mmq: dot
+            minutes: '40'
+          - leg: forced-mul-mat-id
+            ops: MUL_MAT_ID
             small_n: '1'
             f16_off: '1'
             params: ''
             extra: ''
             mmq: dot
+            minutes: '40'
           # forced on with settings at the ends of their ranges: the smallest tiles, the most rows and splits, the
           # small-n integer matmul from one column with its largest row tile and a split along k everywhere
           - leg: forced-extremes
@@ -147,20 +262,43 @@ jobs:
               TASLATION_VK_MMV_MAX_COLS=1 TASLATION_VK_MMVQ_ROWS=8 TASLATION_VK_MMVQ_Q6K=1 TASLATION_VK_NARROW_N=64
               TASLATION_VK_NARROW_BM=16 TASLATION_VK_SPLIT_K_MAX=16 TASLATION_VK_SPLIT_K_WG_PER_SM=64
               TASLATION_VK_SPLIT_K_MIN_K=256 TASLATION_VK_SPLIT_K_MAX_N=256
-              TASLATION_VK_MMQ_SMALL_MIN_N=1 TASLATION_VK_MMQ_SMALL_BM=128 TASLATION_VK_MMQ_SMALL_SPLIT_K=3
+              TASLATION_VK_MMQ_SMALL_MIN_N=1 TASLATION_VK_MMQ_SMALL_MAX_N=128 TASLATION_VK_MMQ_SMALL_BM=128
+              TASLATION_VK_MMQ_SMALL_SPLIT_K=3
             mmq: dot
+            minutes: '20'
           # the small-n integer matmul built without integer dot products (the same shader, the dot product written
-          # out), so that it is compared with the CPU even where lavapipe offers no integer dot product; one column
-          # up, the smallest row tile, a fixed narrow tile width
+          # out), so that it is compared with the CPU even where lavapipe offers no integer dot product: one column
+          # up to 128, the tile width from n with the default rows, and with the smallest and the largest row tile
+          # and a fixed tile width (the tiles of each run are named by its "in use" lines)
           - leg: forced-nodot
             ops: MUL_MAT
             small_n: '1'
             f16_off: '1'
             params: 'type_a=(q4_K|q6_K),'
             extra: >-
-              TASLATION_VK_MMQ_SMALL_NODOT=1 TASLATION_VK_MMQ_SMALL_MIN_N=1 TASLATION_VK_MMQ_SMALL_BM=32
-              TASLATION_VK_MMQ_SMALL_BN=16
+              TASLATION_VK_MMQ_SMALL_NODOT=1 TASLATION_VK_MMQ_SMALL_MIN_N=1 TASLATION_VK_MMQ_SMALL_MAX_N=128
             mmq: nodot
+            minutes: '20'
+          - leg: forced-nodot-bm32
+            ops: MUL_MAT
+            small_n: '1'
+            f16_off: '1'
+            params: 'type_a=(q4_K|q6_K),'
+            extra: >-
+              TASLATION_VK_MMQ_SMALL_NODOT=1 TASLATION_VK_MMQ_SMALL_MIN_N=1 TASLATION_VK_MMQ_SMALL_MAX_N=128
+              TASLATION_VK_MMQ_SMALL_BM=32 TASLATION_VK_MMQ_SMALL_BN=16 TASLATION_VK_MMQ_SMALL_SPLIT_K=1
+            mmq: nodot
+            minutes: '20'
+          - leg: forced-nodot-bm128
+            ops: MUL_MAT
+            small_n: '1'
+            f16_off: '1'
+            params: 'type_a=(q4_K|q6_K),'
+            extra: >-
+              TASLATION_VK_MMQ_SMALL_NODOT=1 TASLATION_VK_MMQ_SMALL_MIN_N=1 TASLATION_VK_MMQ_SMALL_MAX_N=128
+              TASLATION_VK_MMQ_SMALL_BM=128 TASLATION_VK_MMQ_SMALL_SPLIT_K=3
+            mmq: nodot
+            minutes: '20'
           # the small-n integer matmul switched off: q4_K and q6_K through the round-1 paths
           - leg: forced-mmq-off
             ops: MUL_MAT
@@ -169,6 +307,7 @@ jobs:
             params: 'type_a=(q4_K|q6_K),'
             extra: TASLATION_VK_MMQ_SMALL=0
             mmq: 'off'
+            minutes: '20'
           # forced on with FP16 (the GTX 1660 Ti's shaders are the FP16 ones)
           - leg: forced-f16
             ops: MUL_MAT
@@ -177,6 +316,7 @@ jobs:
             params: 'type_a=(f32|f16|q4_0|q8_0|q4_K|q6_K),'
             extra: ''
             mmq: dot
+            minutes: '20'
           # nothing set: lavapipe is not an NVIDIA GPU, so upstream's code paths
           - leg: default
             ops: MUL_MAT
@@ -185,6 +325,7 @@ jobs:
             params: 'type_a=(f32|f16|q4_0|q8_0|q4_K|q6_K),'
             extra: ''
             mmq: 'off'
+            minutes: '20'
     steps:
       - uses: actions/checkout@v5
         with:
@@ -245,7 +386,7 @@ jobs:
           EXTRA: ${{ matrix.extra }}
           PARAMS: ${{ matrix.params }}
           MMQ: ${{ matrix.mmq }}
-          OP_MINUTES: '20'
+          OP_MINUTES: ${{ matrix.minutes }}
         run: |
           source "$RUNNER_TEMP/vulkan_sdk/setup-env.sh"
           if [ -n "$SMALL_N" ]; then export TASLATION_VK_SMALL_N="$SMALL_N" TASLATION_VK_SHADER_CORES=24; fi

@@ -7,10 +7,16 @@
 # ggml-vulkan.dll holds (BoringSSL, the web UI, tests, examples) are off, so the configuration fetches nothing.
 # Output in -Work: llama.cpp (the source), build (build\bin\Release\ggml-vulkan.dll), logs (source.log, patch.log,
 # configure.log, build.log, cmake-options.txt, tools.txt).
+#
+# With -TestBackendOps (the windows-tests job): the same patched tree with test-cases.patch applied too, built as
+# shared libraries with the CPU backend linked in (-DGGML_BACKEND_DL=OFF, the CPU backend's generic x64 build), the
+# target test-backend-ops: build\bin\Release\test-backend-ops.exe with the ggml DLLs it was linked with. That
+# ggml-vulkan.dll is not the one of the trial's package (it is linked to that ggml.dll) and goes nowhere else.
 param(
     [Parameter(Mandatory = $true)][string] $Commit,
     [Parameter(Mandatory = $true)][string] $Tree,
-    [string] $Work = 'C:\vk'
+    [string] $Work = 'C:\vk',
+    [switch] $TestBackendOps
 )
 
 $ErrorActionPreference = 'Stop'
@@ -54,6 +60,14 @@ if ([IO.File]::ReadAllText($patch).Contains("`r")) {
 $patchLog = Join-Path $logs 'patch.log'
 Invoke-Native $patchLog { git -C $source apply --check --verbose $patch }
 Invoke-Native $patchLog { git -C $source apply --verbose $patch }
+if ($TestBackendOps) {
+    $cases = Join-Path $PSScriptRoot 'test-cases.patch'
+    if ([IO.File]::ReadAllText($cases).Contains("`r")) {
+        throw "test-cases.patch holds a carriage return: it would not apply to upstream's files"
+    }
+    Invoke-Native $patchLog { git -C $source apply --check --verbose $cases }
+    Invoke-Native $patchLog { git -C $source apply --verbose $cases }
+}
 Invoke-Native $patchLog { git -C $source diff --stat }
 
 # --- the tools
@@ -67,12 +81,23 @@ $options = @(
     '-DLLAMA_BUILD_BORINGSSL=OFF', '-DLLAMA_OPENSSL=OFF', '-DLLAMA_BUILD_UI=OFF', '-DLLAMA_USE_PREBUILT_UI=OFF',
     '-DLLAMA_BUILD_TESTS=OFF', '-DLLAMA_BUILD_EXAMPLES=OFF'
 )
+$target = 'ggml-vulkan'
+$product = 'bin\Release\ggml-vulkan.dll'
+if ($TestBackendOps) {
+    $options = @(
+        '-DGGML_VULKAN=ON', '-DGGML_NATIVE=OFF', '-DGGML_CPU=ON', '-DGGML_BACKEND_DL=OFF', '-DBUILD_SHARED_LIBS=ON',
+        '-DLLAMA_BUILD_BORINGSSL=OFF', '-DLLAMA_OPENSSL=OFF', '-DLLAMA_BUILD_UI=OFF', '-DLLAMA_USE_PREBUILT_UI=OFF',
+        '-DLLAMA_BUILD_TESTS=ON', '-DLLAMA_BUILD_EXAMPLES=OFF', '-DLLAMA_BUILD_SERVER=OFF'
+    )
+    $target = 'test-backend-ops'
+    $product = 'bin\Release\test-backend-ops.exe'
+}
 ($options -join ' ') | Out-File -FilePath (Join-Path $logs 'cmake-options.txt') -Encoding utf8
 Invoke-Native (Join-Path $logs 'configure.log') { cmake -S $source -B $build @options }
 
 $clock = [Diagnostics.Stopwatch]::StartNew()
 Invoke-Native (Join-Path $logs 'build.log') {
-    cmake --build $build --config Release --target ggml-vulkan -j $env:NUMBER_OF_PROCESSORS
+    cmake --build $build --config Release --target $target -j $env:NUMBER_OF_PROCESSORS
 }
 'built in {0:N1} min' -f $clock.Elapsed.TotalMinutes | Tee-Object -FilePath (Join-Path $logs 'build.log') -Append
 
@@ -99,6 +124,6 @@ $toolLines = @(
 $toolLines | Set-Content -LiteralPath (Join-Path $logs 'tools.txt') -Encoding utf8
 $toolLines
 
-$dll = Join-Path $build 'bin\Release\ggml-vulkan.dll'
-if (-not (Test-Path -LiteralPath $dll)) { throw "no $dll" }
+$built = Join-Path $build $product
+if (-not (Test-Path -LiteralPath $built)) { throw "no $built" }
 exit 0

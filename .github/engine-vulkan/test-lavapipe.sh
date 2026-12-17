@@ -6,8 +6,9 @@
 # match it (test-backend-ops -p); OP_MINUTES bounds each op's run (20 by default). It fails when an op fails, when the run names no
 # Vulkan device, or when a leg that forces the trial's paths on (TASLATION_VK_SMALL_N=1) does not say so. MMQ=dot or
 # MMQ=nodot expects the small-n integer matmul (tas_mmq_small.comp) to run, with or without integer dot products; any
-# other MMQ expects it not to run. Cases lavapipe cannot run are counted and named ("not supported"), never left out
-# silently.
+# other MMQ expects it not to run; where lavapipe has no signed integer dot product, MMQ=dot only warns. Cases lavapipe
+# cannot run are counted and named ("not supported"), never left out silently. Every reason a leg fails is also an
+# error line of the job's log (::error::), and the lines that say what ran are repeated there.
 #
 #     test-lavapipe.sh <test-backend-ops> <leg> <op>...
 set -u
@@ -15,6 +16,12 @@ bin="$1"; leg="$2"; shift 2
 mkdir -p logs
 summary="${GITHUB_STEP_SUMMARY:-/dev/stdout}"
 status=0
+
+fail() {  # a reason the leg fails: in the summary and in the job's log
+  echo "* **$1**" >> "$summary"
+  echo "::error::${leg}: $1"
+  status=1
+}
 
 {
   echo "### Leg ${leg}"
@@ -44,25 +51,33 @@ for op in "$@"; do
   result="passed"
   if [ "$code" -eq 124 ]; then
     result="**TIMED OUT after ${OP_MINUTES:-20} min** (lavapipe too slow: the cases after the last line of its log did not run)"
-    status=1
   elif [ "$code" -ne 0 ]; then
-    result="**FAILED (exit $code)**"; status=1
+    result="**FAILED (exit $code)**"
   fi
   echo "| ${op} | ${result} | ${passed} | ${unsupported} | ${failed} | ${minutes} |" >> "$summary"
   tail -n 5 "$log"
+  echo "${leg} ${op}: exit ${code}, ${passed} passed, ${failed} failed, ${unsupported} not supported, ${minutes} min"
+  if [ "$code" -eq 124 ]; then
+    echo "::error::${leg}: ${op} TIMED OUT after ${OP_MINUTES:-20} min (the cases after the last line of its log did not run)"
+    status=1
+  elif [ "$code" -ne 0 ]; then
+    echo "::error::${leg}: ${op} FAILED (exit ${code}, ${failed} cases failed)"
+    status=1
+  fi
 done
 
 first="logs/${leg}-$1.log"
 {
   echo
   echo '```'
-  grep -E '^ggml_vulkan: ' "$first" | head -n 8
+  grep -E '^ggml_vulkan: ' "$first" | head -n 12
   echo '```'
 } >> "$summary"
+echo "--- what the backend said (${first}):"
+grep -E '^ggml_vulkan: ' "$first" | head -n 12
 
 if ! grep -qE '^ggml_vulkan: [0-9]+ = ' "$first"; then
-  echo "* **no Vulkan device found**: nothing of the backend was tested" >> "$summary"
-  status=1
+  fail "no Vulkan device found: nothing of the backend was tested"
 fi
 if grep -qE 'int dot: 0' "$first"; then
   echo "* lavapipe offers no integer dot product here: the integer-dot paths (MMQ, MMVQ, the narrow tiles) were NOT run" >> "$summary"
@@ -70,34 +85,34 @@ if grep -qE 'int dot: 0' "$first"; then
 fi
 if [ "${TASLATION_VK_SMALL_N:-}" = "1" ]; then
   if ! grep -q 'TASlation small-n on (forced)' "$first"; then
-    echo "* **the trial's paths were not switched on** although TASLATION_VK_SMALL_N=1" >> "$summary"
-    status=1
+    fail "the trial's paths were not switched on although TASLATION_VK_SMALL_N=1"
   fi
 elif grep -q 'TASlation small-n on' "$first"; then
-  echo "* **the trial's paths were on** on a device that is not an NVIDIA GPU without matrix cores" >> "$summary"
-  status=1
+  fail "the trial's paths were on on a device that is not an NVIDIA GPU without matrix cores"
 fi
 in_use='TASlation small-n matmul in use'
 case "${MMQ:-}" in
   dot|nodot)
     if grep -q "$in_use" "$first"; then
-      echo "* the small-n integer matmul ran: \`$(grep -m1 "$in_use" "$first" | sed 's/^ggml_vulkan: //')\`" >> "$summary"
-      if [ "$MMQ" = "nodot" ] && ! grep -q "${in_use}.*no integer dot product" "$first"; then
-        echo "* **the small-n integer matmul ran with integer dot products** in the leg of its build without them" >> "$summary"
-        status=1
+      uses=$(grep -c "$in_use" "$first")
+      echo "* the small-n integer matmul ran (${uses} of its pipelines; the first use of each):" >> "$summary"
+      echo '```' >> "$summary"
+      grep "$in_use" "$first" >> "$summary"
+      echo '```' >> "$summary"
+      grep "$in_use" "$first" | while read -r line; do echo "::notice::${leg}: ${line#ggml_vulkan: }"; done
+      if [ "$MMQ" = "nodot" ] && grep "$in_use" "$first" | grep -qv 'no integer dot product'; then
+        fail "the small-n integer matmul ran with integer dot products in the leg of its build without them"
       fi
     elif [ "$MMQ" = "dot" ] && grep -q 'TASlation small-n matmul off (no signed integer dot product)' "$first"; then
       echo "* lavapipe offers no signed integer dot product here: the small-n integer matmul was NOT run in this leg (its build without them runs in the leg forced-nodot)" >> "$summary"
-      echo "::warning::${leg}: no signed integer dot product on lavapipe, the small-n integer matmul was not exercised"
+      echo "::warning::${leg}: no signed integer dot product on lavapipe, the small-n integer matmul was not exercised (only warned)"
     else
-      echo "* **the small-n integer matmul did not run** although this leg expects it (MMQ=${MMQ})" >> "$summary"
-      status=1
+      fail "the small-n integer matmul did not run although this leg expects it (MMQ=${MMQ})"
     fi
     ;;
   *)
     if grep -q "$in_use" "$first"; then
-      echo "* **the small-n integer matmul ran** in a leg that expects it not to" >> "$summary"
-      status=1
+      fail "the small-n integer matmul ran in a leg that expects it not to"
     fi
     ;;
 esac

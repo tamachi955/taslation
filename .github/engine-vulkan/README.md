@@ -9,7 +9,9 @@ one build can be measured with several settings on the real GPU without building
 Built by `.github/workflows/engine-vulkan.yml` for a push to a `ci/vk-*` branch (or by hand). The artifact
 `taslation-ggml-vulkan-b12894-small-n` (kept 7 days) holds `ggml-vulkan.dll`, llama.cpp's licence text and
 `BUILD-INFO.txt`; drop `ggml-vulkan.dll` over a copy of the official `llama-b12894-bin-win-vulkan-x64.zip` (every other
-file of that package stays the official one; the patch touches nothing but `ggml/src/ggml-vulkan/`).
+file of that package stays the official one; the patch touches nothing but `ggml/src/ggml-vulkan/`). A second
+artifact, `taslation-test-backend-ops-b12894-small-n`, holds `test-backend-ops.exe` of the same patched tree with the
+DLLs it was built with, for checking on a real GPU (below); none of its files goes into an engine folder.
 
 ## What it changes, and why
 
@@ -39,23 +41,35 @@ On such a GPU, and on no other unless forced:
    tile). The parts are added by upstream's split-k reduce shader: the sum's order changes, nothing else.
 5. **A small-n integer matmul for q4_K and q6_K** (`vulkan-shaders/tas_mmq_small.comp`, new; on by default,
    `TASLATION_VK_MMQ_SMALL=0` leaves these matmuls to 1-4): n from `TASLATION_VK_MMQ_SMALL_MIN_N` to
-   `TASLATION_VK_MMQ_SMALL_MAX_N` (5 to 64), taken before the matrix-vector path. Modelled on the integer MMQ
-   kernels of llama.cpp's CUDA backend (`mmq.cuh`): a workgroup of 128 invocations takes BM weight rows
-   (`TASLATION_VK_MMQ_SMALL_BM`, 64) and BN columns, BN = 8, 16, 32 or 64, the smallest that holds n
-   (`TASLATION_VK_MMQ_SMALL_BN` fixes it), so that the weights are read once for all columns, as CUDA picks its
-   `mmq_x`. For every 128 values of k the weights are unpacked once to int8 in shared memory (q6_K with its offset of
-   32 taken off) with their scales as floats (q4_K: d x scale and dmin x min per 32 values; q6_K: d x scale per 16),
-   and the q8_1 activations of the MMQ path are copied there as they are; each invocation then multiplies TM rows by
-   TN columns (BM x BN / 128 sums: 2 x 2 for BN 8, 2 x 4 for 16, 4 x 4 for 32, 4 x 8 for 64 with BM 64) with packed
-   4 x 8-bit integer dot products and applies the scales once per 32 (q4_K) or 16 (q6_K) values. Shared memory:
-   176 bytes for each row and each column of the tile (144 for the values, 32 for the scales), 22 KiB with BM 64
-   and BN 64; BM is lowered where the device has less shared memory than that. Where the row tiles
-   are fewer than two a multiprocessor and k >= 2048, k is split into up to 8 parts of at least 1024
-   (`TASLATION_VK_MMQ_SMALL_SPLIT_K` fixes it) and added by upstream's split-k reduce shader. It needs signed integer
-   dot products; `TASLATION_VK_MMQ_SMALL_NODOT=1` takes the same shader built without them (slower; for tests on
-   devices that have none). Its first use is logged once (`ggml_vulkan: TASlation small-n matmul in use (...)`).
+   `TASLATION_VK_MMQ_SMALL_MAX_N` (5 to 64 by default, up to 128), taken before the matrix-vector path. Modelled on
+   the integer MMQ kernels of llama.cpp's CUDA backend (`mmq.cuh`): a workgroup of 128 invocations takes BM weight
+   rows (`TASLATION_VK_MMQ_SMALL_BM`, 64) and BN columns, BN = 8, 16, 32 or 64, the smallest that holds n
+   (`TASLATION_VK_MMQ_SMALL_BN` fixes it; above 64 columns tiles of 64 side by side), so that the weights are read
+   once for all columns, as CUDA picks its `mmq_x`. For every 128 values of k the weights are unpacked once to int8
+   in shared memory (q6_K with its offset of 32 taken off) with their scales as floats (q4_K: d x scale and dmin x
+   min per 32 values; q6_K: d x scale per 16), and the q8_1 activations of the MMQ path are copied there as they
+   are; the global loads of the next 128 values are issued into registers before the current ones are computed.
+   Each invocation multiplies TM rows by TN columns (BM x BN / 128 sums; with BM 64: 2 x 2 for BN 8, 2 x 4 for 16,
+   4 x 4 for 32, 4 x 8 for 64; with BM 128 twice as many, up to 8 x 8) with packed 4 x 8-bit integer dot products
+   and applies the scales once per 32 (q4_K) or 16 (q6_K) values. The tile sizes are compile-time constants, one
+   SPIR-V module for each type, BM (32, 64, 128) and BN, so that every loop unrolls and the sums stay in
+   registers; only the four of the BM in use are compiled at run time, when first used. Shared memory: 176 bytes
+   for each row and each column of the tile (144 for the values, 32 for the scales), 22 KiB with BM 64 and BN 64,
+   33 KiB with BM 128; BM is lowered for a tile width where the device has less shared memory. Where the tiles are
+   fewer than `TASLATION_VK_MMQ_SMALL_WG_PER_SM` (4) a multiprocessor and k >= 1024, k is split into up to 8 parts
+   of at least 512 so that about that many workgroups run (`TASLATION_VK_MMQ_SMALL_SPLIT_K` fixes the parts), added
+   by upstream's split-k reduce shader. It needs signed integer dot products; `TASLATION_VK_MMQ_SMALL_NODOT=1` takes
+   the same shader built without them (slower; for tests on devices that have none). The first use of each of its
+   pipelines is logged once (`ggml_vulkan: TASlation small-n matmul in use (q4_K bm=64 bn=16, first m=... n=...
+   k=... split_k=...)`).
+6. **One column, the k up to which the float matrix-vector path is kept** (`TASLATION_VK_MMVQ_MIN_K`, upstream's
+   4096 for NVIDIA): above it a q4_K (or other non-q6_K) matrix-vector product with n = 1 quantizes its column to
+   q8_1 and takes the integer-dot matrix-vector shader. `0` sends the k = 2560 products of the translation model
+   (q4_K 20480 x 2560 and 4096 x 2560) there too; q6_K stays on the float path unless `TASLATION_VK_MMVQ_Q6K=1`.
+   Default as upstream: generation is unchanged unless it is set.
 
-Flash attention, the n=1 path and `MUL_MAT_ID` are unchanged, and so is every shader of upstream's; one is added.
+Flash attention, the n=1 path (unless `TASLATION_VK_MMVQ_MIN_K` is set) and `MUL_MAT_ID` are unchanged, and so is
+every shader of upstream's; one is added.
 
 ## Settings
 
@@ -78,11 +92,13 @@ every value in use.
 | `TASLATION_VK_SPLIT_K_MIN_K` | `2048` | 256..16777216 | Smallest k that is split. |
 | `TASLATION_VK_SPLIT_K_MAX_N` | `32` | 1..256 | Largest n that is split by this rule (above it upstream's own rule for n >= BN applies). |
 | `TASLATION_VK_MMQ_SMALL` | `1` | 0..1 | `0`: no small-n integer matmul (q4_K and q6_K go to the paths of 1-4). Off by itself where the device has no signed integer dot product. |
-| `TASLATION_VK_MMQ_SMALL_MIN_N` | `5` | 1..64 | Fewest columns that go to the small-n integer matmul (below it: the matrix-vector path). |
-| `TASLATION_VK_MMQ_SMALL_MAX_N` | `64` | 1..64 | Most columns that go to the small-n integer matmul (above it: the matrix-matrix path). |
-| `TASLATION_VK_MMQ_SMALL_BM` | `64` | 32..128 | Weight rows of its tile, rounded down to a power of two (32, 64, 128). |
+| `TASLATION_VK_MMQ_SMALL_MIN_N` | `5` | 1..128 | Fewest columns that go to the small-n integer matmul (below it: the matrix-vector path). |
+| `TASLATION_VK_MMQ_SMALL_MAX_N` | `64` | 1..128 | Most columns that go to the small-n integer matmul (above it: the matrix-matrix path); above 64, tiles of 64 columns side by side. |
+| `TASLATION_VK_MMQ_SMALL_BM` | `64` | 32..128 | Weight rows of its tile, rounded down to a power of two (32, 64, 128); lowered for a tile width the device's shared memory does not hold. |
 | `TASLATION_VK_MMQ_SMALL_BN` | `0` | 0..64 | `0`: the tile width from n (8, 16, 32, 64, the smallest that holds n); otherwise that width, rounded down to a power of two, at least 8. |
-| `TASLATION_VK_MMQ_SMALL_SPLIT_K` | `0` | 0..16 | `0`: split k where the row tiles are fewer than two a multiprocessor; otherwise k is split into this many parts (fewer where k is short). |
+| `TASLATION_VK_MMQ_SMALL_SPLIT_K` | `0` | 0..16 | `0`: split k where the tiles are fewer than `TASLATION_VK_MMQ_SMALL_WG_PER_SM` a multiprocessor; otherwise k is split into this many parts (fewer where k is short). |
+| `TASLATION_VK_MMQ_SMALL_WG_PER_SM` | `4` | 1..64 | Workgroups of the small-n integer matmul a multiprocessor should get, for its own split-k rule. |
+| `TASLATION_VK_MMVQ_MIN_K` | `4096` | 0..16777216 | n = 1 on NVIDIA: the largest k kept on the float matrix-vector path (upstream: 4096); `0` takes the integer-dot one for every k (q6_K only with `TASLATION_VK_MMVQ_Q6K=1`). |
 | `TASLATION_VK_MMQ_SMALL_NODOT` | `0` | 0..1 | For tests only: `1` takes the build of the small-n integer matmul without integer dot products, also where the device has them. |
 | `TASLATION_VK_SHADER_CORES` | `0` | 0..1024 | For tests only: the multiprocessor count the schedules assume where the device does not say it (lavapipe); `0` keeps the device's own. |
 
@@ -94,24 +110,81 @@ latter also removes the narrow tiles -, `GGML_VK_PERF_LOGGER`, ...).
 `GGML_VK_PERF_LOGGER=1` names each matrix product `MUL_MAT_VEC` up to the column limit in use and `MUL_MAT` above it,
 with m, n, k and the time (the name follows the column limit only: q4_K and q6_K from
 `TASLATION_VK_MMQ_SMALL_MIN_N` columns run the small-n integer matmul under either name). Settings worth trying one
-at a time from the defaults: `TASLATION_VK_MMQ_SMALL` 0, 1; `TASLATION_VK_MMQ_SMALL_MIN_N` 2, 5, 9;
-`TASLATION_VK_MMQ_SMALL_BM` 32, 64, 128; `TASLATION_VK_MMQ_SMALL_SPLIT_K` 0, 1, 2, 4; `TASLATION_VK_MMV_MAX_COLS`
-2, 4, 8; `TASLATION_VK_MMVQ_ROWS` 0, 2, 4, 8; `TASLATION_VK_MMVQ_Q6K` 0, 1; `TASLATION_VK_NARROW_BM` 32, 64, 128;
-`TASLATION_VK_NARROW_N` 0, 32, 64; `TASLATION_VK_SPLIT_K_MAX` 1, 4, 8, 16; `TASLATION_VK_SPLIT_K_WG_PER_SM` 4, 8,
-16. `test-backend-ops -o MUL_MAT` on the GPU with the settings chosen is the check (the small-n integer matmul uses
-the q8_1 activations of upstream's MMQ path, so it is as exact as that path, not as the matrix-vector path in f16).
+at a time from the defaults: `TASLATION_VK_MMQ_SMALL` 0, 1; `TASLATION_VK_MMQ_SMALL_BM` 32, 64, 128 (128 most
+likely at n = 17..64); `TASLATION_VK_MMQ_SMALL_MAX_N` 64, 128 (n = 65..128); `TASLATION_VK_MMQ_SMALL_WG_PER_SM` 2,
+4, 8; `TASLATION_VK_MMQ_SMALL_SPLIT_K` 0, 1, 2, 4; `TASLATION_VK_MMVQ_MIN_K` 4096, 0 (generation; unlike
+`GGML_VK_FORCE_MMVQ=1` it leaves q6_K, among them the 107520 x 2560 output matrix, on the float path);
+`TASLATION_VK_MMV_MAX_COLS` 2, 4, 8; `TASLATION_VK_MMVQ_ROWS` 0, 2, 4, 8; `TASLATION_VK_MMVQ_Q6K` 0, 1;
+`TASLATION_VK_NARROW_BM` 32, 64, 128; `TASLATION_VK_NARROW_N` 0, 32, 64; `TASLATION_VK_SPLIT_K_MAX` 1, 4, 8, 16;
+`TASLATION_VK_SPLIT_K_WG_PER_SM` 4, 8, 16. A setting kept for use is first checked on the GPU as below (the small-n
+integer matmul uses the q8_1 activations of upstream's MMQ path, so it is as exact as that path, not as the
+matrix-vector path in f16).
+
+## Checking on a real GPU
+
+Unpack `taslation-test-backend-ops-b12894-small-n` into an empty folder of its own (its `ggml-vulkan.dll` belongs to
+its `test-backend-ops.exe` alone; the Visual C++ runtime and the GPU's Vulkan driver are needed) and run in
+PowerShell from that folder, with no other program using the GPU. The cases are those of upstream's test-backend-ops
+plus `test-cases.patch` (q4_K and q6_K with 1 to 129 columns, k = 2560, 3072, 10240). Each line clears the trial's
+settings first, so that only those named are in use:
+
+```powershell
+function Clear-TasVk { Get-ChildItem Env:TASLATION_VK_* | ForEach-Object { Remove-Item "Env:$($_.Name)" } }
+$p = 'type_a=(q4_K|q6_K),'
+
+# 1. the trial as it runs on this GPU (defaults), every MUL_MAT case, then as upstream (TASLATION_VK_SMALL_N=0)
+Clear-TasVk; .\test-backend-ops.exe test -o MUL_MAT -b Vulkan0 2>&1 | Tee-Object default.log
+Clear-TasVk; $env:TASLATION_VK_SMALL_N = '0'; .\test-backend-ops.exe test -o MUL_MAT -b Vulkan0 2>&1 | Tee-Object upstream.log
+# 2. the small-n integer matmul from one column up to 128
+Clear-TasVk; $env:TASLATION_VK_MMQ_SMALL_MIN_N = '1'; $env:TASLATION_VK_MMQ_SMALL_MAX_N = '128'
+.\test-backend-ops.exe test -o MUL_MAT -b Vulkan0 -p $p 2>&1 | Tee-Object min-n-1.log
+# 3. each tile width alone (BN 8, 16, 32, 64)
+foreach ($bn in 8, 16, 32, 64) {
+  Clear-TasVk; $env:TASLATION_VK_MMQ_SMALL_MIN_N = '1'; $env:TASLATION_VK_MMQ_SMALL_MAX_N = '128'
+  $env:TASLATION_VK_MMQ_SMALL_BN = "$bn"
+  .\test-backend-ops.exe test -o MUL_MAT -b Vulkan0 -p $p 2>&1 | Tee-Object "bn-$bn.log"
+}
+# 4. the row tile 32 and 128
+foreach ($bm in 32, 128) {
+  Clear-TasVk; $env:TASLATION_VK_MMQ_SMALL_MIN_N = '1'; $env:TASLATION_VK_MMQ_SMALL_MAX_N = '128'
+  $env:TASLATION_VK_MMQ_SMALL_BM = "$bm"
+  .\test-backend-ops.exe test -o MUL_MAT -b Vulkan0 -p $p 2>&1 | Tee-Object "bm-$bm.log"
+}
+# 5. split-k fixed to 1 (none) and 3
+foreach ($sk in 1, 3) {
+  Clear-TasVk; $env:TASLATION_VK_MMQ_SMALL_MIN_N = '1'; $env:TASLATION_VK_MMQ_SMALL_MAX_N = '128'
+  $env:TASLATION_VK_MMQ_SMALL_SPLIT_K = "$sk"
+  .\test-backend-ops.exe test -o MUL_MAT -b Vulkan0 -p $p 2>&1 | Tee-Object "split-k-$sk.log"
+}
+# 6. one column on the integer-dot matrix-vector path for every k (the setting for generation)
+Clear-TasVk; $env:TASLATION_VK_MMVQ_MIN_K = '0'; .\test-backend-ops.exe test -o MUL_MAT -b Vulkan0 2>&1 | Tee-Object mmvq-min-k-0.log
+Clear-TasVk
+```
+
+A run passes when every case line ends in `OK` (a `FAIL` line names the case and its error against the CPU; cases
+the backend does not support are said as such and are not failures), and the run ends with `2/2 backends passed`
+and `OK`. `Select-String -Path *.log -Pattern 'FAIL|backends passed'` lists both at once. That the trial's paths ran
+is in the log's first lines: `ggml_vulkan: TASlation small-n on: ...` and `ggml_vulkan: TASlation small-n matmul
+on: ...` with the values in use, and from runs 2 to 5 one `ggml_vulkan: TASlation small-n matmul in use (...)` line
+for each type and tile width that ran (in run 3 only the width set; in run 4 with `bm=32` or `bm=128`; in run 5
+with `split_k=1` or `split_k=3` where k allows). Run 1 with `TASLATION_VK_SMALL_N=0` has neither line.
 
 ## Correctness on the runner
 
 Runners have no GPU: the workflow's lavapipe jobs build the same patched tree on Linux and run `test-backend-ops`
 against llama.cpp's CPU backend on Mesa's lavapipe, with `TASLATION_VK_SMALL_N=1` and `TASLATION_VK_SHADER_CORES=24`
-(MUL_MAT, MUL_MAT_ID; MUL_MAT at the ends of the ranges; MUL_MAT with FP16; q4_K and q6_K with the small-n integer
-matmul built without integer dot products, and with it off) and without any setting (upstream's paths). There
-`test-cases.patch` adds MUL_MAT cases with the small-n integer matmul's shapes (q4_K and q6_K, n = 1..65 with odd n,
-m = 70, 100, 257, k = 2560, 3072, 10240) to `test-backend-ops`; it is never applied to the DLL's build. Each leg
-checks from the log whether the small-n integer matmul ran where it should and not elsewhere. What lavapipe cannot run
-is counted in the run's summary; where lavapipe offers no integer dot product the summary says that the trial's
-integer-dot paths were not exercised (the small-n integer matmul then still runs in its build without them).
+(MUL_MAT in two legs by weight type and MUL_MAT_ID in a third, as all of it does not end in 20 minutes on
+lavapipe; MUL_MAT at the ends of the ranges; MUL_MAT with FP16; q4_K and q6_K with the small-n integer matmul built
+without integer dot products, with the default rows, BM 32 and BM 128, n up to 128; and with it off) and without any
+setting (upstream's paths). There `test-cases.patch` adds MUL_MAT cases with the small-n integer matmul's shapes
+(q4_K and q6_K, n = 1..129 with odd n, m = 70, 100, 257, k = 2560, 3072, 10240) to `test-backend-ops`; it is never
+applied to the DLL's build. Each leg checks from the log whether the small-n integer matmul ran where it should and
+not elsewhere, and repeats its `in use` lines in the job's log. What lavapipe cannot run is counted in the run's
+summary. Lavapipe offers no integer dot product at all: the trial's integer-dot paths (the integer-dot shaders of
+1-3 and 6, and the small-n integer matmul's build with dot products) are NOT compared with the CPU there - that is a
+warning, not a failure, and the check for them is the run on a real GPU above; the small-n integer matmul's build
+without them is compared there. A leg fails, with an error line in the job's log, for a failed case, an op cut by
+its time, or the small-n integer matmul running or not running against the leg's expectation.
 
 ## Provenance
 
