@@ -1,0 +1,201 @@
+# TASlation's build of llama.cpp's CUDA backend, ggml-cuda.dll, for Turing GPUs without tensor cores (GeForce
+# GTX 16xx, MX450, MX550, T400, T600, T1000): the one file of the translation program install.ps1 takes from
+# TASlation's own release in place of llama.cpp's official one on such a computer (engine-pin.json, gpu_builds.tu11x;
+# docs/DEVELOPMENT.md, "The translation program's pin"). Every other file, and every other computer's engine, stays
+# llama.cpp's official release.
+#
+# It runs when started by hand, and for a push to a ci/ branch whose head commit's message says "[tu11x]" (every job is
+# gated on it, as the Wayland checks are on theirs): the build takes about an hour. Two legs build the same inputs on
+# two runners (windows-2022, as upstream's release): llama.cpp's source fetched by the commit engine-pin.json's release
+# was made from (commit and tree checked), .github/engine-tu11x/tu11x.patch applied, the CUDA 13.5 parts of
+# cuda-windows-x86_64.json (each checked by size and SHA-256), and ggml-cuda built as upstream's release builds
+# it, for compute capability 7.5 (machine code and PTX) and with /Brepro (build.ps1). Each leg keeps for 30 days its
+# ZIP - ggml-cuda.dll, llama.cpp's licence text, TASlation's notice (pack.py) - with BUILD-INFO.txt (sizes and SHA-256
+# for engine-pin.json), and its logs, also when it fails; check.ps1 then fails the leg when the DLL holds code for
+# another GPU than sm_75 or was linked by a newer toolset than the C++ runtime install.ps1 asks for. The comparison
+# (compare.py) says whether the two legs gave the same bytes, and where they differ, and whether the DLL can stand in
+# for the official one (the same DLLs imported, the same names exported), against the official package the pin names,
+# downloaded and checked against its size and SHA-256. The attestation, only when asked ("[attest]" in the message, or
+# by hand), signs leg a's ZIP and DLL with GitHub's artifact attestation (Sigstore; for a public repository its record
+# is public and stays): `gh attestation verify <file> --repo tamachi955/taslation` then shows that the file came from
+# this workflow at that commit. Only that job may ask GitHub for an identity token and write an attestation; the
+# others read the repository. No cache is read or written, and no checkout keeps its token.
+name: Engine TU11x build
+
+on:
+  push:
+    branches: ['ci/**']
+  workflow_dispatch:
+    inputs:
+      attest:
+        description: 'Attest the build (a public, lasting record: only for a build that is to be released)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-tu11x-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # llama.cpp's release engine-pin.json pins (its tag) and the commit and tree it was made from
+  LLAMA_TAG: b12894
+  LLAMA_COMMIT: ba16f3f8c9ba560657c211d507039c3856d38d05
+  LLAMA_TREE: bfe6e2d9d3d8fafdbfa5670c48b2a77757bda291
+  WORK: C:\tu11x
+
+jobs:
+  build:
+    name: build (${{ matrix.leg }})
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[tu11x]')
+    runs-on: windows-2022
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        leg: [a, b]
+    env:
+      CUDA_ROOT: C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.5
+    steps:
+      - name: Line endings as committed (the patch applies to upstream's LF files)
+        shell: pwsh
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: CUDA 13.5 parts
+        id: cuda
+        shell: pwsh
+        run: .github/engine-tu11x/install-cuda.ps1 -Root "$env:CUDA_ROOT"
+
+      - name: Source, patch and build
+        id: build
+        shell: pwsh
+        run: .github/engine-tu11x/build.ps1 -Commit "$env:LLAMA_COMMIT" -Tree "$env:LLAMA_TREE" -Work "$env:WORK"
+
+      - name: ZIP and notice
+        id: pack
+        shell: pwsh
+        run: >-
+          python .github/engine-tu11x/pack.py --work "$env:WORK" --out "$env:WORK\out" --tag "$env:LLAMA_TAG"
+          --commit "$env:LLAMA_COMMIT" --tree "$env:LLAMA_TREE"
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: engine-tu11x-${{ matrix.leg }}
+          path: ${{ env.WORK }}\out
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: What the DLL holds
+        id: check
+        shell: pwsh
+        run: .github/engine-tu11x/check.ps1 -Work "$env:WORK"
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: engine-tu11x-${{ matrix.leg }}-logs
+          path: ${{ env.WORK }}\logs
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Summary
+        if: always()
+        shell: pwsh
+        env:
+          LEG: ${{ matrix.leg }}
+          CUDA: ${{ steps.cuda.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+          PACK: ${{ steps.pack.outcome }}
+          CHECK: ${{ steps.check.outcome }}
+        run: |
+          $lines = @("### Leg $env:LEG", '', "CUDA parts: $env:CUDA, build: $env:BUILD, ZIP: $env:PACK, DLL: $env:CHECK", '')
+          $log = Join-Path $env:WORK 'logs\build.log'
+          if (Test-Path -LiteralPath $log) {
+            $errors = @(Select-String -LiteralPath $log -Pattern ' error[ :]|error C\d+|FAILED:' | Select-Object -First 40)
+            if ($errors.Count -gt 0) { $lines += '```'; $lines += $errors.Line; $lines += '```' }
+            $lines += (Get-Content -LiteralPath $log -Tail 1)
+          }
+          foreach ($name in 'tools.txt', 'cuobjdump.txt') {
+            $file = Join-Path $env:WORK "logs\$name"
+            if (Test-Path -LiteralPath $file) { $lines += ''; $lines += @(Get-Content -LiteralPath $file | Select-Object -Last 8) }
+          }
+          $info = Join-Path $env:WORK 'out\BUILD-INFO.txt'
+          if (Test-Path -LiteralPath $info) { $lines += ''; $lines += '```'; $lines += @(Get-Content -LiteralPath $info -TotalCount 7); $lines += '```' }
+          $lines | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+
+  compare:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[tu11x]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - uses: actions/download-artifact@v6
+        with:
+          name: engine-tu11x-a
+          path: legs/a
+
+      - uses: actions/download-artifact@v6
+        with:
+          name: engine-tu11x-b
+          path: legs/b
+
+      - name: llama.cpp's official CUDA package, as engine-pin.json pins it
+        run: |
+          python - <<'EOF'
+          import hashlib, json, os, urllib.request
+          pin = json.load(open("engine-pin.json", encoding="utf-8"))
+          assert pin["tag"] == os.environ["LLAMA_TAG"], (pin["tag"], os.environ["LLAMA_TAG"])
+          item = pin["variants"]["cuda"][0]
+          urllib.request.urlretrieve(pin["base_url"] + item["file"], "official.zip")
+          data = open("official.zip", "rb").read()
+          assert len(data) == item["bytes"] and hashlib.sha256(data).hexdigest() == item["sha256"], "not as pinned"
+          print(item["file"], len(data), "bytes, SHA-256 as pinned")
+          EOF
+
+      - name: The two legs, and the official DLL
+        run: python .github/engine-tu11x/compare.py legs/a legs/b official.zip | tee -a "$GITHUB_STEP_SUMMARY"
+
+  attest:
+    needs: [build, compare]
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.attest) ||
+      (github.event_name == 'push' && contains(github.event.head_commit.message, '[tu11x]') &&
+       contains(github.event.head_commit.message, '[attest]'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: engine-tu11x-a
+          path: leg
+
+      - name: The DLL beside its ZIP
+        run: unzip -o leg/taslation-ggml-cuda-*-tu11x.zip ggml-cuda.dll -d leg
+
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            leg/taslation-ggml-cuda-*-tu11x.zip
+            leg/ggml-cuda.dll

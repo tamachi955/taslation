@@ -1251,22 +1251,29 @@ function Find-NvidiaSmi {
     return $null
 }
 
-# The first NVIDIA GPU as nvidia-smi answers for it (ConvertTo-NvidiaGpu); $null when there is no nvidia-smi or it
-# does not answer: no NVIDIA GPU, or a driver that does not work, which a GPU build of PyTorch could not use either.
-# An AMD or Intel GPU has no nvidia-smi: PyTorch's CUDA cannot use them. nvidia-smi rather than NVIDIA's library (NVML,
-# which `devices.nvml_name` asks in the window): it is NVML's own front end, so the answer is the same; it runs before
-# there is any Python, with nothing to compile; and it also says the driver's version and the compute capability,
-# which choose the GPU build. A driver too old to know compute_cap is asked again without it. No network.
-function Get-NvidiaGpu {
+# Every NVIDIA GPU as nvidia-smi answers for it (ConvertTo-NvidiaGpu), in its order; none when there is no nvidia-smi
+# or it does not answer: no NVIDIA GPU, or a driver that does not work, which a GPU build of PyTorch could not use
+# either. An AMD or Intel GPU has no nvidia-smi: PyTorch's CUDA cannot use them. nvidia-smi rather than NVIDIA's
+# library (NVML, which `devices.nvml_name` asks in the window): it is NVML's own front end, so the answer is the same;
+# it runs before there is any Python, with nothing to compile; and it also says the driver's version and the compute
+# capability, which choose the GPU build. A driver too old to know compute_cap is asked again without it. No network.
+function Get-NvidiaGpus {
     $smi = Find-NvidiaSmi
-    if (-not $smi) { return $null }
+    if (-not $smi) { return @() }
     foreach ($fields in @('name,memory.total,driver_version,compute_cap', 'name,memory.total,driver_version')) {
         $r = Invoke-Captured $smi @("--query-gpu=$fields", '--format=csv,noheader')
         if ($r.Code -ne 0) { continue }
-        $line = @($r.Out | Where-Object { "$_".Trim() }) | Select-Object -First 1
-        $gpu = ConvertTo-NvidiaGpu $line
-        if ($gpu) { return $gpu }
+        $gpus = @($r.Out | Where-Object { "$_".Trim() } | ForEach-Object { ConvertTo-NvidiaGpu $_ } | Where-Object { $_ })
+        if ($gpus.Count -gt 0) { return $gpus }
     }
+    return @()
+}
+
+# The first NVIDIA GPU of Get-NvidiaGpus (the one the GPU build of PyTorch is chosen for); $null without one.
+function Get-NvidiaGpu($Gpus) {
+    $all = @($Gpus)
+    if ($null -eq $Gpus) { $all = @(Get-NvidiaGpus) }
+    if ($all.Count -gt 0) { return $all[0] }
     return $null
 }
 
@@ -1373,6 +1380,50 @@ function Select-EngineVariant($NvidiaGpu, $VulkanGpu) {
     if ($NvidiaGpu) { return [pscustomobject]@{ Variant = 'cuda'; Maker = 'NVIDIA'; Gpu = $NvidiaGpu.Name } }
     if ($VulkanGpu) { return [pscustomobject]@{ Variant = 'vulkan'; Maker = $VulkanGpu.Maker; Gpu = $VulkanGpu.Name } }
     return [pscustomobject]@{ Variant = 'cpu'; Maker = ''; Gpu = '' }
+}
+
+# TASlation's build of one file of the translation program for this computer's GPUs (engine-pin.json's gpu_builds,
+# setup_models.py --engine-build): the name of the first one of *Variant* whose release is the pin's own and whose GPUs
+# every NVIDIA GPU of *Gpus* (Get-NvidiaGpus) is (Test-EngineBuildFits); '' for none - the release's own files, as on
+# every computer it is not for. Nothing is asked: in doubt (a GPU nvidia-smi gives no compute capability for, a name
+# the build's list does not know, two GPUs of which one is not such a GPU) the release's own file.
+function Select-EngineBuild($Pin, [string]$Variant, $Gpus) {
+    $builds = Get-JsonField $Pin 'gpu_builds'
+    if (-not $builds) { return '' }
+    foreach ($p in $builds.PSObject.Properties) {
+        $b = $p.Value
+        if ([string](Get-JsonField $b 'variant') -eq $Variant -and [string](Get-JsonField $b 'tag') -eq [string]$Pin.tag -and
+            (Test-EngineBuildFits $b $Gpus)) {
+            return $p.Name
+        }
+    }
+    return ''
+}
+
+# The field *Name* of *Object* (read from JSON), $null where it has none (strict mode refuses a field that is not
+# there).
+function Get-JsonField($Object, [string]$Name) {
+    if ($null -eq $Object -or -not $Name) { return $null }
+    $field = $Object.PSObject.Properties[$Name]
+    if ($field) { return $field.Value }
+    return $null
+}
+
+# Whether every GPU of *Gpus* (ConvertTo-NvidiaGpu: Name, Compute) is one the build *Build* is for: its compute_cap,
+# and a name one of its names matches (regular expressions, case as written); $false without a GPU or for a GPU
+# without its compute capability (taslation/llama_server.py's build_fits keeps the same rule).
+function Test-EngineBuildFits($Build, $Gpus) {
+    $all = @($Gpus | Where-Object { $_ })
+    $names = @(Get-JsonField $Build 'names' | Where-Object { $_ })
+    $cap = [string](Get-JsonField $Build 'compute_cap')
+    if ($all.Count -eq 0 -or -not $cap -or $names.Count -eq 0) { return $false }
+    foreach ($g in $all) {
+        if ($null -eq $g.Compute -or "$($g.Compute)" -ne $cap) { return $false }
+        $known = $false
+        foreach ($n in $names) { if ([regex]::IsMatch(([string]$g.Name).Trim(), [string]$n)) { $known = $true; break } }
+        if (-not $known) { return $false }
+    }
+    return $true
 }
 
 # The one line that says which build of the translation program this computer gets, and why.
@@ -1707,21 +1758,31 @@ function Get-EngineDiskGB($Pin, [string]$Variant, [double]$DownloadGB) {
 }
 
 # What the engine folder holds: Exe (llama-server.exe is at its top, as setup_models.py puts it), Tag and Variant (its
-# stamp, empty without one) and Current: the pinned release in *Variant*, or in a GPU build (another variant the pin
-# names) where the CPU build is wanted - a GPU build runs on the processor too, and is kept, as setup_models.py's
+# stamp, empty without one), Build and BuildSha (the stamp's build of TASlation's own: its name and ZIP's SHA-256,
+# empty for the release's own files) and Current: the pinned release in *Variant*, or in a GPU build (another variant
+# the pin names) where the CPU build is wanted - a GPU build runs on the processor too, and is kept, as setup_models.py's
 # engine_serves rules; a GPU build never stands in for another GPU's build (CUDA's for Vulkan's, or Vulkan's for
-# CUDA's).
-function Get-EngineState($Pin, [string]$Variant) {
-    $state = [pscustomobject]@{ Exe = $false; Tag = ''; Variant = ''; Current = $false }
+# CUDA's) -, in *Variant* itself with TASlation's build *Build* (Select-EngineBuild) where one is wanted and with none
+# where none is (setup_models.py's engine_current). Switch: the release is there as Current asks, only its one file is
+# not the one wanted (setup_models.py replaces that file alone, or installs the release anew for its own file).
+function Get-EngineState($Pin, [string]$Variant, [string]$Build = '') {
+    $state = [pscustomobject]@{ Exe = $false; Tag = ''; Variant = ''; Build = ''; BuildSha = ''; Current = $false; Switch = $false }
     $state.Exe = Test-Path -LiteralPath (Join-Path $EngineDir $EngineExe) -PathType Leaf
     try {
         $stamp = Get-Content -LiteralPath (Join-Path $EngineDir $EngineStamp) -Raw -Encoding UTF8 | ConvertFrom-Json
         $state.Tag = [string]$stamp.tag
         $state.Variant = [string]$stamp.variant
+        $built = Get-JsonField $stamp 'build'
+        if ($built) { $state.Build = [string](Get-JsonField $built 'name'); $state.BuildSha = [string](Get-JsonField $built 'sha256') }
     } catch { }
     $serves = ($state.Variant -eq $Variant) -or
               ($Variant -eq 'cpu' -and $state.Variant -and @(Get-EngineFiles $Pin $state.Variant).Count -gt 0)
-    $state.Current = $state.Exe -and $state.Tag -eq [string]$Pin.tag -and $serves
+    $release = $state.Exe -and $state.Tag -eq [string]$Pin.tag -and $serves
+    $wantedSha = ''
+    if ($Build) { $wantedSha = [string](Get-JsonField (Get-JsonField (Get-JsonField $Pin 'gpu_builds') $Build) 'sha256') }
+    $sameBuild = ($state.Build -eq $Build) -and ($state.BuildSha -eq $wantedSha)
+    $state.Current = $release -and ($state.Variant -ne $Variant -or $sameBuild)
+    $state.Switch = $release -and $state.Variant -eq $Variant -and -not $sameBuild -and [bool]$Build
     return $state
 }
 
@@ -2575,7 +2636,8 @@ if (-not $ocrReady) {
 }
 
 # The GPU, and the PyTorch the program files get for it (Get-TorchPlan): no question, but said before any download.
-$gpu = Get-NvidiaGpu
+$nvidiaGpus = @(Get-NvidiaGpus)
+$gpu = Get-NvidiaGpu $nvidiaGpus
 if ($gpu) {
     $shown = $gpu.Name
     if ($gpu.MemoryMb) { $shown += ", $($gpu.MemoryMb) MiB" }
@@ -2701,24 +2763,47 @@ $engineFiles = @(Get-EngineFiles $pin $engineVariant)
 if ($engineFiles.Count -eq 0) {
     Stop-Install ((T 'engine-pin.json names no {0} build of the translation program. Unpack the whole ZIP of TASlation again.') -f $engineVariant)
 }
-$engineDownloadGB = [math]::Round((($engineFiles | Measure-Object -Property bytes -Sum).Sum) / 1e9, 2)
-$engine = Get-EngineState $pin $engineVariant
+# ... and, for GPUs it is made for, TASlation's build of one of its files (Select-EngineBuild; '' for none): no
+# question, but said
+$engineBuild = Select-EngineBuild $pin $engineVariant $nvidiaGpus
+$engineBuildGB = 0.0
+$engineBuildDll = ''
+if ($engineBuild) {
+    $built = Get-JsonField (Get-JsonField $pin 'gpu_builds') $engineBuild
+    $engineBuildGB = [math]::Round([double](Get-JsonField $built 'bytes') / 1e9, 2)
+    $engineBuildDll = [string](Get-JsonField $built 'dll')
+}
+$engineDownloadGB = [math]::Round((($engineFiles | Measure-Object -Property bytes -Sum).Sum) / 1e9 + $engineBuildGB, 2)
+$engine = Get-EngineState $pin $engineVariant $engineBuild
 $engineShown = "llama.cpp $($pin.tag), $engineVariant"  # (names: the release and the build)
+if ($engine.Switch) { $engineDownloadGB = $engineBuildGB }  # (the release is there: its one file alone comes)
+if ($engineBuild -and -not $engine.Current) {
+    Write-Info ((T 'This NVIDIA GPU has no tensor cores ({0}): one file of the translation program, {1}, comes from TASlation''s own build of llama.cpp {2} for such GPUs, from TASlation''s releases on GitHub (about {3:N2} GB); every other file is llama.cpp''s.') -f $gpu.Name, $engineBuildDll, $pin.tag, $engineBuildGB)
+}
 if ($engine.Current) {
     Write-Ok ((T 'translation program found (llama.cpp {0}, {1})') -f $engine.Tag, $engine.Variant)
-} else {
-    if ($engine.Exe) {
-        Write-Info ((T 'The translation program is replaced by the one this version names ({0}).') -f $engineShown)
-        Write-Detail ((T 'the engine folder holds llama.cpp {0} ({1})') -f $engine.Tag, $engine.Variant)
+    if ($engine.Build -and $engine.Variant -eq $engineVariant) {
+        Write-Detail ((T 'its {0} is TASlation''s build for this GPU ({1})') -f $engineBuildDll, $engine.Build)
     }
-    Write-Info ((T 'The translation program (llama.cpp''s server, MIT licence) is downloaded from llama.cpp''s releases on GitHub: {0}, about {1:N2} GB.') -f $engineShown, $engineDownloadGB)
+} else {
+    if ($engine.Switch) {
+        Write-Detail ((T 'the engine folder holds llama.cpp {0} ({1})') -f $engine.Tag, $engine.Variant)
+    } else {
+        if ($engine.Exe) {
+            Write-Info ((T 'The translation program is replaced by the one this version names ({0}).') -f $engineShown)
+            Write-Detail ((T 'the engine folder holds llama.cpp {0} ({1})') -f $engine.Tag, $engine.Variant)
+        }
+        Write-Info ((T 'The translation program (llama.cpp''s server, MIT licence) is downloaded from llama.cpp''s releases on GitHub: {0}, about {1:N2} GB.') -f $engineShown, ($engineDownloadGB - $engineBuildGB))
+    }
     # a server of it that runs holds its files: one TASlation left running goes, one that TASlation uses stops the run
+    # (not where only TASlation's build of one file would come: the release there stays as it is then, which
+    # setup_models.py says in one line)
     if ($engine.Exe -and @(Get-FolderProcesses $EngineDir).Count -gt 0) {
         if ($DryRun) {
             Write-Plan ((T 'stop the translation program TASlation left running ({0}), or stop here while TASlation uses it') -f $EngineDir)
         } else {
             $null = Stop-LeftEngines
-            if (@(Get-FolderProcesses $EngineDir).Count -gt 0) {
+            if (-not $engine.Switch -and @(Get-FolderProcesses $EngineDir).Count -gt 0) {
                 Stop-Install ((T 'the translation program in {0} is running (TASlation uses it). Close TASlation and run install.cmd again.') -f $EngineDir)
             }
         }
@@ -2854,7 +2939,8 @@ if ($gpuDownload) {
 # the translation program unpacked (engine-pin.json's disk_bytes for the build; its downloads come beside it below:
 # the room needed while it is installed is both, an engine there being moved aside, or into .previous\engine for
 # update.cmd -Back, in this folder, where it takes no more room than now)
-$engineGB = Get-EngineDiskGB $pin $engineVariant $engineDownloadGB
+$engineGB = Get-EngineDiskGB $pin $engineVariant ($engineDownloadGB - $engineBuildGB)
+if ($engine.Switch) { $engineGB = 2 * $engineBuildGB }  # (its one file, and a new folder of links to the others)
 # (What: each part's name as the list below prints it, in this PC's language)
 $parts = @(
     [pscustomobject]@{ What = $venvWhat; GB = $venvGB; Where = $Venv; Present = ($torch.Kind -ne 'none' -and -not $gpuDownload); Wanted = $true },
@@ -3125,6 +3211,7 @@ Write-Step (T 'The translation program and the translation model')
 # update.cmd, the translation program it replaces goes to .previous\engine (update.cmd -Back puts it back), when the
 # update kept the earlier version's files there.
 $engineArgs = @('-u', $setup, '--engine', $engineVariant, '--brief', '--keep-partial')
+if ($engineBuild) { $engineArgs += @('--engine-build', $engineBuild) }
 if ($FromUpdate -and (Test-Path -LiteralPath $PreviousNote) -and -not (Test-Path -LiteralPath $PreviousEngine)) {
     $engineArgs += @('--engine-keep', $PreviousEngine)
 }

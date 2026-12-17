@@ -130,6 +130,25 @@ which stay in `<app>\engine` beside it.
   for Vulkan; it uses the Vulkan driver of the GPU's maker that is on the computer already.
 * The CPU build (otherwise): `llama-<release>-bin-win-cpu-x64.zip`.
 
+One file comes from TASlation's own repository instead, on a Windows computer whose NVIDIA GPUs are all Turing GPUs
+without tensor cores (GeForce GTX 16 series, MX450, MX550, T400, T600, T1000; install.ps1 judges by `nvidia-smi`'s
+compute capability, 7.5, and the GPU's name): `ggml-cuda.dll` of the CUDA build is replaced by a MODIFIED BUILD of it,
+made by TASlation from the same release's source with `.github/engine-tu11x/tu11x.patch` and built on GitHub's runners
+by `.github/workflows/engine-tu11x.yml` (both in TASlation's repository on GitHub, not in its ZIP). It is not
+llama.cpp's official build, and llama.cpp's authors did not make or check it. It is downloaded as
+`taslation-ggml-cuda-<release>-tu11x.zip` from a release of TASlation's repository, checked against the address, size
+and SHA-256 in `engine-pin.json` (`gpu_builds`, with the DLL's own SHA-256), and holds the DLL, llama.cpp's licence
+text (`LICENSE-llama.cpp.txt`, MIT) and `TASLATION-BUILD.txt`, which says that it is a modified build, by whom, from
+which commit, with which patch and tools; both stay in `<app>\engine` beside the DLL. The change: on a GPU with
+compute capability 7.5 and at most 24 multiprocessors, and on no other, the quantized matrix multiplication runs
+llama.cpp's dp4a kernels (written for Pascal) in place of int8 tensor-core instructions, the matrix-vector kernel
+serves at most 6 columns (llama.cpp: 8), and FlashAttention runs its FP16 tile kernel in place of the tensor-core one;
+no setting or environment variable changes it, and every other GPU runs llama.cpp's code as it is. TASlation's changes
+are MIT, as TASlation is. As llama.cpp's own build of the file does, the DLL holds NVIDIA's CUDA runtime linked in
+statically (`cudart_static.lib`, which NVIDIA's CUDA licence names as distributable in an application, its Attachment
+A; NVIDIA's terms apply to that part, not MIT) and uses the cuBLAS libraries of the official package, as above. Every
+other file, and every other computer's translation program, is llama.cpp's release as it is.
+
 On Linux and macOS (experimental) install.sh does the same through `setup_models.py --engine`, and the program kept is
 `llama-server` in `<app>/engine`:
 
@@ -212,6 +231,7 @@ External program and models (not bundled, not required to install TASlation):
 | Program / model | License | Role |
 |---|---|---|
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) `llama-server.exe` (`llama-server` on Linux and macOS), with [ggml](https://github.com/ggml-org/ggml) (the release `engine-pin.json` names) | MIT | the translation program: serves the translation model on 127.0.0.1 only, started and stopped by TASlation; downloaded by install.ps1 (install.sh on Linux and macOS) from llama.cpp's official releases in its CUDA, Vulkan or CPU build (on macOS its Metal build); its licence files stay in `<app>\engine` (see "The translation program" above) |
+| TASlation's build of `ggml-cuda.dll` for Turing GPUs without tensor cores (`taslation-ggml-cuda-<release>-tu11x.zip`, a release of TASlation's repository) | MIT (llama.cpp's licence text in the ZIP; TASlation's changes MIT as well) | a modified build of llama.cpp's CUDA backend from the release `engine-pin.json` names, with `.github/engine-tu11x/tu11x.patch`; only where every NVIDIA GPU is such a GPU, in place of the release's `ggml-cuda.dll` (see "The translation program" above) |
 | NVIDIA's CUDA runtime libraries, in llama.cpp's `cudart-llama-bin-win-cuda-<version>-x64.zip` (on Linux `cudart-llama-<release>-bin-ubuntu-cuda-<version>-x64.tar.gz`) | NVIDIA's own licence terms for them, not MIT | with the CUDA build only; downloaded by install.ps1 (install.sh) from llama.cpp's release, never redistributed by the project |
 | [PLaMo 3 Translate 2B](https://huggingface.co/pfnet/plamo-3-translate-2b-GGUF) (PFN; served as `taslation-plamo3-translate-2b`) | PLaMo Community License | default translation model (see "The translation models" above) |
 | [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) (Alibaba; the GGUF of [lmstudio-community/Qwen3.5-4B-GGUF](https://huggingface.co/lmstudio-community/Qwen3.5-4B-GGUF), served as `qwen3.5:4b`) | Apache-2.0 | translation model for Portuguese (Brazil) and Turkish |

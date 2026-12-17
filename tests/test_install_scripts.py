@@ -4116,7 +4116,7 @@ def test_a_gpu_build_there_serves_where_the_cpu_build_is_wanted_and_never_for_th
     spec.loader.exec_module(setup_models)
     tag = _pin_tag()
     builds = ("cpu", "cuda", "vulkan", "metal")
-    command = _functions("Get-EngineState", "Get-EngineFiles") + (
+    command = _functions("Get-EngineState", "Get-EngineFiles", "Get-JsonField") + (
         f"$Pin = Get-Content -LiteralPath '{ROOT / PIN}' -Raw -Encoding UTF8 | ConvertFrom-Json; "
         "$EngineExe = 'llama-server.exe'; $EngineStamp = 'engine-installed.json'; ")
     for there in builds:

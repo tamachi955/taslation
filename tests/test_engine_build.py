@@ -1,0 +1,516 @@
+"""TASlation's build of one file of the translation program, ggml-cuda.dll for Turing GPUs without tensor cores
+(engine-pin.json's ``gpu_builds``, .github/workflows/engine-tu11x.yml): chosen by one rule in install.ps1 and in the
+app (`llama_server.build_fits`, Test-EngineBuildFits) for a computer whose NVIDIA GPUs are all such GPUs, and for no
+other; installed by setup_models.py into a new engine or into the release there (`_apply_build`, `_switch_build`),
+checked against its size and SHA-256 and its DLL's, never half; where anything of it fails the release's own file
+stays, with one line, and the installation goes on; an engine with it where it is not wanted is installed anew from
+the release; doctor says which file is there. And the build moves with the pin: a pin moved to another release, or
+another CUDA, without the build fails here. A fake release and a fake TASlation release on a fake server: nothing is
+downloaded."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from test_engine_install import BASE, CUDA_FILES, _zip, release, setup_models  # noqa: F401 (the fixture)
+
+from taslation import cli, llama_server
+
+ROOT = Path(__file__).resolve().parent.parent
+PIN = ROOT / "engine-pin.json"
+BUILD_DIR = ROOT / ".github" / "engine-tu11x"
+WORKFLOW = ROOT / ".github" / "workflows" / "engine-tu11x.yml"
+SHELLS = [s for s in ("powershell", "pwsh") if shutil.which(s)]
+RUN_SHELL = SHELLS[0] if SHELLS else None
+
+# The GPUs the build is for, by the names nvidia-smi gives (with older drivers without "NVIDIA "), and compute
+# capability 7.5: TU116 and TU117, Turing without tensor cores. The entry engine-pin.json gets with the build;
+# until it has one, the rule's table runs on this.
+NAMES = ["^(NVIDIA )?GeForce GTX 16[0-9]0( |$)", "^(NVIDIA )?GeForce MX(450|550)( |$)", "^NVIDIA T(400|600|1000)( |$)",
+         "^(NVIDIA )?Quadro T1000( |$)"]
+RULE = {"compute_cap": "7.5", "names": NAMES}
+# (name, compute capability as nvidia-smi says it, or None where it says none) -> the build
+GPUS = {
+    ("NVIDIA GeForce GTX 1660 Ti", "7.5"): True,
+    ("NVIDIA GeForce GTX 1660 SUPER", "7.5"): True,
+    ("NVIDIA GeForce GTX 1660", "7.5"): True,
+    ("NVIDIA GeForce GTX 1650", "7.5"): True,
+    ("NVIDIA GeForce GTX 1650 SUPER", "7.5"): True,
+    ("NVIDIA GeForce GTX 1650 Ti with Max-Q Design", "7.5"): True,  # (a laptop's)
+    ("NVIDIA GeForce GTX 1630", "7.5"): True,
+    ("GeForce GTX 1660 Ti", "7.5"): True,  # (an older driver's spelling)
+    ("NVIDIA GeForce MX450", "7.5"): True,
+    ("NVIDIA GeForce MX550", "7.5"): True,
+    ("NVIDIA T400 4GB", "7.5"): True,
+    ("NVIDIA T600", "7.5"): True,
+    ("NVIDIA T1000 8GB", "7.5"): True,
+    ("Quadro T1000", "7.5"): True,
+    ("NVIDIA GeForce RTX 2060", "7.5"): False,  # (Turing with tensor cores)
+    ("NVIDIA GeForce RTX 2080 Ti", "7.5"): False,
+    ("NVIDIA T4", "7.5"): False,
+    ("Tesla T4", "7.5"): False,
+    ("NVIDIA T1200 Laptop GPU", "7.5"): False,  # (a name the list does not know: in doubt the release's file)
+    ("NVIDIA CMP 30HX", "7.5"): False,
+    ("NVIDIA GeForce GTX 1660 Ti", "8.6"): False,  # (a name with another compute capability)
+    ("NVIDIA GeForce GTX 1660 Ti", None): False,  # (a driver that does not say it)
+    ("NVIDIA GeForce MX350", "6.1"): False,
+    ("NVIDIA GeForce GTX 1080", "6.1"): False,
+    ("NVIDIA GeForce RTX 3060", "8.6"): False,
+    ("NVIDIA GeForce RTX 4060 Laptop GPU", "8.9"): False,
+}
+TWO = {  # two GPUs: every one must be such a GPU
+    (("NVIDIA GeForce GTX 1660 Ti", "7.5"), ("NVIDIA GeForce GTX 1650", "7.5")): True,
+    (("NVIDIA GeForce GTX 1660 Ti", "7.5"), ("NVIDIA GeForce RTX 3060", "8.6")): False,
+    (("NVIDIA GeForce RTX 2060", "7.5"), ("NVIDIA GeForce GTX 1660 Ti", "7.5")): False,
+}
+
+
+def _pin() -> dict:
+    return json.loads(PIN.read_text("utf-8"))
+
+
+def _rule() -> dict:
+    """The rule the pin names for the build, else the one it is to get (`RULE`)."""
+    return _pin().get(llama_server.BUILDS_KEY, {}).get(llama_server.BUILD_TU11X) or RULE
+
+
+# ---- the rule, in the app and in install.ps1
+
+
+def test_the_build_is_for_turing_gpus_without_tensor_cores_alone():
+    rule = _rule()
+    for (name, cap), want in GPUS.items():
+        assert llama_server.build_fits(rule, [(name, cap)]) is want, (name, cap)
+    for gpus, want in TWO.items():
+        assert llama_server.build_fits(rule, list(gpus)) is want, gpus
+    assert not llama_server.build_fits(rule, [])
+    assert not llama_server.build_fits({}, [("NVIDIA GeForce GTX 1660 Ti", "7.5")])
+    assert llama_server.build_name_fits(rule, "NVIDIA GeForce GTX 1660 Ti")
+    assert not llama_server.build_name_fits(rule, "NVIDIA GeForce RTX 3060")
+
+
+def _functions(*names: str) -> str:
+    """PowerShell that defines these functions as install.ps1 has them, under its strict mode."""
+    wanted = ", ".join(f"'{n}'" for n in names)
+    return ("Set-StrictMode -Version 2.0; $t = $null; $e = $null; "
+            f"$a = [System.Management.Automation.Language.Parser]::ParseFile('{ROOT / 'install.ps1'}', [ref]$t, [ref]$e); "
+            "$fs = $a.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] "
+            f"-and @({wanted}) -contains $n.Name }}, $true); foreach ($f in $fs) {{ Invoke-Expression $f.Extent.Text }}; ")
+
+
+def _ps(command: str) -> subprocess.CompletedProcess:
+    return subprocess.run([RUN_SHELL, "-NoProfile", "-NonInteractive", "-Command", command], capture_output=True,
+                          text=True, timeout=120, stdin=subprocess.DEVNULL)
+
+
+def _line(name: str, cap: str | None) -> str:
+    """nvidia-smi's line for a GPU, as install.ps1 asks for it."""
+    return f"{name}, 6144 MiB, 610.88" + (f", {cap}" if cap else "")
+
+
+@pytest.mark.skipif(not SHELLS, reason="neither powershell nor pwsh is installed")
+def test_install_ps1_chooses_the_build_by_the_same_rule(tmp_path):
+    """Test-EngineBuildFits on nvidia-smi's lines (ConvertTo-NvidiaGpu) and Select-EngineBuild on a pin: the same
+    answers as the app's rule; a build of another release or variant than the pin's is never chosen."""
+    rule = _rule()
+    pin = {"tag": "b1", "variants": {"cuda": [], "cpu": []},
+           llama_server.BUILDS_KEY: {"tu11x": {**rule, "variant": "cuda", "tag": "b1"}}}
+    stale = {**pin, llama_server.BUILDS_KEY: {"tu11x": {**rule, "variant": "cuda", "tag": "b0"}}}
+    (tmp_path / "pin.json").write_text(json.dumps(pin), "utf-8")
+    (tmp_path / "stale.json").write_text(json.dumps(stale), "utf-8")
+    (tmp_path / "rule.json").write_text(json.dumps(rule), "utf-8")
+    cases = [((name, cap),) for name, cap in GPUS] + list(TWO)
+    command = _functions("ConvertTo-NvidiaGpu", "Test-EngineBuildFits", "Select-EngineBuild", "Get-JsonField") + (
+        f"$rule = Get-Content -LiteralPath '{tmp_path / 'rule.json'}' -Raw | ConvertFrom-Json; "
+        f"$pin = Get-Content -LiteralPath '{tmp_path / 'pin.json'}' -Raw | ConvertFrom-Json; "
+        f"$stale = Get-Content -LiteralPath '{tmp_path / 'stale.json'}' -Raw | ConvertFrom-Json; ")
+    for n, gpus in enumerate(cases):
+        lines = ", ".join("'" + _line(name, cap).replace("'", "''") + "'" for name, cap in gpus)
+        command += (f"$g = @(@({lines}) | ForEach-Object {{ ConvertTo-NvidiaGpu $_ }}); "
+                    f"Write-Output ('{n}|' + (Test-EngineBuildFits $rule $g) + '|' + (Select-EngineBuild $pin 'cuda' $g)"
+                    " + '|' + (Select-EngineBuild $pin 'cpu' $g) + '|' + (Select-EngineBuild $stale 'cuda' $g)); ")
+    command += "Write-Output ('none|' + (Test-EngineBuildFits $rule @()) + '|' + (Select-EngineBuild $pin 'cuda' @()));"
+    r = _ps(command)
+    assert r.returncode == 0, r.stderr
+    got = {line.split("|")[0]: line.split("|")[1:] for line in r.stdout.splitlines() if "|" in line}
+    for n, gpus in enumerate(cases):
+        want = llama_server.build_fits(rule, list(gpus))
+        assert want == (GPUS[gpus[0]] if len(gpus) == 1 else TWO[gpus])
+        assert got[str(n)] == [str(want), "tu11x" if want else "", "", ""], gpus
+    assert got["none"] == ["False", ""]
+
+
+@pytest.mark.skipif(not SHELLS, reason="neither powershell nor pwsh is installed")
+def test_install_ps1_s_engine_state_knows_the_build(tmp_path):
+    """Get-EngineState with a build wanted: current only with the same build (name and ZIP), a switch where the
+    release is there with another file or the release's own; with none wanted, an engine with a build is not current
+    (installed anew) - and where the CPU build is wanted a CUDA engine with a build serves as before."""
+    tag = _pin()["tag"]
+    pin = {**_pin(), llama_server.BUILDS_KEY: {"tu11x": {**RULE, "variant": "cuda", "tag": tag, "sha256": "a" * 64}}}
+    (tmp_path / "pin.json").write_text(json.dumps(pin), "utf-8")
+    stamps = {"release": {"tag": tag, "variant": "cuda"},
+              "build": {"tag": tag, "variant": "cuda", "build": {"name": "tu11x", "sha256": "a" * 64}},
+              "older build": {"tag": tag, "variant": "cuda", "build": {"name": "tu11x", "sha256": "b" * 64}},
+              "other release": {"tag": "b0", "variant": "cuda", "build": {"name": "tu11x", "sha256": "a" * 64}}}
+    command = _functions("Get-EngineState", "Get-EngineFiles", "Get-JsonField") + (
+        f"$Pin = Get-Content -LiteralPath '{tmp_path / 'pin.json'}' -Raw -Encoding UTF8 | ConvertFrom-Json; "
+        "$EngineExe = 'llama-server.exe'; $EngineStamp = 'engine-installed.json'; ")
+    for n, (there, stamp) in enumerate(stamps.items()):
+        engine = tmp_path / str(n) / "engine"
+        engine.mkdir(parents=True)
+        (engine / "llama-server.exe").write_bytes(b"MZ")
+        (engine / "engine-installed.json").write_text(json.dumps(stamp), "utf-8")
+        for variant, build in (("cuda", "tu11x"), ("cuda", ""), ("cpu", "")):
+            command += (f"$EngineDir = '{engine}'; $s = Get-EngineState $Pin '{variant}' '{build}'; "
+                        f"Write-Output ('{there}|{variant}|{build}|' + $s.Current + '|' + $s.Switch + '|' + $s.Build); ")
+    r = _ps(command)
+    assert r.returncode == 0, r.stderr
+    got = {tuple(line.split("|")[:3]): line.split("|")[3:] for line in r.stdout.splitlines() if "|" in line}
+    want = {
+        ("release", "cuda", "tu11x"): ["False", "True", ""], ("release", "cuda", ""): ["True", "False", ""],
+        ("release", "cpu", ""): ["True", "False", ""],
+        ("build", "cuda", "tu11x"): ["True", "False", "tu11x"], ("build", "cuda", ""): ["False", "False", "tu11x"],
+        ("build", "cpu", ""): ["True", "False", "tu11x"],
+        ("older build", "cuda", "tu11x"): ["False", "True", "tu11x"],
+        ("older build", "cuda", ""): ["False", "False", "tu11x"], ("older build", "cpu", ""): ["True", "False", "tu11x"],
+        ("other release", "cuda", "tu11x"): ["False", "False", "tu11x"],
+        ("other release", "cuda", ""): ["False", "False", "tu11x"],
+        ("other release", "cpu", ""): ["False", "False", "tu11x"],
+    }
+    assert got == want
+
+
+def test_install_ps1_asks_nvidia_smi_for_every_gpu_and_passes_the_build_on():
+    text = (ROOT / "install.ps1").read_text("ascii")
+    assert "$nvidiaGpus = @(Get-NvidiaGpus)" in text and "$gpu = Get-NvidiaGpu $nvidiaGpus" in text
+    assert "$engineBuild = Select-EngineBuild $pin $engineVariant $nvidiaGpus" in text
+    assert "if ($engineBuild) { $engineArgs += @('--engine-build', $engineBuild) }" in text
+    assert "$engine = Get-EngineState $pin $engineVariant $engineBuild" in text
+
+
+# ---- setup_models.py: the build installed, or the release's own file
+
+
+BUILD_DLL = b"MZ tu11x cuda"
+BUILD_FILES = {"ggml-cuda.dll": BUILD_DLL, "LICENSE-llama.cpp.txt": b"MIT", "TASLATION-BUILD.txt": b"notice"}
+
+
+def _with_build(release, files: dict[str, bytes] | None = None, name: str = "taslation-ggml-cuda-b1-tu11x.zip",
+                **change) -> dict:
+    """The fake release's pin with TASlation's build *files* (its ZIP served at TASlation's release address)."""
+    store = release.app.parent / "release"
+    data = _zip(store / name, files or BUILD_FILES)
+    url = setup_models.ENGINE_BUILD_HOST + "v9.9.9/" + name
+    release.served[url] = data
+    dll = (files or BUILD_FILES).get("ggml-cuda.dll", b"")
+    entry = {"variant": "cuda", "tag": release.pin["tag"], "file": name, "url": url, "bytes": len(data),
+             "sha256": hashlib.sha256(data).hexdigest(), "dll": "ggml-cuda.dll",
+             "dll_sha256": hashlib.sha256(dll).hexdigest(), **RULE, **change}
+    release.pin[llama_server.BUILDS_KEY] = {"tu11x": entry}
+    release.write_pin()
+    return entry
+
+
+def _leftovers(app: Path) -> list[str]:
+    return sorted(p.name for p in app.iterdir() if p.name.startswith(".engine-"))
+
+
+def test_a_new_engine_for_such_a_gpu_takes_its_one_file_from_taslation_s_release(release, capsys):
+    entry = _with_build(release)
+    assert setup_models.install_engine("cuda", release.app, build="tu11x") == 0
+    assert release.asked == [BASE + "llama-b1-bin-win-cuda-x64.zip", BASE + "cudart-llama-bin-win-cuda-x64.zip",
+                             entry["url"]]
+    assert (release.engine / "ggml-cuda.dll").read_bytes() == BUILD_DLL
+    assert (release.engine / "TASLATION-BUILD.txt").read_bytes() == b"notice"
+    assert (release.engine / "llama.dll").read_bytes() == CUDA_FILES["llama.dll"]  # (the release's)
+    stamp = setup_models.engine_stamp(release.engine)
+    assert stamp["build"] == {"name": "tu11x", "file": entry["file"], "sha256": entry["sha256"],
+                              "dll": "ggml-cuda.dll", "dll_sha256": entry["dll_sha256"]}
+    out = capsys.readouterr().out
+    assert "ggml-cuda.dll is TASlation's build for this GPU now; the other files are llama.cpp's release b1." in out
+    assert _leftovers(release.app) == []
+    release.asked.clear()
+    assert setup_models.install_engine("cuda", release.app, build="tu11x") == 0  # (current: nothing comes)
+    assert release.asked == []
+    exe = llama_server.find_engine(release.app)
+    assert llama_server.installed_build(exe, release.app)["name"] == "tu11x"
+    assert llama_server.backend_build(exe, release.app) == ("tu11x", "b1")
+
+
+def test_the_release_there_gets_the_one_file_alone_and_the_way_back_keeps_its_own(release, capsys):
+    """The release there as it is (update.ps1's run, ``--engine-keep``): only the build's ZIP comes, the other files
+    are the same files (hard links), and .previous\\engine holds the release with its own ggml-cuda.dll for -Back."""
+    assert setup_models.install_engine("cuda", release.app) == 0
+    entry = _with_build(release)
+    release.asked.clear()
+    keep = release.app / ".previous" / "engine"
+    assert setup_models.install_engine("cuda", release.app, keep_previous=keep, build="tu11x") == 0
+    assert release.asked == [entry["url"]]
+    assert (release.engine / "ggml-cuda.dll").read_bytes() == BUILD_DLL
+    assert (keep / "ggml-cuda.dll").read_bytes() == CUDA_FILES["ggml-cuda.dll"]
+    assert "build" not in setup_models.engine_stamp(keep) and setup_models.engine_stamp(release.engine)["build"]
+    assert os.path.samefile(release.engine / "llama.dll", keep / "llama.dll")  # (a link: no second copy)
+    assert not (keep / "TASLATION-BUILD.txt").exists()
+    assert _leftovers(release.app) == []
+    assert "ggml-cuda.dll is TASlation's build for this GPU now" in capsys.readouterr().out
+
+
+def test_switching_builds_never_writes_through_the_links_of_the_engine_kept(release):
+    _with_build(release)
+    assert setup_models.install_engine("cuda", release.app, build="tu11x") == 0
+    newer = {**BUILD_FILES, "ggml-cuda.dll": b"MZ tu11x 2", "TASLATION-BUILD.txt": b"notice 2"}
+    _with_build(release, newer, name="taslation-ggml-cuda-b1-tu11x-2.zip")
+    keep = release.app / ".previous" / "engine"
+    assert setup_models.install_engine("cuda", release.app, keep_previous=keep, build="tu11x") == 0
+    assert (release.engine / "TASLATION-BUILD.txt").read_bytes() == b"notice 2"
+    assert (keep / "TASLATION-BUILD.txt").read_bytes() == b"notice"  # (the earlier build's, untouched)
+    assert (keep / "ggml-cuda.dll").read_bytes() == BUILD_DLL
+
+
+@pytest.mark.parametrize("fault", ["checksum", "missing", "size", "extra entry", "dll", "no room"])
+def test_a_build_that_fails_leaves_the_release_s_own_file_and_the_installation_goes_on(release, capsys, monkeypatch,
+                                                                                         fault):
+    entry = _with_build(release)
+    if fault == "checksum":
+        data = release.served[entry["url"]]
+        release.served[entry["url"]] = data[:40] + bytes([data[40] ^ 1]) + data[41:]
+    elif fault == "missing":
+        del release.served[entry["url"]]
+    elif fault == "size":
+        entry["bytes"] += 1
+    elif fault == "extra entry":
+        entry = _with_build(release, {**BUILD_FILES, "llama.dll": b"not ours to give"})
+    elif fault == "dll":
+        entry["dll_sha256"] = "0" * 64
+    elif fault == "no room":
+        def room(_gb, *_folders):  # (room for the release, none for the build)
+            return "0.0 GB free on X:, about 1.0 GB needed" if sys._getframe(1).f_code.co_name == "_apply_build" else None
+
+        monkeypatch.setattr(setup_models, "_room", room)
+    release.write_pin()
+    assert setup_models.install_engine("cuda", release.app, build="tu11x") == 0  # (new: the release whole)
+    assert (release.engine / "ggml-cuda.dll").read_bytes() == CUDA_FILES["ggml-cuda.dll"]
+    assert not (release.engine / "TASLATION-BUILD.txt").exists()
+    assert "build" not in setup_models.engine_stamp(release.engine)
+    lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith("TASlation's build")]
+    assert len(lines) == 1 and lines[0].startswith("TASlation's build of ggml-cuda.dll for this GPU was not installed (")
+    assert lines[0].endswith("): llama.cpp's own file stays, and the installation goes on.")
+    assert _leftovers(release.app) == []
+    assert setup_models.install_engine("cuda", release.app, build="tu11x") == 0  # (the release there: as it is)
+    assert (release.engine / "ggml-cuda.dll").read_bytes() == CUDA_FILES["ggml-cuda.dll"]
+    assert _leftovers(release.app) == []
+
+
+@pytest.mark.parametrize("how", ["another release", "another variant", "not in the pin"])
+def test_a_build_the_pin_does_not_name_for_its_release_is_never_installed(release, capsys, how):
+    entry = _with_build(release)
+    if how == "another release":
+        entry["tag"] = "b0"
+    elif how == "another variant":
+        entry["variant"], entry["dll"] = "vulkan", "ggml-vulkan.dll"
+    else:
+        del release.pin[llama_server.BUILDS_KEY]
+    release.write_pin()
+    assert setup_models.install_engine("cuda", release.app, build="tu11x") == 0
+    assert entry["url"] not in release.asked
+    assert (release.engine / "ggml-cuda.dll").read_bytes() == CUDA_FILES["ggml-cuda.dll"]
+    out = capsys.readouterr().out
+    assert "TASlation's build of ggml-cuda.dll for this GPU was not installed (engine-pin.json names no build" in out
+
+
+def test_an_engine_with_the_build_where_none_is_wanted_is_installed_anew_from_the_release(release, capsys):
+    """Another card, or a second GPU of another kind: install.ps1 wants none, and the release's own file comes back
+    with the release (downloaded anew: rare); where the CPU build is wanted it is kept as any GPU build is."""
+    _with_build(release)
+    assert setup_models.install_engine("cuda", release.app, build="tu11x") == 0
+    release.asked.clear()
+    assert setup_models.install_engine("cpu", release.app) == 0
+    assert release.asked == []
+    assert setup_models.install_engine("cuda", release.app) == 0
+    assert release.asked == [BASE + "llama-b1-bin-win-cuda-x64.zip", BASE + "cudart-llama-bin-win-cuda-x64.zip"]
+    assert (release.engine / "ggml-cuda.dll").read_bytes() == CUDA_FILES["ggml-cuda.dll"]
+    assert not (release.engine / "TASLATION-BUILD.txt").exists()
+    assert "build" not in setup_models.engine_stamp(release.engine)
+
+
+def test_a_stop_while_the_build_comes_leaves_the_engine_as_it_was(release, monkeypatch, capsys):
+    assert setup_models.install_engine("cuda", release.app) == 0
+    _with_build(release)
+    before = {p.name: p.read_bytes() for p in release.engine.iterdir()}
+
+    def stopped(*_args, **_kwargs):
+        raise setup_models.Cancelled()
+
+    monkeypatch.setattr(setup_models, "_download_checked", stopped)
+    assert setup_models.install_engine("cuda", release.app, build="tu11x") == setup_models.tinstall.CANCELLED
+    assert {p.name: p.read_bytes() for p in release.engine.iterdir()} == before
+    assert _leftovers(release.app) == []
+
+
+@pytest.mark.parametrize("change", [
+    {"variant": "metal"}, {"dll": "ggml-vulkan.dll"}, {"url": "https://example.invalid/v1/x.zip"},
+    {"url": setup_models.ENGINE_BUILD_HOST + "v1/other.zip"}, {"file": "a/b.zip"}, {"bytes": 0}, {"bytes": True},
+    {"sha256": "0"}, {"dll_sha256": "Z" * 64}, {"compute_cap": "7"}, {"names": []}, {"names": ["GTX 16"]},
+    {"names": ["^(unclosed"]}, {"tag": ""},
+])
+def test_a_build_entry_that_is_not_whole_makes_the_pin_unreadable(release, change, capsys):
+    entry = _with_build(release)
+    entry.update(change)
+    release.write_pin()
+    with pytest.raises(ValueError, match="gpu_builds"):
+        setup_models.read_engine_pin(release.app / setup_models.ENGINE_PIN)
+
+
+def test_check_says_which_file_is_there(release, capsys):
+    _with_build(release)
+    assert setup_models.install_engine("cuda", release.app, build="tu11x") == 0
+    capsys.readouterr()
+    setup_models.check_engine(release.app)
+    assert capsys.readouterr().out.strip() == ("Translation program: llama.cpp b1 (cuda); ggml-cuda.dll is TASlation's "
+                                               "build tu11x")
+
+
+# ---- doctor
+
+
+def test_doctor_names_the_release_s_file_or_taslation_s_build(release, monkeypatch):
+    assert setup_models.install_engine("cuda", release.app) == 0
+    exe = llama_server.find_engine(release.app)
+    assert cli.backend_lines(exe, release.app, gpu="NVIDIA GeForce RTX 3060") == [
+        "  ggml-cuda.dll: llama.cpp's official build (release b1)"]
+    _with_build(release)
+    assert setup_models.install_engine("cuda", release.app, build="tu11x") == 0
+    assert cli.backend_lines(exe, release.app, gpu="NVIDIA GeForce GTX 1660 Ti") == [
+        "  ggml-cuda.dll: TASlation's build for Turing GPUs without tensor cores (GeForce GTX 16xx, MX450, MX550, "
+        "T400, T600, T1000) (llama.cpp b1 with TASlation's tu11x.patch); every other file is llama.cpp's official "
+        "release"]
+    other = cli.backend_lines(exe, release.app, gpu="NVIDIA GeForce RTX 3060")
+    assert other[1] == (f"  -> NVIDIA GeForce RTX 3060 is not one of the GPUs this build is for: run {cli.installer()} "
+                        "again to put llama.cpp's official ggml-cuda.dll back")
+    (release.engine / "ggml-cuda.dll").write_bytes(b"MZ something else")
+    assert cli.backend_lines(exe, release.app, gpu="NVIDIA GeForce GTX 1660 Ti") == [
+        f"  ggml-cuda.dll: not the file the installer put there (not TASlation's build tu11x) -> run "
+        f"{cli.installer()} again"]
+
+
+# ---- the build moves with the pin
+
+
+def _workflow_env() -> dict[str, str]:
+    return dict(re.findall(r"(?m)^  (LLAMA_[A-Z]+): (\S+)$", WORKFLOW.read_text("utf-8")))
+
+
+def test_the_build_moves_with_the_engine_pin():
+    """A pin moved to another release, or to another CUDA, without the build (its workflow's commit, its patch, its
+    CUDA parts, its entry) fails here: the build is made again from the new release first (docs/DEVELOPMENT.md, "The
+    translation program's pin")."""
+    pin = setup_models.read_engine_pin(PIN)
+    env = _workflow_env()
+    assert set(env) == {"LLAMA_TAG", "LLAMA_COMMIT", "LLAMA_TREE"}
+    assert env["LLAMA_TAG"] == pin["tag"], "engine-pin.json names another release than the build's workflow"
+    assert re.fullmatch(r"[0-9a-f]{40}", env["LLAMA_COMMIT"]) and re.fullmatch(r"[0-9a-f]{40}", env["LLAMA_TREE"])
+    head = (BUILD_DIR / "tu11x.patch").read_text("utf-8").split("\ndiff --git ")[0]
+    assert f"llama.cpp {pin['tag']}" in head and env["LLAMA_COMMIT"] in head
+    cuda = json.loads((BUILD_DIR / "cuda-windows-x86_64.json").read_text("utf-8"))
+    pinned_cuda = re.search(r"cuda-(\d+\.\d+)", pin["variants"]["cuda"][0]["file"]).group(1)
+    assert cuda["toolkit"] == pinned_cuda, "the official package's CUDA and the build's differ"
+    assert f"\\CUDA\\v{pinned_cuda}\n" in WORKFLOW.read_text("utf-8")
+    for path in [WORKFLOW, *BUILD_DIR.iterdir()]:  # (no other release or CUDA named in the build's files)
+        text = path.read_text("utf-8")
+        assert set(re.findall(r"(?i)\bcuda[ _\\-]?v?(\d+\.\d+)", text)) <= {pinned_cuda}, path.name
+        assert set(re.findall(r"\bb(\d{4,6})\b", text)) <= {pin["tag"][1:]}, path.name
+    for name, entry in pin.get(llama_server.BUILDS_KEY, {}).items():
+        assert entry["tag"] == pin["tag"], f"the build {name} is of another release than the pin's"
+        assert entry["file"] == f"taslation-ggml-cuda-{pin['tag']}-{name}.zip"
+        assert re.fullmatch(re.escape(setup_models.ENGINE_BUILD_HOST) + r"v\d+\.\d+\.\d+/" + re.escape(entry["file"]),
+                            entry["url"])
+    assert set(pin.get(llama_server.BUILDS_KEY, {})) <= {llama_server.BUILD_TU11X}
+
+
+def test_the_patch_changes_ggml_cuda_alone_reads_no_environment_and_stays_lf():
+    data = (BUILD_DIR / "tu11x.patch").read_bytes()
+    assert b"\r" not in data and data.isascii()
+    text = data.decode("ascii")
+    paths = re.findall(r"(?m)^diff --git a/(\S+) b/\1$", text)
+    assert paths and all(p.startswith("ggml/src/ggml-cuda/") for p in paths)
+    added = [line[1:] for line in text.splitlines() if line.startswith("+") and not line.startswith("+++")]
+    assert not [line for line in added if "getenv" in line or "GGML_CUDA_PROF" in line or "TRIAL" in line]
+    assert "ggml/src/ggml-cuda/tu11x.cu" in paths and "ggml/src/ggml-cuda/tu11x.cuh" in paths
+    rule = "".join(line for line in added if "GGML_CUDA_TU11X_MAX_SM" in line or "GGML_CUDA_CC_TURING &&" in line)
+    assert "#define GGML_CUDA_TU11X_MAX_SM   24" in rule and "cc == GGML_CUDA_CC_TURING && nsm <=" in rule
+    attributes = (ROOT / ".gitattributes").read_text("utf-8")
+    assert ".github/engine-tu11x/*.patch text eol=lf" in attributes
+
+
+def test_the_cuda_parts_are_nvidia_s_each_with_its_size_and_sha256():
+    cuda = json.loads((BUILD_DIR / "cuda-windows-x86_64.json").read_text("utf-8"))
+    assert cuda["base_url"] == "https://developer.download.nvidia.com/compute/cuda/redist/"
+    names = [c["name"] for c in cuda["components"]]
+    assert {"cuda_nvcc", "cuda_cudart", "libcublas", "cuda_cuobjdump"} <= set(names) and len(names) == len(set(names))
+    for c in cuda["components"]:
+        assert re.fullmatch(r"[0-9a-f]{64}", c["sha256"]) and isinstance(c["size"], int) and c["size"] > 0
+        assert c["path"].startswith(c["name"] + "/windows-x86_64/") and c["path"].endswith(".zip")
+
+
+def _load_workflow() -> dict:
+    yaml = pytest.importorskip("yaml")
+    return yaml.safe_load(WORKFLOW.read_text("utf-8"))
+
+
+def test_the_workflow_builds_twice_compares_and_attests_only_when_asked():
+    wf = _load_workflow()
+    on = wf.get("on", wf.get(True))
+    assert on["push"] == {"branches": ["ci/**"]} and "workflow_dispatch" in on and "pull_request" not in on
+    assert wf["permissions"] == {"contents": "read"}
+    assert "${{ github.ref }}" in wf["concurrency"]["group"]
+    jobs = wf["jobs"]
+    assert set(jobs) == {"build", "compare", "attest"}
+    for name in ("build", "compare"):
+        assert "contains(github.event.head_commit.message, '[tu11x]')" in jobs[name]["if"], name
+        assert "permissions" not in jobs[name], name
+    assert jobs["build"]["runs-on"] == "windows-2022" and jobs["build"]["strategy"]["matrix"]["leg"] == ["a", "b"]
+    assert jobs["compare"]["needs"] == "build" and jobs["attest"]["needs"] == ["build", "compare"]
+    attest = jobs["attest"]
+    assert attest["permissions"] == {"contents": "read", "id-token": "write", "attestations": "write"}
+    assert "inputs.attest" in attest["if"] and "'[attest]'" in attest["if"] and "'[tu11x]'" in attest["if"]
+    assert [s["uses"].split("@")[0] for s in attest["steps"] if "uses" in s] == [
+        "actions/download-artifact", "actions/attest-build-provenance"]
+    text = WORKFLOW.read_text("utf-8")
+    assert "actions/cache" not in text and "[caches]" not in text and "MAKE_CACHES" not in text
+    build_steps = " ".join(str(s.get("run", "")) for s in jobs["build"]["steps"])
+    assert "build.ps1" in build_steps and "pack.py" in build_steps and "check.ps1" in build_steps
+    assert "compare.py" in " ".join(str(s.get("run", "")) for s in jobs["compare"]["steps"])
+
+
+def test_the_build_is_upstream_s_release_build_for_sm_75_with_brepro():
+    text = (BUILD_DIR / "build.ps1").read_text("utf-8")
+    for option in ("'-G', 'Ninja Multi-Config'", "'-DGGML_BACKEND_DL=ON'", "'-DGGML_NATIVE=OFF'", "'-DGGML_CPU=OFF'",
+                   "'-DGGML_CUDA=ON'", "'-DCMAKE_CUDA_ARCHITECTURES=75'", "--target ggml-cuda"):
+        assert option in text, option
+    for flag in ("$env:CFLAGS = '/Brepro'", "$env:CXXFLAGS = '/Brepro'", "$env:CUDAFLAGS = '-Xcompiler=/Brepro'",
+                 "$env:LDFLAGS = '/Brepro'"):
+        assert flag in text, flag
+    assert "git -C $source apply --verbose $patch" in text and "-ne $Tree" in text
+
+
+def test_the_zip_is_the_same_bytes_for_the_same_files(tmp_path):
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("tu11x_pack", BUILD_DIR / "pack.py")
+    pack = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(pack)
+    entries = [(name, data) for name, data in BUILD_FILES.items()]
+    pack.write_zip(tmp_path / "a.zip", entries)
+    pack.write_zip(tmp_path / "b.zip", entries)
+    assert (tmp_path / "a.zip").read_bytes() == (tmp_path / "b.zip").read_bytes()
+    assert sorted(__import__("zipfile").ZipFile(tmp_path / "a.zip").namelist()) == sorted(
+        setup_models.ENGINE_BUILD_FILES)
+    assert pack.zip_name("b1") == "taslation-ggml-cuda-b1-tu11x.zip"
