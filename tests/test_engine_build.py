@@ -20,6 +20,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from conftest import windows_part
 from test_engine_install import BASE, CUDA_FILES, _zip, release, setup_models  # noqa: F401 (the fixture)
 
 from taslation import cli, llama_server
@@ -28,6 +29,9 @@ ROOT = Path(__file__).resolve().parent.parent
 PIN = ROOT / "engine-pin.json"
 BUILD_DIR = ROOT / ".github" / "engine-tu11x"
 WORKFLOW = ROOT / ".github" / "workflows" / "engine-tu11x.yml"
+# the installs and doctor's lines: Windows' archives and DLLs, as tests/test_engine_install.py has them (the build is
+# Windows' alone; that another system's pin never offers it is tested on every system)
+WINDOWS_BUILDS = windows_part("the translation program's Windows builds and TASlation's build of their ggml-cuda.dll")
 SHELLS = [s for s in ("powershell", "pwsh") if shutil.which(s)]
 RUN_SHELL = SHELLS[0] if SHELLS else None
 
@@ -223,6 +227,7 @@ def _leftovers(app: Path) -> list[str]:
     return sorted(p.name for p in app.iterdir() if p.name.startswith(".engine-"))
 
 
+@WINDOWS_BUILDS
 def test_a_new_engine_for_such_a_gpu_takes_its_one_file_from_taslation_s_release(release, capsys):
     entry = _with_build(release)
     assert setup_models.install_engine("cuda", release.app, build="tu11x") == 0
@@ -245,6 +250,7 @@ def test_a_new_engine_for_such_a_gpu_takes_its_one_file_from_taslation_s_release
     assert llama_server.backend_build(exe, release.app) == ("tu11x", "b1")
 
 
+@WINDOWS_BUILDS
 def test_the_release_there_gets_the_one_file_alone_and_the_way_back_keeps_its_own(release, capsys):
     """The release there as it is (update.ps1's run, ``--engine-keep``): only the build's ZIP comes, the other files
     are the same files (hard links), and .previous\\engine holds the release with its own ggml-cuda.dll for -Back."""
@@ -263,6 +269,7 @@ def test_the_release_there_gets_the_one_file_alone_and_the_way_back_keeps_its_ow
     assert "ggml-cuda.dll is TASlation's build for this GPU now" in capsys.readouterr().out
 
 
+@WINDOWS_BUILDS
 def test_switching_builds_never_writes_through_the_links_of_the_engine_kept(release):
     _with_build(release)
     assert setup_models.install_engine("cuda", release.app, build="tu11x") == 0
@@ -275,6 +282,7 @@ def test_switching_builds_never_writes_through_the_links_of_the_engine_kept(rele
     assert (keep / "ggml-cuda.dll").read_bytes() == BUILD_DLL
 
 
+@WINDOWS_BUILDS
 @pytest.mark.parametrize("fault", ["checksum", "missing", "size", "extra entry", "dll", "no room"])
 def test_a_build_that_fails_leaves_the_release_s_own_file_and_the_installation_goes_on(release, capsys, monkeypatch,
                                                                                          fault):
@@ -309,6 +317,7 @@ def test_a_build_that_fails_leaves_the_release_s_own_file_and_the_installation_g
     assert _leftovers(release.app) == []
 
 
+@WINDOWS_BUILDS
 @pytest.mark.parametrize("how", ["another release", "another variant", "not in the pin"])
 def test_a_build_the_pin_does_not_name_for_its_release_is_never_installed(release, capsys, how):
     entry = _with_build(release)
@@ -326,6 +335,7 @@ def test_a_build_the_pin_does_not_name_for_its_release_is_never_installed(releas
     assert "TASlation's build of ggml-cuda.dll for this GPU was not installed (engine-pin.json names no build" in out
 
 
+@WINDOWS_BUILDS
 def test_an_engine_with_the_build_where_none_is_wanted_is_installed_anew_from_the_release(release, capsys):
     """Another card, or a second GPU of another kind: install.ps1 wants none, and the release's own file comes back
     with the release (downloaded anew: rare); where the CPU build is wanted it is kept as any GPU build is."""
@@ -341,6 +351,7 @@ def test_an_engine_with_the_build_where_none_is_wanted_is_installed_anew_from_th
     assert "build" not in setup_models.engine_stamp(release.engine)
 
 
+@WINDOWS_BUILDS
 def test_a_stop_while_the_build_comes_leaves_the_engine_as_it_was(release, monkeypatch, capsys):
     assert setup_models.install_engine("cuda", release.app) == 0
     _with_build(release)
@@ -369,6 +380,33 @@ def test_a_build_entry_that_is_not_whole_makes_the_pin_unreadable(release, chang
         setup_models.read_engine_pin(release.app / setup_models.ENGINE_PIN)
 
 
+def test_a_pin_with_the_build_reads_alike_on_every_system_and_no_other_system_takes_it(tmp_path, monkeypatch):
+    """The build is Windows' DLL: a pin that names it is read alike on Linux and macOS (their installs go on), and
+    their pin (`pin_for_system`) offers no build, nor does the app's look at the pin there (`pinned_builds`)."""
+    data = b"zip"
+    entry = {"variant": "cuda", "tag": "b1", "file": "taslation-ggml-cuda-b1-tu11x.zip",
+             "url": setup_models.ENGINE_BUILD_HOST + "v9.9.9/taslation-ggml-cuda-b1-tu11x.zip", "bytes": len(data),
+             "sha256": hashlib.sha256(data).hexdigest(), "dll": "ggml-cuda.dll", "dll_sha256": "0" * 64, **RULE}
+    item = {"file": "a.zip", "bytes": 1, "sha256": "0" * 64}
+    pin = {"tag": "b1", "base_url": BASE, "variants": {"cpu": [item], "cuda": [item]},
+           "systems": {"linux-x64": {"variants": {"cpu": [item], "cuda": [item]}},
+                       "macos-arm64": {"variants": {"cpu": [item]}}},
+           llama_server.BUILDS_KEY: {"tu11x": entry}}
+    (tmp_path / setup_models.ENGINE_PIN).write_text(json.dumps(pin), "utf-8")
+    # (Linux's own name of the backend, as setup_models has it there: the build's entry names Windows' DLL all the same)
+    monkeypatch.setattr(setup_models, "ENGINE_BACKENDS", {"cuda": "libggml-cuda.so", "vulkan": "libggml-vulkan.so"})
+    read = setup_models.read_engine_pin(tmp_path / setup_models.ENGINE_PIN)
+    assert setup_models.engine_build(setup_models.pin_for_system(read, "windows-x64"), "tu11x", "cuda")["url"] == \
+        entry["url"]
+    for system in ("linux-x64", "macos-arm64"):
+        assert setup_models.pin_for_system(read, system)[llama_server.BUILDS_KEY] == {}
+        assert setup_models.engine_build(setup_models.pin_for_system(read, system), "tu11x", "cuda") is None
+    for family, builds in (("windows", ["tu11x"]), ("linux", []), ("macos", [])):
+        monkeypatch.setattr(llama_server.osys, "family", lambda family=family: family)
+        assert list(llama_server.pinned_builds(tmp_path)) == builds, family
+
+
+@WINDOWS_BUILDS
 def test_check_says_which_file_is_there(release, capsys):
     _with_build(release)
     assert setup_models.install_engine("cuda", release.app, build="tu11x") == 0
@@ -381,6 +419,7 @@ def test_check_says_which_file_is_there(release, capsys):
 # ---- doctor
 
 
+@WINDOWS_BUILDS
 def test_doctor_names_the_release_s_file_or_taslation_s_build(release, monkeypatch):
     assert setup_models.install_engine("cuda", release.app) == 0
     exe = llama_server.find_engine(release.app)
@@ -472,15 +511,27 @@ def test_the_workflow_builds_twice_compares_and_attests_only_when_asked():
     assert wf["permissions"] == {"contents": "read"}
     assert "${{ github.ref }}" in wf["concurrency"]["group"]
     jobs = wf["jobs"]
-    assert set(jobs) == {"build", "compare", "attest"}
+    assert set(jobs) == {"gate", "build", "compare", "attest"}
+    gate = jobs["gate"]
+    # (a push whose message has no "[tu11x]" anywhere starts no runner; gate.py reads the markers that end it)
+    assert gate["if"] == ("github.event_name == 'workflow_dispatch' || "
+                          "contains(github.event.head_commit.message, '[tu11x]')")
+    assert gate["outputs"] == {"build": "${{ steps.gate.outputs.build }}",
+                               "attest": "${{ steps.gate.outputs.attest }}"}
+    step = [s for s in gate["steps"] if s.get("id") == "gate"][0]
+    assert step["run"] == "python3 .github/engine-tu11x/gate.py"  # (the message in the environment, not the script)
+    assert step["env"] == {"EVENT": "${{ github.event_name }}", "MESSAGE": "${{ github.event.head_commit.message }}",
+                           "ATTEST": "${{ inputs.attest }}"}
+    assert "permissions" not in gate
     for name in ("build", "compare"):
-        assert "contains(github.event.head_commit.message, '[tu11x]')" in jobs[name]["if"], name
+        assert jobs[name]["if"] == "needs.gate.outputs.build == 'true'", name
         assert "permissions" not in jobs[name], name
     assert jobs["build"]["runs-on"] == "windows-2022" and jobs["build"]["strategy"]["matrix"]["leg"] == ["a", "b"]
-    assert jobs["compare"]["needs"] == "build" and jobs["attest"]["needs"] == ["build", "compare"]
+    assert jobs["build"]["needs"] == "gate" and jobs["compare"]["needs"] == ["gate", "build"]
     attest = jobs["attest"]
+    assert attest["needs"] == ["gate", "build", "compare"] and attest["if"] == "needs.gate.outputs.attest == 'true'"
     assert attest["permissions"] == {"contents": "read", "id-token": "write", "attestations": "write"}
-    assert "inputs.attest" in attest["if"] and "'[attest]'" in attest["if"] and "'[tu11x]'" in attest["if"]
+    assert "head_commit" not in str(attest)
     assert [s["uses"].split("@")[0] for s in attest["steps"] if "uses" in s] == [
         "actions/download-artifact", "actions/attest-build-provenance"]
     text = WORKFLOW.read_text("utf-8")
@@ -488,6 +539,57 @@ def test_the_workflow_builds_twice_compares_and_attests_only_when_asked():
     build_steps = " ".join(str(s.get("run", "")) for s in jobs["build"]["steps"])
     assert "build.ps1" in build_steps and "pack.py" in build_steps and "check.ps1" in build_steps
     assert "compare.py" in " ".join(str(s.get("run", "")) for s in jobs["compare"]["steps"])
+
+
+def _gate():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("tu11x_gate", BUILD_DIR / "gate.py")
+    gate = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gate)
+    return gate
+
+
+# (the head commit's message, the input by hand) -> builds, attests
+MENTIONED = ("TASlation's build ... Its jobs run by hand or for a push to a ci/ branch whose head commit says [tu11x]; "
+             "artifact attestation only with [attest] or the input by hand (that job alone has id-token and "
+             "attestations write).\n\nTests: tests/test_engine_build.py.")
+GATE = {
+    (MENTIONED + " [wayland] [caches] [tu11x]", None): (True, False),  # (782e2323's: it attested by a mention)
+    (MENTIONED + " [wayland] [caches]", None): (False, False),
+    (MENTIONED, None): (False, False),
+    ("Rebuilt from the new release. [wayland] [caches] [tu11x] [attest]", None): (True, True),
+    ("Rebuilt from the new release. [attest] [tu11x]", None): (True, True),
+    ("Rebuilt from the new release. [tu11x]\n", None): (True, False),
+    ("Rebuilt from the new release.\n\n[wayland] [tu11x]", None): (True, False),
+    ("Rebuilt from the new release. [attest]", None): (False, False),
+    ("Rebuilt from the new release. [TU11X]", None): (False, False),
+    ("A marker, [tu11x], named in passing. [wayland] [caches]", None): (False, False),
+    ("Rebuilt [tu11x] [attest] in passing, then more words.", None): (False, False),
+    ("", None): (False, False),
+    ("by hand", "true"): (True, True),
+    ("by hand", "false"): (True, False),
+    ("by hand", ""): (True, False),
+}
+
+
+def test_only_the_markers_that_end_the_message_or_the_input_by_hand_build_and_attest():
+    gate = _gate()
+    for (message, by_hand), (builds, attests) in GATE.items():
+        event = "workflow_dispatch" if by_hand is not None else "push"
+        assert gate.decide(event, message, by_hand or "") == {"build": builds, "attest": attests}, (message, by_hand)
+    assert gate.decide("pull_request", "x [tu11x] [attest]") == {"build": False, "attest": False}
+    assert gate.markers("Text. [wayland] [caches] [tu11x]") == ["wayland", "caches", "tu11x"]
+
+
+def test_the_gate_writes_its_answer_for_the_jobs(tmp_path):
+    out = tmp_path / "output"
+    env = {**os.environ, "EVENT": "push", "MESSAGE": MENTIONED + " [wayland] [caches] [tu11x]", "ATTEST": "",
+           "GITHUB_OUTPUT": str(out)}
+    r = subprocess.run([sys.executable, "-I", str(BUILD_DIR / "gate.py")], env=env, capture_output=True, text=True,
+                       timeout=60)
+    assert r.returncode == 0, r.stderr
+    assert out.read_text("utf-8") == "build=true\nattest=false\n"
 
 
 def test_the_build_is_upstream_s_release_build_for_sm_75_with_brepro():

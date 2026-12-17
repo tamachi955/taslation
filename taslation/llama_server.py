@@ -496,8 +496,9 @@ def installed_build(exe: Path | str | None, app_dir: Path | str | None = None) -
 
 def pinned_builds(app_dir: Path | str | None) -> dict[str, dict]:
     """TASlation's builds `PIN_FILE` in *app_dir* names (`BUILDS_KEY`) for its own release: name -> entry; a build
-    of another release than the pin's (a pin moved without it: never installed) left out; {} where there is none."""
-    if not app_dir:
+    of another release than the pin's (a pin moved without it: never installed) left out; {} where there is none, and
+    on another system than Windows (the builds are Windows' DLLs)."""
+    if not app_dir or osys.family() != osys.WINDOWS:
         return {}
     try:
         data = json.loads((Path(app_dir) / PIN_FILE).read_text("utf-8"))

@@ -773,16 +773,20 @@ ENGINE_BACKENDS = {"cuda": llama_server.BACKEND_DLL, "vulkan": llama_server.VULK
 ENGINE_WINDOWS = "windows-x64"
 ENGINE_SYSTEMS = (ENGINE_WINDOWS, "linux-x64", "linux-arm64", "macos-arm64", "macos-x64")
 # TASlation's own builds of one file of the release (the pin's `llama_server.BUILDS_KEY`, "gpu_builds"; Windows'
-# alone): name -> its entry, ``variant`` (the build whose file it replaces), ``tag`` (the release it is made from: the
-# pin's own, else it is never installed), ``file``, ``url`` (TASlation's release on GitHub), ``bytes`` and ``sha256``
-# (the ZIP's), ``dll`` (the one file of the release it replaces, `ENGINE_BACKENDS`) and ``dll_sha256``, and the GPUs it
-# is for, ``compute_cap`` and ``names`` (`llama_server.build_fits`: install.ps1 chooses). One build now:
+# alone: read alike on every system, never taken on another, `pin_for_system`): name -> its entry, ``variant`` (the
+# Windows build whose file it replaces), ``tag`` (the release it is made from: the pin's own, else it is never
+# installed), ``file``, ``url`` (TASlation's release on GitHub), ``bytes`` and ``sha256`` (the ZIP's), ``dll`` (the one
+# file of the release it replaces, `ENGINE_BUILD_DLLS`) and ``dll_sha256``, and the GPUs it is for, ``compute_cap`` and
+# ``names`` (`llama_server.build_fits`: install.ps1 chooses). One build now:
 # `llama_server.BUILD_TU11X`, ggml-cuda.dll for Turing GPUs without tensor cores (.github/workflows/engine-tu11x.yml).
 # Its ZIP holds the DLL, llama.cpp's licence text and TASlation's notice (`ENGINE_BUILD_FILES`), which go beside the
 # release's files; a build that does not come whole, or fails its checks, leaves the release's own file in place
 # (`install_engine`: one line says so, and the installation goes on).
 ENGINE_BUILD_HOST = "https://github.com/tamachi955/taslation/releases/download/"
 ENGINE_BUILD_FILES = ("ggml-cuda.dll", "LICENSE-llama.cpp.txt", "TASLATION-BUILD.txt")
+# the file of Windows' GPU build a build of TASlation's may replace (`ENGINE_BACKENDS` as Windows names them, whatever
+# system reads the pin)
+ENGINE_BUILD_DLLS = {"cuda": "ggml-cuda.dll", "vulkan": "ggml-vulkan.dll"}
 
 
 def _say_first(text: str) -> str:
@@ -849,7 +853,7 @@ def _check_build(name: str, build: str, entry: Any, variants: dict) -> None:
         return text(key) and re.fullmatch(r"[0-9a-f]{64}", entry[key]) is not None
 
     ok = (isinstance(entry, dict) and re.fullmatch(r"[a-z0-9]+", build) is not None and text("tag")
-          and entry.get("variant") in variants and entry.get("dll") == ENGINE_BACKENDS.get(entry.get("variant"))
+          and entry.get("variant") in variants and entry.get("dll") == ENGINE_BUILD_DLLS.get(entry.get("variant"))
           and text("file") and "/" not in entry["file"] and "\\" not in entry["file"]
           and text("url") and entry["url"].startswith(ENGINE_BUILD_HOST) and entry["url"].endswith("/" + entry["file"])
           and isinstance(entry.get("bytes"), int) and not isinstance(entry["bytes"], bool) and entry["bytes"] > 0
@@ -885,12 +889,14 @@ def engine_system(platform: str | None = None, machine: str | None = None) -> st
 def pin_for_system(pin: dict[str, Any], system: str | None = None) -> dict[str, Any]:
     """*pin* as *system* (`engine_system`; this one when None) reads it: the pin itself for Windows; for another
     system its ``variants`` and ``disk_bytes`` from ``systems`` in place of Windows' - none when the pin has no builds
-    for it (`install_engine` then installs nothing and says which build it lacks)."""
+    for it (`install_engine` then installs nothing and says which build it lacks) -, and none of TASlation's builds of
+    one file (`llama_server.BUILDS_KEY`: Windows' DLLs)."""
     system = engine_system() if system is None else system
     if system == ENGINE_WINDOWS:
         return pin
     entry = pin.get("systems", {}).get(system) or {}
-    return {**pin, "variants": entry.get("variants", {}), "disk_bytes": entry.get("disk_bytes", {})}
+    return {**pin, "variants": entry.get("variants", {}), "disk_bytes": entry.get("disk_bytes", {}),
+            llama_server.BUILDS_KEY: {}}
 
 
 def engine_disk_bytes(pin: dict[str, Any], variant: str) -> int:

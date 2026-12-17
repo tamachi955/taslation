@@ -2856,23 +2856,26 @@ through the PTX for compute_75, which the driver compiles at its first start (ab
 cache) and which uses none of that generation's own instructions: slower than the release's file until install.cmd or
 update.cmd puts that back. The names list grows only by a GPU known to be a TU116 or TU117.
 
-The build: `.github/workflows/engine-tu11x.yml`, for a push to a `ci/` branch whose head commit's message says
-`[tu11x]` or by hand. Two legs build the same inputs on two runners as upstream's release builds its Windows CUDA
-package (Visual Studio 2022, Ninja Multi-Config, the target `ggml-cuda`), from llama.cpp's source at the commit and
-tree the workflow pins, with the patch, the CUDA parts of `.github/engine-tu11x/cuda-windows-x86_64.json` (NVIDIA's
-redist, each by size and SHA-256), `CMAKE_CUDA_ARCHITECTURES=75` (machine code for sm_75 and its PTX) and `/Brepro`,
-in `C:\tu11x` (the source's paths in the DLL's assertion messages are the same in every build). Each leg keeps the
-ZIP (`pack.py`: the DLL, llama.cpp's licence text, `TASLATION-BUILD.txt`, the notice that it is a modified build, by
-whom and from what) with `BUILD-INFO.txt` (the sizes and SHA-256 the pin takes) for 30 days; `check.ps1` fails a leg
-whose DLL holds code for another GPU or was linked by a newer toolset than the C++ runtime install.ps1 asks for
-(`$VcRuntimeMin`). The comparison (`compare.py`) says whether the legs gave the same bytes, and where not, section by
-section; and whether the DLL imports the same DLLs and exports the same names as the release's, downloaded and checked
-against the pin. With `[attest]` in the message as well (or the input by hand) a last job attests leg a's ZIP and DLL
-with GitHub's artifact attestation: it alone gets `id-token: write` and `attestations: write`, and for a public
-repository the record is public in Sigstore's transparency log and stays, so only a build that is to be released is
-attested. A person can then check a file with `gh attestation verify <file> --repo tamachi955/taslation
---signer-workflow tamachi955/taslation/.github/workflows/engine-tu11x.yml`: it came from that workflow, at that
-commit of this repository.
+The build: `.github/workflows/engine-tu11x.yml`, by hand, or for a push to a `ci/` branch whose head commit's message
+ends with the marker `[tu11x]` in the run of bracketed words it ends with (`... [wayland] [tu11x]`): a marker named in
+the text of a message counts for nothing (`.github/engine-tu11x/gate.py`, its first job, which
+tests/test_engine_build.py runs on such messages). Two legs build the same inputs on two runners as upstream's release
+builds its Windows CUDA package (Visual Studio 2022, Ninja Multi-Config, the target `ggml-cuda`), from llama.cpp's
+source at the commit and tree the workflow pins, with the patch, the CUDA parts of
+`.github/engine-tu11x/cuda-windows-x86_64.json` (NVIDIA's redist, each by size and SHA-256),
+`CMAKE_CUDA_ARCHITECTURES=75` (machine code for sm_75 and its PTX) and `/Brepro`, in `C:\tu11x` (the source's paths in
+the DLL's assertion messages are the same in every build). Each leg keeps the ZIP (`pack.py`: the DLL, llama.cpp's
+licence text, `TASLATION-BUILD.txt`, the notice that it is a modified build, by whom and from what) with
+`BUILD-INFO.txt` (the sizes and SHA-256 the pin takes) for 30 days; `check.ps1` fails a leg whose DLL holds code for
+another GPU or was linked by a newer toolset than the C++ runtime install.ps1 asks for (`$VcRuntimeMin`). The
+comparison (`compare.py`) says whether the legs gave the same bytes, and where not, section by section; and whether
+the DLL imports the same DLLs and exports the same names as the release's, downloaded and checked against the pin.
+With `[attest]` beside `[tu11x]` in that last run of markers (or the input `attest` by hand) a last job attests leg
+a's ZIP and DLL with GitHub's artifact attestation: it alone gets `id-token: write` and `attestations: write`, and for
+a public repository the record is public in Sigstore's transparency log and stays, so only a build that is to be
+released is attested. A person can then check a file with `gh attestation verify <file> --repo tamachi955/taslation
+--signer-workflow tamachi955/taslation/.github/workflows/engine-tu11x.yml`: it came from that workflow, at that commit
+of this repository.
 
 Moving the pin to another release, step by step (a pin moved without the build fails
 `test_the_build_moves_with_the_engine_pin` in tests/test_engine_build.py):
@@ -2886,14 +2889,16 @@ Moving the pin to another release, step by step (a pin moved without the build f
    `template-instances/mmq-instance-*.cu` needs its `mmq-dp4a-instance-*.cu` twin.
 4. Where the release's CUDA moved: `cuda-windows-x86_64.json` from NVIDIA's `redistrib_<version>.json` (the parts
    upstream's release installs, and `cuda_cuobjdump`; the list's own SHA-256 in its comment).
-5. A push to a `ci/` branch with `[tu11x]`: both legs green, the comparison read (same bytes, or what differs; the
+5. A push to a `ci/` branch whose message ends with `[tu11x] [attest]` where its ZIP is to be released (else
+   `[tu11x]`): both legs green, the comparison read (same bytes, or what differs; the
    same imports and exports as the release's DLL).
 6. On a computer with such a GPU, the build against the release's file (the developer's GTX 1660 Ti, the release's
    package in a scratch folder with this DLL in place, nothing of the program folder touched): `test-backend-ops` for
    MUL_MAT, MUL_MAT_ID and FLASH_ATTN_EXT against the processor; the pass table of 1 to 512 tokens; the sample set
    at temperature 0.2 with three seeds and at 0 ("Comparing two settings fairly" above); the first start with an
    empty CUDA cache and the second; the memory taken.
-7. The release: the build of step 5 attested (`[attest]`), its leg a's ZIP attached to the GitHub release of the
+7. The release: the build of step 5, attested in its own run (an attestation names the run's artifact: a build
+   attested later is another build), its leg a's ZIP attached to the GitHub release of the
    version that pins it (`gh release upload vX.Y.Z <zip>`, right after the release is made: until then that
    version's installation takes the release's own file, with its one line), and `gpu_builds.tu11x` filled from
    `BUILD-INFO.txt` with `url` `https://github.com/tamachi955/taslation/releases/download/vX.Y.Z/<file>`. A later

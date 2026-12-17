@@ -1,25 +1,28 @@
-# TASlation's build of llama.cpp's CUDA backend, ggml-cuda.dll, for Turing GPUs without tensor cores (GeForce
-# GTX 16xx, MX450, MX550, T400, T600, T1000): the one file of the translation program install.ps1 takes from
-# TASlation's own release in place of llama.cpp's official one on such a computer (engine-pin.json, gpu_builds.tu11x;
+# TASlation's build of llama.cpp's CUDA backend, ggml-cuda.dll, for Turing GPUs without tensor cores (GeForce GTX 16xx,
+# MX450, MX550, T400, T600, T1000): the one file of the translation program install.ps1 takes from TASlation's own
+# release in place of llama.cpp's official one on such a computer (engine-pin.json, gpu_builds.tu11x;
 # docs/DEVELOPMENT.md, "The translation program's pin"). Every other file, and every other computer's engine, stays
 # llama.cpp's official release.
 #
-# It runs when started by hand, and for a push to a ci/ branch whose head commit's message says "[tu11x]" (every job is
-# gated on it, as the Wayland checks are on theirs): the build takes about an hour. Two legs build the same inputs on
-# two runners (windows-2022, as upstream's release): llama.cpp's source fetched by the commit engine-pin.json's release
-# was made from (commit and tree checked), .github/engine-tu11x/tu11x.patch applied, the CUDA 13.5 parts of
-# cuda-windows-x86_64.json (each checked by size and SHA-256), and ggml-cuda built as upstream's release builds
-# it, for compute capability 7.5 (machine code and PTX) and with /Brepro (build.ps1). Each leg keeps for 30 days its
-# ZIP - ggml-cuda.dll, llama.cpp's licence text, TASlation's notice (pack.py) - with BUILD-INFO.txt (sizes and SHA-256
-# for engine-pin.json), and its logs, also when it fails; check.ps1 then fails the leg when the DLL holds code for
-# another GPU than sm_75 or was linked by a newer toolset than the C++ runtime install.ps1 asks for. The comparison
-# (compare.py) says whether the two legs gave the same bytes, and where they differ, and whether the DLL can stand in
-# for the official one (the same DLLs imported, the same names exported), against the official package the pin names,
-# downloaded and checked against its size and SHA-256. The attestation, only when asked ("[attest]" in the message, or
-# by hand), signs leg a's ZIP and DLL with GitHub's artifact attestation (Sigstore; for a public repository its record
-# is public and stays): `gh attestation verify <file> --repo tamachi955/taslation` then shows that the file came from
-# this workflow at that commit. Only that job may ask GitHub for an identity token and write an attestation; the
-# others read the repository. No cache is read or written, and no checkout keeps its token.
+# It runs when started by hand, and for a push to a ci/ branch whose head commit's message ENDS with the marker
+# "[tu11x]" among the bracketed words it ends with ("... [wayland] [tu11x]"): a message that names a marker in
+# its text starts nothing (the job gate, gate.py; a message without "[tu11x]" anywhere starts no runner at all). The
+# build takes about an hour. Two legs build the same inputs on two runners (windows-2022, as upstream's release):
+# llama.cpp's source fetched by the commit engine-pin.json's release was made from (commit and tree checked),
+# .github/engine-tu11x/tu11x.patch applied, the CUDA 13.5 parts of cuda-windows-x86_64.json (each checked by size and
+# SHA-256), and ggml-cuda built as upstream's release builds it, for compute capability 7.5 (machine code and PTX) and
+# with /Brepro (build.ps1). Each leg keeps for 30 days its ZIP - ggml-cuda.dll, llama.cpp's licence text, TASlation's
+# notice (pack.py) - with BUILD-INFO.txt (sizes and SHA-256 for engine-pin.json), and its logs, also when it fails;
+# check.ps1 then fails the leg when the DLL holds code for another GPU than sm_75 or was linked by a newer toolset than
+# the C++ runtime install.ps1 asks for. The comparison (compare.py) says whether the two legs gave the same bytes, and
+# where they differ, and whether the DLL can stand in for the official one (the same DLLs imported, the same names
+# exported), against the official package the pin names, downloaded and checked against its size and SHA-256. The
+# attestation, only when asked - by hand with the input "attest", or "[attest]" beside "[tu11x]" in the run of markers
+# that ends the message, never by a mention -, signs leg a's ZIP and DLL with GitHub's artifact attestation (Sigstore;
+# for a public repository its record is public and stays): `gh attestation verify <file> --repo tamachi955/taslation`
+# then shows that the file came from this workflow at that commit. Only that job may ask GitHub for an identity token
+# and write an attestation; the others read the repository. No cache is read or written, and no checkout keeps its
+# token.
 name: Engine TU11x build
 
 on:
@@ -47,9 +50,32 @@ env:
   WORK: C:\tu11x
 
 jobs:
+  gate:
+    # (no runner for a push whose message has no "[tu11x]" anywhere; gate.py reads the markers that end it)
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[tu11x]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.gate.outputs.build }}
+      attest: ${{ steps.gate.outputs.attest }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/engine-tu11x
+
+      - name: Build, and attest? (the run of markers that ends the head commit's message, or the input by hand)
+        id: gate
+        env:
+          EVENT: ${{ github.event_name }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+          ATTEST: ${{ inputs.attest }}
+        run: python3 .github/engine-tu11x/gate.py
+
   build:
     name: build (${{ matrix.leg }})
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[tu11x]')
+    needs: gate
+    if: needs.gate.outputs.build == 'true'
     runs-on: windows-2022
     timeout-minutes: 180
     strategy:
@@ -134,8 +160,8 @@ jobs:
           $lines | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
 
   compare:
-    needs: build
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[tu11x]')
+    needs: [gate, build]
+    if: needs.gate.outputs.build == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -174,11 +200,8 @@ jobs:
         run: python .github/engine-tu11x/compare.py legs/a legs/b official.zip | tee -a "$GITHUB_STEP_SUMMARY"
 
   attest:
-    needs: [build, compare]
-    if: >-
-      (github.event_name == 'workflow_dispatch' && inputs.attest) ||
-      (github.event_name == 'push' && contains(github.event.head_commit.message, '[tu11x]') &&
-       contains(github.event.head_commit.message, '[attest]'))
+    needs: [gate, build, compare]
+    if: needs.gate.outputs.attest == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
