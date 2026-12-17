@@ -1,0 +1,228 @@
+# A TRIAL build of llama.cpp's Vulkan backend, ggml-vulkan.dll, with .github/engine-vulkan/vulkan-small-n.patch: other
+# schedules for few new tokens (n = 2..64) on NVIDIA GPUs without matrix cores (Turing GTX 16xx), each adjustable at
+# run time by TASLATION_VK_* environment variables (.github/engine-vulkan/README.md). Nothing of it is installed by
+# TASlation: the artifact is for measuring by hand on a real GPU, dropped over a copy of llama.cpp's official
+# win-vulkan-x64 package of the release engine-pin.json pins.
+#
+# It runs for a push to a ci/vk- branch (ci/vk-1, ci/vk-2, ...) and when started by hand; nothing is published,
+# attested or released, no cache is read or written, and no checkout keeps its token. Jobs:
+# * windows: llama.cpp's source at the pinned commit (commit and tree checked), the patch checked with
+#   `git apply --check` and applied, the Vulkan SDK of upstream's release.yml (installer checked by size and SHA-256,
+#   vulkan-sdk.json), ggml-vulkan built as upstream builds win-vulkan-x64; pack.py checks the official package against
+#   the pin, checks that the DLL stands in for the official one, and writes BUILD-INFO.txt (the patch's SHA-256, the
+#   tag and commit, the toolchain). Artifact taslation-ggml-vulkan-<tag>-small-n, kept 7 days: ggml-vulkan.dll,
+#   llama.cpp's licence text, BUILD-INFO.txt.
+# * lavapipe (four legs): the same patched tree built on Linux with the same SDK's glslc, and test-backend-ops run
+#   against llama.cpp's CPU backend on Mesa's lavapipe (runners have no GPU): MUL_MAT and MUL_MAT_ID with the trial's
+#   paths forced on (TASLATION_VK_SMALL_N=1, 24 shader cores as a GTX 1660 Ti has), MUL_MAT with extreme settings,
+#   MUL_MAT with FP16 on, and MUL_MAT as the build runs on any device that is not such a GPU (lavapipe is not one:
+#   upstream's code paths); the last three on the cases of the weight types that matter here (f32, f16, q4_0, q8_0,
+#   q4_K, q6_K), each op at most 20 minutes. Cases lavapipe cannot run, and a run cut by its time, are said in the
+#   run's summary, not hidden.
+name: Engine Vulkan trial build
+
+on:
+  push:
+    branches: ['ci/vk-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-vulkan-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # llama.cpp's release engine-pin.json pins (its tag) and the commit and tree it was made from
+  LLAMA_TAG: b12894
+  LLAMA_COMMIT: ba16f3f8c9ba560657c211d507039c3856d38d05
+  LLAMA_TREE: bfe6e2d9d3d8fafdbfa5670c48b2a77757bda291
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      WORK: C:\vk
+    steps:
+      - name: Line endings as committed (the patch applies to upstream's LF files)
+        shell: pwsh
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Vulkan SDK (upstream's release version, checked by size and SHA-256)
+        id: sdk
+        shell: pwsh
+        run: .github/engine-vulkan/install-vulkan-sdk.ps1
+
+      - name: Source, patch (checked, then applied) and build
+        id: build
+        shell: pwsh
+        run: .github/engine-vulkan/build.ps1 -Commit "$env:LLAMA_COMMIT" -Tree "$env:LLAMA_TREE" -Work "$env:WORK"
+
+      - name: llama.cpp's official Vulkan package, as engine-pin.json pins it
+        id: official
+        shell: pwsh
+        run: |
+          $pin = Get-Content -LiteralPath engine-pin.json -Raw | ConvertFrom-Json
+          $item = $pin.variants.vulkan[0]
+          Invoke-WebRequest -Uri ($pin.base_url + $item.file) -OutFile "$env:WORK\official.zip" -UseBasicParsing
+
+      - name: The DLLs to drop over the official package, and BUILD-INFO.txt
+        id: pack
+        shell: pwsh
+        run: >-
+          python .github/engine-vulkan/pack.py --build "$env:WORK\build" --source "$env:WORK\llama.cpp"
+          --official "$env:WORK\official.zip" --logs "$env:WORK\logs" --out "$env:WORK\out" --tag "$env:LLAMA_TAG"
+          --commit "$env:LLAMA_COMMIT" --tree "$env:LLAMA_TREE"
+
+      - uses: actions/upload-artifact@v6
+        if: always() && steps.build.outcome == 'success'
+        with:
+          name: taslation-ggml-vulkan-${{ env.LLAMA_TAG }}-small-n
+          path: ${{ env.WORK }}\out
+          retention-days: 7
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: engine-vulkan-windows-logs
+          path: ${{ env.WORK }}\logs
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Summary
+        if: always()
+        shell: pwsh
+        env:
+          SDK: ${{ steps.sdk.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+          PACK: ${{ steps.pack.outcome }}
+        run: |
+          $lines = @('### Windows x64', '', "Vulkan SDK: $env:SDK, build: $env:BUILD, pack: $env:PACK", '')
+          $log = Join-Path $env:WORK 'logs\build.log'
+          if (Test-Path -LiteralPath $log) {
+            $errors = @(Select-String -LiteralPath $log -Pattern ' error[ :]|error C\d+|FAILED:' | Select-Object -First 40)
+            if ($errors.Count -gt 0) { $lines += '```'; $lines += $errors.Line; $lines += '```' }
+            $lines += (Get-Content -LiteralPath $log -Tail 1)
+          }
+          $info = Join-Path $env:WORK 'out\BUILD-INFO.txt'
+          if (Test-Path -LiteralPath $info) { $lines += ''; $lines += '```'; $lines += @(Get-Content -LiteralPath $info); $lines += '```' }
+          $lines | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+
+  lavapipe:
+    name: lavapipe (${{ matrix.leg }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # the trial's paths forced on with its defaults, FP16 off as upstream's own lavapipe CI runs
+          - leg: forced
+            ops: MUL_MAT MUL_MAT_ID
+            small_n: '1'
+            f16_off: '1'
+            params: ''
+            extra: ''
+          # forced on with settings at the ends of their ranges: the smallest tiles, the most rows and splits
+          - leg: forced-extremes
+            ops: MUL_MAT
+            small_n: '1'
+            f16_off: '1'
+            params: 'type_a=(f32|f16|q4_0|q8_0|q4_K|q6_K),'
+            extra: >-
+              TASLATION_VK_MMV_MAX_COLS=1 TASLATION_VK_MMVQ_ROWS=8 TASLATION_VK_MMVQ_Q6K=1 TASLATION_VK_NARROW_N=64
+              TASLATION_VK_NARROW_BM=16 TASLATION_VK_SPLIT_K_MAX=16 TASLATION_VK_SPLIT_K_WG_PER_SM=64
+              TASLATION_VK_SPLIT_K_MIN_K=256 TASLATION_VK_SPLIT_K_MAX_N=256
+          # forced on with FP16 (the GTX 1660 Ti's shaders are the FP16 ones)
+          - leg: forced-f16
+            ops: MUL_MAT
+            small_n: '1'
+            f16_off: ''
+            params: 'type_a=(f32|f16|q4_0|q8_0|q4_K|q6_K),'
+            extra: ''
+          # nothing set: lavapipe is not an NVIDIA GPU, so upstream's code paths
+          - leg: default
+            ops: MUL_MAT
+            small_n: ''
+            f16_off: '1'
+            params: 'type_a=(f32|f16|q4_0|q8_0|q4_K|q6_K),'
+            extra: ''
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Mesa's lavapipe and the Vulkan SDK's tools (the SDK checked by size and SHA-256)
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 ninja-build
+          python3 - <<'EOF'
+          import hashlib, json, urllib.request
+          item = json.load(open(".github/engine-vulkan/vulkan-sdk.json", encoding="utf-8"))["linux"]
+          urllib.request.urlretrieve(item["url"], "vulkan-sdk.tar.xz")
+          data = open("vulkan-sdk.tar.xz", "rb").read()
+          assert len(data) == item["bytes"] and hashlib.sha256(data).hexdigest() == item["sha256"], "not as pinned"
+          print(item["url"].rsplit("/", 1)[1], len(data), "bytes, SHA-256 as pinned")
+          EOF
+          mkdir -p "$RUNNER_TEMP/vulkan_sdk"
+          tar -xJf vulkan-sdk.tar.xz -C "$RUNNER_TEMP/vulkan_sdk" --strip-components=1
+          rm vulkan-sdk.tar.xz
+
+      - name: Source, patch (checked, then applied) and build of test-backend-ops
+        run: |
+          source "$RUNNER_TEMP/vulkan_sdk/setup-env.sh"
+          git init -q llama.cpp
+          cd llama.cpp
+          git remote add origin https://github.com/ggml-org/llama.cpp
+          git fetch --quiet --depth 1 origin "$LLAMA_COMMIT"
+          git checkout --quiet --detach FETCH_HEAD
+          if [ "$(git rev-parse HEAD)" != "$LLAMA_COMMIT" ] || [ "$(git rev-parse 'HEAD^{tree}')" != "$LLAMA_TREE" ]; then
+            echo "llama.cpp is not at the pinned commit and tree"; exit 1
+          fi
+          if grep -q $'\r' ../.github/engine-vulkan/vulkan-small-n.patch; then echo "the patch holds a CR"; exit 1; fi
+          git apply --check --verbose ../.github/engine-vulkan/vulkan-small-n.patch
+          git apply ../.github/engine-vulkan/vulkan-small-n.patch
+          git diff --stat
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DGGML_VULKAN=ON -DGGML_NATIVE=OFF \
+            -DLLAMA_BUILD_TESTS=ON -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_BORINGSSL=OFF \
+            -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF
+          cmake --build build --target test-backend-ops -j "$(nproc)"
+          glslc --version | head -n 1
+
+      - name: test-backend-ops against the CPU backend on lavapipe
+        env:
+          GGML_VK_VISIBLE_DEVICES: '0'
+          GGML_VK_DISABLE_COOPMAT: '1'
+          LEG: ${{ matrix.leg }}
+          OPS: ${{ matrix.ops }}
+          SMALL_N: ${{ matrix.small_n }}
+          F16_OFF: ${{ matrix.f16_off }}
+          EXTRA: ${{ matrix.extra }}
+          PARAMS: ${{ matrix.params }}
+          OP_MINUTES: '20'
+        run: |
+          source "$RUNNER_TEMP/vulkan_sdk/setup-env.sh"
+          if [ -n "$SMALL_N" ]; then export TASLATION_VK_SMALL_N="$SMALL_N" TASLATION_VK_SHADER_CORES=24; fi
+          if [ -n "$F16_OFF" ]; then export GGML_VK_DISABLE_F16=1; fi
+          for setting in $EXTRA; do export "$setting"; done
+          # shellcheck disable=SC2086
+          bash .github/engine-vulkan/test-lavapipe.sh llama.cpp/build/bin/test-backend-ops "$LEG" $OPS
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: engine-vulkan-lavapipe-${{ matrix.leg }}-logs
+          path: logs
+          retention-days: 7
+          if-no-files-found: warn

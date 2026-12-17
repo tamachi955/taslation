@@ -56,6 +56,8 @@ def test_every_ci_push_is_checked_on_windows_linux_and_macos():
     assert _on(_load("vc-runtime-check.yml"))["push"] == {"branches": ["ci/install-**"]}
     # TASlation's build of ggml-cuda.dll on any ci/ push, its jobs gated on "[tu11x]" (tests/test_engine_build.py)
     assert _on(_load("engine-tu11x.yml"))["push"] == {"branches": ["ci/**"]}
+    # the trial build of the Vulkan backend only for a ci/vk- branch (tests/test_engine_vulkan.py)
+    assert _on(_load("engine-vulkan.yml"))["push"] == {"branches": ["ci/vk-*"]}
 
 
 def _cache_saves(wf: dict) -> dict[str, list[dict]]:
@@ -94,7 +96,8 @@ def test_only_gpu_checks_prepare_and_port_speeds_bridge_write_caches_each_only_w
     # Wayland probe and the Wayland core checks write none and read none: tests/test_wayland_probe.py,
     # tests/test_wayland_live.py)
     for name in ("tests.yml", "linux-core.yml", "macos-core.yml", "install-check.yml", "audit.yml",
-                 "wayland-probe.yml", "wayland-core.yml", "vc-runtime-check.yml", "engine-tu11x.yml"):
+                 "wayland-probe.yml", "wayland-core.yml", "vc-runtime-check.yml", "engine-tu11x.yml",
+                 "engine-vulkan.yml"):
         text = (WORKFLOWS / name).read_text("utf-8")
         assert "MAKE_CACHES" not in text and "[caches]" not in text, name
     # the suite on Linux and macOS downloads its models: main's caches are saved on Windows without
