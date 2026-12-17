@@ -2596,11 +2596,26 @@ runs them on `windows-2025` runners (a push to a `ci/torch-...` branch, or by ha
   readers (every region of the synthetic pages) - judged by `taslation.mpscheck`'s own comparisons and bounds (LaMa
   within `LAMA_LEVELS`, the layout model within `LAYOUT_PX` and `LAYOUT_SCORE`) and the readers by their texts: with the
   lean torch a model missing or apart fails the job. LaMa and the layout model come from main's models cache, as
-  tests.yml takes it, or from `setup_models.py --skip-ocr` at its pins. The wheel is never uploaded or published; the
+  tests.yml takes it, or from `setup_models.py --skip-ocr` at its pins. The wheel is never an artifact; the
   artifacts are the logs and the facts.
 * GitHub keeps a branch's caches for that branch: a following run on it (a new commit pushed, or the run re-run) goes
   on from the last compiler cache, and one that finds the recipe's wheel builds nothing; a new `ci/torch-...` branch
   starts from nothing. Each build job deletes the compiler cache it went on from once its own is saved.
+* What lasts beyond the caches' week is one asset of a release of this repository, one release a recipe
+  (`lean-torch-<recipe key>`), which a person makes as a draft - nothing here makes a release or publishes one - and
+  `tools/lean-torch-lock.json`, which names the wheel: its name, size and SHA-256, the recipe's key and revision, the
+  run that built it and the asset's address in GitHub's API (null until delivered). `lean-torch.yml`'s `deliver` job
+  puts the wheel of the branch's cache into that release once it is there (never replacing an asset, never a wheel
+  built again under the lock's recipe) and writes the lock to commit into its summary; when no such release is there
+  the summary gives the `gh release create ... --draft` that makes it. `store-package.yml`'s `lean_wheel` job then
+  downloads the lock's wheel, checked against its size and SHA-256 while it comes, and hands it to the package job
+  through the branch's cache under its SHA-256, where `build_msix.py --lean-lock` checks name, size, SHA-256 and recipe
+  again; a `ci/torch-...` branch whose lock names no address of its recipe's wheel takes its own cache instead, and a
+  run with neither fails its build check. A lock that names this recipe's wheel with its address spares a
+  `ci/torch-...` run its build. A draft release and its assets are seen only with push access (GitHub's REST API:
+  "Only users with push access will receive listings for draft releases"), so the two jobs that touch the release
+  have `contents: write` - each runs the checkout's `tools/lean_torch.py` and nothing else, the token only in that
+  step, no checkout keeping it - and every other job reads the repository. A published release's asset needs no token.
 * Reproducible from: the recipe (each source's release address, SHA-256 and size; the switches; the patch; the
   toolset), the lock's llvm-openmp, `.github/lean-torch/build-requirements.txt` (CMake, Ninja, scikit-build-core and
   torch's build requirements as PyTorch's CI pins them for Python 3.13, hashed), sccache by digest, and the runner

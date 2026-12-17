@@ -77,11 +77,18 @@ def _cache_saves(wf: dict) -> dict[str, list[dict]]:
 
 def test_only_gpu_checks_prepare_and_port_speeds_bridge_write_caches_each_only_when_asked():
     writers = {(name, job): steps for name, wf in _all().items() for job, steps in _cache_saves(wf).items()}
-    lean = {key: writers.pop(key) for key in [k for k in writers if k[0].startswith("lean-torch")]}
+    lean = {key: writers.pop(key) for key in [k for k in writers if k[0].startswith("lean-torch")
+                                                  or k == ("store-package.yml", "lean_wheel")]}
     assert set(writers) == {("gpu-checks.yml", "prepare"), ("port-speed.yml", "bridge")}
     # the lean torch's (a ci/torch-... branch's run alone): OpenBLAS's build by the configure job; the wheel and the
-    # compiler cache by the build jobs, which delete the compiler cache they went on from - keys of their own prefix
-    assert set(lean) == {("lean-torch.yml", "configure"), ("lean-torch-build.yml", "build")}
+    # compiler cache by the build jobs, which delete the compiler cache they went on from - keys of their own prefix;
+    # and the wheel tools/lean-torch-lock.json names, once downloaded and checked, for the store package's job (a run
+    # with torch: lean alone)
+    assert set(lean) == {("lean-torch.yml", "configure"), ("lean-torch-build.yml", "build"),
+                         ("store-package.yml", "lean_wheel")}
+    locked = lean[("store-package.yml", "lean_wheel")]
+    assert [s["if"] for s in locked] == ["steps.fetch.outcome == 'success'"]
+    assert locked[0]["with"]["key"] == "lean-torch-locked-${{ steps.key.outputs.lock_sha256 }}"
     for steps in lean.values():
         for step in steps:
             assert step["uses"].startswith("actions/cache/save@"), step.get("name")

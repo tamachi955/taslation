@@ -4,7 +4,7 @@ of .github/workflows/store-package.yml - from this checkout:
 
     python tools/build_msix.py --out DIR [--identity FILE] [--package-name NAME] [--publisher DN]
         [--publisher-display-name TEXT] [--display-name TEXT] [--makeappx PATH] [--makepri PATH] [--no-pack]
-        [--torch conda|pypi|lean] [--conda-cache DIR] [--lean-wheel DIR]
+        [--torch conda|pypi|lean] [--conda-cache DIR] [--lean-wheel DIR [--lean-lock FILE]]
 
 Run by a full Python 3.13 x64 with tcl/tk (python.org's, as actions/setup-python puts it on a runner; not a virtual
 environment's, nor the embeddable one, which has no tkinter): that Python is copied into the package. ONE folder,
@@ -41,8 +41,9 @@ outside the checkout: Partner Center's values are never committed) and the optio
                        one OpenMP runtime (`native_checks`) - or from PyPI's wheel (`pypi`, `TORCH_INDEX`, which
                        carries Intel's OpenMP runtime), so that both can be built and compared - or the lean torch
                        (`lean`: built from torch's source release without oneMKL, with OpenBLAS and LLVM's OpenMP,
-                       by tools/lean_torch.py on a runner; --lean-wheel names the folder its one wheel is in), held
-                       to the same checks as conda-forge's and to none of oneMKL's own strings (`MKL_MARKS`)
+                       by tools/lean_torch.py on a runner; --lean-wheel names the folder its one wheel is in, and
+                       --lean-lock tools/lean-torch-lock.json, which it must then be: `lean_wheel`), held to the same
+                       checks as conda-forge's and to none of oneMKL's own strings (`MKL_MARKS`)
     app\\               the program (`app_files`): the taslation package, setup_models.py, engine-pin.json
                        (without gpu_builds, TASlation's builds of one file that install.cmd alone takes: `package_pin`),
                        installer-texts.json, the example settings file, README.md and docs/THIRD_PARTY.md (Help >
@@ -60,7 +61,7 @@ Kit would flag (`findings`) are printed and kept in DIR\\build.json. The package
 them with a certificate made on the runner. Downloads: the conda packages the lock names (each checked against its
 size and SHA-256, kept in --conda-cache, DIR\\conda by default), pip's (the requirements, from PyPI; torch from
 download.pytorch.org with --torch pypi) and setup_models.py's (the engine, checked against its pin); --torch lean
-downloads no torch: its wheel is the one --lean-wheel names."""
+downloads no torch: its wheel is the one --lean-wheel names (store-package.yml downloads the lock's)."""
 
 from __future__ import annotations
 
@@ -1050,20 +1051,43 @@ def conda_rows(torch: dict, layout: Path) -> list[dict]:
     return rows
 
 
-def lean_wheel(folder: Path | None, torch_version: str) -> dict:
-    """The lean torch's wheel in *folder* (the one torch-*.whl there; .github/workflows/lean-torch.yml keeps it in the
-    branch's cache): its file, SHA-256 and what it was built from (its dist-info's `LEAN_FACTS`). BuildError when there
-    is none, more than one, or it is not a lean build of torch *torch_version*."""
+def _lean():
+    """tools/lean_torch.py (the lean wheel's lock: `read_lock`, `against_lock`; loaded by its path)."""
+    if "lean_torch" not in sys.modules:
+        spec = importlib.util.spec_from_file_location("lean_torch", Path(__file__).resolve().with_name("lean_torch.py"))
+        module = importlib.util.module_from_spec(spec)
+        sys.modules["lean_torch"] = module
+        spec.loader.exec_module(module)
+    return sys.modules["lean_torch"]
+
+
+def lean_wheel(folder: Path | None, torch_version: str, lock_path: Path | None = None) -> dict:
+    """The lean torch's wheel in *folder* (the one torch-*.whl there): its file, SHA-256 and what it was built from
+    (its dist-info's `LEAN_FACTS`), and how it came - by the lock *lock_path* (tools/lean-torch-lock.json: the wheel
+    store-package.yml downloaded from the release it names, which it must be: name, size, SHA-256 and recipe), or from
+    the branch's cache (lean-torch.yml's, a ci/torch-... run's) without one. BuildError when there is none, more than
+    one, it is not the lock's, or it is not a lean build of torch *torch_version*."""
     import zipfile
 
     if folder is None:
-        raise BuildError("--torch lean needs --lean-wheel DIR: the folder of the wheel .github/workflows/lean-torch.yml "
-                         "built (its cache, restored by store-package.yml)")
+        raise BuildError("--torch lean needs --lean-wheel DIR: the folder of the wheel tools/lean-torch-lock.json names "
+                         "(store-package.yml downloads it) or of the branch's cache (.github/workflows/lean-torch.yml)")
     wheels = sorted(Path(folder).glob("torch-*.whl"))
     if len(wheels) != 1:
         raise BuildError(f"--lean-wheel {folder}: {len(wheels)} torch wheels there, not one (run "
                          ".github/workflows/lean-torch.yml on this branch first)")
     wheel = wheels[0]
+    delivered = {"by": "cache"}
+    if lock_path is not None:
+        lean = _lean()
+        try:
+            lock = lean.read_lock(lock_path)
+            wrong = lean.against_lock(wheel, lock)
+        except lean.LeanError as e:
+            raise BuildError(str(e)) from e
+        if wrong:
+            raise BuildError(f"{wheel.name} is not the wheel {Path(lock_path).name} names: " + "; ".join(wrong))
+        delivered = {"by": "lock", "release": lock["release"], "run": lock["run"], "url": lock["url"]}
     with zipfile.ZipFile(wheel) as z:
         names = [n for n in z.namelist() if n.endswith(f".dist-info/{LEAN_FACTS}")]
         if len(names) != 1:
@@ -1080,7 +1104,7 @@ def lean_wheel(folder: Path | None, torch_version: str) -> dict:
                      "openblas": (built.get("openblas") or {}).get("version"),
                      "openmp": " ".join(str((built.get("openmp") or {}).get(k, "")) for k in ("name", "version")),
                      "msvc_toolset": built.get("msvc_toolset"), "tools": built.get("tools"),
-                     "switches": built.get("switches"), "summary": built.get("summary")}}
+                     "switches": built.get("switches"), "summary": built.get("summary"), "delivered": delivered}}
 
 
 def lean_rows(torch: dict) -> list[dict]:
@@ -1550,7 +1574,7 @@ def plain_logos(layout: Path) -> None:
 
 def build(out: Path, makeappx: str | None = None, pack: bool = True, identity: Identity = PLACEHOLDER,
           makepri: str | None = None, torch_route: str = "conda", conda_cache: Path | None = None,
-          lean_wheel_dir: Path | None = None) -> dict:
+          lean_wheel_dir: Path | None = None, lean_lock: Path | None = None) -> dict:
     meta = project()
     version = meta["version"]
     print(f"TASlation {version}: the package {identity.name} {package_version(version)}, publisher "
@@ -1560,7 +1584,7 @@ def build(out: Path, makeappx: str | None = None, pack: bool = True, identity: I
         raise BuildError(f"--torch {torch_route}: one of {', '.join(TORCH_ROUTES)}")
     lock = native.read_lock()
     strict = torch_route in ("conda", "lean")  # (PyPI's torch: its findings are facts alone)
-    lean = lean_wheel(lean_wheel_dir, lock["torch_version"]) if torch_route == "lean" else None
+    lean = lean_wheel(lean_wheel_dir, lock["torch_version"], lean_lock) if torch_route == "lean" else None
     out = out.resolve()
     if out.is_relative_to(ROOT):
         raise BuildError(f"--out {out} is inside the checkout: give a folder outside it")
@@ -1838,13 +1862,16 @@ def main(argv: list[str] | None = None) -> int:
                          "PyPI's CPU wheel, or the lean build's wheel (--lean-wheel)")
     ap.add_argument("--conda-cache", type=Path, help="where the conda packages are kept (default: OUT\\conda)")
     ap.add_argument("--lean-wheel", type=Path, help="with --torch lean, the folder of the lean torch's one wheel "
-                                                    "(.github/workflows/lean-torch.yml's)")
+                                                    "(the lock's, or the branch's cache of lean-torch.yml)")
+    ap.add_argument("--lean-lock", type=Path, help="with --torch lean, tools/lean-torch-lock.json: the wheel in "
+                                                   "--lean-wheel must be the one it names (size, SHA-256, recipe)")
     args = ap.parse_args(argv)
     try:
         identity = read_identity(args.identity, name=args.package_name, publisher=args.publisher,
                                  publisher_display_name=args.publisher_display_name, display_name=args.display_name)
         build(args.out, args.makeappx, pack=not args.no_pack, identity=identity, makepri=args.makepri,
-              torch_route=args.torch, conda_cache=args.conda_cache, lean_wheel_dir=args.lean_wheel)
+              torch_route=args.torch, conda_cache=args.conda_cache, lean_wheel_dir=args.lean_wheel,
+              lean_lock=args.lean_lock)
     except (BuildError, native.NativeError) as e:
         print(f"::error title=MSIX build::{str(e).splitlines()[0]}")
         print(f"The build stopped: {e}", file=sys.stderr)

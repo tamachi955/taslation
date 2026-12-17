@@ -129,9 +129,12 @@ def torch_source(torch: dict, other: dict | None = None) -> list[str]:
            + (f" (zstd read by {torch.get('zstd')})" if torch.get("zstd") else "")]
     lean = torch.get("lean") or {}
     if lean:
+        came = lean.get("delivered") or {}
+        how = (f"by tools/lean-torch-lock.json: release {came.get('release')}, built by run {came.get('run')}"
+               if came.get("by") == "lock" else "from this branch's cache (lean-torch.yml's)")
         out.append(f"  - the wheel {lean.get('wheel')} ({(lean.get('wheel_bytes') or 0) / 1e6:,.1f} MB), recipe "
                    f"{lean.get('recipe')} (revision {lean.get('revision')}); OpenBLAS {lean.get('openblas')}, "
-                   f"{lean.get('openmp')}; MSVC toolset {lean.get('msvc_toolset')}")
+                   f"{lean.get('openmp')}; MSVC toolset {lean.get('msvc_toolset')}; {how}")
     marks = torch.get("mkl_marks")
     if marks is not None:
         out.append("- oneMKL's own strings in torch's files: "

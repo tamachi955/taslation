@@ -23,13 +23,20 @@
                                                          Visual C++ runtime's DLLs they import) and torch run once
     python tools/lean_torch.py summary --logs DIR [--title TEXT]
                                                          what the logs' facts say, as Markdown (the job's summary)
+    python tools/lean_torch.py deliver --wheel-dir DIR [--out FILE]
+                                                         the branch's wheel into its recipe's release, once a person
+                                                         made it (GH_TOKEN with contents: write), and the lock naming it
+    python tools/lean_torch.py fetch --dest DIR          the wheel tools/lean-torch-lock.json names, downloaded and
+                                                         checked against its size and SHA-256
 
 What it is built from and how is the recipe, tools/lean-torch-recipe.json: each source with its address, SHA-256 and size
 (PyTorch's release asset with its submodules, OpenBLAS's release, sccache's), each switch with why, the values the
 configure summary must show, the one patch (MSVC's OpenMP flag: LLVM's runtime), the MSVC toolset; LLVM's OpenMP is
 conda-forge's llvm-openmp as tools/msix-conda-lock.json pins it; the build's Python packages are
 .github/lean-torch/build-requirements.txt, hashed. The recipe's key (`recipe_key`: the SHA-256 of those two files) is the
-key the wheel is kept under in the branch's GitHub Actions cache; it is never published, nor uploaded as an artifact.
+key the wheel is kept under in the branch's GitHub Actions cache, for a week; it is never uploaded as an artifact. What
+lasts is one asset of a release of this repository a person made for the recipe (lean-torch-<key>, a draft), named by
+tools/lean-torch-lock.json with its size, SHA-256 and the run that built it (`deliver`, `fetch`, `read_lock`).
 
 Why so: TASlation runs on torch the readers' convolutions (oneDNN), their float32 matrix products (BLAS), LaMa's FFTs
 (pocketfft, torch's own when there is no MKL) and nothing of LAPACK, distributed, quantization, profiling or the GPU
@@ -891,6 +898,8 @@ def complete(recipe: dict, work: Path, logs: Path) -> dict:
              "switches": {k: v[0] for k, v in recipe["switches"].items()},
              "summary": built_facts.get("summary") or {}, "forwarded": built_facts.get("forwarded") or {},
              "added": added, "dropped_patterns": recipe["wheel"]["drop"]}
+    if os.environ.get("GITHUB_RUN_ID", "").isdigit():  # (the run that built it: the lock names it, `deliver`)
+        facts["run"] = int(os.environ["GITHUB_RUN_ID"])
     add[f"{info}/{FACTS_FILE}"] = json.dumps(facts, indent=1).encode("utf-8")
     final = work / "dist" / "final"
     if final.exists():
@@ -1203,23 +1212,312 @@ def summary(logs: Path, title: str = "Lean torch") -> str:
 
 
 # ------------------------------------------------------------------------------------------------- the commands
+# ------------------------------------------------------------------------------------------------- the wheel's lock
+# The wheel the package is built with, lasting beyond the branch caches' week: one asset of a release of this
+# repository (one release a recipe, `release_tag`), named by `LOCK` with its size and SHA-256, the recipe's key it was
+# built under and the run that built it (`read_lock`). `deliver` puts the wheel of a ci/torch-... branch's cache into
+# that release once it is there (made by a person: this tool never makes one) and says the lock's values; `fetch`
+# downloads the wheel the lock names, checked against its size and SHA-256 while it comes. A draft release and its
+# assets are seen only with push access: the jobs that run these have `contents: write`, and nothing else runs there.
+LOCK = TOOLS / "lean-torch-lock.json"
+LOCK_KEYS = ("repository", "release", "wheel", "bytes", "sha256", "recipe", "revision", "run", "url")
+API = "https://api.github.com"
+UPLOADS = "https://uploads.github.com"
+ASSET_URL = re.compile(r"https://api\.github\.com/repos/([\w.-]+/[\w.-]+)/releases/assets/(\d+)")
+WHEEL_NAME = re.compile(r"torch-[\w.+]+-cp3\d+-cp3\d+-win_amd64\.whl")
+LOCK_STATES = ("ready", "undelivered", "stale")  # `lock_state`
+
+
+def release_tag(key: str) -> str:
+    """The release the wheel of the recipe *key* (`recipe_key`) is an asset of."""
+    return f"lean-torch-{key}"
+
+
+def lock_problems(lock: object) -> list[str]:
+    """What is wrong with the lock *lock* (`LOCK_KEYS`); [] when nothing is."""
+    if not isinstance(lock, dict):
+        return ["not a table"]
+    problems = [f"no {k}" for k in LOCK_KEYS if k not in lock]
+    if problems:
+        return problems
+
+    def number(key: str) -> bool:
+        return isinstance(lock[key], int) and not isinstance(lock[key], bool) and lock[key] > 0
+
+    if not (isinstance(lock["repository"], str) and re.fullmatch(r"[\w.-]+/[\w.-]+", lock["repository"])):
+        problems.append("repository is not owner/name")
+    if not (isinstance(lock["recipe"], str) and re.fullmatch(r"[0-9a-f]{20}", lock["recipe"])):
+        problems.append("recipe is not a recipe's key (20 hex digits)")
+    elif lock["release"] != release_tag(lock["recipe"]):
+        problems.append(f"release is not {release_tag(lock['recipe'])}")
+    if not (isinstance(lock["wheel"], str) and WHEEL_NAME.fullmatch(lock["wheel"])):
+        problems.append("wheel is not a Windows x64 wheel of torch for CPython 3")
+    if not (isinstance(lock["sha256"], str) and re.fullmatch(r"[0-9a-f]{64}", lock["sha256"])):
+        problems.append("sha256 is not 64 hex digits")
+    problems += [f"{k} is not a positive whole number" for k in ("bytes", "revision", "run") if not number(k)]
+    url = lock["url"]
+    if url is not None:
+        m = ASSET_URL.fullmatch(url) if isinstance(url, str) else None
+        if m is None or m.group(1) != lock.get("repository"):
+            problems.append("url is not an asset's address of the repository's releases (API)")
+    return problems
+
+
+def read_lock(path: Path = LOCK) -> dict:
+    """The lock at *path*; LeanError when it is not as `lock_problems` wants it."""
+    try:
+        lock = json.loads(Path(path).read_text("utf-8"))
+    except (OSError, ValueError) as e:
+        raise LeanError(f"{Path(path).name}: not read ({e})") from e
+    problems = lock_problems(lock)
+    if problems:
+        raise LeanError(f"{Path(path).name}: " + "; ".join(problems))
+    return lock
+
+
+def lock_state(lock: dict, key: str) -> str:
+    """"ready" (the lock names a wheel of the recipe *key* and its address), "undelivered" (of this recipe, no address
+    yet) or "stale" (another recipe's: this recipe's wheel is not delivered)."""
+    if lock["recipe"] != key:
+        return "stale"
+    return "ready" if lock["url"] else "undelivered"
+
+
+def wheel_facts(wheel: Path) -> dict:
+    """What the lean wheel *wheel* says it was built from (its dist-info's `FACTS_FILE`); LeanError without it."""
+    with zipfile.ZipFile(wheel) as z:
+        names = [n for n in z.namelist() if n.endswith(f".dist-info/{FACTS_FILE}")]
+        if len(names) != 1:
+            raise LeanError(f"{Path(wheel).name}: no {FACTS_FILE} in its dist-info: not a wheel `complete` made")
+        return json.loads(z.read(names[0]).decode("utf-8"))
+
+
+def against_lock(wheel: Path, lock: dict) -> list[str]:
+    """How the wheel file *wheel* differs from the one *lock* names (name, size, SHA-256, the recipe it says it was
+    built under); [] when it is that wheel."""
+    wheel = Path(wheel)
+    problems = []
+    if wheel.name != lock["wheel"]:
+        problems.append(f"{wheel.name}, not {lock['wheel']}")
+    size = wheel.stat().st_size
+    if size != lock["bytes"]:
+        problems.append(f"{size:,} bytes, not {lock['bytes']:,}")
+    digest = native.sha256_of(wheel)
+    if digest != lock["sha256"]:
+        problems.append(f"SHA-256 {digest}, not {lock['sha256']}")
+    if not problems:
+        recipe = wheel_facts(wheel).get("recipe")
+        if recipe != lock["recipe"]:
+            problems.append(f"built under the recipe {recipe}, not {lock['recipe']}")
+    return problems
+
+
+def _request(url: str, token: str | None, accept: str, data: object = None, method: str = "GET",
+             headers: dict[str, str] | None = None) -> "urllib.request.Request":
+    """A request to GitHub's API; the token goes to GitHub alone (an unredirected header: never to the address an
+    asset's download is sent on to)."""
+    import urllib.request
+
+    req = urllib.request.Request(url, data=data, method=method, headers={
+        "Accept": accept, "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "taslation-lean-torch",
+        **(headers or {})})
+    if token:
+        req.add_unredirected_header("Authorization", f"Bearer {token}")
+    return req
+
+
+def _api_json(url: str, token: str | None, opener: Callable, **kw) -> object:
+    with opener(_request(url, token, "application/vnd.github+json", **kw), timeout=120) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def fetch(lock: dict, dest: Path, token: str | None, opener: Callable | None = None) -> Path:
+    """The wheel *lock* names (state "ready") downloaded into *dest* (made; a .part file until whole), its size and
+    SHA-256 checked while it comes and the recipe it says it was built under after; LeanError otherwise, nothing left.
+    The address is the asset's in GitHub's API: a draft release's answers only with push access (*token*)."""
+    import urllib.request
+
+    if not lock.get("url"):
+        raise LeanError(f"{LOCK.name} names no address yet: the wheel is not delivered ({release_tag(lock['recipe'])})")
+    opener = opener or urllib.request.urlopen
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    target = dest / lock["wheel"]
+    part = target.with_name(target.name + ".part")
+    h, got = hashlib.sha256(), 0
+    try:
+        with opener(_request(lock["url"], token, "application/octet-stream"), timeout=600) as r, \
+                open(part, "wb") as f:
+            for chunk in iter(lambda: r.read(1 << 20), b""):
+                got += len(chunk)
+                if got > lock["bytes"]:
+                    raise LeanError(f"{lock['url']}: more than the lock's {lock['bytes']:,} bytes")
+                h.update(chunk)
+                f.write(chunk)
+        if got != lock["bytes"] or h.hexdigest() != lock["sha256"]:
+            raise LeanError(f"{lock['url']}: {got:,} bytes, SHA-256 {h.hexdigest()}; the lock names "
+                            f"{lock['bytes']:,} bytes, {lock['sha256']}")
+        target.unlink(missing_ok=True)
+        part.rename(target)
+        wrong = against_lock(target, lock)
+        if wrong:
+            target.unlink(missing_ok=True)
+            raise LeanError(f"{target.name}: " + "; ".join(wrong))
+    except OSError as e:  # (urllib's HTTPError and URLError among them)
+        raise LeanError(f"{lock['url']}: not downloaded ({e})") from e
+    finally:
+        part.unlink(missing_ok=True)
+    return target
+
+
+def deliver(wheel_dir: Path, repository: str, run: int, token: str, lock: dict | None = None,
+            opener: Callable | None = None, key: str | None = None) -> dict:
+    """The one wheel in *wheel_dir* (a ci/torch-... branch's cache: built and checked by this recipe) put into the
+    release of its recipe (`release_tag`) in *repository*, when that release is there - a draft as a rule, made by a
+    person; this never makes one, and never replaces an asset - and the lock that names it (delivered by the run
+    *run*; the run that built it as the wheel or the *lock* says). {"state": "no release" | "there" | "uploaded",
+    "said", "lock" (with "there" and "uploaded")}. A wheel of the recipe the *lock* names already that is not its wheel
+    is never delivered (a rebuild: LeanError)."""
+    import urllib.parse
+    import urllib.request
+
+    opener = opener or urllib.request.urlopen
+    key = key or recipe_key()
+    wheels = sorted(Path(wheel_dir).glob("torch-*.whl"))
+    if len(wheels) != 1:
+        raise LeanError(f"{wheel_dir}: {len(wheels)} torch wheels, not one")
+    wheel = wheels[0]
+    facts = wheel_facts(wheel)
+    if facts.get("recipe") != key:
+        raise LeanError(f"{wheel.name}: built under the recipe {facts.get('recipe')}, not this one ({key})")
+    size, digest = wheel.stat().st_size, native.sha256_of(wheel)
+    if lock and lock["recipe"] == key and (lock["bytes"], lock["sha256"]) != (size, digest):
+        raise LeanError(f"{wheel.name} ({size:,} bytes, {digest}) is not the wheel {LOCK.name} names for this recipe "
+                        f"({lock['bytes']:,} bytes, {lock['sha256']}): a wheel built again is not delivered under it")
+    tag = release_tag(key)
+    releases = _api_json(f"{API}/repos/{repository}/releases?per_page=100", token, opener)
+    found = [r for r in releases if isinstance(r, dict) and r.get("tag_name") == tag] if isinstance(releases, list) \
+        else []
+    if not found:
+        return {"state": "no release", "said": f"{repository} has no release {tag} (its drafts seen with this job's "
+                                                f"token): nothing delivered"}
+    release = found[0]
+    assets = [a for a in release.get("assets") or [] if a.get("name") == wheel.name]
+    state = "there"
+    if assets:
+        asset = assets[0]
+    else:
+        url = (f"{UPLOADS}/repos/{repository}/releases/{release['id']}/assets?"
+               + urllib.parse.urlencode({"name": wheel.name}))
+        with open(wheel, "rb") as f:
+            asset = _api_json(url, token, opener, data=f, method="POST",
+                              headers={"Content-Type": "application/octet-stream", "Content-Length": str(size)})
+        state = "uploaded"
+    said_digest = str(asset.get("digest") or "")
+    if asset.get("size") != size or (said_digest and said_digest != f"sha256:{digest}"):
+        raise LeanError(f"{tag} holds {wheel.name} of {asset.get('size')} bytes ({said_digest or 'no digest'}), not "
+                        f"this branch's ({size:,} bytes, sha256:{digest}): never replaced here")
+    # the run that built it: the wheel's own word (`complete`), else the lock's for this very wheel, else this run's
+    built_by, whose = facts.get("run"), "the wheel's facts"
+    if not isinstance(built_by, int) and lock and lock["recipe"] == key:
+        built_by, whose = lock["run"], LOCK.name
+    if not isinstance(built_by, int):
+        built_by, whose = run, "this run's: the wheel names none"
+    new = {"_about": LOCK_ABOUT, "repository": repository, "release": tag, "wheel": wheel.name, "bytes": size,
+           "sha256": digest, "recipe": key, "revision": facts.get("revision"), "run": built_by,
+           "url": asset.get("url")}
+    problems = lock_problems(new)
+    if problems:
+        raise LeanError("the lock would not be one: " + "; ".join(problems))
+    return {"state": state, "draft": bool(release.get("draft")), "lock": new,
+            "said": f"{wheel.name} is an asset of {'the draft ' if release.get('draft') else ''}release {tag} "
+                    f"({'uploaded now' if state == 'uploaded' else 'there before'}); built by run {built_by} "
+                    f"({whose})"}
+
+
+def deliver_summary(done: dict, key: str) -> str:
+    """`deliver`'s result as Markdown: the lock to commit, or the release a person makes first."""
+    tag = release_tag(key)
+    lines = ["## The lean torch's wheel, delivered", "", f"- {done['said']}"]
+    if done.get("lock"):
+        lines += ["- tools/lean-torch-lock.json, to be committed as it is:", "", "```json",
+                  json.dumps(done["lock"], indent=1), "```"]
+    else:
+        lines += [f"- to deliver it, a person makes the release first (a draft: nothing is published), then runs this "
+                  f"branch's workflow again: `gh release create {tag} --draft --title \"Lean torch, recipe {key}\" "
+                  f"--notes \"The lean torch's wheel (tools/lean-torch-recipe.json, recipe {key}).\"`"]
+    return "\n".join(lines) + "\n"
+
+
+LOCK_ABOUT = ("The lean torch's wheel the trial MSIX package is built with (tools/build_msix.py --torch lean; "
+              "docs/DEVELOPMENT.md, \"The lean torch\"): an asset of this repository's release `release`, one release "
+              "a recipe (lean-torch-<recipe>), its size and SHA-256 as tools/lean_torch.py deliver found them, the "
+              "recipe's key it was built under (tools/lean_torch.py key) and its revision, the run that built it, and "
+              "the asset's address in GitHub's API (null until delivered). store-package.yml downloads it by this "
+              "file and checks both; a ci/torch-... run for which it names no address of its recipe's wheel takes "
+              "its branch's cache instead.")
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="the lean torch (a developer tool for the trial MSIX package)")
     ap.add_argument("command", choices=("key", "toolset", "prepare", "openblas", "configure", "build", "complete",
-                                        "check", "summary"))
+                                        "check", "summary", "fetch", "deliver"))
     ap.add_argument("--work", type=Path, help="the build's folder (the recipe's build.work on a runner)")
     ap.add_argument("--downloads", type=Path, help="where the sources are kept (default WORK\\dl)")
     ap.add_argument("--logs", type=Path, help="where the logs and facts go (default WORK\\logs)")
     ap.add_argument("--stop-at", type=float, default=0.0, help="build: seconds since the epoch to stop at")
     ap.add_argument("--title", default="Lean torch", help="summary: its heading")
+    ap.add_argument("--lock", type=Path, default=LOCK, help="fetch, deliver: the lock (default: tools' own)")
+    ap.add_argument("--dest", type=Path, help="fetch: the folder the wheel goes into")
+    ap.add_argument("--wheel-dir", type=Path, help="deliver: the folder of the one wheel (the branch's cache)")
+    ap.add_argument("--out", type=Path, help="deliver: where the lock that names it is written")
     args = ap.parse_args(argv)
     try:
         recipe = read_recipe()
         if args.command == "key":
-            values = {"recipe": recipe_key(), "openblas": openblas_key(recipe),
+            key = recipe_key()
+            values = {"recipe": key, "openblas": openblas_key(recipe),
                       "wheel_version": recipe["torch"]["wheel_version"], "work": recipe["build"]["work"]}
+            try:
+                lock = read_lock(args.lock)
+                values.update(lock=lock_state(lock, key), lock_sha256=lock["sha256"], release=release_tag(key))
+            except LeanError as e:
+                values.update(lock="unread", lock_sha256="", release=release_tag(key))
+                print(f"::warning title=Lean torch::{e}", file=sys.stderr)
             for k, v in values.items():
                 print(f"{k}={v}")
+            return 0
+        token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or None
+        if args.command == "fetch":
+            if args.dest is None:
+                raise LeanError("fetch: --dest DIR is needed")
+            lock = read_lock(args.lock)
+            if lock_state(lock, recipe_key()) != "ready":
+                raise LeanError(f"{args.lock.name}: {lock_state(lock, recipe_key())} for the recipe {recipe_key()}")
+            wheel = fetch(lock, args.dest, token)
+            print(f"{wheel}: {lock['bytes']:,} bytes, SHA-256 {lock['sha256']}, as {args.lock.name} names it "
+                  f"(release {lock['release']}, built by run {lock['run']})")
+            github_output(fetched="true")
+            return 0
+        if args.command == "deliver":
+            repository, run = os.environ.get("GITHUB_REPOSITORY", ""), os.environ.get("GITHUB_RUN_ID", "")
+            if args.wheel_dir is None or not repository or not run.isdigit() or not token:
+                raise LeanError("deliver: --wheel-dir, GITHUB_REPOSITORY, GITHUB_RUN_ID and GH_TOKEN are needed (a "
+                                "workflow's job with contents: write)")
+            try:
+                lock = read_lock(args.lock)
+            except LeanError:
+                lock = None
+            done = deliver(args.wheel_dir, repository, int(run), token, lock)
+            text = deliver_summary(done, recipe_key())
+            print(text)
+            if args.out and done.get("lock"):
+                args.out.write_text(json.dumps(done["lock"], indent=1) + "\n", "utf-8", newline="\n")
+            path = os.environ.get("GITHUB_STEP_SUMMARY")
+            if path:
+                with open(path, "a", encoding="utf-8") as f:
+                    f.write(text)
+            github_output(state=done["state"].replace(" ", "_"))
             return 0
         if args.command == "toolset":
             facts = install_toolset(recipe)

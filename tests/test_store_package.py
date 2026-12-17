@@ -1459,8 +1459,9 @@ def test_it_is_started_by_a_ci_store_push_or_by_hand_and_may_only_read_the_repos
                       "default": "conda"}}}}
     assert wf["permissions"] == {"contents": "read"}
     assert "${{ github.ref }}" in wf["concurrency"]["group"]
-    assert list(wf["jobs"]) == ["package"]
+    assert list(wf["jobs"]) == ["lean_wheel", "package"]
     job = wf["jobs"]["package"]
+    assert "permissions" not in job and job["needs"] == "lean_wheel" and job["if"] == "${{ !cancelled() }}"
     assert job["runs-on"] == "windows-2025" and 60 <= job["timeout-minutes"] <= 300
     assert job["defaults"]["run"]["shell"] == "pwsh"
     text = WORKFLOW.read_text("utf-8")
@@ -1469,15 +1470,78 @@ def test_it_is_started_by_a_ci_store_push_or_by_hand_and_may_only_read_the_repos
     assert checkout["uses"].startswith("actions/checkout@") and checkout["with"]["persist-credentials"] is False
     uses = [s["uses"] for s in _steps() if "uses" in s]
     assert all(u.split("/")[0] == "actions" for u in uses)
-    # two caches read - the lean torch's wheel (torch: lean only) and main's models (LaMa and the layout model for the
-    # comparison) - and none written
+    # three caches read - the lean torch's wheel by the lock or from the branch's cache (torch: lean only, by the
+    # lean_wheel job's route) and main's models (LaMa and the layout model for the comparison) - and none written
     caches = [s for s in _steps() if s.get("uses", "").startswith("actions/cache")]
-    assert [s["uses"].split("@")[0] for s in caches] == ["actions/cache/restore"] * 2
-    assert caches[0]["id"] == "lean_wheel" and caches[0]["if"] == "inputs.torch == 'lean'"
-    assert caches[1]["id"] == "page_models_cache"
+    assert [s["uses"].split("@")[0] for s in caches] == ["actions/cache/restore"] * 3
+    assert caches[0]["id"] == "locked_wheel"
+    assert caches[0]["if"] == "inputs.torch == 'lean' && needs.lean_wheel.outputs.route == 'lock'"
+    assert caches[1]["id"] == "lean_wheel"
+    assert caches[1]["if"] == "inputs.torch == 'lean' && needs.lean_wheel.outputs.route == 'cache'"
+    assert caches[2]["id"] == "page_models_cache"
     for step in _steps():
         if "run" in step:
             assert 1 <= step.get("timeout-minutes", 0) <= 60 or step["name"] == "Job summary", step["name"]
+
+
+@pytestmark_workflow
+def test_the_lock_s_wheel_is_fetched_by_a_job_of_its_own_the_one_that_may_write_the_repository_s_contents():
+    """A draft release's asset answers only a token with push access: the lean_wheel job alone has contents: write,
+    runs the checkout's tools/lean_torch.py and nothing else, and hands the checked wheel over through the branch's
+    cache; a ci/torch-... branch without the lock's wheel takes its own cache."""
+    job = _workflow()["jobs"]["lean_wheel"]
+    assert job["if"] == "inputs.torch == 'lean'" and job["permissions"] == {"contents": "write"}
+    assert job["outputs"] == {"route": "${{ steps.route.outputs.route }}", "said": "${{ steps.route.outputs.said }}",
+                              "sha256": "${{ steps.key.outputs.lock_sha256 }}"}
+    steps = {s.get("id") or s["name"]: s for s in job["steps"]}
+    assert list(steps) == ["Check out the repository", "Set up: Python 3.13", "key", "cached", "fetch", "keep", "route"]
+    assert steps["Check out the repository"]["with"]["persist-credentials"] is False
+    assert all(s["uses"].split("/")[0] == "actions" for s in job["steps"] if "uses" in s)
+    assert steps["key"]["run"].startswith("python tools/lean_torch.py key ")
+    assert steps["cached"]["with"] == {"key": "lean-torch-locked-${{ steps.key.outputs.lock_sha256 }}",
+                                       "path": "C:\\lt\\dist\\locked", "lookup-only": True}
+    fetch = steps["fetch"]
+    assert fetch["if"] == "steps.key.outputs.lock == 'ready' && steps.cached.outputs.cache-hit != 'true'"
+    assert fetch["run"] == "python -u tools/lean_torch.py fetch --dest C:\\lt\\dist\\locked"
+    assert fetch["env"] == {"GH_TOKEN": "${{ github.token }}"} and fetch["continue-on-error"] is True
+    # the token in that one step alone
+    assert [s for s in job["steps"] if "github.token" in json.dumps(s)] == [fetch]
+    assert steps["keep"]["uses"].startswith("actions/cache/save@") and steps["keep"]["with"] == {
+        "key": "lean-torch-locked-${{ steps.key.outputs.lock_sha256 }}", "path": "C:\\lt\\dist\\locked"}
+    route = steps["route"]["run"]
+    assert "$env:BRANCH -like 'ci/torch-*'" in route and "$route = 'lock'" in route and "$route = 'cache'" in route
+    assert steps["route"]["env"]["BRANCH"] == "${{ github.ref_name }}"
+    # the package job: the wheel by the route, checked again by the build against the lock
+    build = _step("build")
+    assert build["env"]["LEAN_ROUTE"] == "${{ needs.lean_wheel.outputs.route }}"
+    assert "'--lean-wheel', 'C:\\lt\\dist\\locked', '--lean-lock', 'tools/lean-torch-lock.json'" in build["run"]
+    assert "'--lean-wheel', 'C:\\lt\\dist\\final')" in build["run"]
+    assert "($came['by'] -eq $env:LEAN_ROUTE)" in build["run"]
+    assert _step("locked_wheel")["with"] == {"key": "lean-torch-locked-${{ needs.lean_wheel.outputs.sha256 }}",
+                                             "path": "C:\\lt\\dist\\locked"}
+
+
+@pytestmark_workflow
+@pytest.mark.skipif(not shutil.which("pwsh"), reason="PowerShell 7 (the runner's shell) is not installed")
+@pytest.mark.parametrize("env, route", [
+    ({"LOCK": "ready", "CACHED": "true", "BRANCH": "ci/store-3"}, "lock"),
+    ({"LOCK": "ready", "CACHED": "", "FETCHED": "success", "KEPT": "success", "BRANCH": "ci/store-3"}, "lock"),
+    ({"LOCK": "ready", "CACHED": "", "FETCHED": "failure", "KEPT": "", "BRANCH": "ci/torch-2"}, "cache"),
+    ({"LOCK": "undelivered", "BRANCH": "ci/torch-2"}, "cache"),
+    ({"LOCK": "stale", "BRANCH": "ci/store-3"}, ""),
+    ({"LOCK": "ready", "CACHED": "", "FETCHED": "failure", "KEPT": "", "BRANCH": "main"}, "")])
+def test_the_route_of_the_lean_wheel_is_the_lock_s_else_a_ci_torch_branch_s_cache(tmp_path, env, route):
+    step = next(s for s in _workflow()["jobs"]["lean_wheel"]["steps"] if s.get("id") == "route")
+    out = tmp_path / "out.txt"
+    out.write_text("", "utf-8")
+    script = tmp_path / "route.ps1"
+    script.write_text(step["run"], "utf-8")
+    full = {**{k: v for k, v in os.environ.items() if k not in ("LOCK", "CACHED", "FETCHED", "KEPT", "BRANCH")},
+            "RELEASE": "lean-torch-x", **env, "GITHUB_OUTPUT": str(out)}
+    r = subprocess.run(["pwsh", "-NoProfile", "-File", str(script)], env=full, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    values = dict(line.split("=", 1) for line in out.read_text("utf-8").splitlines())
+    assert values["route"] == route and values["said"]
 
 
 @pytestmark_workflow
@@ -1529,7 +1593,7 @@ def test_the_licences_are_agreed_in_the_models_step_only_with_install_ps1s_exact
 @pytestmark_workflow
 def test_each_fact_has_a_step_of_its_own_and_the_kit_runs_on_the_store_form():
     ids = [s.get("id") for s in _steps() if s.get("id")]
-    assert ids == ["lean_wheel", "build", "sign", "vclibs", "install", "probe", "isolation", "models", "translate",
+    assert ids == ["locked_wheel", "lean_wheel", "build", "sign", "vclibs", "install", "probe", "isolation", "models", "translate",
                    "gui", "standin", "hooks", "runtime", "build_pypi", "page_models_cache", "page_models", "compare",
                    "remove_trial", "install_store", "store_gui", "appcert", "remove", "framework_only"]
     assert _step("install")["if"] == "always() && steps.sign.outcome == 'success'"  # (the framework's findings aside)
@@ -1990,10 +2054,11 @@ def test_the_helpers_it_names_are_there_ascii_and_parse():
 @pytest.mark.skipif(not shutil.which("pwsh"), reason="PowerShell 7 (the runner's shell) is not installed")
 def test_every_step_and_helpers_ps1_parse_in_powershell_7(tmp_path):
     scripts = [HELPERS / "helpers.ps1"]
-    for i, step in enumerate(_steps()):
-        if "run" in step:
-            scripts.append(tmp_path / f"step{i:02d}.ps1")
-            scripts[-1].write_text(step["run"], "utf-8")
+    for job_name, job in _workflow()["jobs"].items():  # (the lean_wheel job's steps too)
+        for i, step in enumerate(job["steps"]):
+            if "run" in step:
+                scripts.append(tmp_path / f"{job_name}-step{i:02d}.ps1")
+                scripts[-1].write_text(step["run"], "utf-8")
     command = "; ".join(
         f"$t = $null; $e = $null; $null = [System.Management.Automation.Language.Parser]::ParseFile('{p}', [ref]$t, "
         f"[ref]$e); foreach ($x in $e) {{ '{p.name}: ' + $x.Message }}" for p in scripts)
@@ -2018,6 +2083,21 @@ def test_install_check_s_counting_counts_another_command_s_result(tmp_path):
     counts = json.loads(out.read_text("utf-8"))
     assert (counts["bubbles"], counts["read"], counts["translated"], counts["ok"]) == (2, 2, 1, True)
     assert counts["stopped_engine"] is True
+
+
+def test_the_summary_says_how_the_lean_wheel_came():
+    summary = _load("store_summary_lean", HELPERS / "summary.py")
+    lean = {"wheel": "torch-2.15.0+lean-cp313-cp313-win_amd64.whl", "wheel_bytes": 63418847, "recipe": "83c7",
+            "revision": 3, "openblas": "0.3.34", "openmp": "llvm-openmp 23.1.7", "msvc_toolset": "14.40"}
+    lines = summary.torch_source({"route": "lean", "version": "2.15.0", "native": {},
+                                  "lean": {**lean, "delivered": {"by": "lock", "release": "lean-torch-83c7",
+                                                                 "run": 41, "url": "x"}}})
+    assert lines[1] == ("  - the wheel torch-2.15.0+lean-cp313-cp313-win_amd64.whl (63.4 MB), recipe 83c7 (revision 3); "
+                        "OpenBLAS 0.3.34, llvm-openmp 23.1.7; MSVC toolset 14.40; by tools/lean-torch-lock.json: "
+                        "release lean-torch-83c7, built by run 41")
+    lines = summary.torch_source({"route": "lean", "version": "2.15.0", "native": {},
+                                  "lean": {**lean, "delivered": {"by": "cache"}}})
+    assert lines[1].endswith("; from this branch's cache (lean-torch.yml's)")
 
 
 def test_the_summary_lists_the_checks_the_forms_the_savings_the_licences_and_the_kit_s_findings(tmp_path):

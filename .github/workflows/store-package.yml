@@ -26,9 +26,11 @@
 # branch or by hand. The packages and their folder are never uploaded: only the check folder (the checks, the facts,
 # the counts, the kit's report, the windows' pictures).
 # Called by .github/workflows/lean-torch.yml with torch: lean, the same with the lean torch (tools/lean_torch.py) in
-# place of conda-forge's: its wheel from this branch's cache (lean-torch.yml's; never an artifact), the second layout,
-# PyPI's, packed too, so that both packages' sizes are known, and the models' agreement in the comparison a check
-# that fails the job.
+# place of conda-forge's: its wheel the one tools/lean-torch-lock.json names, downloaded from this repository's release
+# by the lean_wheel job (the one job that may write the repository's contents: a draft release's asset is seen with push
+# access alone) and checked against its size and SHA-256, or on a ci/torch-... branch without it the branch's cache
+# (lean-torch.yml's; never an artifact); the second layout, PyPI's, packed too, so that both packages' sizes are known,
+# and the models' agreement in the comparison a check that fails the job.
 name: Store package (trial)
 
 on:
@@ -50,8 +52,94 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # torch: lean - the wheel tools/lean-torch-lock.json names, downloaded from the release it names (a draft's asset
+  # answers only a token with push access: contents: write for this job alone, which runs the checkout's
+  # tools/lean_torch.py and nothing else, no checkout keeping the token), checked against its size and SHA-256, and
+  # handed to the package job through this branch's cache under its SHA-256 (a later run on the branch downloads it no
+  # more); on a ci/torch-... branch, when the lock names no address of this recipe's wheel or the download fails, the
+  # branch's own cache of lean-torch.yml instead (route "cache"); else none (route "", the build's check fails)
+  lean_wheel:
+    name: The lean torch's wheel (tools/lean-torch-lock.json)
+    if: inputs.torch == 'lean'
+    runs-on: windows-2025
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: pwsh
+    outputs:
+      route: ${{ steps.route.outputs.route }}
+      said: ${{ steps.route.outputs.said }}
+      sha256: ${{ steps.key.outputs.lock_sha256 }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: 'Set up: Python 3.13'
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: The recipe's key and the lock's state
+        id: key
+        timeout-minutes: 5
+        run: python tools/lean_torch.py key | Tee-Object -Append -FilePath $env:GITHUB_OUTPUT
+
+      - name: The lock's wheel in this branch's cache already?
+        id: cached
+        if: steps.key.outputs.lock == 'ready'
+        uses: actions/cache/restore@v5
+        with:
+          key: lean-torch-locked-${{ steps.key.outputs.lock_sha256 }}
+          path: C:\lt\dist\locked
+          lookup-only: true
+
+      - name: The lock's wheel downloaded from its release (size and SHA-256 checked)
+        id: fetch
+        if: steps.key.outputs.lock == 'ready' && steps.cached.outputs.cache-hit != 'true'
+        continue-on-error: true
+        timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -u tools/lean_torch.py fetch --dest C:\lt\dist\locked
+
+      - name: Keep it in this branch's cache for the package job
+        id: keep
+        if: steps.fetch.outcome == 'success'
+        uses: actions/cache/save@v5
+        with:
+          key: lean-torch-locked-${{ steps.key.outputs.lock_sha256 }}
+          path: C:\lt\dist\locked
+
+      - name: Where the package job takes the wheel from
+        id: route
+        if: always()
+        timeout-minutes: 5
+        env:
+          LOCK: ${{ steps.key.outputs.lock }}
+          RELEASE: ${{ steps.key.outputs.release }}
+          CACHED: ${{ steps.cached.outputs.cache-hit }}
+          FETCHED: ${{ steps.fetch.outcome }}
+          KEPT: ${{ steps.keep.outcome }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          $locked = $env:LOCK -eq 'ready' -and ($env:CACHED -eq 'true' -or ($env:FETCHED -eq 'success' -and $env:KEPT -eq 'success'))
+          $why = if ($env:LOCK -ne 'ready') { "tools/lean-torch-lock.json: $env:LOCK for this recipe (release $env:RELEASE)" } else { "the lock's wheel: download $env:FETCHED, kept $env:KEPT" }
+          if ($locked) { $route = 'lock'; $said = "tools/lean-torch-lock.json's wheel ($(if ($env:CACHED -eq 'true') { 'this branch''s cache' } else { 'downloaded from its release' }))" }
+          elseif ($env:BRANCH -like 'ci/torch-*') { $route = 'cache'; $said = "this branch's cache (lean-torch.yml's): $why" }
+          else { $route = ''; $said = "none: $why; a ci/torch-... branch takes its own cache" }
+          "route=$route" >> $env:GITHUB_OUTPUT
+          "said=$said" >> $env:GITHUB_OUTPUT
+          Write-Host "The lean torch's wheel: $said"
+
   package:
     name: MSIX package (trial)
+    needs: lean_wheel
+    # (also when lean_wheel was skipped: torch from conda-forge)
+    if: ${{ !cancelled() }}
     runs-on: windows-2025
     timeout-minutes: 300
     defaults:
@@ -74,11 +162,20 @@ jobs:
         timeout-minutes: 10
         run: python -m pip install --disable-pip-version-check --no-input --require-hashes --only-binary ':all:' -r .github/store-package/build-requirements.txt
 
-      # the lean torch's wheel, as lean-torch.yml keeps it: the same key (its recipe and its build's requirements), the
-      # same folder; read only, never saved here
-      - name: 'Set up: the lean torch''s wheel from this branch''s cache (torch: lean only)'
+      # the lean torch's wheel, by the route the lean_wheel job says: the lock's (that job's download, kept in this
+      # branch's cache under its SHA-256) or, on a ci/torch-... branch, the branch's own cache as lean-torch.yml keeps
+      # it (the same key: its recipe and its build's requirements; the same folder); read only, never saved here
+      - name: 'Set up: the lean torch''s wheel by tools/lean-torch-lock.json (torch: lean only)'
+        id: locked_wheel
+        if: inputs.torch == 'lean' && needs.lean_wheel.outputs.route == 'lock'
+        uses: actions/cache/restore@v5
+        with:
+          key: lean-torch-locked-${{ needs.lean_wheel.outputs.sha256 }}
+          path: C:\lt\dist\locked
+
+      - name: 'Set up: the lean torch''s wheel from this branch''s cache (torch: lean, a ci/torch-... branch without the lock''s)'
         id: lean_wheel
-        if: inputs.torch == 'lean'
+        if: inputs.torch == 'lean' && needs.lean_wheel.outputs.route == 'cache'
         uses: actions/cache/restore@v5
         with:
           key: lean-torch-wheel-${{ hashFiles('tools/lean-torch-recipe.json', '.github/lean-torch/build-requirements.txt') }}
@@ -89,6 +186,9 @@ jobs:
         timeout-minutes: 60
         env:
           TORCH_ROUTE: ${{ inputs.torch || 'conda' }}
+          LEAN_ROUTE: ${{ needs.lean_wheel.outputs.route }}
+          LEAN_SAID: ${{ needs.lean_wheel.outputs.said }}
+          LOCKED_FOUND: ${{ steps.locked_wheel.outputs.cache-hit }}
           LEAN_WHEEL_FOUND: ${{ steps.lean_wheel.outputs.cache-hit }}
         run: |
           . .github/store-package/helpers.ps1
@@ -99,9 +199,18 @@ jobs:
           if ($route -notin @('conda', 'lean')) { Complete-Step $step }
           $lean = @()
           if ($route -eq 'lean') {
-            Add-Check $step 'the lean torch''s wheel is in this branch''s cache (lean-torch.yml''s)' ($env:LEAN_WHEEL_FOUND -eq 'true') 'none for this recipe: run .github/workflows/lean-torch.yml on this branch first (a push to a ci/torch-... branch); its cache is seen by that branch alone'
-            if ($env:LEAN_WHEEL_FOUND -ne 'true') { Complete-Step $step }
-            $lean = @('--lean-wheel', 'C:\lt\dist\final')
+            Add-Check $step 'the lean torch''s wheel: tools/lean-torch-lock.json''s, or on a ci/torch-... branch its cache''s' ($env:LEAN_ROUTE -in @('lock', 'cache')) "$env:LEAN_SAID"
+            if ($env:LEAN_ROUTE -eq 'lock') {
+              Add-Check $step 'the lock''s wheel came over from the lean_wheel job (its size and SHA-256 checked there and again by the build)' ($env:LOCKED_FOUND -eq 'true') 'C:\lt\dist\locked'
+              if ($env:LOCKED_FOUND -ne 'true') { Complete-Step $step }
+              $lean = @('--lean-wheel', 'C:\lt\dist\locked', '--lean-lock', 'tools/lean-torch-lock.json')
+            } elseif ($env:LEAN_ROUTE -eq 'cache') {
+              Add-Check $step 'the lean torch''s wheel is in this branch''s cache (lean-torch.yml''s)' ($env:LEAN_WHEEL_FOUND -eq 'true') 'none for this recipe: run .github/workflows/lean-torch.yml on this branch first (a push to a ci/torch-... branch); its cache is seen by that branch alone'
+              if ($env:LEAN_WHEEL_FOUND -ne 'true') { Complete-Step $step }
+              $lean = @('--lean-wheel', 'C:\lt\dist\final')
+            } else {
+              Complete-Step $step
+            }
           }
           # the trial placeholders' identity (no --identity: Partner Center's values are given by hand, never here)
           & python -u tools/build_msix.py --out $BuildDir --torch $route @lean
@@ -131,6 +240,8 @@ jobs:
           if ($route -eq 'lean') {
             $lean = $torch['lean']
             Add-Check $step 'torch is the lean build''s (tools/lean_torch.py)' ($torch['route'] -eq 'lean') "$($torch['wheel_version']), $($lean['wheel']), $([math]::Round([double]$lean['wheel_bytes'] / 1MB)) MB, OpenBLAS $($lean['openblas']), $($lean['openmp']), MSVC $($lean['msvc_toolset'])"
+            $came = $lean['delivered']
+            Add-Check $step 'the wheel is the one the route names (the lock''s: its name, size, SHA-256 and recipe, as the build checked them)' ($came['by'] -eq $env:LEAN_ROUTE) $(if ($came['by'] -eq 'lock') { "release $($came['release']), built by run $($came['run']), $($came['url'])" } else { "this branch's cache, recipe $($lean['recipe'])" })
             $marks = $torch['mkl_marks']
             Add-Check $step 'no oneMKL in torch''s files (none of its own strings) and none loaded in the run' (@($marks.Keys).Count -eq 0 -and @($torch['native']['mkl_loaded']).Count -eq 0) (@($marks.Keys) -join ', ')
           } else {

@@ -512,6 +512,169 @@ def test_the_lean_wheel_s_libraries_are_listed_with_their_own_licences_not_intel
     assert build.mkl_marks(site) == {"torch/lib/torch_cpu.dll": ["MKL_CBWR"]}
 
 
+# ------------------------------------------------------------------------------------------------- the wheel's lock
+ASSET = "https://api.github.com/repos/o/r/releases/assets/9"
+
+
+def _locked(lean, folder: Path, recipe: str = "a" * 20, **built) -> tuple[Path, dict]:
+    """A lean wheel of the recipe *recipe* in *folder* and the lock that names it (its address `ASSET`)."""
+    wheel = _lean_wheel(folder, {"torch": "2.15.0", "wheel_version": "2.15.0+lean", "recipe": recipe, "revision": 3,
+                                 **built})
+    data = wheel.read_bytes()
+    return wheel, {"repository": "o/r", "release": lean.release_tag(recipe), "wheel": wheel.name, "bytes": len(data),
+                   "sha256": hashlib.sha256(data).hexdigest(), "recipe": recipe, "revision": 3, "run": 41,
+                   "url": ASSET}
+
+
+class _Answer(io.BytesIO):
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+class _GitHub:
+    """GitHub's API as `fetch` and `deliver` see it: each request kept, answered from *routes* (method and address
+    without the query -> bytes, or an exception to raise)."""
+
+    def __init__(self, routes: dict):
+        self.routes, self.requests = routes, []
+
+    def __call__(self, req, timeout=None):
+        self.requests.append(req)
+        answer = self.routes[(req.get_method(), req.full_url.split("?")[0])]
+        if isinstance(answer, Exception):
+            raise answer
+        if callable(answer):
+            answer = answer(req)
+        return _Answer(answer if isinstance(answer, bytes) else json.dumps(answer).encode())
+
+
+def test_the_lock_names_the_wheel_by_its_release_size_digest_recipe_and_run(lean):
+    lock = lean.read_lock()
+    assert lean.lock_problems(lock) == [] and lean.LOCK.read_text("utf-8").isascii()
+    assert lock["repository"] == "tamachi955/taslation" and lock["release"] == lean.release_tag(lock["recipe"])
+    assert lock["url"] is None or lean.ASSET_URL.fullmatch(lock["url"]).group(1) == lock["repository"]
+    assert lean.lock_state(lock, lock["recipe"]) in ("ready", "undelivered")
+    assert lean.lock_state(lock, "b" * 20) == "stale"
+    assert lean.lock_state({**lock, "url": ASSET}, lock["recipe"]) == "ready"
+    assert lean.lock_state({**lock, "url": None}, lock["recipe"]) == "undelivered"
+    # the recipe's key and the lock's state for the workflows' steps
+    out = __import__("subprocess").run([sys.executable, str(TOOL), "key"], capture_output=True, text=True)
+    values = dict(line.split("=", 1) for line in out.stdout.splitlines())
+    assert values["lock"] == lean.lock_state(lock, lean.recipe_key()) and values["lock_sha256"] == lock["sha256"]
+    assert values["release"] == lean.release_tag(lean.recipe_key())
+
+
+@pytest.mark.parametrize("change, said", [
+    ({"bytes": 0}, "bytes is not a positive whole number"), ({"run": "41"}, "run is not a positive whole number"),
+    ({"sha256": "ab"}, "sha256 is not 64 hex digits"), ({"recipe": "x"}, "recipe is not a recipe's key"),
+    ({"release": "lean-torch-x"}, "release is not lean-torch-aaaa"), ({"wheel": "torch.whl"}, "wheel is not a Windows"),
+    ({"url": "https://github.com/o/r/releases/download/t/w.whl"}, "url is not an asset's address"),
+    ({"url": "https://api.github.com/repos/x/y/releases/assets/9"}, "url is not an asset's address"),
+    ({"repository": "o"}, "repository is not owner/name")])
+def test_what_is_wrong_with_a_lock_is_named(lean, tmp_path, change, said):
+    _wheel, lock = _locked(lean, tmp_path)
+    assert lean.lock_problems(lock) == []
+    assert any(p.startswith(said) for p in lean.lock_problems({**lock, **change})), lean.lock_problems({**lock, **change})
+    assert lean.lock_problems({k: v for k, v in lock.items() if k != "url"}) == ["no url"]
+    path = tmp_path / "lock.json"
+    path.write_text(json.dumps({**lock, **change}), "utf-8")
+    with pytest.raises(lean.LeanError, match=re.escape(said)):
+        lean.read_lock(path)
+
+
+def test_the_wheel_is_downloaded_by_the_lock_checked_and_nothing_stays_when_it_is_not_the_lock_s(lean, tmp_path):
+    wheel, lock = _locked(lean, tmp_path / "built")
+    github = _GitHub({("GET", ASSET): wheel.read_bytes()})
+    got = lean.fetch(lock, tmp_path / "dest", "t0ken", opener=github)
+    assert got == tmp_path / "dest" / wheel.name and got.read_bytes() == wheel.read_bytes()
+    req = github.requests[0]
+    assert req.get_header("Accept") == "application/octet-stream"
+    # the token goes to GitHub alone: never to the address the asset is sent on to
+    assert req.unredirected_hdrs == {"Authorization": "Bearer t0ken"} and "Authorization" not in req.headers
+    assert lean.against_lock(got, lock) == []
+    for answer, said in ((wheel.read_bytes()[:-1] + b"x", "SHA-256"), (wheel.read_bytes() + b"x", "more than"),
+                         (OSError("refused"), "not downloaded")):
+        dest = tmp_path / f"dest-{len(said)}"
+        with pytest.raises(lean.LeanError, match=said):
+            lean.fetch(lock, dest, None, opener=_GitHub({("GET", ASSET): answer}))
+        assert list(dest.iterdir()) == []
+    # the very bytes, but the wheel says another recipe than the lock's
+    other, _ = _locked(lean, tmp_path / "other", recipe="b" * 20)
+    data = other.read_bytes()
+    wrong = {**lock, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+    with pytest.raises(lean.LeanError, match="built under the recipe b"):
+        lean.fetch(wrong, tmp_path / "dest-r", None, opener=_GitHub({("GET", ASSET): data}))
+    assert list((tmp_path / "dest-r").iterdir()) == []
+    with pytest.raises(lean.LeanError, match="names no address yet"):
+        lean.fetch({**lock, "url": None}, tmp_path / "dest-n", None, opener=github)
+
+
+def test_the_wheel_is_delivered_only_into_the_release_a_person_made_and_never_replaces_an_asset(lean, tmp_path):
+    key = "a" * 20
+    wheel, lock = _locked(lean, tmp_path / "w", recipe=key)
+    tag, size, digest = lean.release_tag(key), lock["bytes"], lock["sha256"]
+    releases = f"{lean.API}/repos/o/r/releases"
+    upload = f"{lean.UPLOADS}/repos/o/r/releases/5/assets"
+    asset = {"name": wheel.name, "size": size, "digest": f"sha256:{digest}", "url": ASSET}
+    # no release of this recipe: nothing delivered (this never makes one)
+    none = _GitHub({("GET", releases): [{"tag_name": "v2.12.0", "id": 1, "assets": []}]})
+    done = lean.deliver(tmp_path / "w", "o/r", 77, "t0ken", None, opener=none, key=key)
+    assert done["state"] == "no release" and "lock" not in done and len(none.requests) == 1
+    assert "gh release create lean-torch-aaaa" in lean.deliver_summary(done, key) and "--draft" in lean.deliver_summary(done, key)
+    # the draft a person made: the wheel uploaded once, the lock said (the run that built it: this run, the wheel
+    # naming none)
+    draft = {"tag_name": tag, "id": 5, "draft": True, "assets": []}
+    github = _GitHub({("GET", releases): [draft], ("POST", upload): lambda req: {**asset, "sent": len(req.data.read())}})
+    done = lean.deliver(tmp_path / "w", "o/r", 77, "t0ken", None, opener=github, key=key)
+    assert done["state"] == "uploaded" and done["draft"] is True
+    post = github.requests[1]
+    assert post.full_url == f"{upload}?name={wheel.name.replace('+', '%2B')}"
+    assert post.get_header("Content-type") == "application/octet-stream" and post.get_header("Content-length") == str(size)
+    assert post.unredirected_hdrs == {"Authorization": "Bearer t0ken"}
+    new = done["lock"]
+    assert lean.lock_problems(new) == [] and {k: new[k] for k in lean.LOCK_KEYS} == {**lock, "run": 77}
+    assert "built by run 77 (this run's: the wheel names none)" in done["said"]
+    assert "```json" in lean.deliver_summary(done, key)
+    # there already, the same file: nothing sent; the run the wheel names
+    _locked(lean, tmp_path / "v", recipe=key, run=55)
+    there = _GitHub({("GET", releases): [{**draft, "assets": [
+        {**asset, "size": (tmp_path / "v" / wheel.name).stat().st_size,
+         "digest": "sha256:" + hashlib.sha256((tmp_path / "v" / wheel.name).read_bytes()).hexdigest()}]}]})
+    done = lean.deliver(tmp_path / "v", "o/r", 78, "t0ken", None, opener=there, key=key)
+    assert done["state"] == "there" and done["lock"]["run"] == 55 and len(there.requests) == 1
+    # another file of that name there: never replaced
+    other = _GitHub({("GET", releases): [{**draft, "assets": [{**asset, "size": size + 1}]}]})
+    with pytest.raises(lean.LeanError, match="never replaced"):
+        lean.deliver(tmp_path / "w", "o/r", 77, "t0ken", None, opener=other, key=key)
+    # a wheel built again under the lock's recipe, or one of another recipe: not delivered
+    with pytest.raises(lean.LeanError, match="a wheel built again is not delivered"):
+        lean.deliver(tmp_path / "w", "o/r", 77, "t0ken", {**lock, "sha256": "0" * 64}, opener=github, key=key)
+    with pytest.raises(lean.LeanError, match="not this one"):
+        lean.deliver(tmp_path / "w", "o/r", 77, "t0ken", None, opener=github, key="b" * 20)
+    # the run the lock names for this very wheel, when the wheel names none
+    done = lean.deliver(tmp_path / "w", "o/r", 79, "t0ken", lock, opener=_GitHub({("GET", releases): [
+        {**draft, "assets": [asset]}]}), key=key)
+    assert done["lock"]["run"] == 41
+
+
+def test_the_package_build_takes_a_wheel_by_the_lock_only_when_it_is_the_lock_s(build, lean, tmp_path):
+    wheel, lock = _locked(lean, tmp_path / "w", recipe="a" * 20)
+    path = tmp_path / "lean-torch-lock.json"
+    path.write_text(json.dumps(lock), "utf-8")
+    found = build.lean_wheel(tmp_path / "w", "2.15.0", path)
+    assert found["lean"]["delivered"] == {"by": "lock", "release": lock["release"], "run": 41, "url": ASSET}
+    assert build.lean_wheel(tmp_path / "w", "2.15.0")["lean"]["delivered"] == {"by": "cache"}
+    path.write_text(json.dumps({**lock, "sha256": "0" * 64}), "utf-8")
+    with pytest.raises(build.BuildError, match="is not the wheel lean-torch-lock.json names: SHA-256"):
+        build.lean_wheel(tmp_path / "w", "2.15.0", path)
+    path.write_text(json.dumps({**lock, "bytes": 0}), "utf-8")
+    with pytest.raises(build.BuildError, match="bytes is not a positive whole number"):
+        build.lean_wheel(tmp_path / "w", "2.15.0", path)
+
+
 # ------------------------------------------------------------------------------------------------- the workflows
 pytestmark_workflow = pytest.mark.skipif(not WORKFLOWS.is_dir(), reason="no .github here (GitHub's ZIP leaves it out)")
 
@@ -533,15 +696,26 @@ def test_the_run_configures_first_then_builds_in_up_to_three_chained_jobs_then_p
     # (one run a branch at a time, never cancelled: an hour of building is not thrown away by a newer push)
     assert wf["concurrency"] == {"group": "lean-torch-${{ github.ref }}", "cancel-in-progress": False}
     jobs = wf["jobs"]
-    assert list(jobs) == ["configure", "build-1", "build-2", "build-3", "package"]
+    assert list(jobs) == ["configure", "build-1", "build-2", "build-3", "deliver", "package"]
     configure = jobs["configure"]
-    assert configure["runs-on"] == "windows-2025" and configure["outputs"]["wheel"] == "${{ steps.wheel.outputs.cache-hit }}"
+    assert configure["runs-on"] == "windows-2025" and configure["outputs"] == {
+        "wheel": "${{ steps.wheel.outputs.cache-hit }}", "locked": "${{ steps.key.outputs.lock }}",
+        "build": "${{ steps.need.outputs.build }}"}
     names = [s.get("id") for s in configure["steps"]]
-    assert names.index("wheel") < names.index("openblas") < names.index("build_openblas") < names.index("configure")
+    assert names.index("key") < names.index("wheel") < names.index("need") < names.index("openblas")
+    assert names.index("openblas") < names.index("build_openblas") < names.index("configure")
     wheel = next(s for s in configure["steps"] if s.get("id") == "wheel")
     assert wheel["with"] == {"key": WHEEL_KEY, "path": WHEEL_PATH, "lookup-only": True}
     assert "lean_torch.py configure --work C:\\lt" in next(s for s in configure["steps"] if s.get("id") == "configure")["run"]
-    assert jobs["build-1"]["needs"] == "configure" and jobs["build-1"]["if"] == "needs.configure.outputs.wheel != 'true'"
+    # no build when the branch's cache has the recipe's wheel, nor when the lock names it with its address
+    need = next(s for s in configure["steps"] if s.get("id") == "need")
+    assert need["env"] == {"CACHED": "${{ steps.wheel.outputs.cache-hit }}", "LOCK": "${{ steps.key.outputs.lock }}"}
+    assert "$build = $env:CACHED -ne 'true' -and $env:LOCK -ne 'ready'" in need["run"]
+    gated = [s.get("id") or s["name"] for s in configure["steps"] if s.get("if") == "steps.need.outputs.build == 'true'"]
+    assert gated == ["The recipe's MSVC toolset (Visual Studio's own installer, when the image lacks it)",
+                     "The sources, checked against the recipe, unpacked and patched", "openblas", "build_openblas",
+                     "configure"]
+    assert jobs["build-1"]["needs"] == "configure" and jobs["build-1"]["if"] == "needs.configure.outputs.build == 'true'"
     for n in (1, 2, 3):
         job = jobs[f"build-{n}"]
         assert job["uses"] == "./.github/workflows/lean-torch-build.yml" and job["with"] == {"n": n}
@@ -550,9 +724,25 @@ def test_the_run_configures_first_then_builds_in_up_to_three_chained_jobs_then_p
             assert job["needs"] == f"build-{n - 1}" and job["if"] == f"needs.build-{n - 1}.outputs.state == 'cut'"
     package = jobs["package"]
     assert package["uses"] == "./.github/workflows/store-package.yml" and package["with"] == {"torch": "lean"}
-    assert package["permissions"] == {"contents": "read"} and package["if"].startswith("always() && (")
-    for name in ("needs.configure.outputs.wheel == 'true'", "needs.build-3.outputs.wheel == 'true'"):
+    # (contents: write for store-package.yml's lean_wheel job alone: a draft release's asset needs push access)
+    assert package["permissions"] == {"contents": "write"} and package["if"].startswith("always() && (")
+    for name in ("needs.configure.outputs.wheel == 'true'", "needs.build-3.outputs.wheel == 'true'",
+                 "needs.configure.outputs.locked == 'ready'"):
         assert name in package["if"]
+    # the delivery: a wheel of this run's branch cache into the release a person made, never when the lock names this
+    # recipe's wheel with its address already
+    deliver = jobs["deliver"]
+    assert deliver["needs"] == ["configure", "build-1", "build-2", "build-3"]
+    assert deliver["if"].startswith("always() && needs.configure.outputs.locked != 'ready' && (")
+    for name in ("needs.configure.outputs.wheel == 'true'", "needs.build-3.outputs.wheel == 'true'"):
+        assert name in deliver["if"]
+    assert deliver["permissions"] == {"contents": "write"} and deliver["runs-on"] == "windows-2025"
+    steps = deliver["steps"]
+    assert [s.get("uses", "").split("@")[0] for s in steps] == ["actions/checkout", "actions/setup-python",
+                                                                 "actions/cache/restore", ""]
+    assert steps[2]["with"] == {"key": WHEEL_KEY, "path": WHEEL_PATH, "fail-on-cache-miss": True}
+    assert steps[3]["env"] == {"GH_TOKEN": "${{ github.token }}"}
+    assert steps[3]["run"].startswith("python -u tools/lean_torch.py deliver --wheel-dir C:\\lt\\dist\\final --out ")
 
 
 @pytestmark_workflow
