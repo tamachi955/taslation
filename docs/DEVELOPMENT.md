@@ -2333,7 +2333,7 @@ taslation gui`), and `DIR\TASlation-trial.msix`, the same with a second applicat
   and takes an FFT, so that MKL loads its threading layer and this processor's kernels in the run;
 * the program in `app\` (the taslation package, setup_models.py, engine-pin.json, installer-texts.json, the example
   settings file, README.md, docs/THIRD_PARTY.md, LICENSE and docs/licenses; no install, update or uninstall script),
-  llama.cpp's Vulkan build put into `app\engine` by `setup_models.py --engine vulkan` itself, and
+  llama.cpp's Vulkan build put into `app\engine` by `setup_models.py --engine vulkan` itself, as its release has it, and
   `app\docs\PACKAGE_LICENSES.txt`, made from the installed packages' metadata and licence files: every component
   (Python, each package, each conda-forge package torch came from with the licence files it carries - MKL's licence
   and its third-party programs file, LLVM's OpenMP licence - and the files of it the package holds, llama.cpp) with
@@ -2344,6 +2344,11 @@ taslation gui`), and `DIR\TASlation-trial.msix`, the same with a second applicat
   stops the build; the texts no wheel or archive carries (tokenizers' and kernels' Apache-2.0, llama.cpp's MIT) are
   in `tools/msix-licences`, each verbatim from the upstream repository's LICENSE at the version named, used only for
   the licence it is;
+* engine-pin.json without `gpu_builds` (TASlation's builds of one file of llama.cpp's CUDA build for some GPUs, which
+  install.cmd and update.cmd alone take; `package_pin`): the engine's stamp names the Vulkan build and no such build,
+  and the build stops - `check_layout` says it again - when the package's pin names one, the stamp another variant or
+  a build, or a file of one (its ggml-cuda.dll, its TASLATION-BUILD.txt, its ZIP) is in the package; the packaged
+  program never installs an engine (its setup window fetches the models and fonts alone);
 * the logos in `Assets\`, drawn as taslation/ui/assets has them (tools/make_icon.py): every scale of the Store logo,
   the tile and the app-list icon, and the app-list icon in every target size, plated and unplated for both themes,
   indexed by `resources.pri` (makepri, the map named after the package, no resource packs); when makepri fails the

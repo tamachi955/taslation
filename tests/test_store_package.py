@@ -581,6 +581,10 @@ def _layout(build, folder: Path) -> Path:
     (folder / "app" / packaged.MARKER).write_text(build.MARKER_TEXT, "utf-8")
     (folder / "python" / build.pth_name(folder / "python")).write_text("\n".join(build.PTH_LINES) + "\n", "utf-8")
     (folder / "AppxManifest.xml").write_text(build.manifest("1.2.3"), "utf-8")
+    (folder / "app" / "engine-pin.json").write_text(build.package_pin((ROOT / "engine-pin.json").read_text("utf-8"))[0],
+                                                    "utf-8")
+    (folder / "app" / "engine" / "engine-installed.json").write_text(json.dumps({"tag": "b1", "variant": "vulkan"}),
+                                                                      "utf-8")
     return folder
 
 
@@ -601,6 +605,106 @@ def test_the_layout_check_names_what_is_wrong(build, tmp_path):
     assert any(p.startswith("Assets/Square150x150Logo.png: 204800 bytes") for p in problems)
     assert any(p.startswith("python/python313._pth: missing or not the lines") for p in problems)
     assert not any("distutils-precedence.pth" in p for p in problems)
+
+
+def _setup_models():
+    return _load("setup_models_package_pin", ROOT / "setup_models.py")
+
+
+def test_the_package_s_engine_pin_has_no_build_of_taslation_s_and_setup_models_reads_it(build, tmp_path):
+    """engine-pin.json goes into the package without gpu_builds (TASlation's builds of one file of the CUDA build,
+    install.cmd's alone): every other key as the checkout has it, and setup_models.py and the program read it."""
+    from taslation import llama_server, osys
+
+    text = (ROOT / "engine-pin.json").read_text("utf-8")
+    checkout = json.loads(text)
+    assert build.PIN_FILE == llama_server.PIN_FILE and build.PIN_BUILDS == llama_server.BUILDS_KEY
+    packed, left_out = build.package_pin(text)
+    data = json.loads(packed)
+    assert build.PIN_BUILDS not in data and left_out == sorted(checkout.get(build.PIN_BUILDS) or {})
+    assert data == {k: v for k, v in checkout.items() if k != build.PIN_BUILDS}
+    app = tmp_path / "app"
+    app.mkdir()
+    (app / "engine-pin.json").write_text(packed, "utf-8")
+    setup_models = _setup_models()
+    pin = setup_models.read_engine_pin(app / "engine-pin.json")
+    for name in [*left_out, llama_server.BUILD_TU11X]:
+        for variant in setup_models.ENGINE_VARIANTS:
+            assert setup_models.engine_build(pin, name, variant) is None
+    assert llama_server.pinned_builds(app) == {}
+    if osys.family() == osys.WINDOWS and left_out:  # (the control: the checkout's pin names them, here)
+        (app / "engine-pin.json").write_text(text, "utf-8")
+        assert sorted(llama_server.pinned_builds(app)) == left_out
+    with pytest.raises(build.BuildError):
+        build.package_pin("[]")
+
+
+def test_a_part_of_a_build_of_taslation_s_is_never_in_the_package(build):
+    """Every file such a build brings (its DLL, the notice beside it, its ZIP) is a file `forbidden` names."""
+    setup_models = _setup_models()
+    assert build.BUILD_NOTICE in {n.lower() for n in setup_models.ENGINE_BUILD_FILES}
+    entries = (json.loads((ROOT / "engine-pin.json").read_text("utf-8")).get(build.PIN_BUILDS) or {}).values()
+    for name in [*(e["file"] for e in entries), "taslation-ggml-cuda-b1-tu11x.zip"]:
+        assert build.BUILD_ZIP.match(name.lower()), name
+        assert build.forbidden(f"app/.engine-download/{name}") and build.forbidden(f"app/engine/{name}")
+    for name in setup_models.ENGINE_BUILD_FILES:
+        if not name.startswith("LICENSE"):  # (llama.cpp's licence text: one of the release's own may be so named)
+            assert build.forbidden(f"app/engine/{name}"), name
+
+
+def test_the_layout_check_names_a_pin_with_builds_and_an_engine_that_is_not_the_vulkan_release(build, tmp_path):
+    layout = _layout(build, tmp_path / "layout")
+    assert build.check_layout(layout) == []
+    pin, stamp = layout / "app" / "engine-pin.json", layout / "app" / "engine" / "engine-installed.json"
+    pin.write_text(json.dumps({**json.loads((ROOT / "engine-pin.json").read_text("utf-8")), "gpu_builds": {"x": {}}}),
+                   "utf-8")
+    assert any(p.startswith("app/engine-pin.json: names TASlation's builds of one file (gpu_builds: x)")
+               for p in build.check_layout(layout))
+    pin.write_text(build.package_pin((ROOT / "engine-pin.json").read_text("utf-8"))[0], "utf-8")
+    for written, said in ((({"tag": "b1", "variant": "cuda"}), "the engine is 'cuda', not"),
+                          ({"tag": "b1", "variant": "vulkan", "build": {"name": "tu11x"}},
+                           "the engine is 'vulkan' with TASlation's build 'tu11x', not")):
+        stamp.write_text(json.dumps(written), "utf-8")
+        assert any(p.startswith("app/engine/engine-installed.json: " + said) for p in build.check_layout(layout))
+    stamp.unlink()
+    assert "app/engine/engine-installed.json: not read (FileNotFoundError)" in build.check_layout(layout)
+
+
+def test_the_build_installs_the_vulkan_release_as_it_is_from_the_package_s_pin(build):
+    """build() writes the package's pin before setup_models.py --engine vulkan runs from it (never with --engine-build),
+    and stops when the engine is not that release as it is."""
+    assert build.PACKAGE_ENGINE == "vulkan"
+    tree = ast.parse(TOOL.read_text("utf-8"))
+    body = ast.get_source_segment(TOOL.read_text("utf-8"),
+                                  next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "build"))
+    assert '"--engine-build"' not in TOOL.read_text("utf-8") and "--engine-build" not in body
+    pin_at = body.index("package_pin((ROOT / PIN_FILE)")
+    engine_at = body.index('"--engine", PACKAGE_ENGINE]')
+    assert pin_at < engine_at < body.index("wrong = engine_problems(layout)")
+
+
+def test_the_packaged_program_never_installs_an_engine_nor_says_a_build_of_taslation_s_is_there(build, tmp_path):
+    """The package's setup window downloads models and fonts alone (setup_models.py --package-setup: no engine), no
+    module of the program starts setup_models.py --engine, and doctor's lines on the Vulkan engine name no build."""
+    from taslation import cli
+
+    setup_models = _setup_models()
+    source = ast.get_source_segment((ROOT / "setup_models.py").read_text("utf-8"),
+                                    next(n for n in ast.parse((ROOT / "setup_models.py").read_text("utf-8")).body
+                                         if isinstance(n, ast.FunctionDef) and n.name == "setup_package"))
+    assert "install_engine" not in source and "engine" not in source.lower().replace("engines", "")
+    for path in (ROOT / "taslation").rglob("*.py"):
+        text = path.read_text("utf-8")
+        assert '"--engine"' not in text and "'--engine'" not in text and "--engine-build" not in text, path
+    app = tmp_path / "app"
+    engine = app / "engine"
+    engine.mkdir(parents=True)
+    for name in ("llama-server.exe", "ggml-vulkan.dll"):
+        (engine / name).write_bytes(b"x")
+    (engine / "engine-installed.json").write_text(json.dumps({"tag": "b1", "variant": "vulkan"}), "utf-8")
+    (app / "engine-pin.json").write_text(build.package_pin((ROOT / "engine-pin.json").read_text("utf-8"))[0], "utf-8")
+    assert cli.backend_lines(engine / "llama-server.exe", app, gpu="NVIDIA GeForce GTX 1660 Ti") == []
+    assert setup_models.build_installed({"tag": "b1", "variant": "vulkan"}) is None
 
 
 def test_with_resources_pri_a_logo_is_there_as_its_scale_variants(build, tmp_path):
