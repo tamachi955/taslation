@@ -246,6 +246,19 @@ FIND_OPENMP = """    if(__header_dir MATCHES ".*Microsoft Visual Studio.*")
 """
 
 
+def test_openblas_s_zen_4_block_sizes_are_left_out_for_this_build_has_no_avx512_kernels(lean, recipe, tmp_path):
+    """OpenBLAS 0.3.34 overwrites the stack on Zen 4 and 5 where its AVX2 kernels take the block sizes of its AVX-512
+    ones (OpenBLAS issue 6013): the patch goes with NO_AVX512 and may go with the next release."""
+    assert recipe["openblas"]["version"] == "0.3.34" and recipe["openblas"]["cmake"]["NO_AVX512"][0] == "1"
+    (patch,) = recipe["openblas"]["patches"]
+    path = tmp_path / patch["file"]
+    path.parent.mkdir(parents=True)
+    path.write_text("    cpuid(0, &eax, &ebx, &ecx, &edx);\n\n" + patch["old"] + " //Auth AMD\n", "utf-8")
+    assert len(lean.apply_patches(tmp_path, [patch])) == 1
+    assert "    if (0 && (ebx == 0x68747541)" in path.read_text("utf-8")
+    assert lean.apply_patches(tmp_path, [patch]) == ["kernel/setparam-ref.c: already patched"]
+
+
 def test_the_patch_gives_msvc_llvm_s_openmp_with_no_way_back_to_vcomp(lean, recipe, tmp_path):
     path = tmp_path / "cmake" / "Modules" / "FindOpenMP.cmake"
     path.parent.mkdir(parents=True)

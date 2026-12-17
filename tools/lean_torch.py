@@ -51,6 +51,7 @@ import importlib.util
 import io
 import json
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -162,7 +163,7 @@ def recipe_problems(recipe: dict) -> list[str]:
     expect = recipe.get("expect") or {}
     if not isinstance(expect.get("summary"), dict) or not expect["summary"]:
         problems.append("expect.summary names no value")
-    for i, patch in enumerate(recipe.get("patches") or []):
+    for i, patch in enumerate([*(recipe.get("patches") or []), *((recipe.get("openblas") or {}).get("patches") or [])]):
         if not all(isinstance(patch.get(k), str) and patch[k] for k in ("file", "old", "new", "why")):
             problems.append(f"patch {i} has no file, old, new or why")
         elif patch["old"] == patch["new"]:
@@ -583,6 +584,7 @@ def prepare(recipe: dict, work: Path, downloads: Path) -> dict:
     if (work / "obs").exists():
         shutil.rmtree(work / "obs")
     top.rename(work / "obs")
+    facts["openblas_patched"] = apply_patches(work / "obs", recipe["openblas"].get("patches") or [])
     shutil.rmtree(work / "y")
     reader, unzstd = native.zstd_reader()
     folder = native.unpack(paths["openmp"], work / "omp", unzstd)
@@ -902,7 +904,8 @@ def complete(recipe: dict, work: Path, logs: Path) -> dict:
 
 
 SMOKE = r'''
-import ctypes, json, os, sys, time
+import ctypes, faulthandler, json, os, platform, sys, time
+faulthandler.enable()  # (a crash says the line it came from)
 
 
 def commit_mib():
@@ -927,7 +930,8 @@ t = time.perf_counter()
 import torch
 out = {"import_s": round(time.perf_counter() - t, 3), "commit_mib": {"before_import": before,
                                                                      "after_import": commit_mib()},
-       "version": torch.__version__, "file": torch.__file__,
+       "version": torch.__version__, "file": torch.__file__, "processor": platform.processor(),
+       "avx512": bool(ctypes.WinDLL("kernel32").IsProcessorFeaturePresent(41)),  # (PF_AVX512F_INSTRUCTIONS_AVAILABLE)
        "mkl": torch.backends.mkl.is_available(), "openmp": torch.backends.openmp.is_available(),
        "mkldnn": torch.backends.mkldnn.is_available(), "lapack": bool(torch._C.has_lapack),
        "cuda": torch.version.cuda, "threads": torch.get_num_threads(),
@@ -936,7 +940,9 @@ blas = os.path.join(os.path.dirname(torch.__file__), "lib", "openblas.dll")
 if os.path.isfile(blas):  # (OpenBLAS's own word on how it was built and how many threads it keeps buffers for)
     lib = ctypes.CDLL(blas)
     lib.openblas_get_config.restype = ctypes.c_char_p
+    lib.openblas_get_corename.restype = ctypes.c_char_p
     out["openblas"] = {"config": lib.openblas_get_config().decode("ascii", "replace").strip(),
+                       "core": lib.openblas_get_corename().decode("ascii", "replace"),
                        "threads": int(lib.openblas_get_num_threads())}
 g = torch.Generator().manual_seed(0)
 a, b = torch.rand(1024, 1024, generator=g), torch.rand(1024, 1024, generator=g)
@@ -1031,7 +1037,9 @@ def check_wheel(recipe: dict, work: Path, logs: Path) -> tuple[list[str], dict]:
         r = subprocess.run([str(py), "-I", "-c", SMOKE], capture_output=True, text=True, cwd=scratch,
                            env={**os.environ, "CUDA_VISIBLE_DEVICES": "-1"})
         if r.returncode != 0:
-            problems.append(f"torch does not run: {(r.stderr.strip().splitlines() or ['?'])[-1]}")
+            facts["run_failed"] = {"exit_code": r.returncode, "processor": platform.processor(), "stderr": r.stderr[-4000:]}
+            said = [line.strip() for line in r.stderr.splitlines() if line.strip()]
+            problems.append(f"torch does not run: exit code {r.returncode:#x}, {' / '.join(said[:4]) or 'nothing said'}")
         else:
             ran = json.loads(r.stdout.strip().splitlines()[-1])
             facts["run"] = ran
@@ -1183,7 +1191,8 @@ def summary(logs: Path, title: str = "Lean torch") -> str:
             out.append(f"- commit charge: {commit.get('before_import')} MiB before `import torch`, "
                        f"{commit.get('after_import')} after it, {commit.get('after_matmul')} after a matrix product; "
                        f"OpenBLAS keeps buffers for {blas.get('threads')} threads, "
-                       f"{run.get('openblas_buffer_mib')} MiB each ({blas.get('config', '')})")
+                       f"{run.get('openblas_buffer_mib')} MiB each ({blas.get('config', '')}); kernels {blas.get('core')} on "
+                       f"{run.get('processor')}, AVX-512 {'there' if run.get('avx512') else 'not there'}")
         largest = check.get("largest") or {}
         if largest:
             out.append("- largest files: " + ", ".join(f"{k} {v / 1e6:,.1f} MB" for k, v in list(largest.items())[:8]))

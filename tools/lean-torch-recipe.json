@@ -1,6 +1,6 @@
 {
  "about": "The recipe of the lean torch (tools/lean_torch.py, .github/workflows/lean-torch.yml; docs/DEVELOPMENT.md, 'The lean torch'): PyTorch built from its official source release for Windows x64, CPython 3.13, the processor only, without Intel's oneMKL and Intel's OpenMP runtime, for the trial MSIX package. The SHA-256 of this file and of .github/lean-torch/build-requirements.txt (line ends as LF) is the key the built wheel is kept under in the branch's GitHub Actions cache; a change of how tools/lean_torch.py builds is a change of the recipe: raise 'revision'.",
- "revision": 2,
+ "revision": 3,
  "python": "3.13",
  "torch": {
   "version": "2.15.0",
@@ -34,7 +34,15 @@
    "NUM_THREADS": ["128", "the most threads it may use (the build machine's count otherwise)"],
    "BUFFERSIZE": ["20", "each thread's work buffer 32 MiB (32 << 20) in place of x86-64's 128 MiB (32 << 22), as numpy's own OpenBLAS is built: at its load OpenBLAS's OpenMP server commits one buffer per processor thread and the first matrix product one more for the calling thread (VirtualAlloc, MEM_COMMIT), 640 MiB of commit charge on 4 threads and 2.1 GiB on 16, never touched; the buffer bounds only the columns a matrix product's block takes (over 20,000 at 32 MiB), far more than any product here"],
    "USE_OPENMP": ["1", "its threads from LLVM's OpenMP runtime, the one torch uses: one pool of threads, and the program's thread limit (omp_set_num_threads) reaches it too"]
-  }
+  },
+  "patches": [
+   {
+    "file": "kernel/setparam-ref.c",
+    "old": "    if ((ebx == 0x68747541) && (l3_kb > 0) && (l3_kb % 32768 == 0) && (l2_kb == 1024)) {",
+    "new": "    if (0 && (ebx == 0x68747541) && (l3_kb > 0) && (l3_kb % 32768 == 0) && (l2_kb == 1024)) {",
+    "why": "0.3.34 gives AMD's Zen 4 and Zen 5 processors block sizes made for its AVX-512 kernels, also where the AVX2 kernels run, whose buffer on Windows' stack is far smaller: a double-precision product then overwrites the stack and the process dies without a word (OpenBLAS issue 6013). OpenBLAS's own mend, after 0.3.34, leaves this block out of a build with NO_AVX512, as this one is: the same here"
+   }
+  ]
  },
  "openmp": {
   "package": "llvm-openmp",
