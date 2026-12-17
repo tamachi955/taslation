@@ -100,6 +100,9 @@ def test_openblas_is_built_without_fortran_and_lapack_against_llvm_s_openmp(lean
     # thread at its load (x86-64's default, 128 MiB each, was 512 MiB of commit charge after "import torch" on 4)
     assert cmake["BUFFERSIZE"] == "20" and "-DBUFFERSIZE=20" in args and cmake["NUM_THREADS"] == "128"
     assert "32 MiB" in recipe["openblas"]["cmake"]["BUFFERSIZE"][1]
+    # a product of one row or column through its matrix-vector kernel, as oneMKL does it (on for x86-64 by hand)
+    assert cmake["GEMM_GEMV_FORWARD"] == "ON" and "-DGEMM_GEMV_FORWARD=ON" in args
+    assert "matrix-vector kernel" in recipe["openblas"]["cmake"]["GEMM_GEMV_FORWARD"][1]
     # the wheel's check says what the buffers take: the commit charge before and after import torch and a product,
     # and OpenBLAS's own word on its build and the threads it keeps buffers for
     for said in ("commit_mib", "openblas_get_config", "openblas_get_num_threads", '"after_matmul"'):
@@ -132,6 +135,10 @@ def test_the_forwarder_under_intel_s_name_is_said_to_be_llvm_s_wherever_it_is_li
     (lambda r: r["switches"].update(USE_MKL=["1", "fast"]), "oneMKL"),
     (lambda r: r["openblas"]["cmake"].update(NOFORTRAN="1"), "not [value, why]"),
     (lambda r: r["patches"][0].update(new=r["patches"][0]["old"]), "changes nothing"),
+    (lambda r: r["patches"][0].update(new=r["patches"][0]["old"] + "\n// more"), "holds its old text"),
+    (lambda r: r["files"][0].update(why=" "), "has no file, text or why"),
+    (lambda r: r["files"][0].update(file="../outside.h"), "not a path inside torch's source"),
+    (lambda r: r["files"][0].update(file="C:/torch/x.h"), "not a path inside torch's source"),
     (lambda r: r["msvc_toolset"].update(version="14.4x"), "not X.Y"),
     (lambda r: r["msvc_toolset"].update(component=""), "no Visual Studio component"),
     (lambda r: r["torch"].update(wheel_version="2.15.0"), "local label"),
@@ -275,44 +282,139 @@ def test_the_patch_gives_msvc_llvm_s_openmp_with_no_way_back_to_vcomp(lean, reci
 
 
 SPECTRAL_OPS = "aten/src/ATen/native/mkl/SpectralOps.cpp"
+POCKETFFT = "third_party/pocketfft/pocketfft_hdronly.h"
+CAFFE2 = "caffe2/CMakeLists.txt"
 
 
-def test_pocketfft_s_transforms_are_split_over_torch_s_threads_and_the_call_itself_is_unchanged(lean, recipe, tmp_path):
-    """torch 2.15.0 calls pocketfft with one thread: the recipe's patches of SpectralOps.cpp (revision 4) split each
-    transform over the longest dimension it leaves alone with at::parallel_for - one thread, a parallel region, no such
-    dimension or too few values: the call as before - each patch's old text once in the file (applied to the release's
-    file itself when the patches were written; the build applies them and stops on a text not there once)."""
-    assert recipe["revision"] >= 4
+def _patched(lean, patches: list[dict], tmp_path: Path) -> dict[str, str]:
+    """Each file the patches name, made of their old texts (applied to torch 2.15.0's own files when the patches were
+    written; the build applies them and stops on a text not there once), patched: {file: its text}."""
+    files: dict[str, list[str]] = {}
+    for patch in patches:
+        files.setdefault(patch["file"], []).append(patch["old"])
+    for name, olds in files.items():
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join(olds) + "\n", "utf-8")
+    assert len(lean.apply_patches(tmp_path, patches)) == len(patches)
+    # (a second run patches nothing again: no new text holds its old one)
+    assert all(line.endswith("already patched") for line in lean.apply_patches(tmp_path, patches))
+    return {name: (tmp_path / name).read_text("utf-8") for name in files}
+
+
+def test_pocketfft_s_transforms_are_split_over_torch_s_threads_through_the_recipe_s_kernel(lean, recipe, tmp_path):
+    """torch 2.15.0 calls pocketfft with one thread: the recipe's patches of SpectralOps.cpp split each transform over
+    the longest dimension it leaves alone with at::parallel_for (revision 4) - one thread, a parallel region, no such
+    dimension or too few values: one call - and since revision 5 each call goes through ATen's dispatch to the recipe's
+    kernel (lean_pocketfft_stub), complex to real over several axes in two calls with ATen's allocator's temporary."""
+    assert recipe["revision"] >= 5
     patches = [p for p in recipe["patches"] if p["file"] == SPECTRAL_OPS]
-    assert len(patches) == 4 and recipe["patches"][:2] == [p for p in recipe["patches"] if p not in patches]
+    assert len(patches) == 5 and recipe["patches"][:2] == [p for p in recipe["patches"]
+                                                           if p["file"] == "cmake/Modules/FindOpenMP.cmake"]
     olds = [p["old"] for p in patches]
     # the three transforms, float and double, each with pocketfft's call over the whole tensor before
     assert sum(o.count("pocketfft::c2r(shape_from_tensor(out)") for o in olds) == 2
     assert sum(o.count("pocketfft::r2c(shape_from_tensor(self)") for o in olds) == 2
     assert sum(o.count("pocketfft::c2c(shape_from_tensor(self)") for o in olds) == 2
-    path = tmp_path / SPECTRAL_OPS
-    path.parent.mkdir(parents=True)
-    path.write_text("#include <pocketfft_hdronly.h>\n\n" + "\n".join(olds) + "\n", "utf-8")
-    assert len(lean.apply_patches(tmp_path, patches)) == 4
-    text = path.read_text("utf-8")
-    assert lean.apply_patches(tmp_path, patches) == [f"{SPECTRAL_OPS}: already patched"] * 4
-    helper = patches[0]["new"]
-    for said in ("at::parallel_for(0, in.size(split), grain,", "at::in_parallel_region()", "at::get_num_threads() < 2",
+    text = _patched(lean, patches, tmp_path)[SPECTRAL_OPS]
+    helper = patches[1]["new"]
+    for said in ("at::parallel_for(0, length, grain,", "at::in_parallel_region()", "at::get_num_threads() < 2",
                  "constexpr int64_t lean_fft_part_values = 4096;", "std::find(dim.begin(), dim.end(), d) == dim.end()",
                  "call(shape, in_data, out_data);",
                  "part[static_cast<size_t>(split)] = static_cast<size_t>(end - begin);",
-                 "call(part, in_data + begin * in_step, out_data + begin * out_step);"):
+                 "call(part, in_data + begin * in_step, out_data + begin * out_step);",
+                 # each part's call through ATen's dispatch, to the processor's build of the recipe's kernel
+                 "lean_pocketfft_stub(c10::DeviceType::CPU, kind, std::is_same_v<T, double>,",
+                 # complex to real over several axes as pocketfft::c2r makes it, its temporary from ATen's allocator
+                 "const Tensor between = at::empty(half_sizes, self.options());",
+                 "half_sizes[last] = out.size(last) / 2 + 1;",
+                 "lean_pocketfft(lean_fft_c2c, shape, in_stride, between_stride, first, false, in, part, T(1));",
+                 "lean_pocketfft(lean_fft_c2r, shape, between_stride, out_stride, only_last, false, in, part, fct);"):
         assert said in helper, said
-    # every transform goes through the split, with the very call of before on each part: no thread count of pocketfft's
-    assert text.count("lean_fft_parts(self, out, dim, shape_from_tensor(") == 6 and "nthreads" not in text
-    for call in ("pocketfft::c2r(shape, in_stride, out_stride, axes, false, in, res, fct);",
-                 "pocketfft::r2c(shape, in_stride, out_stride, axes, true, in, res, fct);",
-                 "pocketfft::c2c(shape, in_stride, out_stride, axes, forward, in, res, fct);"):
-        assert text.count(call) == 2, call
+    # the split is chosen by the transform's own shape (the output's for complex to real), so no part reaches past it
+    assert "for (const auto d : c10::irange(static_cast<int64_t>(shape.size()))) {" in helper
+    assert "#include <ATen/native/cpu/LeanFFT.h>" in text and "\nDEFINE_DISPATCH(lean_pocketfft_stub);\n" in text
+    # no pocketfft call of its own and no thread count of pocketfft's left in the transforms
+    assert "pocketfft::c2r(" not in text and "pocketfft::r2c(" not in text and "pocketfft::c2c(" not in text
+    assert "nthreads" not in text
     for kind in ("float", "double"):
-        assert f"compute_fct<{kind}>(out, dim, normalization)" in text and f"tensor_cdata<{kind}>(out)" in text
+        assert f"lean_c2r<{kind}>(self, out, dim, compute_fct<{kind}>(out, dim, normalization));" in text
+        assert f"lean_r2c<{kind}>(self, out, dim, compute_fct<{kind}>(self, dim, normalization));" in text
+        assert f"lean_c2c<{kind}>(self, out, dim, forward, compute_fct<{kind}>(self, dim, normalization));" in text
     assert all(p["new"].isascii() and max(len(line) for line in p["new"].splitlines()) <= 120 for p in patches)
-    assert "the very bits the whole call gives" in patches[0]["why"] and "at::parallel_for" in patches[0]["why"]
+    assert "the very bits the whole call gives" in patches[1]["why"] and "at::parallel_for" in patches[1]["why"]
+
+
+def test_pocketfft_takes_its_vector_path_under_msvc_for_the_recipe_s_kernel_alone(lean, recipe, tmp_path):
+    """pocketfft (BSD-3-Clause) turns its vector path on for gcc and clang alone: the recipe's patches give MSVC one
+    with its intrinsics - 4 floats with SSE2, 8 with AVX - where the includer asks for it (the recipe's LeanPocketfft.h
+    alone, never SpectralOps.cpp's own include), each operation one instruction on every lane, no fused
+    multiply-add."""
+    patches = [p for p in recipe["patches"] if p["file"] == POCKETFFT]
+    assert len(patches) == 3
+    text = _patched(lean, patches, tmp_path)[POCKETFFT]
+    asked = ("#if defined(POCKETFFT_LEAN_MSVC_VECTORS) && defined(_MSC_VER) && !defined(__clang__) && "
+             "defined(_M_X64)\n#define POCKETFFT_LEAN_MSVC\n#include <immintrin.h>\n#endif")
+    assert asked in text
+    assert ("#if defined(POCKETFFT_LEAN_MSVC)\n#undef POCKETFFT_NO_VECTORS\n#if defined(__AVX__)\n"
+            "template<> struct VLEN<float> { static constexpr size_t val=8; };\n"
+            "template<> struct VLEN<double> { static constexpr size_t val=4; };\n#else\n"
+            "template<> struct VLEN<float> { static constexpr size_t val=4; };\n"
+            "template<> struct VLEN<double> { static constexpr size_t val=2; };\n#endif\n#endif") in text
+    for said in ("POCKETFFT_LEAN_VEC(lean_vfloat, float, __m256, _mm256_set1_ps, _mm256_add_ps, _mm256_sub_ps, "
+                 "_mm256_mul_ps,", "POCKETFFT_LEAN_VEC(lean_vfloat, float, __m128, _mm_set1_ps, _mm_add_ps, "
+                 "_mm_sub_ps, _mm_mul_ps, _mm_xor_ps)", "template<> struct VTYPE<float> { using type = lean_vfloat; };",
+                 "name operator-() const { return name(flip(v, set1(T(-0.0)))); }",
+                 "#elif !defined(POCKETFFT_NO_VECTORS)\ntemplate<> struct VTYPE<float>"):
+        assert said in text, said
+    # each lane gets the scalar path's operations: no fused multiply-add, no approximation, no reordering flag
+    added = "".join(p["new"] for p in patches) + "".join(f["text"] for f in recipe["files"])
+    for never in ("fmadd", "fmsub", "_mm256_rcp", "_mm_rcp", "fp:fast", "fp:contract"):
+        assert never not in added, never
+    # SpectralOps.cpp's own include of pocketfft asks for nothing: its vector path is the recipe's kernel's alone
+    spectral = "".join(p["new"] for p in recipe["patches"] if p["file"] == SPECTRAL_OPS)
+    assert "POCKETFFT_LEAN_MSVC_VECTORS" not in spectral
+
+
+def test_the_recipe_s_kernel_is_built_for_each_cpu_capability_with_pocketfft_s_folder(lean, recipe, tmp_path):
+    """The recipe's own files: the dispatch's declaration, pocketfft for one CPU capability in a namespace of its own
+    (so that no function built with AVX2 stands in for one built without) and the kernel ATen's codegen builds once
+    for each capability; the patch of caffe2/CMakeLists.txt gives each copy pocketfft's folder."""
+    files = {f["file"]: f for f in recipe["files"]}
+    assert list(files) == ["aten/src/ATen/native/cpu/LeanFFT.h", "aten/src/ATen/native/cpu/LeanPocketfft.h",
+                           "aten/src/ATen/native/cpu/LeanFFTKernel.cpp"]
+    assert all(f["why"].strip() and f["text"].isascii() and f["text"].endswith("\n")
+               and max(len(line) for line in f["text"].splitlines()) <= 120 for f in files.values())
+    header = files["aten/src/ATen/native/cpu/LeanFFT.h"]["text"]
+    assert "DECLARE_DISPATCH(lean_pocketfft_fn, lean_pocketfft_stub)" in header
+    assert "enum LeanFFTKind : int { lean_fft_r2c = 0, lean_fft_c2r = 1, lean_fft_c2c = 2 };" in header
+    pocket = files["aten/src/ATen/native/cpu/LeanPocketfft.h"]["text"]
+    for said in ("#ifndef LEAN_POCKETFFT_SCALAR\n#define POCKETFFT_LEAN_MSVC_VECTORS\n#endif",
+                 "#define POCKETFFT_CACHE_SIZE 16",
+                 "#define pocketfft LEAN_POCKETFFT_CAT(lean_pocketfft_, CPU_CAPABILITY)",
+                 "#include <pocketfft_hdronly.h>", "#undef pocketfft",
+                 "void lean_pocketfft_kernel(int kind, bool is_double,"):
+        assert said in pocket, said
+    kernel = files["aten/src/ATen/native/cpu/LeanFFTKernel.cpp"]["text"]
+    assert "#if AT_POCKETFFT_ENABLED()" in kernel
+    assert "REGISTER_DISPATCH(lean_pocketfft_stub, &lean_pocketfft_kernel)" in kernel
+    (patch,) = [p for p in recipe["patches"] if p["file"] == CAFFE2]
+    cmake = _patched(lean, [patch], tmp_path)[CAFFE2]
+    assert ("  foreach(_lean_capability DEFAULT AVX2 AVX512)\n    set_source_files_properties(\n"
+            "        \"${CMAKE_BINARY_DIR}/aten/src/ATen/native/cpu/LeanFFTKernel.cpp.${_lean_capability}.cpp\"\n"
+            "        PROPERTIES INCLUDE_DIRECTORIES \"${POCKETFFT_INCLUDE_DIR}\")") in cmake
+    # written into torch's source by prepare, before CMake globs ATen's kernels; a second run leaves them; a file of
+    # that name with another text stops it
+    src = tmp_path / "src"
+    done = lean.add_files(src, recipe["files"])
+    assert done[0] == f"aten/src/ATen/native/cpu/LeanFFT.h: added, {len(header.splitlines())} lines"
+    assert (src / "aten/src/ATen/native/cpu/LeanFFTKernel.cpp").read_bytes() == kernel.encode("utf-8")
+    assert lean.add_files(src, recipe["files"]) == [f"{name}: already there" for name in files]
+    (src / "aten/src/ATen/native/cpu/LeanFFT.h").write_text("// torch's own\n", "utf-8")
+    with pytest.raises(lean.LeanError, match="another text"):
+        lean.add_files(src, recipe["files"])
+    source = TOOL.read_text("utf-8")
+    assert source.index('facts["patched"] = apply_patches(') < source.index('facts["added"] = add_files(src, ')
 
 
 def test_the_fft_split_fails_the_check_on_any_difference_and_its_times_are_findings(lean):
@@ -332,24 +434,51 @@ def test_the_fft_split_fails_the_check_on_any_difference_and_its_times_are_findi
     assert 'problems += fft_split_problems(ran.get("fft_split"))' in source
 
 
+def test_the_kernel_s_sse2_build_must_give_the_processor_s_build_s_bits(lean):
+    same = {"a": "1" * 64, "b": "2" * 64}
+    found = {"processor": {"capability": "AVX2", "digests": same, "pairs_s": {}},
+             "default": {"capability": "DEFAULT", "asked": "default", "digests": dict(same), "pairs_s": {}}}
+    assert lean.fft_capability_problems(found) == []
+    apart = {**found, "default": {**found["default"], "digests": {**same, "b": "3" * 64}}}
+    assert lean.fft_capability_problems(apart) == [
+        "the FFT kernel's DEFAULT build (SSE2) and the processor's (AVX2) are not bit-identical: b"]
+    assert lean.fft_capability_problems({**found, "default": {**found["default"], "capability": "AVX2"}}) == [
+        "ATEN_CPU_CAPABILITY=default gave torch's AVX2 kernels, not DEFAULT: the FFT kernel's builds were not compared"]
+    assert lean.fft_capability_problems({**found, "processor": {**found["processor"], "capability": "DEFAULT"}}) == [
+        "this processor takes torch's DEFAULT kernels: the FFT kernel's vector builds were not compared"]
+    assert lean.fft_capability_problems({**found, "default": {"error": "exit code 0x1: OSError"}}) == [
+        "the FFT kernel's builds were not compared (default: exit code 0x1: OSError)"]
+    assert lean.fft_capability_problems(None) == ["the FFT kernel's builds were not compared"]
+    source = TOOL.read_text("utf-8")
+    assert 'problems += fft_capability_problems(ran["fft_capability"])' in source
+    assert "a product of one row is off by" in source and "apart <= 1e-4" in source
+
+
 def test_the_wheel_s_check_compares_the_fft_split_bit_for_bit_and_times_lama_s_pairs(lean):
     smoke = lean.SMOKE
     for said in ("torch.set_num_threads(1)\nalone = {name: case() for name, case in cases.items()}",
                  "torch.set_num_threads(everyone)\nout[\"fft_split\"]", "torch.equal(bits(alone[name]), bits(case()))",
                  "torch.int64 if t.element_size() == 8 else torch.int32", "for _ in range(36):",
-                 '"round_trip_max_error"', '"pairs_s"', "torch.rand(1, 192, 32, 33", "torch.rand(1, 192, 64, 66"):
+                 '"round_trip_max_error"', '"pairs_s"', "torch.rand(1, 192, 32, 33", "torch.rand(1, 192, 64, 66",
+                 "counts = sorted({1, 2, everyone, os.cpu_count() or 1})", 'out["capability"]',
+                 "for k, n in ((768, 768), (768, 6822), (3072, 768), (768, 3072)):"):
         assert said in smoke, said
     # the shapes asked for: LaMa's (window and tiled), 1-D, 3-D, odd lengths, a batch of one, inputs not contiguous
     for case in ("LaMa's rfftn", "LaMa's irfftn", "1-D rfft (999)", "3-D fftn", "odd lengths", "batch of one",
                  "permuted", "every other channel and column", "irfftn of a permuted spectrum", "expanded", "double"):
         assert case in smoke, case
     assert smoke.index('out["fft_split"]') < smoke.index("torch.set_num_threads(2)")
+    # the kernel's builds: the same cases, one thread, a digest each
+    bits = lean.FFT_BITS
+    assert lean.FFT_CASES in smoke and lean.FFT_CASES in bits
+    assert "hashlib.sha256(bits(case()).numpy().tobytes()).hexdigest()" in bits and "torch.set_num_threads(1)" in bits
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="the check's run reads Windows' commit charge")
 def test_the_check_s_run_of_torch_gives_the_fft_split_s_facts(lean, tmp_path):
     """`SMOKE` as the check runs it, here with the torch of the test's environment (the split itself is the lean
-    wheel's, proven on the runner): one fact a case, the threads, the round trip and the times."""
+    wheel's, proven on the runner): one fact a case, the threads, the round trip, the times and the products of one
+    row; `FFT_BITS` with torch's choice of kernels and with ATen's DEFAULT ones."""
     pytest.importorskip("torch")
     import os
     import subprocess
@@ -357,10 +486,156 @@ def test_the_check_s_run_of_torch_gives_the_fft_split_s_facts(lean, tmp_path):
     r = subprocess.run([sys.executable, "-I", "-c", lean.SMOKE], capture_output=True, text=True, cwd=tmp_path,
                        env={**os.environ, "CUDA_VISIBLE_DEVICES": "-1"}, timeout=600)
     assert r.returncode == 0, r.stderr[-2000:]
-    split = json.loads(r.stdout.strip().splitlines()[-1])["fft_split"]
+    ran = json.loads(r.stdout.strip().splitlines()[-1])
+    split = ran["fft_split"]
     assert len(split["identical"]) == 17 and all(isinstance(v, bool) for v in split["identical"].values())
     assert split["round_trip_max_error"] < 1e-4 and set(split["pairs_s"]) == {"(1, 192, 32, 33)", "(1, 192, 64, 66)"}
-    assert all(set(t) == {"1", str(split["threads"])} or split["threads"] == 1 for t in split["pairs_s"].values())
+    counts = {str(n) for n in {1, 2, split["threads"], os.cpu_count() or 1}}
+    assert all(set(t) == counts for t in split["pairs_s"].values())
+    assert set(ran["linear_one_row_us"]) == {"[1,768]x[768,768]", "[1,768]x[768,6822]", "[1,3072]x[3072,768]",
+                                             "[1,768]x[768,3072]"}
+    assert all(v > 0 for v in ran["linear_one_row_us"].values()) and ran["linear_one_row_relative_error"] < 1e-4
+    assert ran["capability"] in ("DEFAULT", "AVX2", "AVX512")
+    found = lean.fft_capability(Path(sys.executable), tmp_path)
+    assert found["default"]["capability"] == "DEFAULT" and found["default"]["asked"] == "default"
+    assert set(found["processor"]["digests"]) == set(split["identical"])
+    assert all(re.fullmatch(r"[0-9a-f]{64}", d) for d in found["default"]["digests"].values())
+
+
+# ------------------------------------------------------------------------------------------------- the probe
+COMPILE_COMMANDS = [
+    {"directory": "C:\\lt\\cfg", "file": "C:\\lt\\src\\aten\\src\\ATen\\native\\mkl\\SpectralOps.cpp",
+     "command": "C:\\lt\\sccache.exe C:\\PROGRA~1\\MSVC\\bin\\cl.exe /nologo /TP -DAT_PER_OPERATOR_HEADERS "
+                "-IC:\\lt\\src\\aten\\src -IC:\\lt\\src\\third_party\\pocketfft\\ /DWIN32 /EHsc /O2 -MD "
+                "/Fo\"caffe2\\CMakeFiles\\torch_cpu.dir\\SpectralOps.cpp.obj\" /FdTARGET_COMPILE_PDB /FS -c "
+                "C:\\lt\\src\\aten\\src\\ATen\\native\\mkl\\SpectralOps.cpp"},
+    {"directory": "C:\\lt\\cfg", "file": "C:\\lt\\cfg\\aten\\src\\ATen\\native\\cpu\\LeanFFTKernel.cpp.AVX2.cpp",
+     "command": "C:\\PROGRA~1\\MSVC\\bin\\cl.exe /nologo /TP -DCAFFE2_BUILD_MAIN_LIB \"-DNAME=\\\"a b\\\"\" "
+                "-IC:\\lt\\src\\aten\\src -IC:/lt/src/third_party/pocketfft/ /O2 -MD /fp:strict /arch:AVX2 "
+                "/DCPU_CAPABILITY=AVX2 /DCPU_CAPABILITY_AVX2 /Fox.obj /Fdx.pdb /FS -c "
+                "C:\\lt\\cfg\\aten\\src\\ATen\\native\\cpu\\LeanFFTKernel.cpp.AVX2.cpp"},
+    {"directory": "C:\\lt\\cfg", "file": "C:\\lt\\cfg\\aten\\src\\ATen\\native\\cpu\\LeanFFTKernel.cpp.DEFAULT.cpp",
+     "command": "C:\\PROGRA~1\\MSVC\\bin\\cl.exe /nologo /TP -IC:\\lt\\src\\aten\\src /O2 -MD /fp:strict "
+                "/DCPU_CAPABILITY=DEFAULT /DCPU_CAPABILITY_DEFAULT /Fox.obj -c "
+                "C:\\lt\\cfg\\aten\\src\\ATen\\native\\cpu\\LeanFFTKernel.cpp.DEFAULT.cpp"},
+    {"directory": "C:\\lt\\cfg", "file": "C:\\lt\\src\\aten\\src\\ATen\\native\\cpu\\Activation.cpp",
+     "command": "cl.exe /c Activation.cpp"},
+]
+
+
+def test_the_probe_takes_each_file_s_flags_from_the_configuration(lean, tmp_path):
+    assert lean.split_command('cl "/DA=\\"x y\\"" C:\\a\\b\\ "C:\\c d\\\\" e') == [
+        "cl", '/DA="x y"', "C:\\a\\b\\", "C:\\c d\\", "e"]
+    (tmp_path / "compile_commands.json").write_text(json.dumps(COMPILE_COMMANDS), "utf-8")
+    entries = lean.compile_entries(tmp_path)
+    assert sorted(entries) == ["AVX2", "DEFAULT", "SpectralOps"]  # (no AVX512 copy here; Activation.cpp not taken)
+    compiler, flags = lean.compiler_and_flags(entries["SpectralOps"]["args"], entries["SpectralOps"]["file"])
+    # the compiler after its launcher; nothing that names the object, its debug files or the source kept
+    assert compiler == "C:\\PROGRA~1\\MSVC\\bin\\cl.exe"
+    assert flags == ["/nologo", "/TP", "-DAT_PER_OPERATOR_HEADERS", "-IC:\\lt\\src\\aten\\src",
+                     "-IC:\\lt\\src\\third_party\\pocketfft\\", "/DWIN32", "/EHsc", "/O2", "-MD"]
+    compiler, flags = lean.compiler_and_flags(entries["AVX2"]["args"], entries["AVX2"]["file"])
+    assert '-DNAME="a b"' in flags and "/fp:strict" in flags and "/arch:AVX2" in flags
+    assert not [f for f in flags if f.startswith(("/Fo", "/Fd", "-c")) or f.endswith(".AVX2.cpp")]
+    # pocketfft's folder, however CMake writes it, for each copy of the kernel
+    assert lean.includes_folder(entries["AVX2"]["args"], "third_party/pocketfft")
+    assert lean.includes_folder(entries["SpectralOps"]["args"], "third_party/pocketfft")
+    assert not lean.includes_folder(entries["DEFAULT"]["args"], "third_party/pocketfft")
+    with pytest.raises(lean.LeanError, match="configure first"):
+        lean.compile_entries(tmp_path / "nothing")
+
+
+def _probe_facts(lean) -> dict:
+    builds = {label: {"state": "ran", "lanes": list(lanes), "flags": ["/O2"], "cases": 22,
+                      "pairs_s": {"(1, 192, 32, 33)": 0.2},
+                      **({} if label == "REF" else {"identical": 22, "differ": []})}
+              for label, (_base, _extra, lanes) in lean.PROBE_BUILDS.items()}
+    return {"compiler": "Microsoft (R) C/C++ Optimizing Compiler Version 19.40", "minutes": 9.5,
+            "found": ["AVX2", "AVX512", "DEFAULT", "SpectralOps"],
+            "pocketfft_folder": {"DEFAULT": True, "AVX2": True, "AVX512": True},
+            "codegen": {"state": "done", "minutes": 2.1},
+            "torch_files": {name: {"state": "compiled"} for name in ("SpectralOps", "DEFAULT", "AVX2", "AVX512")},
+            "builds": builds}
+
+
+def test_the_probe_stops_the_run_on_a_bit_apart_and_on_a_file_that_does_not_compile(lean):
+    facts = _probe_facts(lean)
+    assert lean.probe_problems(facts) == []
+    assert lean.PROBE_BUILDS["REF"] == ("SpectralOps", ["/DLEAN_PROBE_REF"], (1, 1))
+    assert lean.PROBE_BUILDS["SCALAR"] == ("DEFAULT", ["/DLEAN_POCKETFFT_SCALAR"], (1, 1))
+    assert [lean.PROBE_BUILDS[c][2] for c in ("DEFAULT", "AVX2", "AVX512")] == [(4, 2), (8, 4), (8, 4)]
+    # a processor without AVX-512 cannot run that build: said, no problem (ATen gives such a processor AVX2's kernel)
+    facts["builds"]["AVX512"] = {"state": "not run: this processor has no AVX512"}
+    assert lean.probe_problems(facts) == []
+    facts["builds"]["AVX2"] = {**facts["builds"]["AVX2"], "identical": 21,
+                               "differ": ["lama_window_c2r (3 of 202752 words)"]}
+    facts["builds"]["DEFAULT"] = {**facts["builds"]["DEFAULT"], "lanes": [1, 1]}
+    facts["builds"]["SCALAR"] = {"state": "did not compile", "said": "error C2719"}
+    facts["torch_files"]["SpectralOps"] = {"state": "failed", "said": "error C2065: 'half_sizes'"}
+    facts["pocketfft_folder"]["AVX2"] = False
+    facts["found"] = ["AVX2", "SpectralOps"]
+    assert lean.probe_problems(facts) == [
+        "the configuration compiles no aten/src/ATen/native/cpu/LeanFFTKernel.cpp.DEFAULT.cpp: ATen's code "
+        "generation did not take the recipe's LeanFFTKernel.cpp",
+        "LeanFFTKernel.cpp.AVX2.cpp is not given pocketfft's folder (the recipe's patch of caffe2/CMakeLists.txt)",
+        "aten/src/ATen/native/mkl/SpectralOps.cpp does not compile: error C2065: 'half_sizes'",
+        "the probe's SCALAR build did not compile: error C2719",
+        "the probe's DEFAULT build has [1, 1] lanes (floats, doubles), not [4, 2]",
+        "pocketfft's AVX2 build is not bit for bit its scalar path (REF): lama_window_c2r (3 of 202752 words)"]
+    # a file that needs a header the build makes elsewhere is not proven, not a problem
+    facts = _probe_facts(lean)
+    facts["torch_files"]["DEFAULT"] = {"state": "not proven: it needs a header the build makes", "said": "C1083"}
+    assert lean.probe_problems(facts) == []
+
+
+def test_the_probe_compares_each_build_s_results_with_ref_s_bit_for_bit(lean, tmp_path):
+    one, two = b"\0\0\0\1", b"\0\0\0\2"
+    for label, data in (("REF", one * 4), ("AVX2", one * 4), ("DEFAULT", one * 3 + two)):
+        for case in ("a", "b"):
+            (tmp_path / f"{label}-{case}.bin").write_bytes(data if case == "a" else b"\7" * 8)
+    assert lean.probe_outputs(tmp_path, "AVX2") == (["a", "b"], [])
+    assert lean.probe_outputs(tmp_path, "DEFAULT") == (["b"], ["a (1 of 4 words)"])
+    assert lean.probe_outputs(tmp_path, "SCALAR") == ([], ["a (its size)", "b (its size)"])
+
+
+def test_the_probe_s_program_is_revision_4_s_calls_against_the_recipe_s_kernel(lean, recipe):
+    cpp = lean.PROBE_CPP
+    assert cpp.isascii() and max(len(line) for line in cpp.splitlines()) <= 120
+    # REF: pocketfft's own calls with SpectralOps.cpp's flags (its scalar path); else the very header the build takes
+    for said in ("#ifdef LEAN_PROBE_REF\n#include <pocketfft_hdronly.h>\n#else\n"
+                 "#include <ATen/native/cpu/LeanPocketfft.h>",
+                 "pocketfft::r2c(shape, si, so, axes, true, in, out, fct);",
+                 "pocketfft::c2r(shape, si, so, axes, false, in, out, fct);",
+                 "lean_pocketfft_kernel(2, is_double, half, si, between, shape_v(axes.begin(), axes.end() - 1), "
+                 "false,",
+                 "lean_pocketfft_kernel(1, is_double, shape, between, so, shape_v{axes.back()}, false, tmp.data(), "
+                 "out,"):
+        assert said in cpp, said
+    cases = re.findall(r'^      \{"(\w+)", (R2C|C2R|C2C), (true|false),', cpp, re.M)
+    assert len(cases) == 22 and len({c[0] for c in cases}) == 22
+    assert {"lama_window_r2c", "lama_window_c2r", "lama_tiled_r2c", "lama_tiled_c2r", "c2c_bluestein_1009",
+            "c2r_three_axes", "r2c_channels_last", "r2c_expanded", "double_c2r"} <= {c[0] for c in cases}
+    # the kernel's call in SpectralOps.cpp and the probe's are the same two calls for complex to real
+    helper = next(p["new"] for p in recipe["patches"] if "lean_fft_parts" in p["new"])
+    assert "first, false, in, part, T(1));" in helper and "only_last, false, in, part, fct);" in helper
+
+
+def test_the_probe_s_summary_says_each_build(lean, tmp_path):
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    facts = _probe_facts(lean)
+    facts["builds"]["AVX512"] = {"state": "not run: this processor has no AVX512", "flags": ["/arch:AVX512"]}
+    facts["problems"] = []
+    (logs / "probe.json").write_text(json.dumps(facts), "utf-8")
+    text = lean.summary(logs, "Lean torch, configure")
+    assert ("- probe before the build (Microsoft (R) C/C++ Optimizing Compiler Version 19.40): 0 problems in 9.5 min; "
+            "pocketfft's vector path against its scalar path as revision 4 called it (REF), each of 22 cases bit for "
+            "bit:") in text
+    assert ("  - AVX2 (/O2): ran, 8 floats or 4 doubles a step, 22 cases identical; LaMa's 36 FFT pairs with one "
+            "thread 0.2 s on (1, 192, 32, 33)") in text
+    assert "  - AVX512 (/arch:AVX512): not run: this processor has no AVX512" in text
+    assert ("  - torch's files compiled as the build will, after ATen's code generation (done in 2.1 min): "
+            "SpectralOps.cpp compiled; LeanFFTKernel.cpp.DEFAULT.cpp compiled;") in text
 
 
 def test_the_build_s_configuration_is_judged_once_its_summary_stands_whole_in_the_log(lean, tmp_path):
@@ -503,10 +778,16 @@ def test_the_forbidden_imports_and_the_job_summary(lean, tmp_path):
     (logs / "check.json").write_text(json.dumps({
         "run": {"import_s": 1.2, "commit_mib": {"before_import": 12.0, "after_import": 400.5, "after_matmul": 440.0},
                 "openblas": {"threads": 4, "config": "OpenBLAS 0.3.34 DYNAMIC_ARCH"}, "openblas_buffer_mib": 32,
+                "threads": 2, "capability": "AVX2",
                 "fft_split": {"threads": 4, "identical": {"a": True, "b": False, "c": True},
                               "round_trip_max_error": 4.8e-7,
                               "pairs_s": {"(1, 192, 32, 33)": {"1": 0.18, "4": 0.05},
-                                          "(1, 192, 64, 66)": {"1": 0.7, "4": 0.2}}}},
+                                          "(1, 192, 64, 66)": {"1": 0.7, "4": 0.2}}},
+                "fft_capability": {"processor": {"capability": "AVX2", "digests": {"a": "1", "b": "2"}},
+                                   "default": {"capability": "DEFAULT", "digests": {"a": "1", "b": "3"},
+                                               "pairs_s": {"(1, 192, 32, 33)": {"1": 0.06, "2": 0.03}}}},
+                "linear_one_row_us": {"[1,768]x[768,768]": 120.5, "[1,768]x[768,6822]": 900.0},
+                "linear_one_row_relative_error": 2e-7},
         "problems": [], "wheel": {"bytes": 120e6, "unpacked_bytes": 300e6}, "linker_versions": {"14.40": 12},
         "vc_runtime": {"msvcp140.dll": ["torch/lib/c10.dll"]},
         "vc_runtime_in_framework": {"14.0.33728.0": {"msvcp140.dll": "14.40.33810.0"}}}), "utf-8")
@@ -518,8 +799,13 @@ def test_the_forbidden_imports_and_the_job_summary(lean, tmp_path):
     assert 'imports msvcp140.dll: 1 files (torch/lib/c10.dll); the Store\'s framework here: {"14.0.33728.0": ' \
            '"14.40.33810.0"}' in text
     assert ("- FFT split over 4 threads: 2 of 3 cases bit-identical to 1 thread (not: b); LaMa's 36 rfftn/irfftn "
-            "pairs on (1, 192, 32, 33) 0.18 s with 1 thread, 0.05 s with 4; on (1, 192, 64, 66) 0.7 s with 1 thread, "
-            "0.2 s with 4; round trip off by 4.8e-07") in text
+            "pairs, AVX2 kernel, on (1, 192, 32, 33) 0.18 s with 1 thread, 0.05 s with 4; on (1, 192, 64, 66) 0.7 s "
+            "with 1 thread, 0.2 s with 4; round trip off by 4.8e-07") in text
+    assert ("- FFT kernel's builds, one thread: AVX2 (as torch chooses) and DEFAULT (ATEN_CPU_CAPABILITY=default, "
+            "SSE2) 1 of 2 cases bit-identical; LaMa's 36 pairs with DEFAULT on (1, 192, 32, 33) 0.06 s with 1 thread, "
+            "0.03 s with 2") in text
+    assert ("- products of one row (OpenBLAS's GEMM_GEMV_FORWARD), microseconds a call with 2 threads: "
+            "[1,768]x[768,768] 120.5, [1,768]x[768,6822] 900.0; off by at most 2e-07 of the largest value") in text
 
 
 # ------------------------------------------------------------------------------------------------- build_msix --torch lean
@@ -811,7 +1097,11 @@ def test_the_run_configures_first_then_builds_in_up_to_three_chained_jobs_then_p
     gated = [s.get("id") or s["name"] for s in configure["steps"] if s.get("if") == "steps.need.outputs.build == 'true'"]
     assert gated == ["The recipe's MSVC toolset (Visual Studio's own installer, when the image lacks it)",
                      "The sources, checked against the recipe, unpacked and patched", "openblas", "build_openblas",
-                     "configure"]
+                     "configure", "probe"]
+    # the probe after the configuration (its compile_commands.json), before the build jobs; stops the run on a problem
+    probe = next(s for s in configure["steps"] if s.get("id") == "probe")
+    assert names.index("configure") < names.index("probe")
+    assert "lean_torch.py probe --work C:\\lt" in probe["run"] and "continue-on-error" not in probe
     assert jobs["build-1"]["needs"] == "configure" and jobs["build-1"]["if"] == "needs.configure.outputs.build == 'true'"
     for n in (1, 2, 3):
         job = jobs[f"build-{n}"]

@@ -2566,6 +2566,11 @@ runs them on `windows-2025` runners (a push to a `ci/torch-...` branch, or by ha
   commit charge than PyPI's torch after `import torch` on four threads (2.1 GiB on sixteen). The buffer bounds only the
   columns one block of a matrix product takes, far more than any product here; the wheel's check records the commit
   charge before and after `import torch` and after a product, and OpenBLAS's own word on its build and threads.
+  A product of one row or column goes to OpenBLAS's matrix-vector kernel (`GEMM_GEMV_FORWARD`, which OpenBLAS turns on
+  for ARM64, POWER and RISC-V alone), as oneMKL does it, in place of its general product, which packs the whole weight
+  matrix for each call: the CPT reader decodes one token at a time, and its 2314 products of [1, 768] x [768, 768] took
+  489 ms against oneMKL's 260 in the package's profile (revision 4). The wheel's check times the reader's four shapes
+  and holds each product within 1e-4 of float64's; the package's profile times them in both torches.
 * OpenMP is LLVM's runtime (Apache-2.0 WITH LLVM-exception), conda-forge's llvm-openmp as `tools/msix-conda-lock.json`
   pins it. MSVC compiles torch and oneDNN with `-openmp:llvm` (the recipe's patch of torch's `FindOpenMP.cmake`, as
   conda-forge's patch 0013 but with no way back to `vcomp`) and links LLVM's `libomp.lib`, first on LIB; OpenBLAS uses
@@ -2576,15 +2581,29 @@ runs them on `windows-2025` runners (a push to a `ci/torch-...` branch, or by ha
   is all the name is for: nothing in the wheel imports it (its check refuses an import of it), and the licences' list
   says it is LLVM's file, not Intel's runtime (`tools/lean_torch.py`'s `FORWARDER_SAYS`).
 * LaMa's FFTs: with no oneMKL torch takes pocketfft, and torch 2.15.0 calls it with one thread, where oneMKL used
-  every thread (LaMa's 36 `rfftn`/`irfftn` pairs a run). The recipe's patches of `SpectralOps.cpp` (revision 4) split
-  each transform over the longest dimension it leaves alone - the 192 channels of LaMa's (1, 192, 32, 33) - into one
-  pocketfft call a part with `at::parallel_for`, on torch's own OpenMP threads (pocketfft's own pool would meet
-  LLVM's threads still spinning), so `torch.set_num_threads` holds. With one thread, inside a parallel region, with no
-  such dimension or with fewer than two parts of 4096 values the call is the one before. pocketfft transforms every
-  line alone with a plan made from its length alone, and MSVC builds this file without pocketfft's SIMD path, so a
-  part gives the bits the whole call gives: the wheel's check compares one thread and all bit for bit (LaMa's shapes,
-  1-D, 3-D, odd lengths, a batch of one, strided, permuted and expanded inputs, `float64`, `fft2` of real numbers;
-  any difference fails it), checks the round trip and times LaMa's 36 pairs with one thread and with all (a finding).
+  every thread (LaMa's 36 `rfftn`/`irfftn` pairs a run), and MSVC builds it without its vector path (pocketfft turns
+  it on for gcc and clang alone). The recipe's patches of `SpectralOps.cpp` split each transform over the longest
+  dimension it leaves alone - the 192 channels of LaMa's (1, 192, 32, 33) - into one pocketfft call a part with
+  `at::parallel_for`, on torch's own OpenMP threads (pocketfft's own pool would meet LLVM's threads still spinning),
+  so `torch.set_num_threads` holds (revision 4). With one thread, inside a parallel region, with no such dimension or
+  with fewer than two parts of 4096 values the call is one. Since revision 5 each call goes through ATen's dispatch
+  (`lean_pocketfft_stub`) to the recipe's own `ATen/native/cpu/LeanFFTKernel.cpp`, which ATen builds once for each
+  CPU capability: pocketfft there in a namespace of the capability's own, with its vector path on through the recipe's
+  patches of `pocketfft_hdronly.h` (MSVC's intrinsics: 4 floats a step with SSE2 in the DEFAULT build, 8 with AVX in
+  the AVX2 build, which a processor with AVX-512 takes too) and the plans of its last 16 lengths kept; complex to real
+  over several axes is made in two calls as pocketfft makes it, its temporary from ATen's allocator instead of
+  `malloc`. pocketfft transforms every line alone with a plan made from its length alone, its vector path does on each
+  lane the operations its scalar path does on one line (no fused multiply-add: MSVC fuses none under `/fp:strict` and
+  `/fp:precise`), so every part and every build gives the bits of one scalar call. Proven three times: the configure
+  job's probe (`tools/lean_torch.py probe`, before hours of building) compiles `SpectralOps.cpp` and the kernel's
+  copies with the configuration's own flags after ATen's code generation, then builds a test of the recipe's
+  `LeanPocketfft.h` with each copy's flags and compares 22 cases (LaMa's shapes, one axis, three axes, Bluestein
+  lengths, odd lengths, a batch of one, permuted, strided and expanded inputs, `float64`) bit for bit with pocketfft's
+  scalar path built with `SpectralOps.cpp`'s flags as revision 4 called it, any difference stopping the run; the
+  wheel's check compares one thread and all bit for bit (LaMa's shapes, 1-D, 3-D, odd lengths, a batch of one, strided,
+  permuted and expanded inputs, `float64`, `fft2` of real numbers) and the DEFAULT build with the processor's
+  (`ATEN_CPU_CAPABILITY=default`), any difference failing it, checks the round trip and times LaMa's 36 pairs with 1,
+  2, torch's own and every thread (a finding).
 * The MSVC toolset is the recipe's `msvc_toolset` (14.40 now, installed by Visual Studio's own installer where the image
   lacks it; empty means the image's newest): Microsoft asks that the Visual C++ runtime be at least as new as the
   newest build tools of any part, and the Store's framework package Microsoft.VCLibs.140.00.UWPDesktop holds 14.40's.
@@ -2592,10 +2611,11 @@ runs them on `windows-2025` runners (a push to a `ci/torch-...` branch, or by ha
   framework, which of them it holds.
 * The run: a configure job (the toolset; the sources checked against the recipe's SHA-256 and size; OpenBLAS built and
   cached; torch configured by CMake alone, printing its summary, every forwarded switch's final value and the licence
-  files, and stopping on a value the recipe does not want), then up to three build jobs (`lean-torch-build.yml`), one
-  after another: `pip wheel` (scikit-build-core, Ninja, a compile job a core and per 3.5 GB of memory) with sccache as
-  the compilers' cache, stopped 35 minutes before the job's 6 hours with the cache saved, the next job going on from
-  it. Once built, the wheel is completed (OpenBLAS's and LLVM's DLLs into `torch\lib`, their licences and torch's NOTICE
+  files, and stopping on a value the recipe does not want; then the probe above), then up to three build jobs
+  (`lean-torch-build.yml`), one after another: `pip wheel` (scikit-build-core, Ninja, a compile job a core and per
+  3.5 GB of memory) with sccache as the compilers' cache, stopped 35 minutes before the job's 6 hours with the cache
+  saved, the next job going on from it. Once built, the wheel is completed (OpenBLAS's and LLVM's DLLs into
+  `torch\lib`, their licences and torch's NOTICE
   into its licenses folder) and checked (every import of its DLLs in the wheel or Windows'; no import of `vcomp`,
   `libomp140`, Intel's OpenMP, oneMKL or TBB; none of oneMKL's own strings; torch run once) and kept in the branch's
   cache under the recipe's key. Then `store-package.yml` runs with `torch: lean`: the package built with it
@@ -2607,8 +2627,9 @@ runs them on `windows-2025` runners (a push to a `ci/torch-...` branch, or by ha
   within `LAMA_LEVELS`, the layout model within `LAYOUT_PX` and `LAYOUT_SCORE`) and the readers by their texts: with the
   lean torch a model missing or apart fails the job. Where the time goes is a finding beside it (`--profile-out`):
   each layout's threads (`torch.get_num_threads`, `torch.__config__.parallel_info`, the CPU capability), LaMa's 36 FFT
-  pairs with one thread, torch's own count and every logical processor, and one warm run of LaMa's window and of the
-  CPT reader under `torch.profiler` with input shapes, the 15 operators with the most self time in either torch side
+  pairs with one thread, torch's own count and every logical processor, the CPT reader's four products of one row
+  (microseconds a call, both torches in one table), and one warm run of LaMa's window and of the CPT reader under
+  `torch.profiler` with input shapes, the 15 operators with the most self time in either torch side
   by side in the summary and every operator in `torch-profile.json` of the check folder. LaMa and the layout model come
   from main's models cache, as tests.yml takes it, or from `setup_models.py --skip-ocr` at its pins. The wheel is
   never an artifact; the artifacts are the logs and the facts.

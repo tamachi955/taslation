@@ -11,6 +11,10 @@
     python tools/lean_torch.py configure --work DIR --logs DIR
                                                          torch configured alone (CMake's summary, every switch's final
                                                          value, the licences); stops on a value the recipe does not want
+    python tools/lean_torch.py probe --work DIR --logs DIR
+                                                         before the build, with the runner's MSVC and the flags torch's
+                                                         build gives: the recipe's files of torch compiled, pocketfft's
+                                                         vector path against its scalar path bit for bit (`probe`)
     python tools/lean_torch.py build --work DIR --logs DIR --stop-at EPOCH
                                                          the wheel built (pip wheel: scikit-build-core, Ninja, sccache);
                                                          stopped at EPOCH and said "cut", for the next job to go on
@@ -32,7 +36,8 @@
 What it is built from and how is the recipe, tools/lean-torch-recipe.json: each source with its address, SHA-256 and size
 (PyTorch's release asset with its submodules, OpenBLAS's release, sccache's), each switch with why, the values the
 configure summary must show, torch's patches (MSVC's OpenMP flag: LLVM's runtime; pocketfft's transforms split over
-torch's threads) and OpenBLAS's, the MSVC toolset; LLVM's OpenMP is conda-forge's llvm-openmp as
+torch's threads, with its vector path) and OpenBLAS's, the files the recipe adds to torch's source (pocketfft's kernel
+for ATen's dispatch), the MSVC toolset; LLVM's OpenMP is conda-forge's llvm-openmp as
 tools/msix-conda-lock.json pins it; the build's Python packages are
 .github/lean-torch/build-requirements.txt, hashed. The recipe's key (`recipe_key`: the SHA-256 of those two files) is the
 key the wheel is kept under in the branch's GitHub Actions cache, for a week; it is never uploaded as an artifact. What
@@ -40,10 +45,12 @@ lasts is one asset of a release of this repository a person made for the recipe 
 tools/lean-torch-lock.json with its size, SHA-256 and the run that built it (`deliver`, `fetch`, `read_lock`).
 
 Why so: TASlation runs on torch the readers' convolutions (oneDNN), their float32 matrix products (BLAS), LaMa's FFTs
-(pocketfft, torch's own when there is no MKL, which torch calls with one thread: the recipe's patch splits each
-transform over a dimension it leaves alone, on torch's threads, bit for bit as one call) and nothing of LAPACK,
+(pocketfft, torch's own when there is no MKL, which torch calls with one thread and MSVC builds without its vector
+path: the recipe's patch splits each transform over a dimension it leaves alone, on torch's threads, and calls
+pocketfft built for each CPU capability with its vector path, bit for bit as one scalar call) and nothing of LAPACK,
 distributed, quantization, profiling or the GPU (the recipe says which switch goes with which). OpenBLAS
-(BSD-3-Clause) replaces oneMKL's BLAS, built without Fortran (no Fortran runtime) and without LAPACK; its threads are
+(BSD-3-Clause) replaces oneMKL's BLAS, built without Fortran (no Fortran runtime) and without LAPACK, a product of one
+row or column through its matrix-vector kernel (GEMM_GEMV_FORWARD); its threads are
 LLVM's OpenMP's, as torch's and oneDNN's: one runtime, one pool. MSVC builds torch against LLVM's runtime with
 -openmp:llvm (the patch of FindOpenMP.cmake), linking LLVM's libomp.lib, found first on LIB;
 LLVM's libiomp5md.dll beside libomp.dll keeps taslation.render.artwork's thread limit (`openmp_libraries`, which names
@@ -178,6 +185,13 @@ def recipe_problems(recipe: dict) -> list[str]:
             problems.append(f"patch {i} has no file, old, new or why")
         elif patch["old"] == patch["new"]:
             problems.append(f"patch {i} changes nothing")
+        elif patch["old"] in patch["new"]:
+            problems.append(f"patch {i}'s new text holds its old text: a second run would patch the file again")
+    for i, added in enumerate(recipe.get("files") or []):
+        if not all(isinstance(added.get(k), str) and added[k].strip() for k in ("file", "text", "why")):
+            problems.append(f"file {i} has no file, text or why")
+        elif not re.fullmatch(r"[\w.+-]+(/[\w.+-]+)*", added["file"]) or ".." in added["file"].split("/"):
+            problems.append(f"file {i}: {added['file']!r} is not a path inside torch's source")
     toolset = recipe.get("msvc_toolset") or {}
     version = str(toolset.get("version", ""))
     if version and not re.fullmatch(r"\d+\.\d+", version):
@@ -562,10 +576,27 @@ def apply_patches(src: Path, patches: list[dict]) -> list[str]:
     return done
 
 
+def add_files(src: Path, files: list[dict]) -> list[str]:
+    """Each of the recipe's own files (its "files") written under *src* with LF line ends: what was done. One already
+    there with the same text is left as it is; LeanError when the source has a file of that name with another text."""
+    done = []
+    for added in files:
+        path = src / added["file"]
+        if path.exists():
+            if path.read_bytes().replace(b"\r\n", b"\n") != added["text"].encode("utf-8"):
+                raise LeanError(f"{added['file']}: torch's source has a file of that name with another text")
+            done.append(f"{added['file']}: already there")
+            continue
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(added["text"], "utf-8", newline="\n")
+        done.append(f"{added['file']}: added, {len(added['text'].splitlines())} lines")
+    return done
+
+
 def prepare(recipe: dict, work: Path, downloads: Path) -> dict:
     """The sources downloaded into *downloads* (each checked against the recipe's size and SHA-256, llvm-openmp
     against the lock), unpacked in *work* (torch in src, OpenBLAS in obs, LLVM's OpenMP in omp, sccache in
-    sccache-bin) and torch patched; a stamp keeps a second run from doing it again."""
+    sccache-bin), torch patched and the recipe's files added to it; a stamp keeps a second run from doing it again."""
     key = recipe_key()
     stamp = work / "prepared.json"
     if stamp.is_file() and json.loads(stamp.read_text("utf-8")).get("recipe") == key:
@@ -590,6 +621,7 @@ def prepare(recipe: dict, work: Path, downloads: Path) -> dict:
     shutil.rmtree(work / "x")
     facts["torch_unpacked_seconds"] = round(time.time() - t, 1)
     facts["patched"] = apply_patches(src, recipe.get("patches") or [])
+    facts["added"] = add_files(src, recipe.get("files") or [])  # (before CMake globs ATen's kernels: `configure`)
     top = extract_tar(paths["openblas"], work / "y")
     if (work / "obs").exists():
         shutil.rmtree(work / "obs")
@@ -732,6 +764,539 @@ def configure(recipe: dict, work: Path, logs: Path) -> dict:
     if problems:
         raise LeanError(f"the configuration is not the recipe's: {problems[0]}")
     return facts
+
+
+# ------------------------------------------------------------------------------------------------- the probe
+# Before hours of building: the recipe's files of torch compiled as the build will compile them, and pocketfft's vector
+# path (the recipe's LeanPocketfft.h) built with each CPU capability's flags and compared bit for bit with pocketfft's
+# scalar path built with mkl/SpectralOps.cpp's flags, as revision 4 called it - by the runner's MSVC, with the flags of
+# the configuration's compile_commands.json.
+PROBE_CPP = r'''
+// The lean build's probe (tools/lean_torch.py probe), built by the runner's MSVC with the flags torch's build gives:
+// LEAN_PROBE_REF with mkl/SpectralOps.cpp's, pocketfft's calls as revision 4 made them (its scalar path), else with
+// the flags of a copy of ATen/native/cpu/LeanFFTKernel.cpp, the recipe's kernel as SpectralOps.cpp calls it (its
+// complex-to-real transform over several axes in two calls). Each case's result is written to OUT/LABEL-CASE.bin for
+// tools/lean_torch.py to compare bit for bit; the lanes and LaMa's FFT pairs (one thread) are printed as JSON.
+#include <chrono>
+#include <cmath>
+#include <complex>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <string>
+#include <type_traits>
+#include <vector>
+
+#ifdef LEAN_PROBE_REF
+#include <pocketfft_hdronly.h>
+#else
+#include <ATen/native/cpu/LeanPocketfft.h>
+#endif
+
+namespace {
+
+using shape_v = std::vector<std::size_t>;
+using stride_v = std::vector<std::ptrdiff_t>;
+
+#ifdef LEAN_PROBE_REF
+constexpr std::size_t float_lanes = pocketfft::detail::VLEN<float>::val;
+constexpr std::size_t double_lanes = pocketfft::detail::VLEN<double>::val;
+#else
+constexpr std::size_t float_lanes = lean_pocketfft_float_lanes;
+constexpr std::size_t double_lanes = lean_pocketfft_double_lanes;
+#endif
+
+template <typename T>
+void r2c(const shape_v& shape, const stride_v& si, const stride_v& so, const shape_v& axes, const T* in,
+         std::complex<T>* out, T fct) {
+#ifdef LEAN_PROBE_REF
+  pocketfft::r2c(shape, si, so, axes, true, in, out, fct);
+#else
+  lean_pocketfft_kernel(0, std::is_same<T, double>::value, shape, si, so, axes, true, in, out, double(fct));
+#endif
+}
+
+template <typename T>
+void c2c(const shape_v& shape, const stride_v& si, const stride_v& so, const shape_v& axes, bool forward,
+         const std::complex<T>* in, std::complex<T>* out, T fct) {
+#ifdef LEAN_PROBE_REF
+  pocketfft::c2c(shape, si, so, axes, forward, in, out, fct);
+#else
+  lean_pocketfft_kernel(2, std::is_same<T, double>::value, shape, si, so, axes, forward, in, out, double(fct));
+#endif
+}
+
+template <typename T>
+void c2r(const shape_v& shape, const stride_v& si, const stride_v& so, const shape_v& axes,
+         const std::complex<T>* in, T* out, T fct) {
+#ifdef LEAN_PROBE_REF
+  pocketfft::c2r(shape, si, so, axes, false, in, out, fct);
+#else
+  const bool is_double = std::is_same<T, double>::value;
+  if (axes.size() == 1) {
+    lean_pocketfft_kernel(1, is_double, shape, si, so, axes, false, in, out, double(fct));
+    return;
+  }
+  // as SpectralOps.cpp's lean_c2r: complex to complex over every axis but the last into a contiguous temporary,
+  // then complex to real over the last
+  shape_v half(shape);
+  half[axes.back()] = shape[axes.back()] / 2 + 1;
+  stride_v between(half.size());
+  std::ptrdiff_t step = sizeof(std::complex<T>);
+  for (std::size_t i = half.size(); i-- > 0;) {
+    between[i] = step;
+    step *= static_cast<std::ptrdiff_t>(half[i]);
+  }
+  std::size_t count = 1;
+  for (auto n : half) count *= n;
+  std::vector<std::complex<T>> tmp(count);
+  lean_pocketfft_kernel(2, is_double, half, si, between, shape_v(axes.begin(), axes.end() - 1), false, in,
+                        tmp.data(), 1.0);
+  lean_pocketfft_kernel(1, is_double, shape, between, so, shape_v{axes.back()}, false, tmp.data(), out, double(fct));
+#endif
+}
+
+// the values: a linear congruential generator's top 24 bits, each exact in float and in double, in [-1, 1)
+struct Values {
+  std::uint64_t state;
+  explicit Values(std::uint64_t seed) : state(seed * 0x9E3779B97F4A7C15ULL + 1) {}
+  double next() {
+    state = state * 6364136223846793005ULL + 1442695040888963407ULL;
+    return static_cast<double>(static_cast<std::int64_t>(state >> 40) - 8388608) / 8388608.0;
+  }
+};
+
+enum Kind { R2C, C2R, C2C };
+enum Norm { NONE, BY_N, BY_ROOT_N };
+
+struct Case {
+  const char* name;
+  Kind kind;
+  bool is_double;
+  shape_v shape;      // the transform's: the real input's (r2c), the real output's (c2r), both (c2c)
+  shape_v axes;
+  bool forward;       // c2c's
+  Norm norm;
+  stride_v in_values; // the input's strides in values; empty: contiguous
+};
+
+std::size_t product(const shape_v& s) {
+  std::size_t n = 1;
+  for (auto v : s) n *= v;
+  return n;
+}
+
+stride_v contiguous(const shape_v& s) {
+  stride_v out(s.size());
+  std::ptrdiff_t step = 1;
+  for (std::size_t i = s.size(); i-- > 0;) {
+    out[i] = step;
+    step *= static_cast<std::ptrdiff_t>(s[i]);
+  }
+  return out;
+}
+
+template <typename T>
+T factor(const Case& c) {
+  std::size_t n = 1;
+  for (auto a : c.axes) n *= c.shape[a];
+  const T one = static_cast<T>(1);
+  if (c.norm == BY_N) return one / static_cast<T>(n);
+  if (c.norm == BY_ROOT_N) return one / std::sqrt(static_cast<T>(n));
+  return one;
+}
+
+template <typename T>
+std::vector<char> run_case(const Case& c, std::uint64_t seed) {
+  using C = std::complex<T>;
+  shape_v in_shape(c.shape), out_shape(c.shape);
+  const std::size_t last = c.axes.back();
+  if (c.kind == R2C) out_shape[last] = c.shape[last] / 2 + 1;
+  if (c.kind == C2R) in_shape[last] = c.shape[last] / 2 + 1;
+  const stride_v in_values = c.in_values.empty() ? contiguous(in_shape) : c.in_values;
+  std::size_t storage = 1;
+  for (std::size_t i = 0; i < in_shape.size(); ++i) storage += (in_shape[i] - 1) * std::size_t(in_values[i]);
+  const bool complex_in = c.kind != R2C;
+  const bool complex_out = c.kind != C2R;
+  std::vector<T> in(storage * (complex_in ? 2 : 1));
+  Values g(seed);
+  for (auto& v : in) v = static_cast<T>(g.next());
+  const std::size_t in_size = complex_in ? sizeof(C) : sizeof(T);
+  const std::size_t out_size = complex_out ? sizeof(C) : sizeof(T);
+  stride_v si(in_values.size()), so = contiguous(out_shape);
+  for (std::size_t i = 0; i < si.size(); ++i) si[i] = in_values[i] * std::ptrdiff_t(in_size);
+  for (auto& s : so) s *= std::ptrdiff_t(out_size);
+  std::vector<char> out(product(out_shape) * out_size);
+  const T fct = factor<T>(c);
+  if (c.kind == R2C) {
+    r2c<T>(c.shape, si, so, c.axes, in.data(), reinterpret_cast<C*>(out.data()), fct);
+  } else if (c.kind == C2R) {
+    c2r<T>(c.shape, si, so, c.axes, reinterpret_cast<const C*>(in.data()), reinterpret_cast<T*>(out.data()), fct);
+  } else {
+    c2c<T>(c.shape, si, so, c.axes, c.forward, reinterpret_cast<const C*>(in.data()),
+           reinterpret_cast<C*>(out.data()), fct);
+  }
+  return out;
+}
+
+// LaMa's 36 rfftn/irfftn pairs (norm "ortho", the last two axes) on (1, 192, h, w): the best of five, in seconds
+double pairs(std::size_t h, std::size_t w) {
+  const shape_v shape{1, 192, h, w}, axes{2, 3};
+  const shape_v half{1, 192, h, w / 2 + 1};
+  std::vector<float> x(product(shape)), back(product(shape));
+  std::vector<std::complex<float>> spec(product(half));
+  Values g(7);
+  for (auto& v : x) v = static_cast<float>(g.next());
+  stride_v real = contiguous(shape), cplx = contiguous(half);
+  for (auto& s : real) s *= std::ptrdiff_t(sizeof(float));
+  for (auto& s : cplx) s *= std::ptrdiff_t(sizeof(std::complex<float>));
+  const float fct = 1.0f / std::sqrt(static_cast<float>(h * w));
+  double best = 1e30;
+  for (int round = 0; round < 6; ++round) {
+    const auto t = std::chrono::steady_clock::now();
+    for (int i = 0; i < 36; ++i) {
+      r2c<float>(shape, real, cplx, axes, x.data(), spec.data(), fct);
+      c2r<float>(shape, cplx, real, axes, spec.data(), back.data(), fct);
+    }
+    const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t).count();
+    if (round > 0 && s < best) best = s;  // (the first round warms the plans and the pages)
+  }
+  return best;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  if (argc != 3) {
+    std::fprintf(stderr, "usage: probe OUT LABEL\n");
+    return 2;
+  }
+  const std::string folder = argv[1], label = argv[2];
+  const std::size_t lama = 192 * 32 * 33;
+  const std::vector<Case> cases = {
+      {"lama_window_r2c", R2C, false, {1, 192, 32, 33}, {2, 3}, true, BY_ROOT_N, {}},
+      {"lama_window_c2r", C2R, false, {1, 192, 32, 33}, {2, 3}, false, BY_ROOT_N, {}},
+      {"lama_tiled_r2c", R2C, false, {1, 192, 64, 66}, {2, 3}, true, BY_ROOT_N, {}},
+      {"lama_tiled_c2r", C2R, false, {1, 192, 64, 66}, {2, 3}, false, BY_ROOT_N, {}},
+      {"r2c_one_axis_999", R2C, false, {8, 999}, {1}, true, NONE, {}},
+      {"c2r_one_axis_64", C2R, false, {16, 64}, {1}, false, BY_N, {}},
+      {"r2c_middle_axis", R2C, false, {12, 40, 9}, {1}, true, NONE, {}},
+      {"c2c_3d_forward", C2C, false, {6, 20, 24, 30}, {1, 2, 3}, true, NONE, {}},
+      {"c2c_3d_backward", C2C, false, {6, 20, 24, 30}, {1, 2, 3}, false, BY_N, {}},
+      {"c2c_bluestein_1009", C2C, false, {4, 1009}, {1}, true, BY_ROOT_N, {}},
+      {"r2c_bluestein_1013", R2C, false, {3, 1013}, {1}, true, NONE, {}},
+      {"r2c_odd", R2C, false, {5, 31, 45}, {1, 2}, true, BY_ROOT_N, {}},
+      {"c2r_odd", C2R, false, {5, 31, 45}, {1, 2}, false, BY_ROOT_N, {}},
+      {"c2r_three_axes", C2R, false, {4, 12, 16, 18}, {1, 2, 3}, false, BY_N, {}},
+      {"r2c_batch_of_one", R2C, false, {1, 1, 50, 70}, {2, 3}, true, BY_ROOT_N, {}},
+      {"r2c_channels_last", R2C, false, {1, 192, 32, 33}, {2, 3}, true, BY_ROOT_N,
+       {std::ptrdiff_t(lama), 1, 33 * 192, 192}},
+      {"r2c_every_other", R2C, false, {4, 64, 40}, {1, 2}, true, NONE, {64 * 80, 80, 2}},
+      {"c2r_permuted_spectrum", C2R, false, {1, 192, 32, 33}, {2, 3}, false, BY_ROOT_N,
+       {32 * 17 * 192, 1, 17 * 192, 192}},
+      {"r2c_expanded", R2C, false, {8, 32, 33}, {1, 2}, true, BY_ROOT_N, {0, 33, 1}},
+      {"double_r2c", R2C, true, {3, 64, 66}, {1, 2}, true, BY_ROOT_N, {}},
+      {"double_c2r", C2R, true, {3, 64, 66}, {1, 2}, false, BY_ROOT_N, {}},
+      {"double_c2c", C2C, true, {2, 48, 50}, {1, 2}, true, NONE, {}},
+  };
+  std::printf("{\"label\": \"%s\", \"float_lanes\": %zu, \"double_lanes\": %zu, \"cases\": {", label.c_str(),
+              float_lanes, double_lanes);
+  for (std::size_t i = 0; i < cases.size(); ++i) {
+    const Case& c = cases[i];
+    const std::vector<char> out = c.is_double ? run_case<double>(c, i + 1) : run_case<float>(c, i + 1);
+    const std::string path = folder + "/" + label + "-" + c.name + ".bin";
+    std::FILE* f = std::fopen(path.c_str(), "wb");
+    if (!f || std::fwrite(out.data(), 1, out.size(), f) != out.size()) {
+      std::fprintf(stderr, "cannot write %s\n", path.c_str());
+      return 1;
+    }
+    std::fclose(f);
+    std::printf("%s\"%s\": %zu", i ? ", " : "", c.name, out.size());
+  }
+  std::printf("}, \"pairs_s\": {\"(1, 192, 32, 33)\": %.4f, \"(1, 192, 64, 66)\": %.4f}}\n", pairs(32, 33),
+              pairs(64, 66));
+  return 0;
+}
+'''
+PROBE_SOURCES = {"SpectralOps": "aten/src/ATen/native/mkl/SpectralOps.cpp",
+                 **{cap: f"aten/src/ATen/native/cpu/LeanFFTKernel.cpp.{cap}.cpp"
+                    for cap in ("DEFAULT", "AVX2", "AVX512")}}
+# each build of the probe: the compile command whose flags it takes, what it adds, its lanes (floats, doubles)
+PROBE_BUILDS = {"REF": ("SpectralOps", ["/DLEAN_PROBE_REF"], (1, 1)),
+                "SCALAR": ("DEFAULT", ["/DLEAN_POCKETFFT_SCALAR"], (1, 1)),
+                "DEFAULT": ("DEFAULT", [], (4, 2)),
+                "AVX2": ("AVX2", [], (8, 4)),
+                "AVX512": ("AVX512", [], (8, 4))}
+# what a build needs of the processor to run (IsProcessorFeaturePresent: PF_AVX2_, PF_AVX512F_INSTRUCTIONS_AVAILABLE)
+PROBE_RUN_NEEDS = {"AVX2": 40, "AVX512": 41}
+PROBE_MAY_NOT_RUN = ("AVX512",)  # (ATen gives a processor with AVX-512 the AVX2 build's kernel: `LeanFFTKernel.cpp`)
+DROPPED_FLAGS = {"/c", "-c", "--", "/showIncludes", "-showIncludes", "/FS", "-FS", "/Zi", "-Zi", "/Z7", "-Z7", "/MP",
+                 "-MP"}
+
+
+def split_command(text: str) -> list[str]:
+    """A Windows command line split as CommandLineToArgvW splits it: blanks part the arguments outside quotes, and
+    backslashes are themselves except before a quote (2n of them and a quote: n and a quote that opens or closes;
+    2n + 1: n and a quote that is one)."""
+    args: list[str] = []
+    word: list[str] = []
+    started, quoted, i = False, False, 0
+    while i < len(text):
+        c = text[i]
+        if c == "\\":
+            n = len(text[i:]) - len(text[i:].lstrip("\\"))
+            i += n
+            if i < len(text) and text[i] == '"':
+                word.append("\\" * (n // 2))
+                if n % 2:
+                    word.append('"')
+                    i += 1
+            else:
+                word.append("\\" * n)
+            started = True
+            continue
+        if c == '"':
+            quoted, started = not quoted, True
+        elif c in " \t" and not quoted:
+            if started:
+                args.append("".join(word))
+                word, started = [], False
+        else:
+            word.append(c)
+            started = True
+        i += 1
+    if started:
+        args.append("".join(word))
+    return args
+
+
+def compile_entries(build_dir: Path) -> dict[str, dict]:
+    """The entries of *build_dir*'s compile_commands.json the probe takes (`PROBE_SOURCES`): each with its file,
+    folder and arguments. LeanError when there is no such file (CMAKE_EXPORT_COMPILE_COMMANDS, torch's own)."""
+    path = build_dir / "compile_commands.json"
+    if not path.is_file():
+        raise LeanError(f"no {path}: configure first")
+    out: dict[str, dict] = {}
+    for entry in json.loads(path.read_text("utf-8")):
+        name = str(entry.get("file", "")).replace("\\", "/").lower()
+        for key, rel in PROBE_SOURCES.items():
+            if name.endswith("/" + rel.lower()):
+                args = entry.get("arguments") or split_command(entry.get("command", ""))
+                out[key] = {"file": entry["file"], "directory": entry.get("directory") or str(build_dir), "args": args}
+    return out
+
+
+def compiler_and_flags(args: list[str], source: str) -> tuple[str, list[str]]:
+    """A compile command's compiler (cl.exe, after a launcher such as sccache) and its flags without its source and
+    what names its output, precompiled header or debug files: what any file may be compiled with."""
+    at = next((i for i, a in enumerate(args) if PurePosixPath(a.replace("\\", "/")).name.lower() in ("cl.exe", "cl")),
+              0)
+    own = source.replace("\\", "/").lower()
+    flags = [a for a in args[at + 1:] if a not in DROPPED_FLAGS and a.replace("\\", "/").lower() != own
+             and not re.match(r"[/-](Fo|Fd|Fp|Fe|Fa|Fi|FI|Yu|Yc)", a)]
+    return args[at], flags
+
+
+def includes_folder(flags: list[str], tail: str) -> bool:
+    """Whether *flags* give a folder ending in *tail* (/ apart) to look for headers in."""
+    for i, flag in enumerate(flags):
+        m = re.fullmatch(r"[/-](?:external:)?I(.*)", flag)
+        if m:
+            folder = m.group(1) or (flags[i + 1] if i + 1 < len(flags) else "")
+            if folder.replace("\\", "/").rstrip("/").lower().endswith(tail.lower()):
+                return True
+    return False
+
+
+def processor_has(feature: int) -> bool:
+    """Whether Windows says this processor has *feature* (IsProcessorFeaturePresent)."""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+
+    return bool(ctypes.windll.kernel32.IsProcessorFeaturePresent(feature))
+
+
+def _errors(text: str) -> str:
+    """A compiler's first error lines (or its last lines when it names none)."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    errors = [line for line in lines if re.search(r"\berror\b|\bC\d{4}\b", line)]
+    return " / ".join((errors or lines[-4:])[:4])[:600]
+
+
+def compile_torch_file(entry: dict, folder: Path, env: dict) -> dict:
+    """One of torch's files compiled as its build will (its own flags, the object into *folder*): compiled, failed
+    (the compiler's errors), or not proven where it needs a header the build makes that is not there yet (C1083)."""
+    compiler, flags = compiler_and_flags(entry["args"], entry["file"])
+    obj = folder / (PurePosixPath(entry["file"].replace("\\", "/")).name + ".obj")
+    t = time.time()
+    r = subprocess.run([compiler, *flags, "/c", f"/Fo{obj}", entry["file"]], cwd=entry["directory"], env=env,
+                       capture_output=True, text=True, errors="replace", timeout=1800)
+    out = {"seconds": round(time.time() - t, 1)}
+    said = r.stdout + r.stderr
+    if r.returncode == 0 and obj.is_file():
+        return {**out, "state": "compiled"}
+    if "C1083" in said:
+        return {**out, "state": "not proven: it needs a header the build makes", "said": _errors(said)}
+    return {**out, "state": "failed", "said": _errors(said)}
+
+
+def probe_outputs(folder: Path, label: str) -> tuple[list[str], list[str]]:
+    """The cases *label*'s build gave bit for bit as REF's, and those it did not (with how many 4-byte words apart)."""
+    same, differ = [], []
+    for ref in sorted(folder.glob("REF-*.bin")):
+        case = ref.name[len("REF-"):-len(".bin")]
+        mine = folder / f"{label}-{case}.bin"
+        a, b = ref.read_bytes(), mine.read_bytes() if mine.is_file() else b""
+        if a == b:
+            same.append(case)
+        else:
+            words = sum(1 for k in range(0, min(len(a), len(b)) - 3, 4) if a[k:k + 4] != b[k:k + 4])
+            differ.append(f"{case} ({words} of {len(a) // 4} words)" if len(a) == len(b) else f"{case} (its size)")
+    return same, differ
+
+
+def probe_problems(facts: dict) -> list[str]:
+    """What the probe's facts (`probe`) say is wrong: a source the configuration does not compile (the recipe's kernel
+    not taken by ATen's code generation), a copy of the kernel without pocketfft's folder, a file of torch's that does
+    not compile, a build of the probe that did not compile or run (AVX512's may lack its processor), lanes not the
+    capability's, a case not bit for bit REF's."""
+    problems = []
+    found = facts.get("found") or []
+    for name in ("SpectralOps", "DEFAULT", "AVX2"):
+        if name not in found:
+            problems.append(f"the configuration compiles no {PROBE_SOURCES[name]}"
+                            + ("" if name == "SpectralOps" else ": ATen's code generation did not take the recipe's "
+                               "LeanFFTKernel.cpp"))
+    for cap, there in (facts.get("pocketfft_folder") or {}).items():
+        if not there:
+            problems.append(f"LeanFFTKernel.cpp.{cap}.cpp is not given pocketfft's folder (the recipe's patch of "
+                            "caffe2/CMakeLists.txt)")
+    for name, done in (facts.get("torch_files") or {}).items():
+        if done.get("state") == "failed":
+            problems.append(f"{PROBE_SOURCES[name]} does not compile: {done.get('said')}")
+    builds = facts.get("builds") or {}
+    for label, (_base, _extra, lanes) in PROBE_BUILDS.items():
+        build = builds.get(label) or {"state": "not built"}
+        state = build.get("state", "")
+        if state != "ran":
+            if not (label in PROBE_MAY_NOT_RUN and state.startswith("not run")):
+                problems.append(f"the probe's {label} build {state}"
+                                + (f": {build['said']}" if build.get("said") else ""))
+            continue
+        if build.get("lanes") != list(lanes):
+            problems.append(f"the probe's {label} build has {build.get('lanes')} lanes (floats, doubles), not "
+                            f"{list(lanes)}")
+        if label != "REF" and (build.get("differ") or not build.get("identical")):
+            problems.append(f"pocketfft's {label} build is not bit for bit its scalar path (REF): "
+                            + (", ".join(build.get("differ") or []) or "nothing compared"))
+    return problems
+
+
+def probe(recipe: dict, work: Path, logs: Path) -> dict:
+    """Before the build, by the runner's MSVC with the flags of the configuration's compile_commands.json (work\\cfg):
+    ATen's code generation (ninja's ATEN_CPU_FILES_GEN_TARGET in work\\cfg), then mkl/SpectralOps.cpp and each copy of
+    the recipe's LeanFFTKernel.cpp compiled as the build will; then `PROBE_CPP` built five times (`PROBE_BUILDS`: REF
+    with SpectralOps.cpp's flags, pocketfft's scalar path as revision 4 called it; SCALAR, DEFAULT, AVX2, AVX512 with
+    the kernel's copies' flags, the recipe's LeanPocketfft.h), each run that this processor can run, its lanes and
+    each case's bits compared with REF's, and LaMa's FFT pairs timed with one thread. The facts into logs\\probe.json;
+    LeanError on a problem (`probe_problems`)."""
+    t = time.time()
+    vs_base = vs_env(str((recipe.get("msvc_toolset") or {}).get("version") or ""))
+    # (configure's environment: LLVM's OpenMP and OpenBLAS where torch's flags and the probe's programs look for them)
+    env = build_env(recipe, work, vs_base, jobs_for(memory_bytes(), os.cpu_count() or 1,
+                                                    recipe["build"]["memory_per_job_gb"]))
+    build_dir = work / "cfg"
+    folder = work / "probe"
+    if folder.exists():
+        shutil.rmtree(folder)
+    out_dir = folder / "out"
+    out_dir.mkdir(parents=True)
+    source = folder / "lean_probe.cpp"
+    source.write_text(PROBE_CPP, "utf-8", newline="\n")
+    entries = compile_entries(build_dir)
+    facts: dict = {"compiler": tool_versions(env).get("cl", ""), "found": sorted(entries),
+                   "pocketfft_folder": {cap: includes_folder(entries[cap]["args"], "third_party/pocketfft")
+                                        for cap in ("DEFAULT", "AVX2", "AVX512") if cap in entries},
+                   "processor": {"avx2": processor_has(40), "avx512": processor_has(41)}}
+    ninja = read_cache((build_dir / "CMakeCache.txt").read_text("utf-8", errors="replace")).get(
+        "CMAKE_MAKE_PROGRAM") or "ninja"
+    g = time.time()
+    state, code = run_logged([ninja, "-C", str(build_dir), "ATEN_CPU_FILES_GEN_TARGET"], env, build_dir,
+                             logs / "probe-codegen.log", stop_at=time.time() + 25 * 60)
+    facts["codegen"] = {"state": state, "exit_code": code, "minutes": round((time.time() - g) / 60, 1)}
+    facts["torch_files"] = {name: compile_torch_file(entries[name], folder, env)
+                            for name in ("SpectralOps", "DEFAULT", "AVX2", "AVX512") if name in entries}
+    facts["builds"] = {}
+    for label, (base, extra, lanes) in PROBE_BUILDS.items():
+        if base not in entries:
+            facts["builds"][label] = {"state": f"not built: no compile command for {PROBE_SOURCES[base]}"}
+            continue
+        compiler, flags = compiler_and_flags(entries[base]["args"], entries[base]["file"])
+        exe, objects = folder / f"probe-{label}.exe", folder / f"obj-{label}"
+        objects.mkdir()
+        build: dict = {"flags": [f for f in [*flags, *extra] if re.match(r"[/-](arch:|fp:|O\w|DCPU_CAPABILITY=|DLEAN_)",
+                                                                         f)], "want_lanes": list(lanes)}
+        r = subprocess.run([compiler, *flags, *extra, f"/Fe{exe}", f"/Fo{objects}\\", str(source)],
+                           cwd=entries[base]["directory"], env=env, capture_output=True, text=True, errors="replace",
+                           timeout=1800)
+        if r.returncode != 0 or not exe.is_file():
+            build.update(state="did not compile", said=_errors(r.stdout + r.stderr))
+        elif label in PROBE_RUN_NEEDS and not processor_has(PROBE_RUN_NEEDS[label]):
+            build["state"] = f"not run: this processor has no {label}"
+        else:
+            r = subprocess.run([str(exe), str(out_dir), label], capture_output=True, text=True, errors="replace",
+                               timeout=1800)
+            if r.returncode != 0:
+                build.update(state=f"did not run (exit code {r.returncode:#x})", said=_errors(r.stdout + r.stderr))
+            else:
+                got = json.loads(r.stdout.strip().splitlines()[-1])
+                build.update(state="ran", lanes=[got["float_lanes"], got["double_lanes"]], pairs_s=got["pairs_s"],
+                             cases=len(got["cases"]))
+        facts["builds"][label] = build
+    if (facts["builds"].get("REF") or {}).get("state") == "ran":
+        for label, build in facts["builds"].items():
+            if label != "REF" and build.get("state") == "ran":
+                same, differ = probe_outputs(out_dir, label)
+                build.update(identical=len(same), differ=differ)
+    problems = probe_problems(facts)
+    facts.update(problems=problems, minutes=round((time.time() - t) / 60, 1))
+    (logs / "probe.json").write_text(json.dumps(facts, indent=1), "utf-8")
+    print("\n".join(probe_lines(facts)))
+    for line in problems:
+        print(f"::error title=Lean torch probe::{line}")
+    if problems:
+        raise LeanError(f"the probe: {problems[0]}")
+    return facts
+
+
+def probe_lines(probed: dict) -> list[str]:
+    """What the probe found, as the job's summary says it (Markdown list lines)."""
+    builds = probed.get("builds") or {}
+    out = [f"- probe before the build ({probed.get('compiler')}): {len(probed.get('problems') or [])} problems in "
+           f"{probed.get('minutes')} min; pocketfft's vector path against its scalar path as revision 4 called it "
+           f"(REF), each of {(builds.get('REF') or {}).get('cases', '?')} cases bit for bit:"]
+    for label, build in builds.items():
+        line = f"  - {label} ({' '.join(build.get('flags') or [])}): {build.get('state')}"
+        if build.get("lanes"):
+            line += f", {build['lanes'][0]} floats or {build['lanes'][1]} doubles a step"
+        if label != "REF" and "identical" in build:
+            line += f", {build['identical']} cases identical" + (f", NOT: {', '.join(build['differ'])}"
+                                                                 if build.get("differ") else "")
+        if build.get("pairs_s"):
+            line += "; LaMa's 36 FFT pairs with one thread " + ", ".join(
+                f"{v} s on {k}" for k, v in build["pairs_s"].items())
+        if build.get("said"):
+            line += f" ({build['said']})"
+        out.append(line)
+    codegen = probed.get("codegen") or {}
+    files = probed.get("torch_files") or {}
+    out.append(f"  - torch's files compiled as the build will, after ATen's code generation ({codegen.get('state')} "
+               f"in {codegen.get('minutes')} min): " + "; ".join(
+                   f"{PROBE_SOURCES.get(k, k).rsplit('/', 1)[-1]} {v.get('state')}" for k, v in files.items())
+               + f"; pocketfft's folder given to the kernel's copies: {json.dumps(probed.get('pocketfft_folder'))}")
+    out += [f"  - problem: {p}" for p in probed.get("problems") or []]
+    return out
 
 
 def sccache_run(exe: Path, env: dict, *args: str) -> str:
@@ -915,6 +1480,71 @@ def complete(recipe: dict, work: Path, logs: Path) -> dict:
     return done
 
 
+# the FFT cases (SMOKE's and FFT_BITS'): bits, LaMa's rfftn/irfftn, the cases and LaMa's 36 pairs timed
+FFT_CASES = r'''
+
+def bits(t):
+    """The tensor's bits, to be compared exactly (-0.0 apart from 0.0, NaN equal to itself)."""
+    t = (torch.view_as_real(t) if t.is_complex() else t).contiguous()
+    return t.view(torch.int64 if t.element_size() == 8 else torch.int32)
+
+
+def rfft2(x):
+    return torch.fft.rfftn(x, dim=(-2, -1), norm="ortho")
+
+
+def irfft2(z, s):
+    return torch.fft.irfftn(z, s=s, dim=(-2, -1), norm="ortho")
+
+
+def fft_cases(g):
+    """The FFT cases compared bit for bit, their inputs from *g*: (the cases, LaMa's window input, its tiled one)."""
+    lama, tiled = torch.rand(1, 192, 32, 33, generator=g), torch.rand(1, 192, 64, 66, generator=g)
+    spec, tiled_spec = rfft2(lama), rfft2(tiled)
+    wide = torch.rand(1, 192, 64, 66, generator=g)
+    cases = {
+        "LaMa's rfftn (1, 192, 32, 33)": lambda: rfft2(lama),
+        "LaMa's irfftn (1, 192, 32, 17)": lambda: irfft2(spec, (32, 33)),
+        "tiled LaMa's rfftn (1, 192, 64, 66)": lambda: rfft2(tiled),
+        "tiled LaMa's irfftn (1, 192, 64, 34)": lambda: irfft2(tiled_spec, (64, 66)),
+        "1-D rfft (999)": (lambda x: lambda: torch.fft.rfft(x))(torch.rand(999, generator=g)),
+        "rfft of 64 lines (64, 1001)": (lambda x: lambda: torch.fft.rfft(x))(torch.rand(64, 1001, generator=g)),
+        "rfft over a middle dimension (8, 100, 50)":
+            (lambda x: lambda: torch.fft.rfft(x, dim=1))(torch.rand(8, 100, 50, generator=g)),
+        "3-D fftn (2, 17, 31, 45) complex": (lambda x: lambda: torch.fft.fftn(x, dim=(1, 2, 3)))(
+            torch.complex(torch.rand(2, 17, 31, 45, generator=g), torch.rand(2, 17, 31, 45, generator=g))),
+        "rfftn of odd lengths (3, 37, 29, 31)": (lambda x: lambda: rfft2(x))(torch.rand(3, 37, 29, 31, generator=g)),
+        "batch of one (1, 1, 64, 64)": (lambda x: lambda: rfft2(x))(torch.rand(1, 1, 64, 64, generator=g)),
+        "permuted (1, 192, 32, 33)": (lambda x: lambda: rfft2(x))(
+            torch.rand(1, 33, 32, 192, generator=g).permute(0, 3, 2, 1)),
+        "every other channel and column (1, 96, 64, 33)": lambda: rfft2(wide[:, ::2, :, ::2]),
+        "irfftn of a permuted spectrum": (lambda z: lambda: irfft2(z, (32, 33)))(
+            spec.transpose(-2, -1).contiguous().transpose(-2, -1)),
+        "fft2 of real numbers (1, 64, 30, 31)":
+            (lambda x: lambda: torch.fft.fft2(x))(torch.rand(1, 64, 30, 31, generator=g)),
+        "double rfftn (1, 64, 30, 31)":
+            (lambda x: lambda: rfft2(x))(torch.rand(1, 64, 30, 31, generator=g, dtype=torch.float64)),
+        "double ifft (4, 50, 21) complex": (lambda x: lambda: torch.fft.ifft(x))(
+            torch.rand(4, 50, 21, generator=g, dtype=torch.float64).to(torch.complex128)),
+        "one channel expanded (1, 192, 32, 33)":
+            (lambda x: lambda: rfft2(x))(torch.rand(1, 1, 32, 33, generator=g).expand(1, 192, 32, 33)),
+    }
+    return cases, lama, tiled
+
+
+def pairs(x, threads):
+    """The best of five times of LaMa's 36 rfftn/irfftn pairs (18 blocks of two Fourier units) on *x*."""
+    torch.set_num_threads(threads)
+    irfft2(rfft2(x), tuple(x.shape[-2:]))
+    best = None
+    for _ in range(5):
+        t = time.perf_counter()
+        for _ in range(36):
+            irfft2(rfft2(x), tuple(x.shape[-2:]))
+        best = min(best or 1e9, time.perf_counter() - t)
+    return round(best, 4)
+
+'''
 SMOKE = r'''
 import ctypes, faulthandler, json, os, platform, sys, time
 faulthandler.enable()  # (a crash says the line it came from)
@@ -975,83 +1605,68 @@ out["conv_s"] = round(time.perf_counter() - t, 4)
 f = torch.rand(1, 8, 256, 256, generator=g)
 back = torch.fft.irfftn(torch.fft.rfftn(f, dim=(-2, -1), norm="ortho"), s=f.shape[-2:], dim=(-2, -1), norm="ortho")
 out["fft_round_trip_max_error"] = float((back - f).abs().max())
-
-
-def bits(t):
-    """The tensor's bits, to be compared exactly (-0.0 apart from 0.0, NaN equal to itself)."""
-    t = (torch.view_as_real(t) if t.is_complex() else t).contiguous()
-    return t.view(torch.int64 if t.element_size() == 8 else torch.int32)
-
-
-def rfft2(x):
-    return torch.fft.rfftn(x, dim=(-2, -1), norm="ortho")
-
-
-def irfft2(z, s):
-    return torch.fft.irfftn(z, s=s, dim=(-2, -1), norm="ortho")
-
+''' + FFT_CASES + r'''
 
 # the recipe's split of pocketfft's transforms over a dimension they leave alone, on torch's threads: each case with
 # one thread (the call over the whole tensor) and with all, bit for bit - rfftn (r2c), irfftn (c2r), fftn (c2c)
 everyone = torch.get_num_threads()
-lama, tiled = torch.rand(1, 192, 32, 33, generator=g), torch.rand(1, 192, 64, 66, generator=g)
-spec, tiled_spec = rfft2(lama), rfft2(tiled)
-wide = torch.rand(1, 192, 64, 66, generator=g)
-cases = {
-    "LaMa's rfftn (1, 192, 32, 33)": lambda: rfft2(lama),
-    "LaMa's irfftn (1, 192, 32, 17)": lambda: irfft2(spec, (32, 33)),
-    "tiled LaMa's rfftn (1, 192, 64, 66)": lambda: rfft2(tiled),
-    "tiled LaMa's irfftn (1, 192, 64, 34)": lambda: irfft2(tiled_spec, (64, 66)),
-    "1-D rfft (999)": (lambda x: lambda: torch.fft.rfft(x))(torch.rand(999, generator=g)),
-    "rfft of 64 lines (64, 1001)": (lambda x: lambda: torch.fft.rfft(x))(torch.rand(64, 1001, generator=g)),
-    "rfft over a middle dimension (8, 100, 50)":
-        (lambda x: lambda: torch.fft.rfft(x, dim=1))(torch.rand(8, 100, 50, generator=g)),
-    "3-D fftn (2, 17, 31, 45) complex": (lambda x: lambda: torch.fft.fftn(x, dim=(1, 2, 3)))(
-        torch.complex(torch.rand(2, 17, 31, 45, generator=g), torch.rand(2, 17, 31, 45, generator=g))),
-    "rfftn of odd lengths (3, 37, 29, 31)": (lambda x: lambda: rfft2(x))(torch.rand(3, 37, 29, 31, generator=g)),
-    "batch of one (1, 1, 64, 64)": (lambda x: lambda: rfft2(x))(torch.rand(1, 1, 64, 64, generator=g)),
-    "permuted (1, 192, 32, 33)": (lambda x: lambda: rfft2(x))(
-        torch.rand(1, 33, 32, 192, generator=g).permute(0, 3, 2, 1)),
-    "every other channel and column (1, 96, 64, 33)": lambda: rfft2(wide[:, ::2, :, ::2]),
-    "irfftn of a permuted spectrum": (lambda z: lambda: irfft2(z, (32, 33)))(
-        spec.transpose(-2, -1).contiguous().transpose(-2, -1)),
-    "fft2 of real numbers (1, 64, 30, 31)":
-        (lambda x: lambda: torch.fft.fft2(x))(torch.rand(1, 64, 30, 31, generator=g)),
-    "double rfftn (1, 64, 30, 31)":
-        (lambda x: lambda: rfft2(x))(torch.rand(1, 64, 30, 31, generator=g, dtype=torch.float64)),
-    "double ifft (4, 50, 21) complex": (lambda x: lambda: torch.fft.ifft(x))(
-        torch.rand(4, 50, 21, generator=g, dtype=torch.float64).to(torch.complex128)),
-    "one channel expanded (1, 192, 32, 33)":
-        (lambda x: lambda: rfft2(x))(torch.rand(1, 1, 32, 33, generator=g).expand(1, 192, 32, 33)),
-}
+cases, lama, tiled = fft_cases(g)
 torch.set_num_threads(1)
 alone = {name: case() for name, case in cases.items()}
 torch.set_num_threads(everyone)
 out["fft_split"] = {"threads": everyone, "identical": {
     name: bool(torch.equal(bits(alone[name]), bits(case()))) for name, case in cases.items()}}
 out["fft_split"]["round_trip_max_error"] = float((irfft2(rfft2(lama), (32, 33)) - lama).abs().max())
-
-
-def pairs(x, threads):
-    """The best of five times of LaMa's 36 rfftn/irfftn pairs (18 blocks of two Fourier units) on *x*."""
-    torch.set_num_threads(threads)
-    irfft2(rfft2(x), tuple(x.shape[-2:]))
-    best = None
-    for _ in range(5):
-        t = time.perf_counter()
-        for _ in range(36):
-            irfft2(rfft2(x), tuple(x.shape[-2:]))
-        best = min(best or 1e9, time.perf_counter() - t)
-    return round(best, 4)
-
-
-out["fft_split"]["pairs_s"] = {name: {"1": pairs(x, 1), str(everyone): pairs(x, everyone)}
+counts = sorted({1, 2, everyone, os.cpu_count() or 1})
+out["fft_split"]["pairs_s"] = {name: {str(n): pairs(x, n) for n in counts}
                                for name, x in (("(1, 192, 32, 33)", lama), ("(1, 192, 64, 66)", tiled))}
 torch.set_num_threads(everyone)
+out["capability"] = torch.backends.cpu.get_cpu_capability()
+
+
+def linear_rows(g):
+    """A product of one row (torch.nn.functional.linear: addmm) on each of the CPT reader's decoding shapes, [1, k] x
+    [k, n] with a bias: microseconds a call, the best of five rounds of 100 with torch's own threads, and the largest
+    difference from float64's product relative to its largest value."""
+    out, apart = {}, 0.0
+    for k, n in ((768, 768), (768, 6822), (3072, 768), (768, 3072)):
+        x, w, b = torch.rand(1, k, generator=g), torch.rand(n, k, generator=g), torch.rand(n, generator=g)
+        ref = torch.nn.functional.linear(x.double(), w.double(), b.double())
+        got = torch.nn.functional.linear(x, w, b)
+        apart = max(apart, float((got.double() - ref).abs().max() / ref.abs().max()))
+        for _ in range(20):
+            torch.nn.functional.linear(x, w, b)
+        best = None
+        for _ in range(5):
+            t = time.perf_counter()
+            for _ in range(100):
+                torch.nn.functional.linear(x, w, b)
+            best = min(best or 1e9, time.perf_counter() - t)
+        out[f"[1,{k}]x[{k},{n}]"] = round(best / 100 * 1e6, 1)
+    return out, apart
+
+
+out["linear_one_row_us"], out["linear_one_row_relative_error"] = linear_rows(g)
 q = torch.rand(1, 8, 256, 64, generator=g)
 out["sdpa_shape"] = list(torch.nn.functional.scaled_dot_product_attention(q, q, q).shape)
 torch.set_num_threads(2)
 out["threads_after_set_2"] = torch.get_num_threads()
+print(json.dumps(out))
+'''
+# The recipe's kernel built for ATen's DEFAULT capability (SSE2, 4 floats a step) against the processor's (AVX2, 8):
+# run once as torch chooses and once with ATEN_CPU_CAPABILITY=default (`fft_capability`), each case's digest
+FFT_BITS = r'''
+import hashlib, json, os, time
+import torch
+''' + FFT_CASES + r'''
+cases, lama, tiled = fft_cases(torch.Generator().manual_seed(1))
+everyone = torch.get_num_threads()
+torch.set_num_threads(1)
+out = {"capability": torch.backends.cpu.get_cpu_capability(), "asked": os.environ.get("ATEN_CPU_CAPABILITY", ""),
+       "digests": {name: hashlib.sha256(bits(case()).numpy().tobytes()).hexdigest() for name, case in cases.items()},
+       "threads": everyone}
+out["pairs_s"] = {name: {str(n): pairs(x, n) for n in sorted({1, everyone})}
+                  for name, x in (("(1, 192, 32, 33)", lama), ("(1, 192, 64, 66)", tiled))}
 print(json.dumps(out))
 '''
 
@@ -1087,7 +1702,9 @@ def check_wheel(recipe: dict, work: Path, logs: Path) -> tuple[list[str], dict]:
     oneMKL by its own strings (`msix_native.mkl_marks`); libomp.dll LLVM's and torch's library importing it and
     OpenBLAS; each file's linker version - then torch installed into a scratch environment and run once (`SMOKE`: no
     MKL, OpenMP and oneDNN there, LAPACK as the recipe has it, products, a convolution, FFTs, attention; the recipe's
-    split of the FFTs the same bit for bit with one thread and with all, `fft_split_problems`; LaMa's FFTs timed)."""
+    split of the FFTs the same bit for bit with one thread and with all, `fft_split_problems`; LaMa's FFTs timed with
+    1, 2, torch's own and every thread; products of one row timed, each within 1e-4 of float64's) and twice more for
+    the recipe's FFT kernel: its DEFAULT build (SSE2) bit for bit its build for this processor (`fft_capability`)."""
     wheels = sorted((work / "dist" / "final").glob("torch-*.whl"))
     if len(wheels) != 1:
         return ["no completed wheel in work\\dist\\final"], {}
@@ -1143,11 +1760,58 @@ def check_wheel(recipe: dict, work: Path, logs: Path) -> tuple[list[str], dict]:
             if ran["threads_after_set_2"] != 2:
                 problems.append("torch.set_num_threads(2) did not hold")
             problems += fft_split_problems(ran.get("fft_split"))
+            ran["fft_capability"] = fft_capability(py, scratch)
+            problems += fft_capability_problems(ran["fft_capability"])
+            apart = ran.get("linear_one_row_relative_error")
+            if not isinstance(apart, (int, float)) or not apart <= 1e-4:
+                problems.append(f"wrong numbers: a product of one row is off by {apart} of its largest value")
             size = (recipe["openblas"]["cmake"].get("BUFFERSIZE") or [""])[0]
             ran["openblas_buffer_mib"] = (32 << int(size)) >> 20 if str(size).isdigit() else 128
     facts["problems"] = problems
     (logs / "check.json").write_text(json.dumps(facts, indent=1), "utf-8")
     return problems, facts
+
+
+def fft_capability(py: Path, cwd: Path) -> dict:
+    """`FFT_BITS` run by *py* twice: as torch chooses its kernels for this processor (ATEN_CPU_CAPABILITY not set) and
+    with ATen's DEFAULT ones (ATEN_CPU_CAPABILITY=default: the recipe's kernel built for SSE2), each with its digest of
+    every case's bits and LaMa's FFT pairs; a run that failed: its error."""
+    out: dict = {}
+    base = {k: v for k, v in os.environ.items() if k.upper() != "ATEN_CPU_CAPABILITY"}
+    for name, extra in (("processor", {}), ("default", {"ATEN_CPU_CAPABILITY": "default"})):
+        try:
+            r = subprocess.run([str(py), "-I", "-c", FFT_BITS], capture_output=True, text=True, cwd=cwd,
+                               env={**base, "CUDA_VISIBLE_DEVICES": "-1", **extra}, timeout=1800)
+        except subprocess.TimeoutExpired:
+            out[name] = {"error": "no result in 30 min"}
+            continue
+        said = [line.strip() for line in r.stderr.splitlines() if line.strip()]
+        if r.returncode != 0 or not r.stdout.strip():
+            out[name] = {"error": f"exit code {r.returncode:#x}: {' / '.join(said[-3:])}"[:400]}
+        else:
+            out[name] = json.loads(r.stdout.strip().splitlines()[-1])
+    return out
+
+
+def fft_capability_problems(found: dict | None) -> list[str]:
+    """What is wrong by `fft_capability`: a run that failed, ATEN_CPU_CAPABILITY=default not giving the DEFAULT
+    kernels or this processor taking them anyway (nothing compared), a case whose bits are not the same in both."""
+    found = found or {}
+    mine, default = found.get("processor") or {}, found.get("default") or {}
+    errors = [f"{k}: {v['error']}" for k, v in (("processor", mine), ("default", default)) if v.get("error")]
+    if errors or not mine.get("digests") or not default.get("digests"):
+        return ["the FFT kernel's builds were not compared" + (f" ({'; '.join(errors)})" if errors else "")]
+    if default.get("capability") != "DEFAULT":
+        return [f"ATEN_CPU_CAPABILITY=default gave torch's {default.get('capability')} kernels, not DEFAULT: the FFT "
+                "kernel's builds were not compared"]
+    if mine.get("capability") == "DEFAULT":
+        return ["this processor takes torch's DEFAULT kernels: the FFT kernel's vector builds were not compared"]
+    differ = sorted(n for n in {*mine["digests"], *default["digests"]}
+                    if mine["digests"].get(n) != default["digests"].get(n))
+    if differ:
+        return [f"the FFT kernel's DEFAULT build (SSE2) and the processor's ({mine.get('capability')}) are not "
+                "bit-identical: " + ", ".join(differ)]
+    return []
 
 
 def fft_split_problems(split: dict | None) -> list[str]:
@@ -1235,8 +1899,8 @@ def _facts(logs: Path, name: str) -> dict:
 
 
 def summary(logs: Path, title: str = "Lean torch") -> str:
-    """The job's summary from the facts in *logs* (configure.json, openblas.json, build.json, complete.json,
-    check.json, whichever are there), as Markdown."""
+    """The job's summary from the facts in *logs* (configure.json, probe.json, openblas.json, build.json,
+    complete.json, check.json, whichever are there), as Markdown."""
     out = [f"### {title}", ""]
     conf = _facts(logs, "configure.json")
     if conf:
@@ -1251,6 +1915,9 @@ def summary(logs: Path, title: str = "Lean torch") -> str:
         if cache:
             out.append("- CMakeCache.txt: " + ", ".join(f"{k} `{v}`" for k, v in cache.items() if v))
         out.append(f"- licence files: {len(conf.get('licences') or [])} (and {', '.join(conf.get('licences_added') or [])})")
+    probed = _facts(logs, "probe.json")
+    if probed:
+        out += probe_lines(probed)
     blas = _facts(logs, "openblas.json")
     if blas:
         out.append(f"- OpenBLAS {blas.get('version')}: {', '.join(blas.get('dlls') or [])}, "
@@ -1297,11 +1964,25 @@ def summary(logs: Path, title: str = "Lean torch") -> str:
             same = split.get("identical") or {}
             differ = [name for name, ok in same.items() if ok is not True]
             n = split.get("threads")
-            times = "; ".join(f"on {shape} {t.get('1')} s with 1 thread, {t.get(str(n))} s with {n}"
-                              for shape, t in (split.get("pairs_s") or {}).items())
             out.append(f"- FFT split over {n} threads: {len(same) - len(differ)} of {len(same)} cases bit-identical "
                        f"to 1 thread{' (not: ' + ', '.join(differ) + ')' if differ else ''}; LaMa's 36 rfftn/irfftn "
-                       f"pairs {times}; round trip off by {split.get('round_trip_max_error')}")
+                       f"pairs, {run.get('capability')} kernel, {_pairs_said(split.get('pairs_s'))}; round trip off by "
+                       f"{split.get('round_trip_max_error')}")
+        kernels = run.get("fft_capability") or {}
+        if kernels:
+            mine, default = kernels.get("processor") or {}, kernels.get("default") or {}
+            a, b = mine.get("digests") or {}, default.get("digests") or {}
+            same = [k for k in a if a.get(k) == b.get(k)]
+            out.append(f"- FFT kernel's builds, one thread: {mine.get('capability', mine.get('error'))} (as torch "
+                       f"chooses) and {default.get('capability', default.get('error'))} "
+                       f"(ATEN_CPU_CAPABILITY=default, SSE2) {len(same)} of {len(a)} cases bit-identical; LaMa's 36 "
+                       "pairs with DEFAULT "
+                       f"{_pairs_said(default.get('pairs_s'))}")
+        rows = run.get("linear_one_row_us") or {}
+        if rows:
+            out.append(f"- products of one row (OpenBLAS's GEMM_GEMV_FORWARD), microseconds a call with "
+                       f"{run.get('threads')} threads: " + ", ".join(f"{k} {v}" for k, v in rows.items())
+                       + f"; off by at most {run.get('linear_one_row_relative_error')} of the largest value")
         commit, blas = run.get("commit_mib") or {}, run.get("openblas") or {}
         if commit:
             out.append(f"- commit charge: {commit.get('before_import')} MiB before `import torch`, "
@@ -1316,6 +1997,13 @@ def summary(logs: Path, title: str = "Lean torch") -> str:
         out.append("- no facts: a wheel of this recipe was in this branch's cache already, or a step before these "
                    "failed (its log says why)")
     return "\n".join(out) + "\n"
+
+
+def _pairs_said(pairs: dict | None) -> str:
+    """LaMa's pairs per shape and thread count in words: "on (1, 192, 32, 33) 0.2 s with 1 thread, 0.1 s with 2"."""
+    return "; ".join(f"on {shape} " + ", ".join(f"{s} s with {n}{' thread' if n == '1' else ''}"
+                                                for n, s in (times or {}).items())
+                     for shape, times in (pairs or {}).items()) or "not timed"
 
 
 # ------------------------------------------------------------------------------------------------- the commands
@@ -1567,8 +2255,8 @@ LOCK_ABOUT = ("The lean torch's wheel the trial MSIX package is built with (tool
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="the lean torch (a developer tool for the trial MSIX package)")
-    ap.add_argument("command", choices=("key", "toolset", "prepare", "openblas", "configure", "build", "complete",
-                                        "check", "summary", "fetch", "deliver"))
+    ap.add_argument("command", choices=("key", "toolset", "prepare", "openblas", "configure", "probe", "build",
+                                        "complete", "check", "summary", "fetch", "deliver"))
     ap.add_argument("--work", type=Path, help="the build's folder (the recipe's build.work on a runner)")
     ap.add_argument("--downloads", type=Path, help="where the sources are kept (default WORK\\dl)")
     ap.add_argument("--logs", type=Path, help="where the logs and facts go (default WORK\\logs)")
@@ -1650,6 +2338,8 @@ def main(argv: list[str] | None = None) -> int:
             (logs / "openblas.json").write_text(json.dumps(facts, indent=1), "utf-8")
         elif args.command == "configure":
             facts = configure(recipe, work, logs)
+        elif args.command == "probe":
+            facts = probe(recipe, work, logs)
         elif args.command == "build":
             if not args.stop_at:
                 raise LeanError("build: --stop-at is needed (the job's end, less the recipe's margin)")

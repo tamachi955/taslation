@@ -342,8 +342,9 @@ PARALLEL_SAID = ("at::get_num_threads", "omp_get_max_threads", "mkl_get_max_thre
 
 
 def profile(prof: dict) -> list[str]:
-    """compare-torch.py's `profile`: each layout's threads and FFT pairs, then per profiled run a table of the
-    operators with the most self time in either layout and the operator-and-shapes groups apart most."""
+    """compare-torch.py's `profile`: each layout's threads and FFT pairs, a table of the products of one row, then per
+    profiled run a table of the operators with the most self time in either layout and the operator-and-shapes groups
+    apart most."""
     routes = list(prof.get("routes") or ["lean", "pypi"])
     names = [ROUTE_SHORT.get(r, r) for r in routes]
     facts = prof.get("facts") or {}
@@ -361,6 +362,16 @@ def profile(prof: dict) -> list[str]:
         for shape, times in (f.get("fft_pairs_s") or {}).items():
             out.append(f"  - LaMa's 36 FFT pairs on {shape}: "
                        + ", ".join(f"{s} s with {n} thread{'s' if n != '1' else ''}" for n, s in times.items()))
+    rows = [(facts.get(route) or {}).get("linear_rows_us") or {} for route in routes]
+    shapes = list(dict.fromkeys([*rows[0], *rows[1]]))
+    if shapes:
+        out += ["", "Products of one row, as the CPT reader's linear layers decode (torch.nn.functional.linear, "
+                    "[1, k] x [k, n] with a bias; microseconds a call, the best of five rounds of 100, torch's own "
+                    "threads):", "",
+                f"| product | {names[0]} us | {names[1]} us | {names[0]} / {names[1]} |", "|---|---|---|---|"]
+        for shape in shapes:
+            a, b = rows[0].get(shape), rows[1].get(shape)
+            out.append(f"| {shape} | {a} | {b} | {f'{a / b:.2f}' if a and b else ''} |")
     labels = {"lama_window": "LaMa, the window, warm", "cpt": "CPT, every crop, warm"}
     for key, table in (prof.get("runs") or {}).items():
         label = labels.get(key, key)

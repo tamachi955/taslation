@@ -1865,6 +1865,7 @@ def test_where_the_time_goes_runs_each_layout_s_python_once_and_keeps_all_it_fou
         target.write_text(json.dumps({"torch": "2.15.0", "threads": 2, "logical": 4, "capability": "AVX512",
                                       "mkl": route == "pypi", "parallel_info": info, "processor": {},
                                       "fft_pairs_s": {"(1, 192, 32, 33)": {"1": 0.1, "2": 0.05, "4": 0.04}},
+                                      "linear_rows_us": {"[1,768]x[768,768]": 211.3 if route == "lean" else 112.4},
                                       "lama_window": lama[route],
                                       "cpt": {"error": "FileNotFoundError: no model"} if route == "lean" else
                                       _profiled_run({"aten::addmm": (100.0, 300)})}), "utf-8")
@@ -1886,6 +1887,8 @@ def test_where_the_time_goes_runs_each_layout_s_python_once_and_keeps_all_it_fou
     assert found["said"].startswith("LaMa, the window: every operator 30.0 ms against 8.0 ms; most apart "
                                     "aten::_fft_c2r +22.0 ms; CPT, every crop: not profiled (lean: ")
     assert "FFT pairs on (1, 192, 32, 33): lean 1 thread 0.1 s, 2 threads 0.05 s, 4 threads 0.04 s" in found["said"]
+    assert "products of one row, us a call: [1,768]x[768,768] 211.3 against 112.4" in found["said"]
+    assert found["facts"]["lean"]["linear_rows_us"] == {"[1,768]x[768,768]": 211.3}
     assert found["said"].endswith("threads 2 of 4 (AVX512) against 2 of 4 (AVX512)")
     kept = json.loads(out.read_text("utf-8"))
     assert set(kept) == {"routes", "inner", "compared"}
@@ -1911,6 +1914,10 @@ def test_the_profile_s_timing_and_profiler_run_with_the_torch_here():
     finally:
         compare.FFT_SHAPES = monkey
     assert list(pairs) == ["(1, 4, 8, 9)"] and "1" in pairs["(1, 4, 8, 9)"] and torch.get_num_threads() == own
+    # the CPT reader's products of one row, as its decoding makes them: microseconds a call
+    assert compare.LINEAR_ROWS == ((768, 768), (768, 6822), (3072, 768), (768, 3072))
+    rows = compare.linear_rows(torch, ((16, 8), (8, 32)))
+    assert list(rows) == ["[1,16]x[16,8]", "[1,8]x[8,32]"] and all(v > 0 for v in rows.values())
     linear = torch.nn.Linear(16, 8)
     x = torch.rand(2, 16)
 
@@ -2228,7 +2235,8 @@ def test_the_summary_shows_where_the_time_goes_side_by_side():
     prof = {"routes": ["lean", "pypi"],
             "facts": {"lean": {"torch": "2.15.0+lean", "threads": 2, "logical": 4, "capability": "AVX512",
                                "mkl": False, "parallel_info": info,
-                               "fft_pairs_s": {"(1, 192, 32, 33)": {"1": 0.1076, "2": 0.0537, "4": 0.05}}},
+                               "fft_pairs_s": {"(1, 192, 32, 33)": {"1": 0.1076, "2": 0.0537, "4": 0.05}},
+                               "linear_rows_us": {"[1,768]x[768,768]": 211.3, "[1,768]x[768,6822]": 115.0}},
                       "pypi": {"error": "exit code 1: OSError"}},
             "runs": {"lama_window": compare.profile_tables(lean, pypi),
                      "cpt": {"error": {"lean": "FileNotFoundError: no model"}}}}
@@ -2239,6 +2247,9 @@ def test_the_summary_shows_where_the_time_goes_side_by_side():
     assert ("  - LaMa's 36 FFT pairs on (1, 192, 32, 33): 0.1076 s with 1 thread, 0.0537 s with 2 threads, 0.05 s "
             "with 4 threads") in text
     assert "- PyPI: not profiled (exit code 1: OSError)" in text
+    assert "| product | lean us | PyPI us | lean / PyPI |" in text and "| [1,768]x[768,768] | 211.3 | None |  |" in text
+    both = {**prof, "facts": {**prof["facts"], "pypi": {"linear_rows_us": {"[1,768]x[768,768]": 112.4}}}}
+    assert "| [1,768]x[768,768] | 211.3 | 112.4 | 1.88 |" in "\n".join(summary.profile(both))
     assert "LaMa, the window, warm: lean 0.7 s (0.77 s profiled), PyPI 0.6 s (0.66 s profiled)" in text
     assert "| operator | lean self ms (calls) | PyPI self ms (calls) | lean - PyPI ms |" in text
     assert "| aten::_fft_c2r | 30.0 (18) | 8.0 (18) | +22.0 |" in text

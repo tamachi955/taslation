@@ -28,7 +28,9 @@ one runner, interleaved.
   or could not run is said (`models.<name>.error`);
 - with --profile-out (the lean torch's leg), where the time goes (`profile`): each layout's Python once more, its
   threads (torch.get_num_threads, torch.__config__.parallel_info, the processor, torch's CPU capability), LaMa's 36
-  FFT pairs timed with one thread, torch's own count and every logical processor, then LaMa's warm window run and the
+  FFT pairs timed with one thread, torch's own count and every logical processor, the CPT reader's products of one row
+  timed alone (`linear_rows`: [1, k] x [k, n] with a bias on LINEAR_ROWS, torch's own threads), then LaMa's warm
+  window run and the
   CPT reader's warm run over every crop of the first round, each once under torch.profiler (the processor, input
   shapes recorded): every operator's self time, the two layouts side by side (`profile_tables`: the PROFILE_TOP
   operators with the most self time in either and their difference, the operator-and-shapes groups apart most);
@@ -80,6 +82,8 @@ PROFILE_SHAPES = 10  # the operator-and-input-shapes groups whose self time diff
 PROFILE_KEPT = 60  # the operator-and-input-shapes groups each profile keeps (the most self time first)
 FFT_SHAPES = ((1, 192, 32, 33), (1, 192, 64, 66))  # LaMa's Fourier units' input: the window's, tiled 2 x 2's
 FFT_PAIRS = 36  # LaMa's rfftn/irfftn pairs a run: 18 residual blocks of two Fourier units
+# the CPT reader's products of one row (k, n: [1, k] x [k, n]), its decoding's linear layers one token at a time
+LINEAR_ROWS = ((768, 768), (768, 6822), (3072, 768), (768, 3072))
 
 
 # ------------------------------------------------------------------------------------------------- inside a layout
@@ -347,9 +351,10 @@ def same_readers(a: dict, b: dict) -> dict:
 
 # ------------------------------------------------------------------------------------------------- where the time goes
 def profile_inner(args: argparse.Namespace) -> int:
-    """Inside a layout, by its python: torch's threads and how it runs them, LaMa's FFT pairs timed (`fft_pairs`), then
-    LaMa's warm window run and the CPT reader's warm run over every crop of *args.regions* (`_crops`), each profiled
-    (`profiled`); a model that is missing or could not run: its error. Written to *args.out*."""
+    """Inside a layout, by its python: torch's threads and how it runs them, LaMa's FFT pairs timed (`fft_pairs`), the
+    products of one row timed (`linear_rows`), then LaMa's warm window run and the CPT reader's warm run over every
+    crop of *args.regions* (`_crops`), each profiled (`profiled`); a model that is missing or could not run: its
+    error. Written to *args.out*."""
     import torch
 
     out: dict = {"torch": torch.__version__, "threads": torch.get_num_threads(), "logical": os.cpu_count(),
@@ -357,6 +362,7 @@ def profile_inner(args: argparse.Namespace) -> int:
                                    if line.strip()],
                  "capability": _capability(torch), "mkl": torch.backends.mkl.is_available(), "processor": cpu()}
     out["fft_pairs_s"] = fft_pairs(torch)
+    out["linear_rows_us"] = linear_rows(torch)
     regions = json.loads(Path(args.regions).read_text("utf-8")) if args.regions else {}
     for name, make in (("lama_window", _lama_window), ("cpt", _cpt_crops)):
         try:
@@ -400,6 +406,26 @@ def fft_pairs(torch) -> dict:
             times[str(threads)] = round(best, 4)
         out["(" + ", ".join(map(str, shape)) + ")"] = times
     torch.set_num_threads(own)
+    return out
+
+
+def linear_rows(torch, shapes=LINEAR_ROWS) -> dict:
+    """A product of one row (torch.nn.functional.linear: addmm, as the reader's linear layers) on each of *shapes*,
+    [1, k] x [k, n] with a bias, with torch's own threads: microseconds a call, the best of five rounds of 100 after
+    20 to warm: {"[1,k]x[k,n]": us}."""
+    generator = torch.Generator().manual_seed(0)
+    out: dict = {}
+    for k, n in shapes:
+        x, w, b = (torch.rand(*s, generator=generator) for s in ((1, k), (n, k), (n,)))
+        for _ in range(20):
+            torch.nn.functional.linear(x, w, b)
+        best = float("inf")
+        for _ in range(5):
+            t = time.perf_counter()
+            for _ in range(100):
+                torch.nn.functional.linear(x, w, b)
+            best = min(best, time.perf_counter() - t)
+        out[f"[1,{k}]x[{k},{n}]"] = round(best / 100 * 1e6, 1)
     return out
 
 
@@ -509,8 +535,8 @@ def profile(layouts: dict[str, Path], work: Path, runs: dict[str, list[dict]], r
             pages: list[str], page_models: Path | None, out_file: Path) -> dict:
     """Where the time goes: each layout's python runs `profile_inner` once (the regions of the first round read, ours
     first), the whole of what each found written to *out_file*, and the comparison's part returned: each layout's
-    threads and FFT pairs, `profile_tables` for LaMa's window and the CPT reader, and what was found in words
-    (`said`, for the workflow's findings)."""
+    threads, FFT pairs and products of one row, `profile_tables` for LaMa's window and the CPT reader, and what was
+    found in words (`said`, for the workflow's findings)."""
     first = next((r for route in routes for r in runs[route] if "error" not in r), None)
     regions = {page: first["pages"][Path(page).name]["regions"] for page in pages
                if first and Path(page).name in first["pages"]}
@@ -535,7 +561,7 @@ def profile(layouts: dict[str, Path], work: Path, runs: dict[str, list[dict]], r
     for route in routes:
         got = inner[route]
         found["facts"][route] = {k: got.get(k) for k in ("error", "torch", "threads", "logical", "capability", "mkl",
-                                                         "parallel_info", "fft_pairs_s") if k in got}
+                                                         "parallel_info", "fft_pairs_s", "linear_rows_us") if k in got}
     for name in ("lama_window", "cpt"):
         a, b = (inner[route].get(name) or {"error": inner[route].get("error", "not run")} for route in routes)
         errors = {route: run["error"] for route, run in zip(routes, (a, b)) if run.get("error")}
@@ -555,6 +581,11 @@ def profile(layouts: dict[str, Path], work: Path, runs: dict[str, list[dict]], r
     said.append("FFT pairs on (1, 192, 32, 33): " + "; ".join(
         f"{route} " + ", ".join(f"{n} thread{'' if n == '1' else 's'} {s} s" for n, s in pairs[route].items())
         for route in routes))
+    rows = [facts[route].get("linear_rows_us") or {} for route in routes]
+    if rows[0] or rows[1]:
+        said.append("products of one row, us a call: " + "; ".join(
+            f"{shape} {rows[0].get(shape)} against {rows[1].get(shape)}"
+            for shape in dict.fromkeys([*rows[0], *rows[1]])))
     said.append("threads " + " against ".join(f"{facts[route].get('threads')} of {facts[route].get('logical')} "
                                                f"({facts[route].get('capability')})" for route in routes))
     found["said"] = "; ".join(said)

@@ -5,7 +5,9 @@
 #
 # configure: the recipe's MSVC toolset, the sources checked against the recipe and patched, OpenBLAS built (kept in
 #   the cache by its own key), torch configured by CMake alone: its summary, every switch's final value and the
-#   licence list printed and kept; a value the recipe does not want stops the run here, before hours of building.
+#   licence list printed and kept; a value the recipe does not want stops the run here, before hours of building;
+#   then the probe: torch's patched files compiled as the build will, and the recipe's FFT kernel (pocketfft's
+#   vector path) built for each CPU capability and compared bit for bit with pocketfft's scalar path.
 # build-1 .. build-3 (lean-torch-build.yml, one after another): the wheel built with sccache as the compilers' cache,
 #   stopped in good time before the job's 6 hours and its compiler cache saved, so that the next job goes on from it;
 #   once built, completed (OpenBLAS's and LLVM's DLLs, their licences, torch's NOTICE), checked (its DLLs' imports,
@@ -127,6 +129,14 @@ jobs:
         if: steps.need.outputs.build == 'true'
         timeout-minutes: 60
         run: python -u tools/lean_torch.py configure --work C:\lt --logs (Join-Path $env:RUNNER_TEMP 'lean-torch')
+
+      # (before hours of building: torch's patched files compiled as the build will, and pocketfft's vector path
+      # against its scalar path bit for bit, by this MSVC with the configuration's flags; stops on any bit apart)
+      - name: The probe (the recipe's FFT kernel compiled and compared with pocketfft's scalar path)
+        id: probe
+        if: steps.need.outputs.build == 'true'
+        timeout-minutes: 60
+        run: python -u tools/lean_torch.py probe --work C:\lt --logs (Join-Path $env:RUNNER_TEMP 'lean-torch')
 
       - name: Job summary
         if: always()
