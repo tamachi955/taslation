@@ -17,6 +17,8 @@ engine-pin.json text eol=lf
 # TASlation's patch of llama.cpp's CUDA backend applies to upstream's files as they are, LF
 # (.github/workflows/engine-tu11x.yml)
 .github/engine-tu11x/*.patch text eol=lf
+# and the trial patch of its Vulkan backend (.github/workflows/engine-vulkan.yml)
+.github/engine-vulkan/*.patch text eol=lf
 # an export made on one system for the test that reads it on another (tests/test_cross_system_export.py): its bytes
 # as that system wrote them, never a line ending changed
 *.taslation-cache binary

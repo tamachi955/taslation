@@ -1,0 +1,231 @@
+TASlation's trial patch of llama.cpp's Vulkan backend for few new tokens on NVIDIA GPUs without matrix cores
+(Turing GTX 16xx and older), against llama.cpp b12894 (commit ba16f3f8c9ba560657c211d507039c3856d38d05).
+Built by .github/workflows/engine-vulkan.yml; every setting and its default: .github/engine-vulkan/README.md.
+
+What it changes, on such a GPU only (or where TASLATION_VK_SMALL_N=1 forces it; =0 turns it off), each choice
+read once from TASLATION_VK_* environment variables when the device is made:
+* the matrix-vector path takes at most TASLATION_VK_MMV_MAX_COLS columns (upstream: 8);
+* the integer-dot matrix-vector shaders with several columns compute TASLATION_VK_MMVQ_ROWS rows per workgroup
+  (as upstream already does on AMD RDNA3/4 from 5 columns), and q6_K may take that path (TASLATION_VK_MMVQ_Q6K);
+* the integer-dot matrix-matrix shader (mul_mmq.comp, unchanged) gets narrow tiles of 8, 16, 32 (and 64) columns
+  for n up to TASLATION_VK_NARROW_N, using the narrow-tile selection upstream has for its matrix-core paths;
+* split-k for few output rows with a long k also without a narrow tile, with its targets as settings.
+Same shaders, same sums in another tiling and order; every other device runs upstream's code paths unchanged.
+Ideas from upstream llama.cpp (MIT): the narrow-n tiles and their split-k rule of the coopmat1/coopmat2 paths, and
+the four-row MMVQ of RDNA3/4, both already in b12894; no code from later pull requests.
+
+diff --git a/ggml/src/ggml-vulkan/ggml-vulkan-types.h b/ggml/src/ggml-vulkan/ggml-vulkan-types.h
+index fb2dfec..93e8444 100644
+--- a/ggml/src/ggml-vulkan/ggml-vulkan-types.h
++++ b/ggml/src/ggml-vulkan/ggml-vulkan-types.h
+@@ -300,6 +300,8 @@ struct vk_tile_config {
+     std::array<uint32_t, 3> wg_denoms;
+     uint32_t align;
+     uint32_t narrow_n_max = 0;
++    // TASlation small-n trial: a narrow tile whose WARP is a layout constant, not a subgroup size to pin
++    bool tas_unpinned = false;
+ };
+ 
+ using matmul_tile_selector_t = std::function<uint32_t(
+@@ -1086,6 +1088,20 @@ struct vk_device_struct {
+     bool xe_fa_support {};
+     bool disable_narrow_mul_mat;
+ 
++    // TASlation small-n trial (NVIDIA GPUs without matrix cores, or forced with TASLATION_VK_SMALL_N):
++    // read once when the device is made; with tas_small_n false nothing below is used.
++    bool tas_small_n {};
++    uint32_t tas_mmv_max_cols {};       // TASLATION_VK_MMV_MAX_COLS
++    uint32_t tas_mmvq_rows {};          // TASLATION_VK_MMVQ_ROWS (0: as upstream)
++    uint32_t tas_mmv_rows_from_cols {}; // TASLATION_VK_MMV_ROWS_FROM_COLS
++    bool tas_mmvq_q6k {};               // TASLATION_VK_MMVQ_Q6K
++    uint32_t tas_narrow_n {};           // TASLATION_VK_NARROW_N (0: no narrow tiles)
++    uint32_t tas_narrow_bm {};          // TASLATION_VK_NARROW_BM
++    uint32_t tas_split_k_max {};        // TASLATION_VK_SPLIT_K_MAX
++    uint32_t tas_split_k_wg_per_sm {};  // TASLATION_VK_SPLIT_K_WG_PER_SM
++    uint32_t tas_split_k_min_k {};      // TASLATION_VK_SPLIT_K_MIN_K
++    uint32_t tas_split_k_max_n {};      // TASLATION_VK_SPLIT_K_MAX_N
++
+     std::unique_ptr<vk_memory_logger> memory_logger;
+ 
+     ~vk_device_struct();
+diff --git a/ggml/src/ggml-vulkan/ggml-vulkan.cpp b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+index 7f38fe8..3463ea9 100644
+--- a/ggml/src/ggml-vulkan/ggml-vulkan.cpp
++++ b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+@@ -1681,9 +1681,32 @@ static vk_xe_fa_tuning_params get_xe_fa_tuning_params(const vk_device_struct * d
+ 
+ // CM2 uses narrow tiles for 5 <= N <= 32; CM1 uses them for 9 <= N <= 32.
+ static uint32_t ggml_vk_mul_mat_vec_max_cols(const vk_device & device) {
++    if (device->tas_small_n) {
++        return device->tas_mmv_max_cols;
++    }
+     return device->coopmat2 && !device->disable_narrow_mul_mat ? 4u : mul_mat_vec_max_cols;
+ }
+ 
++// TASlation small-n trial: one unsigned setting from the environment, def when unset, clamped to lo..hi.
++static uint32_t ggml_vk_tas_env_u32(const char * name, uint32_t def, uint32_t lo, uint32_t hi) {
++    const char * v = getenv(name);
++    if (v == nullptr || *v == '\0') {
++        return def;
++    }
++    char * end = nullptr;
++    const unsigned long x = strtoul(v, &end, 10);
++    if (end == v || *end != '\0') {
++        GGML_LOG_WARN("ggml_vulkan: %s=%s is not a number, %u is used\n", name, v, def);
++        return def;
++    }
++    if (x < lo || x > hi) {
++        const uint32_t c = x < lo ? lo : hi;
++        GGML_LOG_WARN("ggml_vulkan: %s=%s is outside %u..%u, %u is used\n", name, v, lo, hi, c);
++        return c;
++    }
++    return (uint32_t)x;
++}
++
+ static uint32_t ggml_vk_gated_delta_net_shmem_size(uint32_t v, bool coopmat2, bool replay = false) {
+     const uint32_t C = 16;
+     const uint32_t LDP = GGML_VK_GDN_CM_LDP;
+@@ -2584,7 +2607,7 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
+             }
+ 
+             // Intel coopmat1 pins the required subgroup size to each warptile's WARP element.
+-            const bool pin_sg = pin_subgroup_to_warp || (!device->coopmat2 && tc.narrow_n_max != 0);
++            const bool pin_sg = pin_subgroup_to_warp || (!device->coopmat2 && tc.narrow_n_max != 0 && !tc.tas_unpinned);
+             const uint32_t rsgs = pin_sg ? tc.warptile[WARP_SIZE_IDX] : required_subgroup_size;
+             const bool     rfs  = require_full_subgroups || pin_sg;
+ 
+@@ -2697,6 +2720,34 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
+         add_narrow_n_cm1_tile(configs, type, 32);
+     };
+ 
++    // TASlation small-n trial: narrow tiles for the integer-dot MMQ shader (mul_mmq.comp) where no matrix cores are
++    // used. One warp column (WN = BN), warps of 32 invocations stacked along M with WM = 16, WMITER = 1, TM = 2,
++    // TN = 1: WNITER = BN / 4, each invocation holds BN / 2 sums. BN = 8, 16, 32, 64 for n up to tas_narrow_n, so
++    // a matrix with few columns no longer pays for the 32 or 64 columns of the s/m tiles, and the workgroups have
++    // 2 * BM invocations instead of 32. The same shader and the same sums, in another tiling.
++    auto tas_add_narrow_int = [&](std::vector<vk_tile_config>& configs, ggml_type type, bool is_id) {
++        if (!device->tas_small_n || device->tas_narrow_n == 0 || is_id || configs.empty()) {
++            return;
++        }
++        const uint32_t bm = device->tas_narrow_bm;
++        constexpr uint32_t warp = 32, wm = 16, bk = 32;
++        for (const uint32_t bn : {8u, 16u, 32u, 64u}) {
++            if (bn == 8 && device->tas_mmv_max_cols >= 8) {
++                continue;  // (n <= 8 all goes to mat-vec)
++            }
++            if (bn / 2 >= device->tas_narrow_n) {
++                break;
++            }
++            const std::vector<uint32_t> wt = {warp * (bm / wm), bm, bn, bk, wm, bn, 1, 2, 1, 1, warp};
++            if (!ggml_vk_matmul_int_shmem_support(device, wt, false, type)) {
++                break;
++            }
++            vk_tile_config tc = {wt, {bm, bn, 1}, bk, std::min(bn, device->tas_narrow_n)};
++            tc.tas_unpinned = true;
++            configs.push_back(tc);
++        }
++    };
++
+     std::vector<vk_tile_config> tc_mm = {{s_warptile, s_wg_denoms, s_align}, {m_warptile, m_wg_denoms, m_align}, {l_warptile, l_wg_denoms, l_align}};
+     std::vector<vk_tile_config> tc_mmq = {{s_warptile_mmq, s_mmq_wg_denoms, s_align}, {m_warptile_mmq, m_mmq_wg_denoms, m_align}, {l_warptile_mmq, l_mmq_wg_denoms, l_align}};
+ 
+@@ -3063,6 +3114,7 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
+                                  const std::string& name, size_t len, const void* data, uint32_t pc_size, uint32_t pc,
+                                  uint32_t rsgs = 0) {
+             auto tc = filter_tc(tc_base, key.type_a, key.mul_mat_id, true);
++            tas_add_narrow_int(tc, key.type_a, key.mul_mat_id);
+             if (!tc.empty()) {
+                 // constant_id 11 is MMQ_SUDOT
+                 spec_fn_t mmq_spec = [&](const std::vector<uint32_t>& wt, bool) {
+@@ -3516,7 +3568,11 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
+                     // Four rows can be slower for these quants on the AMD proprietary driver.
+                     const bool use_default_rows = rdna4_amd_prop &&
+                         (shader.type == GGML_TYPE_Q3_K || shader.type == GGML_TYPE_Q5_K || shader.type == GGML_TYPE_IQ4_XS);
+-                    const uint32_t rows = use_four_rows && !use_default_rows ? 4u : shader.default_rows;
++                    uint32_t rows = use_four_rows && !use_default_rows ? 4u : shader.default_rows;
++                    // TASlation small-n trial: more rows share each column's q8_1 values once there are several columns
++                    if (device->tas_small_n && device->tas_mmvq_rows != 0 && i + 1 >= device->tas_mmv_rows_from_cols) {
++                        rows = device->tas_mmvq_rows;
++                    }
+ 
+                     ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_q8_1_f32[w][shader.type][i],
+                                             shader.name, shader.spv_size, shader.spv_data, "main", mul_mat_vec_num_bindings,
+@@ -5593,6 +5649,46 @@ vk_device ggml_vk_get_device(size_t idx) {
+         // Queues
+         device->compute_queue = ggml_vk_create_queue(device, compute_queue_family_index, 0, { vk::PipelineStageFlagBits::eComputeShader | vk::PipelineStageFlagBits::eTransfer }, false);
+ 
++        // TASlation small-n trial: by default on for NVIDIA GPUs without matrix cores (Turing GTX 16xx and older),
++        // TASLATION_VK_SMALL_N=1 forces it on and =0 off; every other device behaves as upstream's build.
++        {
++            const char * forced = getenv("TASLATION_VK_SMALL_N");
++            const bool forced_set = forced != nullptr && *forced != '\0';
++            device->tas_small_n = forced_set ? strcmp(forced, "0") != 0 :
++                (device->vendor_id == VK_VENDOR_ID_NVIDIA && !device->coopmat_support && !device->coopmat2);
++            if (device->tas_small_n) {
++                device->tas_mmv_max_cols       = ggml_vk_tas_env_u32("TASLATION_VK_MMV_MAX_COLS", 4, 1, mul_mat_vec_max_cols);
++                device->tas_mmvq_rows          = ggml_vk_tas_env_u32("TASLATION_VK_MMVQ_ROWS", 4, 0, 8);
++                device->tas_mmv_rows_from_cols = ggml_vk_tas_env_u32("TASLATION_VK_MMV_ROWS_FROM_COLS", 2, 1, mul_mat_vec_max_cols);
++                device->tas_mmvq_q6k           = ggml_vk_tas_env_u32("TASLATION_VK_MMVQ_Q6K", 0, 0, 1) != 0;
++                device->tas_narrow_n           = ggml_vk_tas_env_u32("TASLATION_VK_NARROW_N", 32, 0, 64);
++                uint32_t bm                    = ggml_vk_tas_env_u32("TASLATION_VK_NARROW_BM", 64, 16, 128);
++                while ((bm & (bm - 1)) != 0) {
++                    bm &= bm - 1;  // (a power of two: 16, 32, 64 or 128)
++                }
++                device->tas_narrow_bm          = bm;
++                device->tas_split_k_max        = ggml_vk_tas_env_u32("TASLATION_VK_SPLIT_K_MAX", 8, 1, 16);
++                device->tas_split_k_wg_per_sm  = ggml_vk_tas_env_u32("TASLATION_VK_SPLIT_K_WG_PER_SM", 8, 2, 64);
++                device->tas_split_k_min_k      = ggml_vk_tas_env_u32("TASLATION_VK_SPLIT_K_MIN_K", 2048, 256, 1u << 24);
++                device->tas_split_k_max_n      = ggml_vk_tas_env_u32("TASLATION_VK_SPLIT_K_MAX_N", 32, 1, 256);
++                // (for tests on a device that does not say its core count, such as Mesa's lavapipe: the count the
++                // split-k rule and the other schedules then assume; unset or 0 keeps the device's own)
++                const uint32_t cores           = ggml_vk_tas_env_u32("TASLATION_VK_SHADER_CORES", 0, 0, 1024);
++                if (cores != 0) {
++                    device->shader_core_count = cores;
++                }
++                GGML_LOG_INFO("ggml_vulkan: TASlation small-n on%s: mmv_max_cols=%u mmvq_rows=%u mmv_rows_from_cols=%u "
++                              "mmvq_q6k=%u narrow_n=%u narrow_bm=%u split_k_max=%u split_k_wg_per_sm=%u "
++                              "split_k_min_k=%u split_k_max_n=%u shader_cores=%u\n", forced_set ? " (forced)" : "",
++                              device->tas_mmv_max_cols, device->tas_mmvq_rows, device->tas_mmv_rows_from_cols,
++                              device->tas_mmvq_q6k ? 1u : 0u, device->tas_narrow_n, device->tas_narrow_bm,
++                              device->tas_split_k_max, device->tas_split_k_wg_per_sm, device->tas_split_k_min_k,
++                              device->tas_split_k_max_n, device->shader_core_count);
++            } else if (forced_set) {
++                GGML_LOG_INFO("ggml_vulkan: TASlation small-n off (TASLATION_VK_SMALL_N=0)\n");
++            }
++        }
++
+         // Shaders
+         // Disable matmul tile sizes early if performance low or not supported
+         for (uint32_t i = 0; i < GGML_TYPE_COUNT; ++i) {
+@@ -6750,12 +6846,19 @@ static uint32_t ggml_vk_guess_split_k(ggml_backend_vk_context * ctx, uint32_t m,
+     }
+ 
+     const bool rdna = ctx->device->architecture == AMD_RDNA3 || ctx->device->architecture == AMD_RDNA4;
++    // TASlation small-n trial: the same rule with the device's settings, and also without a narrow tile
++    // (TASLATION_VK_SPLIT_K_MAX=1 splits nothing here)
++    const bool tas = ctx->device->tas_small_n;
++    const uint32_t sk_max    = tas ? ctx->device->tas_split_k_max : 8u;
++    const uint32_t sk_per_cu = tas ? ctx->device->tas_split_k_wg_per_sm : 8u;
++    const uint32_t sk_min_k  = tas ? ctx->device->tas_split_k_min_k : 2048u;
++    const uint32_t sk_max_n  = tas ? ctx->device->tas_split_k_max_n : 32u;
+     uint32_t split_k = narrow_n && ctx->device->shader_core_count == 0 ? 8u : 1u;
+-    if ((narrow_n || rdna) && ctx->device->shader_core_count != 0 && k >= 2048 && n <= 32) {
++    if ((narrow_n || rdna || tas) && ctx->device->shader_core_count != 0 && k >= sk_min_k && n <= sk_max_n) {
+         // Small n gives too few workgroups to hide latency, aim for 8 per CU.
+         const uint32_t tiles = CEIL_DIV(m, pipeline->wg_denoms[0]) * CEIL_DIV(n, pipeline->wg_denoms[1]);
+-        if (tiles < 4 * ctx->device->shader_core_count) {
+-            split_k = std::min(8u, CEIL_DIV(8 * ctx->device->shader_core_count, tiles));
++        if (tiles < sk_per_cu / 2 * ctx->device->shader_core_count) {
++            split_k = std::min(sk_max, CEIL_DIV(sk_per_cu * ctx->device->shader_core_count, tiles));
+         }
+     }
+ 
+@@ -7637,7 +7740,7 @@ static bool ggml_vk_should_use_mmvq(const vk_device& device, uint32_t m, uint32_
+ 
+     // q6_k only has 2-byte alignment which makes it somewhat problematic,
+     // using MMVQ is only a win on Intel.
+-    bool mmvq_q6 = device->vendor_id == VK_VENDOR_ID_INTEL;
++    bool mmvq_q6 = device->vendor_id == VK_VENDOR_ID_INTEL || (device->tas_small_n && device->tas_mmvq_q6k);
+     if (src0_type == GGML_TYPE_Q6_K && !mmvq_q6) {
+         return false;
+     }
