@@ -6,7 +6,7 @@ its own python\\python.exe, not installed (the same files, started from their fo
 one runner, interleaved.
 
     python compare-torch.py (--conda LAYOUT | --lean LAYOUT) --pypi LAYOUT --models DIR [--page-models DIR]
-        --work DIR --out COMPARE.json [--rounds N] [--repeats N]
+        --work DIR --out COMPARE.json [--rounds N] [--repeats N] [--profile-out PROFILE.json]
 
 - results: the readers' regions (kind, box, the text read, its status) on the repository's synthetic pages
   (tests/fixtures: drawn by tools/make_sample_page.py, invented lines, so their texts may be shown), the same or not
@@ -26,6 +26,13 @@ one runner, interleaved.
   (`compare_lama`: every value within `LAMA_LEVELS` of 255; `compare_layout`: the same boxes and classes within
   `LAYOUT_PX` and `LAYOUT_SCORE`), the readers by their texts and charspot's score (`judge`). A model that is missing
   or could not run is said (`models.<name>.error`);
+- with --profile-out (the lean torch's leg), where the time goes (`profile`): each layout's Python once more, its
+  threads (torch.get_num_threads, torch.__config__.parallel_info, the processor, torch's CPU capability), LaMa's 36
+  FFT pairs timed with one thread, torch's own count and every logical processor, then LaMa's warm window run and the
+  CPT reader's warm run over every crop of the first round, each once under torch.profiler (the processor, input
+  shapes recorded): every operator's self time, the two layouts side by side (`profile_tables`: the PROFILE_TOP
+  operators with the most self time in either and their difference, the operator-and-shapes groups apart most);
+  all of it in PROFILE_OUT, the tables in the comparison's facts;
 - then, with conda-forge's torch, once per layout, the variations MKL documents for seeing another of its code paths:
   MKL_CBWR=COMPATIBLE on any processor; on an Intel processor alone MKL_ENABLE_INSTRUCTIONS=AVX2 and =SSE4_2 (MKL says
   these are not available on other processors); each with the MKL libraries the process loaded and its results
@@ -33,7 +40,7 @@ one runner, interleaved.
 
 Run by the runner's Python. Each round runs this file again, by the layout's python with -I (`inner`): it imports
 nothing of this checkout but tools/msix_native.py, by its path, for its census of the process's libraries; the models'
-judgement runs it once more by the PyPI layout's python (`judge`).
+judgement runs it once more by the PyPI layout's python (`judge`), and the profile by each layout's (`profile_inner`).
 
 The workflow's steps on Microsoft's C++ runtime run `inner` too, by the installed package's Python through its alias
 (in the package), with --engine (llama-server --version, started by that Python: in the package as well), and
@@ -68,6 +75,11 @@ READERS = ("charspot", "nar", "cpt")
 BOX_SLACK = 2  # pixels a box may move and be the same
 CONFIDENCE_SLACK = 0.02
 INNER_TIMEOUT_S = 15 * 60
+PROFILE_TOP = 15  # the operators a profile's table shows: those with the most self time in either layout
+PROFILE_SHAPES = 10  # the operator-and-input-shapes groups whose self time differs most
+PROFILE_KEPT = 60  # the operator-and-input-shapes groups each profile keeps (the most self time first)
+FFT_SHAPES = ((1, 192, 32, 33), (1, 192, 64, 66))  # LaMa's Fourier units' input: the window's, tiled 2 x 2's
+FFT_PAIRS = 36  # LaMa's rfftn/irfftn pairs a run: 18 residual blocks of two Fourier units
 
 
 # ------------------------------------------------------------------------------------------------- inside a layout
@@ -246,8 +258,6 @@ def _layout(args: argparse.Namespace, regions: dict) -> dict:
 
 
 def _readers(args: argparse.Namespace, regions: dict) -> dict:
-    from PIL import Image
-
     from taslation.config import OCR_CHARSPOT, reading_models
     from taslation.ocr.charspot import CharspotEngine
     from taslation.ocr.cpt import CptEngine
@@ -261,24 +271,31 @@ def _readers(args: argparse.Namespace, regions: dict) -> dict:
     engines = {"charspot": CharspotEngine(models / OCR_CHARSPOT.dirname), "nar": NarEngine(models / second[0].dirname),
                "cpt": CptEngine(models / second[1].dirname)}
     out: dict = {"load": time.perf_counter() - t, "third": second[1].dirname, "crops": {}, "seconds": {}}
+    for key, crop in _crops(regions):
+        said: dict = {}
+        for name, engine in engines.items():
+            t = time.perf_counter()
+            if name == "charspot":
+                reading = engine.read_chars(crop)
+                said[name], said["charspot_score"] = reading.text, round(float(reading.score), 6)
+            else:
+                said[name] = engine.read(crop)
+            out["seconds"][name] = out["seconds"].get(name, 0.0) + time.perf_counter() - t
+        out["crops"][key] = said
+    return out
+
+
+def _crops(regions: dict):
+    """Each region's text box (its box without one) cut from its page, 4 pixels at least each way: (page#i, crop)."""
+    from PIL import Image
+
     for page, found in regions.items():
         image = Image.open(page).convert("RGB")
         for i, region in enumerate(found):
             box = region.get("text_box") or region.get("bbox")
             if not box or box[2] - box[0] < 4 or box[3] - box[1] < 4:
                 continue
-            crop = image.crop(tuple(int(v) for v in box))
-            said: dict = {}
-            for name, engine in engines.items():
-                t = time.perf_counter()
-                if name == "charspot":
-                    reading = engine.read_chars(crop)
-                    said[name], said["charspot_score"] = reading.text, round(float(reading.score), 6)
-                else:
-                    said[name] = engine.read(crop)
-                out["seconds"][name] = out["seconds"].get(name, 0.0) + time.perf_counter() - t
-            out["crops"][f"{Path(page).name}#{i}"] = said
-    return out
+            yield f"{Path(page).name}#{i}", image.crop(tuple(int(v) for v in box))
 
 
 def judge(a: str, b: str) -> dict:
@@ -326,6 +343,223 @@ def same_readers(a: dict, b: dict) -> dict:
         notes.append(f"charspot's score up to {most:.4f} apart")
     return {"ok": not notes and bool(crops_a), "crops": len(crops_a), "differences": notes[:20],
             "score_max_difference": round(most, 6)}
+
+
+# ------------------------------------------------------------------------------------------------- where the time goes
+def profile_inner(args: argparse.Namespace) -> int:
+    """Inside a layout, by its python: torch's threads and how it runs them, LaMa's FFT pairs timed (`fft_pairs`), then
+    LaMa's warm window run and the CPT reader's warm run over every crop of *args.regions* (`_crops`), each profiled
+    (`profiled`); a model that is missing or could not run: its error. Written to *args.out*."""
+    import torch
+
+    out: dict = {"torch": torch.__version__, "threads": torch.get_num_threads(), "logical": os.cpu_count(),
+                 "parallel_info": [line.strip() for line in torch.__config__.parallel_info().splitlines()
+                                   if line.strip()],
+                 "capability": _capability(torch), "mkl": torch.backends.mkl.is_available(), "processor": cpu()}
+    out["fft_pairs_s"] = fft_pairs(torch)
+    regions = json.loads(Path(args.regions).read_text("utf-8")) if args.regions else {}
+    for name, make in (("lama_window", _lama_window), ("cpt", _cpt_crops)):
+        try:
+            out[name] = profiled(torch, make(args, regions))
+        except Exception as e:  # (said; the other run still measured)
+            out[name] = {"error": f"{type(e).__name__}: {e}"[:300]}
+    Path(args.out).write_text(json.dumps(out, indent=1), "utf-8")
+    sys.stdout.flush()
+    os._exit(0)  # (the models' threads do not hold the process)
+
+
+def _capability(torch) -> str:
+    """The CPU capability ATen's kernels were chosen for (torch.backends.cpu.get_cpu_capability), or why not said."""
+    try:
+        return str(torch.backends.cpu.get_cpu_capability())
+    except Exception as e:  # noqa: BLE001 - a fact, not a check
+        return f"not said ({type(e).__name__})"
+
+
+def fft_pairs(torch) -> dict:
+    """LaMa's `FFT_PAIRS` rfftn/irfftn pairs (norm "ortho", the last two dimensions) on each of `FFT_SHAPES`, the best
+    of five, with one thread, torch's own count and every logical processor: {shape: {threads: seconds}}; torch's own
+    count set again after."""
+    own, logical = torch.get_num_threads(), os.cpu_count() or 1
+    generator = torch.Generator().manual_seed(0)
+    out: dict = {}
+    for shape in FFT_SHAPES:
+        x = torch.rand(*shape, generator=generator)
+        size = tuple(shape[-2:])
+        times = {}
+        for threads in sorted({1, own, logical}):
+            torch.set_num_threads(threads)
+            torch.fft.irfftn(torch.fft.rfftn(x, dim=(-2, -1), norm="ortho"), s=size, dim=(-2, -1), norm="ortho")
+            best = float("inf")
+            for _ in range(5):
+                t = time.perf_counter()
+                for _ in range(FFT_PAIRS):
+                    torch.fft.irfftn(torch.fft.rfftn(x, dim=(-2, -1), norm="ortho"), s=size, dim=(-2, -1),
+                                     norm="ortho")
+                best = min(best, time.perf_counter() - t)
+            times[str(threads)] = round(best, 4)
+        out["(" + ", ".join(map(str, shape)) + ")"] = times
+    torch.set_num_threads(own)
+    return out
+
+
+def profiled(torch, call) -> dict:
+    """*call* (a model's run) twice to be warm, three times timed, then once under the profiler - torch.profiler on the
+    processor with input shapes recorded; the legacy profiler where it cannot start -: the median seconds, the seconds
+    profiled, which profiler, every operator's self and total CPU time (ms) and calls (the most self time first),
+    and the `PROFILE_KEPT` operator-and-input-shapes groups with the most self time."""
+    call()
+    call()
+    times = []
+    for _ in range(3):
+        t = time.perf_counter()
+        call()
+        times.append(time.perf_counter() - t)
+    out: dict = {"seconds": round(statistics.median(times), 4)}
+    tried = []
+    for how in ("torch.profiler", "torch.autograd.profiler_legacy"):
+        try:
+            if how == "torch.profiler":
+                from torch.profiler import ProfilerActivity, profile
+
+                prof = profile(activities=[ProfilerActivity.CPU], record_shapes=True)
+            else:
+                from torch.autograd.profiler_legacy import profile
+
+                prof = profile(record_shapes=True)
+            with prof:  # (the run alone timed: the profiler's own start is not the model's)
+                t = time.perf_counter()
+                call()
+                out["profiled_seconds"] = round(time.perf_counter() - t, 4)
+            out["ops"] = _events(prof.key_averages(), False)
+            out["shapes"] = _events(prof.key_averages(group_by_input_shape=True), True)[:PROFILE_KEPT]
+            out["profiler"] = how
+            if tried:
+                out["profiler_tried"] = tried
+            return out
+        except Exception as e:  # noqa: BLE001 - the next profiler, and said
+            tried.append(f"{how}: {type(e).__name__}: {e}"[:300])
+    out["error"] = "; ".join(tried)
+    return out
+
+
+def _events(averages, shapes: bool) -> list[dict]:
+    rows = [{"name": e.key, **({"shapes": str(e.input_shapes)} if shapes else {}),
+             "self_ms": round(e.self_cpu_time_total / 1e3, 3), "total_ms": round(e.cpu_time_total / 1e3, 3),
+             "calls": int(e.count)} for e in averages]
+    return sorted(rows, key=lambda r: -r["self_ms"])
+
+
+def _lama_window(args: argparse.Namespace, regions: dict):
+    from taslation import mpscheck
+
+    path = mpscheck.files_of(mpscheck.LAMA, _page_models(args))[0]
+    if not path.is_file():
+        raise FileNotFoundError(f"no model: {path.name} is not in {path.parent.parent}")
+    inpainter = mpscheck._maker(mpscheck.LAMA, _page_models(args))("cpu")  # (as the page loads it on the processor)
+    image, hole = mpscheck.lama_input()
+    return lambda: inpainter.run(image, hole)
+
+
+def _cpt_crops(args: argparse.Namespace, regions: dict):
+    from taslation.config import reading_models
+    from taslation.ocr.cpt import CptEngine
+
+    models = Path(os.environ["TASLATION_MODELS_DIR"])
+    second = reading_models(models)
+    if not second:
+        raise FileNotFoundError("no model: the second and third readers are not in the models folder")
+    engine = CptEngine(models / second[1].dirname)
+    crops = [crop for _key, crop in _crops(regions)]
+    if not crops:
+        raise ValueError("no region to read on the pages")
+    return lambda: [engine.read(crop) for crop in crops]
+
+
+def profile_tables(ours: dict, pypi: dict, top: int = PROFILE_TOP, apart: int = PROFILE_SHAPES) -> dict:
+    """One profiled run (`profiled`) of two layouts side by side: the *top* operators with the most self time in
+    either, each with both self times (ms), both calls and the difference (ours - PyPI's); the self time of every
+    operator summed; and the *apart* operator-and-input-shapes groups both kept whose self time differs most."""
+    def by(rows: list[dict], key) -> dict:
+        return {key(r): r for r in rows}
+
+    a, b = by(ours.get("ops") or [], lambda r: r["name"]), by(pypi.get("ops") or [], lambda r: r["name"])
+    names = sorted(set(a) | set(b), key=lambda n: (-max((a.get(n) or {}).get("self_ms", 0.0),
+                                                        (b.get(n) or {}).get("self_ms", 0.0)), n))[:top]
+
+    def row(name: str, x: dict | None, y: dict | None) -> dict:
+        x, y = x or {}, y or {}
+        return {"name": name, "ours_ms": x.get("self_ms"), "ours_calls": x.get("calls"), "pypi_ms": y.get("self_ms"),
+                "pypi_calls": y.get("calls"),
+                "difference_ms": round((x.get("self_ms") or 0.0) - (y.get("self_ms") or 0.0), 3)}
+
+    out: dict = {"seconds": [ours.get("seconds"), pypi.get("seconds")],
+                 "profiled_seconds": [ours.get("profiled_seconds"), pypi.get("profiled_seconds")],
+                 "rows": [row(n, a.get(n), b.get(n)) for n in names]}
+    out["every_operator_ms"] = [round(sum(r["self_ms"] for r in rows), 3) for rows in (a.values(), b.values())]
+    out["every_operator_ms"].append(round(out["every_operator_ms"][0] - out["every_operator_ms"][1], 3))
+    sa = by(ours.get("shapes") or [], lambda r: (r["name"], r.get("shapes", "")))
+    sb = by(pypi.get("shapes") or [], lambda r: (r["name"], r.get("shapes", "")))
+    both = [row(f"{k[0]} {k[1]}", sa[k], sb[k]) for k in set(sa) & set(sb)]
+    out["shapes_apart"] = sorted(both, key=lambda r: (-abs(r["difference_ms"]), r["name"]))[:apart]
+    return out
+
+
+def profile(layouts: dict[str, Path], work: Path, runs: dict[str, list[dict]], routes: tuple[str, str],
+            pages: list[str], page_models: Path | None, out_file: Path) -> dict:
+    """Where the time goes: each layout's python runs `profile_inner` once (the regions of the first round read, ours
+    first), the whole of what each found written to *out_file*, and the comparison's part returned: each layout's
+    threads and FFT pairs, `profile_tables` for LaMa's window and the CPT reader, and what was found in words
+    (`said`, for the workflow's findings)."""
+    first = next((r for route in routes for r in runs[route] if "error" not in r), None)
+    regions = {page: first["pages"][Path(page).name]["regions"] for page in pages
+               if first and Path(page).name in first["pages"]}
+    regions_file = work / "profile-regions.json"
+    regions_file.write_text(json.dumps(regions), "utf-8")
+    inner: dict = {}
+    for route in routes:
+        target = work / f"profile-{route}.json"
+        target.unlink(missing_ok=True)
+        command = [str(layouts[route] / "python" / "python.exe"), "-I", str(Path(__file__).resolve()), "--profile",
+                   "--regions", str(regions_file), "--out", str(target),
+                   *(["--page-models", str(page_models)] if page_models else [])]
+        try:
+            r = subprocess.run(command, cwd=work, capture_output=True, timeout=INNER_TIMEOUT_S,
+                               env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+            tail = r.stderr.decode("utf-8", "replace").strip().splitlines()[-6:]
+            inner[route] = json.loads(target.read_text("utf-8")) if target.is_file() else {
+                "error": f"exit code {r.returncode}: " + " | ".join(tail)}
+        except subprocess.TimeoutExpired:
+            inner[route] = {"error": f"no result in {INNER_TIMEOUT_S} s"}
+    found: dict = {"routes": list(routes), "facts": {}, "runs": {}}
+    for route in routes:
+        got = inner[route]
+        found["facts"][route] = {k: got.get(k) for k in ("error", "torch", "threads", "logical", "capability", "mkl",
+                                                         "parallel_info", "fft_pairs_s") if k in got}
+    for name in ("lama_window", "cpt"):
+        a, b = (inner[route].get(name) or {"error": inner[route].get("error", "not run")} for route in routes)
+        errors = {route: run["error"] for route, run in zip(routes, (a, b)) if run.get("error")}
+        found["runs"][name] = {"error": errors} if errors else profile_tables(a, b)
+    said = []
+    labels = {"lama_window": "LaMa, the window", "cpt": "CPT, every crop"}
+    for name, table in found["runs"].items():
+        if "error" in table:
+            said.append(f"{labels[name]}: not profiled ({'; '.join(f'{k}: {v}' for k, v in table['error'].items())})")
+            continue
+        most = sorted(table["rows"], key=lambda r: -abs(r["difference_ms"]))[:3]
+        every = table["every_operator_ms"]
+        said.append(f"{labels[name]}: every operator {every[0]} ms against {every[1]} ms; most apart "
+                    + ", ".join(f"{r['name']} {r['difference_ms']:+} ms" for r in most))
+    facts = found["facts"]
+    pairs = {route: (facts[route].get("fft_pairs_s") or {}).get("(1, 192, 32, 33)") or {} for route in routes}
+    said.append("FFT pairs on (1, 192, 32, 33): " + "; ".join(
+        f"{route} " + ", ".join(f"{n} thread{'' if n == '1' else 's'} {s} s" for n, s in pairs[route].items())
+        for route in routes))
+    said.append("threads " + " against ".join(f"{facts[route].get('threads')} of {facts[route].get('logical')} "
+                                               f"({facts[route].get('capability')})" for route in routes))
+    found["said"] = "; ".join(said)
+    out_file.write_text(json.dumps({"routes": list(routes), "inner": inner, "compared": found}, indent=1), "utf-8")
+    return found
 
 
 def compact(region: dict) -> dict:
@@ -551,6 +785,9 @@ def main() -> int:
     ap.add_argument("--pages", nargs="+", default=[])
     ap.add_argument("--models-out", default="", help=argparse.SUPPRESS)
     ap.add_argument("--judge", nargs=2, metavar="MODELS_OUT", help=argparse.SUPPRESS)  # (the one judged, the reference)
+    ap.add_argument("--profile", action="store_true", help=argparse.SUPPRESS)  # (`profile_inner`)
+    ap.add_argument("--regions", default="", help=argparse.SUPPRESS)  # (the profile's: the first round's regions)
+    ap.add_argument("--profile-out", type=Path, help="where the time goes (torch.profiler, both layouts): this JSON")
     ap.add_argument("--conda", type=Path, help="the layout with conda-forge's torch")
     ap.add_argument("--lean", type=Path, help="the layout with the lean torch (in place of --conda)")
     ap.add_argument("--pypi", type=Path)
@@ -563,6 +800,8 @@ def main() -> int:
     args = ap.parse_args()
     if args.inner:
         return inner(args)
+    if args.profile:
+        return profile_inner(args)
     if args.judge:
         args.out.write_text(json.dumps(judge(*args.judge), indent=1), "utf-8")
         return 0
@@ -606,6 +845,9 @@ def main() -> int:
     print(f"models: {json.dumps(found['models'])[:2000]}", flush=True)
     found["results"] = results(runs, routes)
     print(f"results equal: {found['results'].get('equal')}; stable: {found['results'].get('stable')}", flush=True)
+    if args.profile_out:
+        found["profile"] = profile(layouts, work, runs, routes, pages, page_models, args.profile_out.resolve())
+        print(f"profile: {found['profile']['said'][:3000]}", flush=True)
     found["translate"] = {}
     for route in routes:
         found["translate"][route] = translate_counts(layouts[route], work, route)

@@ -2605,9 +2605,13 @@ runs them on `windows-2025` runners (a push to a `ci/torch-...` branch, or by ha
   (the window and tiled 2 x 2, cold and warm; its FFTs are pocketfft here), the layout model (every query) and the three
   readers (every region of the synthetic pages) - judged by `taslation.mpscheck`'s own comparisons and bounds (LaMa
   within `LAMA_LEVELS`, the layout model within `LAYOUT_PX` and `LAYOUT_SCORE`) and the readers by their texts: with the
-  lean torch a model missing or apart fails the job. LaMa and the layout model come from main's models cache, as
-  tests.yml takes it, or from `setup_models.py --skip-ocr` at its pins. The wheel is never an artifact; the
-  artifacts are the logs and the facts.
+  lean torch a model missing or apart fails the job. Where the time goes is a finding beside it (`--profile-out`):
+  each layout's threads (`torch.get_num_threads`, `torch.__config__.parallel_info`, the CPU capability), LaMa's 36 FFT
+  pairs with one thread, torch's own count and every logical processor, and one warm run of LaMa's window and of the
+  CPT reader under `torch.profiler` with input shapes, the 15 operators with the most self time in either torch side
+  by side in the summary and every operator in `torch-profile.json` of the check folder. LaMa and the layout model come
+  from main's models cache, as tests.yml takes it, or from `setup_models.py --skip-ocr` at its pins. The wheel is
+  never an artifact; the artifacts are the logs and the facts.
 * GitHub keeps a branch's caches for that branch: a following run on it (a new commit pushed, or the run re-run) goes
   on from the last compiler cache, and one that finds the recipe's wheel builds nothing; a new `ci/torch-...` branch
   starts from nothing. Each build job deletes the compiler cache it went on from once its own is saved.

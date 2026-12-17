@@ -30,7 +30,8 @@
 # by the lean_wheel job (the one job that may write the repository's contents: a draft release's asset is seen with push
 # access alone) and checked against its size and SHA-256, or on a ci/torch-... branch without it the branch's cache
 # (lean-torch.yml's; never an artifact); the second layout, PyPI's, packed too, so that both packages' sizes are known,
-# and the models' agreement in the comparison a check that fails the job.
+# and the models' agreement in the comparison a check that fails the job; where the time goes besides (torch.profiler's
+# operators of LaMa's window and the CPT reader with both torches, the threads, LaMa's FFT pairs: torch-profile.json).
 name: Store package (trial)
 
 on:
@@ -874,10 +875,12 @@ jobs:
           $route = $env:TORCH_ROUTE
           $name = @{ conda = 'conda-forge'; lean = 'lean' }[$route]
           $fail = if ($route -eq 'lean') { $false } else { $null }
+          # with the lean torch, where the time goes: torch.profiler's operators of both layouts (torch-profile.json)
+          $profiling = if ($route -eq 'lean') { @('--profile-out', (Join-Path $CheckDir 'torch-profile.json')) } else { @() }
           & python -u .github/store-package/compare-torch.py "--$route" (Join-Path $BuildDir 'layout') `
             --pypi (Join-Path $env:RUNNER_TEMP 'store-build-pypi\layout') --models $env:MODELS_OUTSIDE `
             --page-models (Join-Path $env:GITHUB_WORKSPACE 'models') `
-            --work (Join-Path $env:RUNNER_TEMP 'store-compare') --out $out --rounds 5 --repeats 2 2>&1 | ForEach-Object { "$_" }
+            --work (Join-Path $env:RUNNER_TEMP 'store-compare') --out $out --rounds 5 --repeats 2 @profiling 2>&1 | ForEach-Object { "$_" }
           $code = $LASTEXITCODE
           Add-Check $step 'compare-torch.py ran' $(if ($code -eq 0 -and (Test-Path -LiteralPath $out)) { $true } else { $fail }) "exit code $code"
           if (Test-Path -LiteralPath $out) {
@@ -904,6 +907,9 @@ jobs:
               "after the pages: peak commit $($cp['peak_commit_mb']['median']) against $($pp['peak_commit_mb']['median']), peak working set $($cp['peak_working_set_mb']['median']) against $($pp['peak_working_set_mb']['median']); " +
               "at the end (the models too): peak commit $($ce['peak_commit_mb']['median']) against $($pe['peak_commit_mb']['median']), peak working set $($ce['peak_working_set_mb']['median']) against $($pe['peak_working_set_mb']['median'])" +
               $(if ($c['openblas']['threads']) { "; OpenBLAS keeps buffers for $($c['openblas']['threads']) threads ($($c['openblas']['config']))" } else { '' }))
+            if ($found['profile']) {
+              Add-Check $step "where the time goes, $name torch against PyPI's: torch.profiler's self time per operator in one warm run of LaMa's window and of the CPT reader, LaMa's FFT pairs, the threads (findings; the tables in the summary, all in torch-profile.json)" $null $found['profile']['said']
+            }
           }
           Complete-Step $step
 

@@ -1661,6 +1661,10 @@ def test_torch_comes_from_conda_forge_and_is_compared_with_pypi_s_findings_only(
     assert "--models $env:MODELS_OUTSIDE" in run and "--rounds 5" in run and "Set-Fact 'compare_torch'" in run
     assert "--page-models (Join-Path $env:GITHUB_WORKSPACE 'models')" in run
     assert "$fail = if ($route -eq 'lean') { $false } else { $null }" in run
+    # with the lean torch, where the time goes besides (a finding): torch.profiler's operators of both layouts
+    assert ("$profiling = if ($route -eq 'lean') { @('--profile-out', (Join-Path $CheckDir 'torch-profile.json')) } "
+            "else { @() }") in run and "--rounds 5 --repeats 2 @profiling 2>&1" in run
+    assert "where the time goes, $name torch against PyPI's" in run and "$null $found['profile']['said']" in run
     for model in ("lama", "layout", "readers"):  # (missing or apart: $fail - never a finding with the lean torch)
         assert f"$(if ($m['{model}']['ok']) {{ $true }} else {{ $fail }}) $m['{model}']['said']" in run, model
     for said in ("LaMa load", "window cold", "tiled cold", "layout model cold", "readers charspot",
@@ -1809,6 +1813,118 @@ def test_every_model_s_outputs_are_judged_by_mpscheck_s_own_bounds(tmp_path, mon
     judged = compare.models_judged(tmp_path / "pypi-layout", tmp_path, {"lean": [{"pages": {}}], "pypi": []},
                                    ("lean", "pypi"))
     assert judged["readers"]["said"] == "lean: not run; pypi: no round" and not judged["layout"]["ok"]
+
+
+def _profiled_run(ops: dict, shapes: dict | None = None, seconds: float = 0.7) -> dict:
+    return {"seconds": seconds, "profiled_seconds": seconds * 1.1, "profiler": "torch.profiler",
+            "ops": [{"name": n, "self_ms": ms, "total_ms": ms, "calls": calls} for n, (ms, calls) in ops.items()],
+            "shapes": [{"name": n, "shapes": s, "self_ms": ms, "total_ms": ms, "calls": 1}
+                       for (n, s), ms in (shapes or {}).items()]}
+
+
+def test_where_the_time_goes_puts_the_operators_of_both_torches_side_by_side():
+    compare = _load("compare_torch", HELPERS / "compare-torch.py")
+    lean = _profiled_run({"aten::mkldnn_convolution": (400.0, 90), "aten::_fft_c2r": (30.0, 18),
+                          "aten::_fft_r2c": (25.0, 18), "aten::add": (5.0, 40), "aten::only_lean": (2.0, 1)},
+                         {("aten::addmm", "[[512], [1, 256], [256, 512]]"): 9.0, ("aten::addmm", "[[8]]"): 1.0,
+                          ("aten::lean_only", "[]"): 50.0})
+    pypi = _profiled_run({"aten::mkldnn_convolution": (390.0, 90), "aten::_fft_c2r": (8.0, 18),
+                          "aten::_fft_r2c": (7.0, 18), "aten::add": (5.5, 40)},
+                         {("aten::addmm", "[[512], [1, 256], [256, 512]]"): 4.0, ("aten::addmm", "[[8]]"): 1.0},
+                         seconds=0.6)
+    table = compare.profile_tables(lean, pypi, top=4)
+    assert [r["name"] for r in table["rows"]] == ["aten::mkldnn_convolution", "aten::_fft_c2r", "aten::_fft_r2c",
+                                                  "aten::add"]
+    assert table["rows"][1] == {"name": "aten::_fft_c2r", "ours_ms": 30.0, "ours_calls": 18, "pypi_ms": 8.0,
+                                "pypi_calls": 18, "difference_ms": 22.0}
+    assert table["every_operator_ms"] == [462.0, 410.5, 51.5] and table["seconds"] == [0.7, 0.6]
+    # an operator one torch has not is there with the other's time alone
+    only = compare.profile_tables(lean, pypi)["rows"]
+    assert {"name": "aten::only_lean", "ours_ms": 2.0, "ours_calls": 1, "pypi_ms": None, "pypi_calls": None,
+            "difference_ms": 2.0} in only
+    # the shapes apart most among the groups both kept (a group one kept alone is not compared)
+    assert [r["name"] for r in table["shapes_apart"]] == ["aten::addmm [[512], [1, 256], [256, 512]]",
+                                                          "aten::addmm [[8]]"]
+    assert table["shapes_apart"][0]["difference_ms"] == 5.0
+    assert compare.PROFILE_TOP == 15 and compare.FFT_PAIRS == 36 and compare.FFT_SHAPES[0] == (1, 192, 32, 33)
+
+
+def test_where_the_time_goes_runs_each_layout_s_python_once_and_keeps_all_it_found(tmp_path, monkeypatch):
+    compare = _load("compare_torch", HELPERS / "compare-torch.py")
+    lama = {"lean": _profiled_run({"aten::_fft_c2r": (30.0, 18)}), "pypi": _profiled_run({"aten::_fft_c2r": (8.0, 18)})}
+    commands = []
+
+    def here(command, **kwargs):  # (each layout's python.exe, run with --profile: what it would have written)
+        commands.append(command)
+        route = "lean" if "lean" in command[0] else "pypi"
+        target = Path(command[command.index("--out") + 1])
+        regions = json.loads(Path(command[command.index("--regions") + 1]).read_text("utf-8"))
+        assert list(regions) == ["p/sample_page.png"] and regions["p/sample_page.png"] == [{"text_box": [1, 2, 30, 40]}]
+        info = ["ATen/Parallel:", "at::get_num_threads() : 2", "Intel(R) oneAPI Math Kernel Library" if route == "pypi"
+                else "OpenMP 201511 (a.k.a. OpenMP 4.5)", "std::thread::hardware_concurrency() : 4"]
+        target.write_text(json.dumps({"torch": "2.15.0", "threads": 2, "logical": 4, "capability": "AVX512",
+                                      "mkl": route == "pypi", "parallel_info": info, "processor": {},
+                                      "fft_pairs_s": {"(1, 192, 32, 33)": {"1": 0.1, "2": 0.05, "4": 0.04}},
+                                      "lama_window": lama[route],
+                                      "cpt": {"error": "FileNotFoundError: no model"} if route == "lean" else
+                                      _profiled_run({"aten::addmm": (100.0, 300)})}), "utf-8")
+        return subprocess.CompletedProcess(command, 0, b"", b"")
+
+    monkeypatch.setattr(compare.subprocess, "run", here)
+    run = {"pages": {"sample_page.png": {"regions": [{"text_box": [1, 2, 30, 40]}]}}}
+    layouts = {"lean": tmp_path / "lean-layout", "pypi": tmp_path / "pypi-layout"}
+    out = tmp_path / "check" / "torch-profile.json"
+    out.parent.mkdir()
+    found = compare.profile(layouts, tmp_path, {"lean": [{"error": "x"}, run], "pypi": [run]}, ("lean", "pypi"),
+                            ["p/sample_page.png"], tmp_path / "models", out)
+    assert len(commands) == 2 and all(c[1] == "-I" and c[3] == "--profile" for c in commands)
+    assert commands[0][0] == str(layouts["lean"] / "python" / "python.exe")  # (ours first)
+    assert commands[0][-2:] == ["--page-models", str(tmp_path / "models")]
+    assert found["runs"]["lama_window"]["rows"][0]["difference_ms"] == 22.0
+    assert found["runs"]["cpt"] == {"error": {"lean": "FileNotFoundError: no model"}}
+    assert found["facts"]["pypi"]["mkl"] is True and found["facts"]["lean"]["threads"] == 2
+    assert found["said"].startswith("LaMa, the window: every operator 30.0 ms against 8.0 ms; most apart "
+                                    "aten::_fft_c2r +22.0 ms; CPT, every crop: not profiled (lean: ")
+    assert "FFT pairs on (1, 192, 32, 33): lean 1 thread 0.1 s, 2 threads 0.05 s, 4 threads 0.04 s" in found["said"]
+    assert found["said"].endswith("threads 2 of 4 (AVX512) against 2 of 4 (AVX512)")
+    kept = json.loads(out.read_text("utf-8"))
+    assert set(kept) == {"routes", "inner", "compared"}
+    assert kept["inner"]["pypi"]["cpt"]["ops"][0]["name"] == "aten::addmm"
+    # a layout whose python wrote nothing: its error, the other still compared where it can be
+    monkeypatch.setattr(compare.subprocess, "run",
+                        lambda command, **kw: subprocess.CompletedProcess(command, 3, b"", b"Traceback\nOSError: x"))
+    found = compare.profile(layouts, tmp_path, {"lean": [run], "pypi": [run]}, ("lean", "pypi"),
+                            ["p/sample_page.png"], None, out)
+    assert found["facts"]["lean"] == {"error": "exit code 3: Traceback | OSError: x"}
+    assert found["runs"]["lama_window"]["error"]["lean"] == "exit code 3: Traceback | OSError: x"
+
+
+def test_the_profile_s_timing_and_profiler_run_with_the_torch_here():
+    """`fft_pairs` and `profiled` with the torch of the test's environment: the same code the layouts run."""
+    torch = pytest.importorskip("torch")
+    compare = _load("compare_torch", HELPERS / "compare-torch.py")
+    own = torch.get_num_threads()
+    monkey = compare.FFT_SHAPES
+    try:
+        compare.FFT_SHAPES = ((1, 4, 8, 9),)
+        pairs = compare.fft_pairs(torch)
+    finally:
+        compare.FFT_SHAPES = monkey
+    assert list(pairs) == ["(1, 4, 8, 9)"] and "1" in pairs["(1, 4, 8, 9)"] and torch.get_num_threads() == own
+    linear = torch.nn.Linear(16, 8)
+    x = torch.rand(2, 16)
+
+    def call():
+        with torch.inference_mode():
+            return torch.fft.rfftn(linear(x), dim=(-1,))
+
+    got = compare.profiled(torch, call)
+    assert "error" not in got, got.get("error")
+    names = {r["name"] for r in got["ops"]}
+    assert {"aten::addmm", "aten::_fft_r2c"} <= names, names
+    assert got["ops"] == sorted(got["ops"], key=lambda r: -r["self_ms"]) and got["seconds"] >= 0
+    assert any(r["name"] == "aten::addmm" and "16" in r["shapes"] for r in got["shapes"])
+    assert compare._capability(torch)
 
 
 @pytestmark_workflow
@@ -2098,6 +2214,41 @@ def test_the_summary_says_how_the_lean_wheel_came():
     lines = summary.torch_source({"route": "lean", "version": "2.15.0", "native": {},
                                   "lean": {**lean, "delivered": {"by": "cache"}}})
     assert lines[1].endswith("; from this branch's cache (lean-torch.yml's)")
+
+
+def test_the_summary_shows_where_the_time_goes_side_by_side():
+    summary = _load("store_summary", HELPERS / "summary.py")
+    compare = _load("compare_torch", HELPERS / "compare-torch.py")
+    lean = _profiled_run({"aten::_fft_c2r": (30.0, 18), "aten::a|b": (1.0, 2)},
+                         {("aten::addmm", "[[512], [1, 256]]"): 9.0})
+    pypi = _profiled_run({"aten::_fft_c2r": (8.0, 18)}, {("aten::addmm", "[[512], [1, 256]]"): 4.0}, seconds=0.6)
+    info = ["ATen/Parallel:", "at::get_num_threads() : 2", "at::get_num_interop_threads() : 2",
+            "OpenMP 201511 (a.k.a. OpenMP 4.5)", "omp_get_max_threads() : 2", "MKL not available",
+            "std::thread::hardware_concurrency() : 4", "ATen parallel backend: OpenMP"]
+    prof = {"routes": ["lean", "pypi"],
+            "facts": {"lean": {"torch": "2.15.0+lean", "threads": 2, "logical": 4, "capability": "AVX512",
+                               "mkl": False, "parallel_info": info,
+                               "fft_pairs_s": {"(1, 192, 32, 33)": {"1": 0.1076, "2": 0.0537, "4": 0.05}}},
+                      "pypi": {"error": "exit code 1: OSError"}},
+            "runs": {"lama_window": compare.profile_tables(lean, pypi),
+                     "cpt": {"error": {"lean": "FileNotFoundError: no model"}}}}
+    text = "\n".join(summary.profile(prof))
+    assert ("- lean: torch 2.15.0+lean, 2 threads of 4 logical processors, CPU capability AVX512, MKL False; "
+            "at::get_num_threads() : 2; omp_get_max_threads() : 2; std::thread::hardware_concurrency() : 4; "
+            "ATen parallel backend: OpenMP") in text
+    assert ("  - LaMa's 36 FFT pairs on (1, 192, 32, 33): 0.1076 s with 1 thread, 0.0537 s with 2 threads, 0.05 s "
+            "with 4 threads") in text
+    assert "- PyPI: not profiled (exit code 1: OSError)" in text
+    assert "LaMa, the window, warm: lean 0.7 s (0.77 s profiled), PyPI 0.6 s (0.66 s profiled)" in text
+    assert "| operator | lean self ms (calls) | PyPI self ms (calls) | lean - PyPI ms |" in text
+    assert "| aten::_fft_c2r | 30.0 (18) | 8.0 (18) | +22.0 |" in text
+    assert "| aten::a\\|b | 1.0 (2) | None (None) | +1.0 |" in text  # (a bar in a name kept out of the table's cells)
+    assert "| every operator | 31.0 | 8.0 | +23.0 |" in text
+    assert "| aten::addmm [[512], [1, 256]] | 9.0 (1) | 4.0 (1) | +5.0 |" in text
+    assert "CPT, every crop, warm: not profiled (lean: FileNotFoundError: no model)" in text
+    # in the comparison's section, before MKL's variations
+    lines = summary.comparison({"routes": ["lean", "pypi"], "profile": prof, "variations_not_run": "no MKL"})
+    assert lines.index("- not run: no MKL") > lines.index("| every operator | 31.0 | 8.0 | +23.0 |")
 
 
 def test_the_summary_lists_the_checks_the_forms_the_savings_the_licences_and_the_kit_s_findings(tmp_path):

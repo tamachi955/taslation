@@ -1,7 +1,8 @@
 """The trial MSIX package's job summary (.github/workflows/store-package.yml): its checks (results.jsonl), its facts
 (facts.json: the build's - both forms, what was left out and what it saved, the licences to look at, what the kit
 would flag, where torch came from and its native libraries -, the first-run window's download - its stop, its going
-on, its end -, the package's torch (conda-forge's or the lean build) against torch from PyPI, Microsoft's C++ runtime
+on, its end -, the package's torch (conda-forge's or the lean build) against torch from PyPI (with the lean build,
+where the time goes: torch.profiler's operators side by side), Microsoft's C++ runtime
 framework package and where the package's process takes the runtime from, with System32's copies and without, and
 the steps'), and what the Windows App
 Certification Kit's report on the store form says (appcert.xml), from the check folder, as Markdown.
@@ -320,6 +321,8 @@ def comparison(found: dict) -> list[str]:
         if blas.get("threads"):
             out.append(f"- OpenBLAS in the {name} torch keeps work buffers for {blas['threads']} threads "
                        f"({_cell(blas.get('config', ''))})")
+    if found.get("profile"):
+        out += [""] + profile(found["profile"])
     for v in found.get("variations") or []:
         parts = []
         for route in routes:
@@ -331,6 +334,56 @@ def comparison(found: dict) -> list[str]:
         out.append(f"- {v.get('name')}: {_cell('; '.join(parts))[:700]}")
     if found.get("variations_not_run"):
         out.append(f"- not run: {found['variations_not_run']}")
+    return out
+
+
+PARALLEL_SAID = ("at::get_num_threads", "omp_get_max_threads", "mkl_get_max_threads", "hardware_concurrency",
+                 "parallel backend")
+
+
+def profile(prof: dict) -> list[str]:
+    """compare-torch.py's `profile`: each layout's threads and FFT pairs, then per profiled run a table of the
+    operators with the most self time in either layout and the operator-and-shapes groups apart most."""
+    routes = list(prof.get("routes") or ["lean", "pypi"])
+    names = [ROUTE_SHORT.get(r, r) for r in routes]
+    facts = prof.get("facts") or {}
+    out = ["Where the time goes: one warm run of each under torch.profiler (the processor, input shapes recorded), "
+           "every operator's self time; findings.", ""]
+    for route, name in zip(routes, names):
+        f = facts.get(route) or {}
+        if f.get("error"):
+            out.append(f"- {name}: not profiled ({_cell(f['error'])[:400]})")
+            continue
+        said = [line for line in f.get("parallel_info") or [] if any(k in line for k in PARALLEL_SAID)]
+        out.append(f"- {name}: torch {f.get('torch')}, {f.get('threads')} threads of {f.get('logical')} logical "
+                   f"processors, CPU capability {f.get('capability')}, MKL {f.get('mkl')}; "
+                   f"{_cell('; '.join(said))[:500]}")
+        for shape, times in (f.get("fft_pairs_s") or {}).items():
+            out.append(f"  - LaMa's 36 FFT pairs on {shape}: "
+                       + ", ".join(f"{s} s with {n} thread{'s' if n != '1' else ''}" for n, s in times.items()))
+    labels = {"lama_window": "LaMa, the window, warm", "cpt": "CPT, every crop, warm"}
+    for key, table in (prof.get("runs") or {}).items():
+        label = labels.get(key, key)
+        if "error" in table:
+            why = "; ".join(f"{k}: {v}" for k, v in table["error"].items())
+            out += ["", f"{label}: not profiled ({_cell(why)[:600]})"]
+            continue
+        seconds, profiled = table.get("seconds") or [None, None], table.get("profiled_seconds") or [None, None]
+        out += ["", f"{label}: {names[0]} {seconds[0]} s ({profiled[0]} s profiled), {names[1]} {seconds[1]} s "
+                    f"({profiled[1]} s profiled)", "",
+                f"| operator | {names[0]} self ms (calls) | {names[1]} self ms (calls) | {names[0]} - {names[1]} ms |",
+                "|---|---|---|---|"]
+        for r in table.get("rows") or []:
+            out.append(f"| {_cell(r['name'])} | {r['ours_ms']} ({r['ours_calls']}) | {r['pypi_ms']} "
+                       f"({r['pypi_calls']}) | {r['difference_ms']:+} |")
+        every = table.get("every_operator_ms") or [None, None, 0]
+        out.append(f"| every operator | {every[0]} | {every[1]} | {every[2]:+} |")
+        apart = table.get("shapes_apart") or []
+        if apart:
+            out += ["", f"| operator and input shapes, apart most | {names[0]} self ms (calls) | {names[1]} self ms "
+                        f"(calls) | {names[0]} - {names[1]} ms |", "|---|---|---|---|"]
+            out += [f"| {_cell(r['name'])[:200]} | {r['ours_ms']} ({r['ours_calls']}) | {r['pypi_ms']} "
+                    f"({r['pypi_calls']}) | {r['difference_ms']:+} |" for r in apart]
     return out
 
 
