@@ -48,7 +48,11 @@ for op in "$@"; do
   sed -i 's/\x1b\[[0-9;]*m//g' "$log"  # (its OK and FAIL come in colour)
   minutes=$(( ($(date +%s) - start + 30) / 60 ))
   passed=$(grep -cE '^  [A-Z_0-9]+\(.*OK$' "$log" || true)
-  failed=$(grep -cE '^  [A-Z_0-9]+\(.*FAIL$' "$log" || true)
+  # a case's line may be broken by another worker's message (test-backend-ops runs cases in parallel and some of
+  # its messages are not locked), so the cases are counted from the list it ends with, "Failing tests:", as well
+  failed=$(grep -cE '[A-Z_0-9]+\(.*\): .*FAIL$' "$log" || true)
+  listed=$(sed -n '/^Failing tests:$/,/^[^ ]/p' "$log" | grep -cE '^  [A-Z_0-9]+\(' || true)
+  if [ "$listed" -gt "$failed" ]; then failed=$listed; fi
   unsupported=$(grep -cE 'not supported' "$log" || true)
   result="passed"
   if [ "$code" -eq 124 ]; then
@@ -58,6 +62,11 @@ for op in "$@"; do
   fi
   echo "| ${op} | ${result} | ${passed} | ${unsupported} | ${failed} | ${minutes} |" >> "$summary"
   tail -n 5 "$log"
+  grep -E '^  [0-9]+/[0-9]+ tests passed$' "$log" || true
+  if [ "$listed" -gt 0 ]; then
+    sed -n '/^Failing tests:$/,/^[^ ]/p' "$log" | grep -E '^  [A-Z_0-9]+\(' | head -n 20 |
+      while read -r name; do echo "::error::${leg}: ${op} failed: ${name}"; done
+  fi
   echo "${leg} ${op}: exit ${code}, ${passed} passed, ${failed} failed, ${unsupported} not supported, ${minutes} min"
   if [ "$code" -eq 124 ]; then
     echo "::error::${leg}: ${op} TIMED OUT after ${OP_MINUTES:-20} min (the cases after the last line of its log did not run)"
@@ -154,11 +163,12 @@ for op in "$@"; do
     echo '```' >> "$summary"
     echo "</details>" >> "$summary"
   fi
-  if grep -qE '^  [A-Z_0-9]+\(.*FAIL$' "$log"; then
+  if grep -qE '[A-Z_0-9]+\(.*\): .*FAIL$|^Failing tests:$' "$log"; then
     echo "" >> "$summary"
-    echo "${op}: failed cases (first 40)" >> "$summary"
+    echo "${op}: failed cases (first 40), their lines and the list test-backend-ops ends with" >> "$summary"
     echo '```' >> "$summary"
-    grep -E '^  [A-Z_0-9]+\(.*FAIL$' "$log" | head -n 40 >> "$summary"
+    grep -E '[A-Z_0-9]+\(.*\): .*FAIL$' "$log" | head -n 40 >> "$summary"
+    sed -n '/^Failing tests:$/,/^[^ ]/p' "$log" | head -n 41 >> "$summary"
     echo '```' >> "$summary"
   fi
 done

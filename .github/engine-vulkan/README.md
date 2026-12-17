@@ -79,7 +79,10 @@ On such a GPU, and on no other unless forced:
    fusion, which takes the residual add after the attention output and the FFN down projection into the matmul) is
    added there as upstream's matrix-vector shaders add it. Workgroup: 64 invocations for k <= 4096, 128 above
    (`TASLATION_VK_MMV_Q4K_WG` fixes it). Only for contiguous, aligned tensors of one matrix and an output that is not
-   written over the column; everything else goes to upstream's paths. Logged once a workgroup size (`ggml_vulkan:
+   written over the column; everything else goes to upstream's paths. Where the trial is on, an ADD whose sum is
+   written over the matmul's column (b += a x b) is not fused into a matrix-vector product at all: every workgroup
+   reads all of the column while others write the sum, which upstream's own shaders do as well (test-backend-ops
+   has no such case with one column upstream; `test-cases.patch` adds one). Logged once a workgroup size (`ggml_vulkan:
    TASlation q4_K mat-vec in use (rows=4 wg=64, first m=... k=... bias=...)`). The aim is the memory's speed on
    the q4_K shapes of the translation model (20480 x 2560 measured at ~75 % of it, 2560 x 10240, 2560 x 3072,
    4096 x 2560); q6_K (~80-94 %) keeps upstream's shader.

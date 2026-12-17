@@ -188,6 +188,8 @@ def test_the_tests_run_forced_on_and_as_upstream_and_say_what_lavapipe_cannot_ru
     assert test["env"]["E2E"] == "${{ matrix.e2e }}" and "test-replay.sh" in test["run"]
     # a leg fails by an error line of the job's log; lavapipe without integer dot products is only a warning
     assert script.count("status=1") == 3 and "::error::" in script
+    # failed cases are counted also from "Failing tests:" (a FAIL line can be broken by another worker's message)
+    assert "/^Failing tests:$/" in script and "grep -cE '[A-Z_0-9]+\\(.*\\): .*FAIL$'" in script
     nodot = script[script.index("if [ \"$MMQ\" = \"dot\" ] && grep -q 'TASlation small-n matmul off (no signed"):]
     assert nodot.index("::warning::") < nodot.index("else")
     # every setting a leg sets is one the patch reads
@@ -301,7 +303,9 @@ def test_the_q4_k_matrix_vector_product_runs_only_where_the_trial_is_on():
                   "} else if (ggml_vk_tas_mmv_q4k_ok(ctx, cgraph, node_idx)) {",
                   # a fused chain of anything but ADDs, and an output written over the column, keep upstream's path
                   "if (add->op != GGML_OP_ADD) {",
-                  "if (out->buffer == src1->buffer && o0 < b0 + ggml_nbytes(src1) && b0 < o0 + ggml_nbytes(out)) {"):
+                  "if (ggml_vk_tas_overlap(out, src1)) {",
+                  # and where the trial is on, such an ADD is not fused into upstream's matrix-vector shaders either
+                  "ggml_vk_tas_overlap(cgraph->nodes[node_idx + ops.size() - 1], mul->src[1])) {"):
         assert guard in added, guard
     # before the small-n integer matmul and upstream's matrix-vector path
     route = text.index("} else if (ggml_vk_tas_mmv_q4k_ok(ctx, cgraph, node_idx)) {")
@@ -315,6 +319,10 @@ def test_the_q4_k_matrix_vector_product_runs_only_where_the_trial_is_on():
     shader = text[text.index("b/ggml/src/ggml-vulkan/vulkan-shaders/tas_mmv_q4k.comp"):]
     shader = shader[:shader.find("\ndiff --git ") if "\ndiff --git " in shader else len(shader)]
     assert "GL_EXT_integer_dot_product" not in shader and "GL_EXT_shader_16bit_storage" not in shader
+    # windows.h makes MemoryBarrier (and min, max, near, far, small) macros: no added code names such a type
+    code = [line.split("//")[0] for line in added]
+    assert not [line for line in code if re.search(r"\bvk::MemoryBarrier\b|\bMemoryBarrier\s*[({]", line)]
+    assert not [line for line in code if re.search(r"(?<![\w:.])(near|far|small)\b\s*[=;,)]", line)]
 
 
 def test_the_graph_replay_falls_back_to_recording_and_says_why():
