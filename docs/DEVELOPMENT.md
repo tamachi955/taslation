@@ -2575,6 +2575,16 @@ runs them on `windows-2025` runners (a push to a `ci/torch-...` branch, or by ha
   (`taslation.render.artwork.openmp_libraries`, `torch\lib\libiomp5md.dll`) reaches LLVM's runtime unchanged. That
   is all the name is for: nothing in the wheel imports it (its check refuses an import of it), and the licences' list
   says it is LLVM's file, not Intel's runtime (`tools/lean_torch.py`'s `FORWARDER_SAYS`).
+* LaMa's FFTs: with no oneMKL torch takes pocketfft, and torch 2.15.0 calls it with one thread, where oneMKL used
+  every thread (LaMa's 36 `rfftn`/`irfftn` pairs a run). The recipe's patches of `SpectralOps.cpp` (revision 4) split
+  each transform over the longest dimension it leaves alone - the 192 channels of LaMa's (1, 192, 32, 33) - into one
+  pocketfft call a part with `at::parallel_for`, on torch's own OpenMP threads (pocketfft's own pool would meet
+  LLVM's threads still spinning), so `torch.set_num_threads` holds. With one thread, inside a parallel region, with no
+  such dimension or with fewer than two parts of 4096 values the call is the one before. pocketfft transforms every
+  line alone with a plan made from its length alone, and MSVC builds this file without pocketfft's SIMD path, so a
+  part gives the bits the whole call gives: the wheel's check compares one thread and all bit for bit (LaMa's shapes,
+  1-D, 3-D, odd lengths, a batch of one, strided, permuted and expanded inputs, `float64`, `fft2` of real numbers;
+  any difference fails it), checks the round trip and times LaMa's 36 pairs with one thread and with all (a finding).
 * The MSVC toolset is the recipe's `msvc_toolset` (14.40 now, installed by Visual Studio's own installer where the image
   lacks it; empty means the image's newest): Microsoft asks that the Visual C++ runtime be at least as new as the
   newest build tools of any part, and the Store's framework package Microsoft.VCLibs.140.00.UWPDesktop holds 14.40's.
@@ -2616,7 +2626,7 @@ runs them on `windows-2025` runners (a push to a `ci/torch-...` branch, or by ha
   "Only users with push access will receive listings for draft releases"), so the two jobs that touch the release
   have `contents: write` - each runs the checkout's `tools/lean_torch.py` and nothing else, the token only in that
   step, no checkout keeping it - and every other job reads the repository. A published release's asset needs no token.
-* Reproducible from: the recipe (each source's release address, SHA-256 and size; the switches; the patch; the
+* Reproducible from: the recipe (each source's release address, SHA-256 and size; the switches; the patches; the
   toolset), the lock's llvm-openmp, `.github/lean-torch/build-requirements.txt` (CMake, Ninja, scikit-build-core and
   torch's build requirements as PyTorch's CI pins them for Python 3.13, hashed), sccache by digest, and the runner
   image, whose Visual Studio, Windows SDK and tools' versions the wheel's `lean-torch.json` records. A change of how

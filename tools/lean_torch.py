@@ -31,18 +31,21 @@
 
 What it is built from and how is the recipe, tools/lean-torch-recipe.json: each source with its address, SHA-256 and size
 (PyTorch's release asset with its submodules, OpenBLAS's release, sccache's), each switch with why, the values the
-configure summary must show, the one patch (MSVC's OpenMP flag: LLVM's runtime), the MSVC toolset; LLVM's OpenMP is
-conda-forge's llvm-openmp as tools/msix-conda-lock.json pins it; the build's Python packages are
+configure summary must show, torch's patches (MSVC's OpenMP flag: LLVM's runtime; pocketfft's transforms split over
+torch's threads) and OpenBLAS's, the MSVC toolset; LLVM's OpenMP is conda-forge's llvm-openmp as
+tools/msix-conda-lock.json pins it; the build's Python packages are
 .github/lean-torch/build-requirements.txt, hashed. The recipe's key (`recipe_key`: the SHA-256 of those two files) is the
 key the wheel is kept under in the branch's GitHub Actions cache, for a week; it is never uploaded as an artifact. What
 lasts is one asset of a release of this repository a person made for the recipe (lean-torch-<key>, a draft), named by
 tools/lean-torch-lock.json with its size, SHA-256 and the run that built it (`deliver`, `fetch`, `read_lock`).
 
 Why so: TASlation runs on torch the readers' convolutions (oneDNN), their float32 matrix products (BLAS), LaMa's FFTs
-(pocketfft, torch's own when there is no MKL) and nothing of LAPACK, distributed, quantization, profiling or the GPU
-(the recipe says which switch goes with which). OpenBLAS (BSD-3-Clause) replaces oneMKL's BLAS, built without Fortran
-(no Fortran runtime) and without LAPACK; its threads are LLVM's OpenMP's, as torch's and oneDNN's: one runtime, one pool.
-MSVC builds torch against LLVM's runtime with -openmp:llvm (the patch), linking LLVM's libomp.lib, found first on LIB;
+(pocketfft, torch's own when there is no MKL, which torch calls with one thread: the recipe's patch splits each
+transform over a dimension it leaves alone, on torch's threads, bit for bit as one call) and nothing of LAPACK,
+distributed, quantization, profiling or the GPU (the recipe says which switch goes with which). OpenBLAS
+(BSD-3-Clause) replaces oneMKL's BLAS, built without Fortran (no Fortran runtime) and without LAPACK; its threads are
+LLVM's OpenMP's, as torch's and oneDNN's: one runtime, one pool. MSVC builds torch against LLVM's runtime with
+-openmp:llvm (the patch of FindOpenMP.cmake), linking LLVM's libomp.lib, found first on LIB;
 LLVM's libiomp5md.dll beside libomp.dll keeps taslation.render.artwork's thread limit (`openmp_libraries`, which names
 torch\\lib\\libiomp5md.dll on Windows) working unchanged.
 """
@@ -972,6 +975,79 @@ out["conv_s"] = round(time.perf_counter() - t, 4)
 f = torch.rand(1, 8, 256, 256, generator=g)
 back = torch.fft.irfftn(torch.fft.rfftn(f, dim=(-2, -1), norm="ortho"), s=f.shape[-2:], dim=(-2, -1), norm="ortho")
 out["fft_round_trip_max_error"] = float((back - f).abs().max())
+
+
+def bits(t):
+    """The tensor's bits, to be compared exactly (-0.0 apart from 0.0, NaN equal to itself)."""
+    t = (torch.view_as_real(t) if t.is_complex() else t).contiguous()
+    return t.view(torch.int64 if t.element_size() == 8 else torch.int32)
+
+
+def rfft2(x):
+    return torch.fft.rfftn(x, dim=(-2, -1), norm="ortho")
+
+
+def irfft2(z, s):
+    return torch.fft.irfftn(z, s=s, dim=(-2, -1), norm="ortho")
+
+
+# the recipe's split of pocketfft's transforms over a dimension they leave alone, on torch's threads: each case with
+# one thread (the call over the whole tensor) and with all, bit for bit - rfftn (r2c), irfftn (c2r), fftn (c2c)
+everyone = torch.get_num_threads()
+lama, tiled = torch.rand(1, 192, 32, 33, generator=g), torch.rand(1, 192, 64, 66, generator=g)
+spec, tiled_spec = rfft2(lama), rfft2(tiled)
+wide = torch.rand(1, 192, 64, 66, generator=g)
+cases = {
+    "LaMa's rfftn (1, 192, 32, 33)": lambda: rfft2(lama),
+    "LaMa's irfftn (1, 192, 32, 17)": lambda: irfft2(spec, (32, 33)),
+    "tiled LaMa's rfftn (1, 192, 64, 66)": lambda: rfft2(tiled),
+    "tiled LaMa's irfftn (1, 192, 64, 34)": lambda: irfft2(tiled_spec, (64, 66)),
+    "1-D rfft (999)": (lambda x: lambda: torch.fft.rfft(x))(torch.rand(999, generator=g)),
+    "rfft of 64 lines (64, 1001)": (lambda x: lambda: torch.fft.rfft(x))(torch.rand(64, 1001, generator=g)),
+    "rfft over a middle dimension (8, 100, 50)":
+        (lambda x: lambda: torch.fft.rfft(x, dim=1))(torch.rand(8, 100, 50, generator=g)),
+    "3-D fftn (2, 17, 31, 45) complex": (lambda x: lambda: torch.fft.fftn(x, dim=(1, 2, 3)))(
+        torch.complex(torch.rand(2, 17, 31, 45, generator=g), torch.rand(2, 17, 31, 45, generator=g))),
+    "rfftn of odd lengths (3, 37, 29, 31)": (lambda x: lambda: rfft2(x))(torch.rand(3, 37, 29, 31, generator=g)),
+    "batch of one (1, 1, 64, 64)": (lambda x: lambda: rfft2(x))(torch.rand(1, 1, 64, 64, generator=g)),
+    "permuted (1, 192, 32, 33)": (lambda x: lambda: rfft2(x))(
+        torch.rand(1, 33, 32, 192, generator=g).permute(0, 3, 2, 1)),
+    "every other channel and column (1, 96, 64, 33)": lambda: rfft2(wide[:, ::2, :, ::2]),
+    "irfftn of a permuted spectrum": (lambda z: lambda: irfft2(z, (32, 33)))(
+        spec.transpose(-2, -1).contiguous().transpose(-2, -1)),
+    "fft2 of real numbers (1, 64, 30, 31)":
+        (lambda x: lambda: torch.fft.fft2(x))(torch.rand(1, 64, 30, 31, generator=g)),
+    "double rfftn (1, 64, 30, 31)":
+        (lambda x: lambda: rfft2(x))(torch.rand(1, 64, 30, 31, generator=g, dtype=torch.float64)),
+    "double ifft (4, 50, 21) complex": (lambda x: lambda: torch.fft.ifft(x))(
+        torch.rand(4, 50, 21, generator=g, dtype=torch.float64).to(torch.complex128)),
+    "one channel expanded (1, 192, 32, 33)":
+        (lambda x: lambda: rfft2(x))(torch.rand(1, 1, 32, 33, generator=g).expand(1, 192, 32, 33)),
+}
+torch.set_num_threads(1)
+alone = {name: case() for name, case in cases.items()}
+torch.set_num_threads(everyone)
+out["fft_split"] = {"threads": everyone, "identical": {
+    name: bool(torch.equal(bits(alone[name]), bits(case()))) for name, case in cases.items()}}
+out["fft_split"]["round_trip_max_error"] = float((irfft2(rfft2(lama), (32, 33)) - lama).abs().max())
+
+
+def pairs(x, threads):
+    """The best of five times of LaMa's 36 rfftn/irfftn pairs (18 blocks of two Fourier units) on *x*."""
+    torch.set_num_threads(threads)
+    irfft2(rfft2(x), tuple(x.shape[-2:]))
+    best = None
+    for _ in range(5):
+        t = time.perf_counter()
+        for _ in range(36):
+            irfft2(rfft2(x), tuple(x.shape[-2:]))
+        best = min(best or 1e9, time.perf_counter() - t)
+    return round(best, 4)
+
+
+out["fft_split"]["pairs_s"] = {name: {"1": pairs(x, 1), str(everyone): pairs(x, everyone)}
+                               for name, x in (("(1, 192, 32, 33)", lama), ("(1, 192, 64, 66)", tiled))}
+torch.set_num_threads(everyone)
 q = torch.rand(1, 8, 256, 64, generator=g)
 out["sdpa_shape"] = list(torch.nn.functional.scaled_dot_product_attention(q, q, q).shape)
 torch.set_num_threads(2)
@@ -1010,7 +1086,8 @@ def check_wheel(recipe: dict, work: Path, logs: Path) -> tuple[list[str], dict]:
     Store's framework on this runner holds each); none of Microsoft's or Intel's OpenMP, oneMKL or TBB imported; no
     oneMKL by its own strings (`msix_native.mkl_marks`); libomp.dll LLVM's and torch's library importing it and
     OpenBLAS; each file's linker version - then torch installed into a scratch environment and run once (`SMOKE`: no
-    MKL, OpenMP and oneDNN there, LAPACK as the recipe has it, products, a convolution, FFTs, attention)."""
+    MKL, OpenMP and oneDNN there, LAPACK as the recipe has it, products, a convolution, FFTs, attention; the recipe's
+    split of the FFTs the same bit for bit with one thread and with all, `fft_split_problems`; LaMa's FFTs timed)."""
     wheels = sorted((work / "dist" / "final").glob("torch-*.whl"))
     if len(wheels) != 1:
         return ["no completed wheel in work\\dist\\final"], {}
@@ -1065,11 +1142,31 @@ def check_wheel(recipe: dict, work: Path, logs: Path) -> tuple[list[str], dict]:
                 problems.append(f"wrong numbers: matmul {ran['matmul_max_error']}, FFT {ran['fft_round_trip_max_error']}")
             if ran["threads_after_set_2"] != 2:
                 problems.append("torch.set_num_threads(2) did not hold")
+            problems += fft_split_problems(ran.get("fft_split"))
             size = (recipe["openblas"]["cmake"].get("BUFFERSIZE") or [""])[0]
             ran["openblas_buffer_mib"] = (32 << int(size)) >> 20 if str(size).isdigit() else 128
     facts["problems"] = problems
     (logs / "check.json").write_text(json.dumps(facts, indent=1), "utf-8")
     return problems, facts
+
+
+def fft_split_problems(split: dict | None) -> list[str]:
+    """What is wrong with the recipe's split of pocketfft's transforms by what `SMOKE` found (its "fft_split"): a case
+    whose bits with all of torch's threads are not those with one, a run with one thread (nothing split, nothing
+    proven), a round trip on LaMa's shape off by more than 1e-4. The times are findings, never a problem."""
+    if not isinstance(split, dict) or not split.get("identical"):
+        return ["the FFT's split was not compared between one thread and all"]
+    problems = []
+    differ = [name for name, same in split["identical"].items() if same is not True]
+    if differ:
+        problems.append(f"the FFT's split over {split.get('threads')} threads is not bit-identical to one thread: "
+                        + ", ".join(differ))
+    if not isinstance(split.get("threads"), int) or split["threads"] < 2:
+        problems.append(f"the FFT's split was not tried: torch has {split.get('threads')} thread here")
+    error = split.get("round_trip_max_error")
+    if not isinstance(error, (int, float)) or not error <= 1e-4:
+        problems.append(f"wrong numbers: the FFT's round trip on LaMa's shape is off by {error}")
+    return problems
 
 
 def wheel_problems(unpacked: Path, system: Callable[[str], bool] | None = None,
@@ -1195,6 +1292,16 @@ def summary(logs: Path, title: str = "Lean torch") -> str:
             out.append(f"- torch ran: import {run.get('import_s')} s, matmul 1024 {run.get('matmul_1024_s')} s, "
                        f"conv {run.get('conv_s')} s; MKL {run.get('mkl')}, OpenMP {run.get('openmp')}, oneDNN "
                        f"{run.get('mkldnn')}, LAPACK {run.get('lapack')}, threads {run.get('threads')}")
+        split = run.get("fft_split") or {}
+        if split:
+            same = split.get("identical") or {}
+            differ = [name for name, ok in same.items() if ok is not True]
+            n = split.get("threads")
+            times = "; ".join(f"on {shape} {t.get('1')} s with 1 thread, {t.get(str(n))} s with {n}"
+                              for shape, t in (split.get("pairs_s") or {}).items())
+            out.append(f"- FFT split over {n} threads: {len(same) - len(differ)} of {len(same)} cases bit-identical "
+                       f"to 1 thread{' (not: ' + ', '.join(differ) + ')' if differ else ''}; LaMa's 36 rfftn/irfftn "
+                       f"pairs {times}; round trip off by {split.get('round_trip_max_error')}")
         commit, blas = run.get("commit_mib") or {}, run.get("openblas") or {}
         if commit:
             out.append(f"- commit charge: {commit.get('before_import')} MiB before `import torch`, "

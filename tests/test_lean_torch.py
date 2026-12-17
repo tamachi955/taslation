@@ -1,6 +1,6 @@
 """The lean torch (tools/lean_torch.py, tools/lean-torch-recipe.json, .github/workflows/lean-torch.yml and
 lean-torch-build.yml; docs/DEVELOPMENT.md, "The lean torch"): the recipe - its sources, each switch with its reason, the
-values its configuration must show -, what the tool reads of a configuration, the build's environment, the patch, the
+values its configuration must show -, what the tool reads of a configuration, the build's environment, the patches, the
 wheel's completion and its check, the build tool's lean route, and the workflows' chain of jobs and their caches.
 Nothing is compiled or downloaded here: the configuration, the wheel and its DLLs are made up."""
 
@@ -260,17 +260,107 @@ def test_openblas_s_zen_4_block_sizes_are_left_out_for_this_build_has_no_avx512_
 
 
 def test_the_patch_gives_msvc_llvm_s_openmp_with_no_way_back_to_vcomp(lean, recipe, tmp_path):
+    patches = [p for p in recipe["patches"] if p["file"] == "cmake/Modules/FindOpenMP.cmake"]
     path = tmp_path / "cmake" / "Modules" / "FindOpenMP.cmake"
     path.parent.mkdir(parents=True)
     path.write_bytes(FIND_OPENMP.replace("\n", "\r\n").encode("utf-8"))
-    done = lean.apply_patches(tmp_path, recipe["patches"])
+    done = lean.apply_patches(tmp_path, patches)
     text = path.read_bytes().decode("utf-8")
     assert len(done) == 2 and "\r\n" in text and "-openmp:experimental" not in text and '"-openmp"' not in text
     assert text.count("-openmp:llvm") == 2
-    assert lean.apply_patches(tmp_path, recipe["patches"]) == ["cmake/Modules/FindOpenMP.cmake: already patched"] * 2
+    assert lean.apply_patches(tmp_path, patches) == ["cmake/Modules/FindOpenMP.cmake: already patched"] * 2
     path.write_text("nothing of it\n", "utf-8")
     with pytest.raises(lean.LeanError, match="there 0 times"):
-        lean.apply_patches(tmp_path, recipe["patches"])
+        lean.apply_patches(tmp_path, patches)
+
+
+SPECTRAL_OPS = "aten/src/ATen/native/mkl/SpectralOps.cpp"
+
+
+def test_pocketfft_s_transforms_are_split_over_torch_s_threads_and_the_call_itself_is_unchanged(lean, recipe, tmp_path):
+    """torch 2.15.0 calls pocketfft with one thread: the recipe's patches of SpectralOps.cpp (revision 4) split each
+    transform over the longest dimension it leaves alone with at::parallel_for - one thread, a parallel region, no such
+    dimension or too few values: the call as before - each patch's old text once in the file (applied to the release's
+    file itself when the patches were written; the build applies them and stops on a text not there once)."""
+    assert recipe["revision"] >= 4
+    patches = [p for p in recipe["patches"] if p["file"] == SPECTRAL_OPS]
+    assert len(patches) == 4 and recipe["patches"][:2] == [p for p in recipe["patches"] if p not in patches]
+    olds = [p["old"] for p in patches]
+    # the three transforms, float and double, each with pocketfft's call over the whole tensor before
+    assert sum(o.count("pocketfft::c2r(shape_from_tensor(out)") for o in olds) == 2
+    assert sum(o.count("pocketfft::r2c(shape_from_tensor(self)") for o in olds) == 2
+    assert sum(o.count("pocketfft::c2c(shape_from_tensor(self)") for o in olds) == 2
+    path = tmp_path / SPECTRAL_OPS
+    path.parent.mkdir(parents=True)
+    path.write_text("#include <pocketfft_hdronly.h>\n\n" + "\n".join(olds) + "\n", "utf-8")
+    assert len(lean.apply_patches(tmp_path, patches)) == 4
+    text = path.read_text("utf-8")
+    assert lean.apply_patches(tmp_path, patches) == [f"{SPECTRAL_OPS}: already patched"] * 4
+    helper = patches[0]["new"]
+    for said in ("at::parallel_for(0, in.size(split), grain,", "at::in_parallel_region()", "at::get_num_threads() < 2",
+                 "constexpr int64_t lean_fft_part_values = 4096;", "std::find(dim.begin(), dim.end(), d) == dim.end()",
+                 "call(shape, in_data, out_data);",
+                 "part[static_cast<size_t>(split)] = static_cast<size_t>(end - begin);",
+                 "call(part, in_data + begin * in_step, out_data + begin * out_step);"):
+        assert said in helper, said
+    # every transform goes through the split, with the very call of before on each part: no thread count of pocketfft's
+    assert text.count("lean_fft_parts(self, out, dim, shape_from_tensor(") == 6 and "nthreads" not in text
+    for call in ("pocketfft::c2r(shape, in_stride, out_stride, axes, false, in, res, fct);",
+                 "pocketfft::r2c(shape, in_stride, out_stride, axes, true, in, res, fct);",
+                 "pocketfft::c2c(shape, in_stride, out_stride, axes, forward, in, res, fct);"):
+        assert text.count(call) == 2, call
+    for kind in ("float", "double"):
+        assert f"compute_fct<{kind}>(out, dim, normalization)" in text and f"tensor_cdata<{kind}>(out)" in text
+    assert all(p["new"].isascii() and max(len(line) for line in p["new"].splitlines()) <= 120 for p in patches)
+    assert "the very bits the whole call gives" in patches[0]["why"] and "at::parallel_for" in patches[0]["why"]
+
+
+def test_the_fft_split_fails_the_check_on_any_difference_and_its_times_are_findings(lean):
+    split = {"threads": 4, "identical": {"LaMa's rfftn (1, 192, 32, 33)": True, "1-D rfft (999)": True},
+             "round_trip_max_error": 4.8e-7, "pairs_s": {"(1, 192, 32, 33)": {"1": 0.18, "4": 9.5}}}
+    assert lean.fft_split_problems(split) == []
+    assert lean.fft_split_problems({**split, "identical": {**split["identical"], "1-D rfft (999)": False}}) == [
+        "the FFT's split over 4 threads is not bit-identical to one thread: 1-D rfft (999)"]
+    assert lean.fft_split_problems({**split, "threads": 1}) == [
+        "the FFT's split was not tried: torch has 1 thread here"]
+    assert lean.fft_split_problems({**split, "round_trip_max_error": 0.01}) == [
+        "wrong numbers: the FFT's round trip on LaMa's shape is off by 0.01"]
+    assert lean.fft_split_problems({**split, "round_trip_max_error": float("nan")})
+    for nothing in (None, {}, {**split, "identical": {}}):
+        assert lean.fft_split_problems(nothing) == ["the FFT's split was not compared between one thread and all"]
+    source = TOOL.read_text("utf-8")
+    assert 'problems += fft_split_problems(ran.get("fft_split"))' in source
+
+
+def test_the_wheel_s_check_compares_the_fft_split_bit_for_bit_and_times_lama_s_pairs(lean):
+    smoke = lean.SMOKE
+    for said in ("torch.set_num_threads(1)\nalone = {name: case() for name, case in cases.items()}",
+                 "torch.set_num_threads(everyone)\nout[\"fft_split\"]", "torch.equal(bits(alone[name]), bits(case()))",
+                 "torch.int64 if t.element_size() == 8 else torch.int32", "for _ in range(36):",
+                 '"round_trip_max_error"', '"pairs_s"', "torch.rand(1, 192, 32, 33", "torch.rand(1, 192, 64, 66"):
+        assert said in smoke, said
+    # the shapes asked for: LaMa's (window and tiled), 1-D, 3-D, odd lengths, a batch of one, inputs not contiguous
+    for case in ("LaMa's rfftn", "LaMa's irfftn", "1-D rfft (999)", "3-D fftn", "odd lengths", "batch of one",
+                 "permuted", "every other channel and column", "irfftn of a permuted spectrum", "expanded", "double"):
+        assert case in smoke, case
+    assert smoke.index('out["fft_split"]') < smoke.index("torch.set_num_threads(2)")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the check's run reads Windows' commit charge")
+def test_the_check_s_run_of_torch_gives_the_fft_split_s_facts(lean, tmp_path):
+    """`SMOKE` as the check runs it, here with the torch of the test's environment (the split itself is the lean
+    wheel's, proven on the runner): one fact a case, the threads, the round trip and the times."""
+    pytest.importorskip("torch")
+    import os
+    import subprocess
+
+    r = subprocess.run([sys.executable, "-I", "-c", lean.SMOKE], capture_output=True, text=True, cwd=tmp_path,
+                       env={**os.environ, "CUDA_VISIBLE_DEVICES": "-1"}, timeout=600)
+    assert r.returncode == 0, r.stderr[-2000:]
+    split = json.loads(r.stdout.strip().splitlines()[-1])["fft_split"]
+    assert len(split["identical"]) == 17 and all(isinstance(v, bool) for v in split["identical"].values())
+    assert split["round_trip_max_error"] < 1e-4 and set(split["pairs_s"]) == {"(1, 192, 32, 33)", "(1, 192, 64, 66)"}
+    assert all(set(t) == {"1", str(split["threads"])} or split["threads"] == 1 for t in split["pairs_s"].values())
 
 
 def test_the_build_s_configuration_is_judged_once_its_summary_stands_whole_in_the_log(lean, tmp_path):
@@ -412,7 +502,11 @@ def test_the_forbidden_imports_and_the_job_summary(lean, tmp_path):
                                                  "toolset": "14.40.33807", "wheel": ""}), "utf-8")
     (logs / "check.json").write_text(json.dumps({
         "run": {"import_s": 1.2, "commit_mib": {"before_import": 12.0, "after_import": 400.5, "after_matmul": 440.0},
-                "openblas": {"threads": 4, "config": "OpenBLAS 0.3.34 DYNAMIC_ARCH"}, "openblas_buffer_mib": 32},
+                "openblas": {"threads": 4, "config": "OpenBLAS 0.3.34 DYNAMIC_ARCH"}, "openblas_buffer_mib": 32,
+                "fft_split": {"threads": 4, "identical": {"a": True, "b": False, "c": True},
+                              "round_trip_max_error": 4.8e-7,
+                              "pairs_s": {"(1, 192, 32, 33)": {"1": 0.18, "4": 0.05},
+                                          "(1, 192, 64, 66)": {"1": 0.7, "4": 0.2}}}},
         "problems": [], "wheel": {"bytes": 120e6, "unpacked_bytes": 300e6}, "linker_versions": {"14.40": 12},
         "vc_runtime": {"msvcp140.dll": ["torch/lib/c10.dll"]},
         "vc_runtime_in_framework": {"14.0.33728.0": {"msvcp140.dll": "14.40.33810.0"}}}), "utf-8")
@@ -423,6 +517,9 @@ def test_the_forbidden_imports_and_the_job_summary(lean, tmp_path):
             "keeps buffers for 4 threads, 32 MiB each (OpenBLAS 0.3.34 DYNAMIC_ARCH)") in text
     assert 'imports msvcp140.dll: 1 files (torch/lib/c10.dll); the Store\'s framework here: {"14.0.33728.0": ' \
            '"14.40.33810.0"}' in text
+    assert ("- FFT split over 4 threads: 2 of 3 cases bit-identical to 1 thread (not: b); LaMa's 36 rfftn/irfftn "
+            "pairs on (1, 192, 32, 33) 0.18 s with 1 thread, 0.05 s with 4; on (1, 192, 64, 66) 0.7 s with 1 thread, "
+            "0.2 s with 4; round trip off by 4.8e-07") in text
 
 
 # ------------------------------------------------------------------------------------------------- build_msix --torch lean
