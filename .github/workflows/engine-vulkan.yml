@@ -170,7 +170,10 @@ jobs:
           python3 - <<'EOF'
           import hashlib, json, urllib.request
           item = json.load(open(".github/engine-vulkan/vulkan-sdk.json", encoding="utf-8"))["linux"]
-          urllib.request.urlretrieve(item["url"], "vulkan-sdk.tar.xz")
+          # (LunarG answers 403 to urllib's own User-Agent)
+          req = urllib.request.Request(item["url"], headers={"User-Agent": "curl/8.5.0"})
+          with urllib.request.urlopen(req, timeout=600) as r, open("vulkan-sdk.tar.xz", "wb") as f:
+              f.write(r.read())
           data = open("vulkan-sdk.tar.xz", "rb").read()
           assert len(data) == item["bytes"] and hashlib.sha256(data).hexdigest() == item["sha256"], "not as pinned"
           print(item["url"].rsplit("/", 1)[1], len(data), "bytes, SHA-256 as pinned")
