@@ -492,6 +492,41 @@ DOCTOR_DRIVER_ANY = ("  -> update the graphics driver of your graphics card (fro
                      "TASlation again")
 
 
+# which ggml-cuda.dll the CUDA build holds (`backend_lines`, after the program's line): llama.cpp's own, or
+# TASlation's build of it for some GPUs (`llama_server.backend_build`; the words for each build by its name)
+DOCTOR_BACKEND_RELEASE = "  {dll}: llama.cpp's official build (release {tag})"
+DOCTOR_BACKEND_BUILD = ("  {dll}: TASlation's build for {gpus} (llama.cpp {tag} with TASlation's {name}.patch); every "
+                        "other file is llama.cpp's official release")
+DOCTOR_BACKEND_CHANGED = ("  {dll}: not the file the installer put there (not TASlation's build {name}) -> run "
+                          "{installer} again")
+DOCTOR_BACKEND_GPU = ("  -> {gpu} is not one of the GPUs this build is for: run {installer} again to put llama.cpp's "
+                      "official {dll} back")
+BUILD_GPUS = {"tu11x": "Turing GPUs without tensor cores (GeForce GTX 16xx, MX450, MX550, T400, T600, T1000)"}
+
+
+def backend_lines(exe: Path, app_dir: Path, gpu: str | None = None) -> list[str]:
+    """Doctor's lines on the CUDA build's ggml-cuda.dll of the program *exe* (`llama_server.backend_build`): none for
+    another build, or one without the installer's stamp; with TASlation's build, a line more where the first GPU
+    (*gpu*, NVML's name, `devices.gpu_name` when None) is not one of the GPUs the pin names for it, by its name
+    (`llama_server.build_name_fits`; the compute capability is install.ps1's look, through nvidia-smi)."""
+    from . import devices, llama_server
+
+    which, value = llama_server.backend_build(exe, app_dir)
+    dll = llama_server.BACKEND_DLL
+    if which == "release":
+        return [DOCTOR_BACKEND_RELEASE.format(dll=dll, tag=value)]
+    if which == "changed":
+        return [DOCTOR_BACKEND_CHANGED.format(dll=dll, name=value, installer=installer())]
+    if not which:
+        return []
+    lines = [DOCTOR_BACKEND_BUILD.format(dll=dll, gpus=BUILD_GPUS.get(which, "some GPUs"), tag=value, name=which)]
+    entry = llama_server.pinned_builds(app_dir).get(which)
+    name = devices.gpu_name() if gpu is None else gpu
+    if entry and name and not llama_server.build_name_fits(entry, name):
+        lines.append(DOCTOR_BACKEND_GPU.format(gpu=name, installer=installer(), dll=dll))
+    return lines
+
+
 def doctor_engine(settings: Settings) -> bool:
     """Doctor's look at the translation engine: its program (`llama_server.find_engine`: ``<program folder>\\engine``
     or ``engine_path``), the translation model the target language needs and the ones installed (their files), and -
@@ -513,6 +548,8 @@ def doctor_engine(settings: Settings) -> bool:
         print(engine_missing(explicit or Path(REPO_DIR) / llama_server.ENGINE_FOLDER))
     else:
         print(f"Translation program: {exe}")
+        for line in backend_lines(exe, Path(REPO_DIR)):
+            print(line)
     installed = installed_ids(settings.models_dir)
     wanted = wanted_name(settings.translator_model, settings.target_language)
     which = (f"for {settings.target_language} (translator_model \"auto\")" if is_auto(settings.translator_model)

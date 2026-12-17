@@ -19,6 +19,14 @@
   ]
  },
  "disk_bytes": {"cpu": 67000000, "cuda": 835000000, "vulkan": 115000000},
+ "gpu_builds": {
+  "tu11x": {"variant": "cuda", "tag": "b12894", "file": "taslation-ggml-cuda-b12894-tu11x.zip",
+   "url": "https://github.com/tamachi955/taslation/releases/download/v2.12.0/taslation-ggml-cuda-b12894-tu11x.zip",
+   "bytes": 59621106, "sha256": "cd377924768b7d9c341a7656265dbb0440d1c03ee5c884dcf0288002665a32aa",
+   "dll": "ggml-cuda.dll", "dll_sha256": "41449b1e1e0dda6f9b0e46c49708732391c0d8438ad99b037a928ff3c04058e1",
+   "compute_cap": "7.5", "names": ["^(NVIDIA )?GeForce GTX 16[0-9]0( |$)", "^(NVIDIA )?GeForce MX(450|550)( |$)",
+    "^NVIDIA T(400|600|1000)( |$)", "^(NVIDIA )?Quadro T1000( |$)"]}
+ },
  "systems": {
   "linux-x64": {"variants": {"cpu": [
    {"file": "llama-b12894-bin-ubuntu-x64.tar.gz", "bytes": 23610858,

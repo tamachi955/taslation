@@ -3131,6 +3131,90 @@ tag and fails when a file a person installs differs while the version has not go
 entry for it. `tests/test_version.py` keeps the two places and the changelog's top entry in step. `.gitattributes`
 keeps CRLF for `*.cmd` and `*.ps1` in the ZIP, and leaves `docs/media` and `.github` out of it.
 
+## The translation program's pin, and TASlation's build of one of its files
+
+`engine-pin.json` names the llama.cpp release TASlation installs, and every file of it by name, size and SHA-256 as
+GitHub lists them (its `_about` says how). Beside them it may name, under `gpu_builds`, TASlation's own build of one
+file of that release for some GPUs; there is one, `tu11x`: `ggml-cuda.dll` for Turing GPUs without tensor cores
+(TU116, TU117: GeForce GTX 16xx, MX450, MX550, T400, T600, T1000), on which llama.cpp's own build runs its quantized
+matrix multiplication and FlashAttention with tensor-core instructions these GPUs do not have. Its entry holds
+`variant` (`cuda`), `tag` (the release it is made from: the pin's own, else it is never installed), `file`, `url`
+(a release of this repository), `bytes` and `sha256` of the ZIP, `dll` and `dll_sha256`, and the GPUs it is for:
+`compute_cap` ("7.5") and `names`, regular expressions on the names `nvidia-smi` gives. install.ps1 takes it where
+every NVIDIA GPU `nvidia-smi` lists has that compute capability and a name of the list (`Select-EngineBuild`,
+`Test-EngineBuildFits`; `llama_server.build_fits` is the same rule, tests/test_engine_build.py runs both on one table),
+and passes `--engine-build tu11x` to setup_models.py, which puts the DLL into a new engine, or into the release there
+as a new engine folder of hard links with the one file replaced, swapped in whole (`_apply_build`, `_switch_build`;
+update.ps1's run keeps the engine it replaces in `.previous\engine` as always). Anything of it that fails - the
+download, a size or SHA-256, an entry of the ZIP, the room - leaves the release's own file, says so in one line and the
+installation goes on; an engine with the build where none is wanted (another GPU, a second GPU of another kind, an
+entry gone from the pin) is installed anew from the release. In doubt the release's own file: a name the list does not
+know, a compute capability `nvidia-smi` does not give, a user's own `engine_path` (never touched). `taslation doctor`
+says which `ggml-cuda.dll` is there (`llama_server.backend_build`: the stamp, and the DLL's SHA-256 where the stamp
+names the build) and, where the first GPU's name is not on the list, that install.cmd puts the release's file back.
+
+The DLL holds the rule itself as well, by the device's properties alone: compute capability 7.5 and at most 24
+multiprocessors (`.github/engine-tu11x/tu11x.patch`, `ggml_cuda_tu11x`; a TU116 has 24 at most, every Turing GPU with
+tensor cores 30 or more); only such a device runs the dp4a MMQ, MMVQ up to 6 columns and the tile FlashAttention,
+every other device llama.cpp's code. A Turing GPU with tensor cores that meets this DLL (a card changed after the
+install) runs llama.cpp's code compiled for sm_75, as fast as the release's; a GPU of a later generation runs it
+through the PTX for compute_75, which the driver compiles at its first start (about half a minute, kept in the driver's
+cache) and which uses none of that generation's own instructions: slower than the release's file until install.cmd or
+update.cmd puts that back. The names list grows only by a GPU known to be a TU116 or TU117.
+
+The build: `.github/workflows/engine-tu11x.yml`, by hand, or for a push to a `ci/` branch whose head commit's message
+ends with the marker `[tu11x]` in the run of bracketed words it ends with (`... [wayland] [tu11x]`): a marker named in
+the text of a message counts for nothing (`.github/engine-tu11x/gate.py`, its first job, which
+tests/test_engine_build.py runs on such messages). Two legs build the same inputs on two runners as upstream's release
+builds its Windows CUDA package (Visual Studio 2022, Ninja Multi-Config, the target `ggml-cuda`), from llama.cpp's
+source at the commit and tree the workflow pins, with the patch, the CUDA parts of
+`.github/engine-tu11x/cuda-windows-x86_64.json` (NVIDIA's redist, each by size and SHA-256),
+`CMAKE_CUDA_ARCHITECTURES=75` (machine code for sm_75 and its PTX) and `/Brepro`, in `C:\tu11x` (the source's paths in
+the DLL's assertion messages are the same in every build). Each leg keeps the ZIP (`pack.py`: the DLL, llama.cpp's
+licence text, `TASLATION-BUILD.txt`, the notice that it is a modified build, by whom and from what) with
+`BUILD-INFO.txt` (the sizes and SHA-256 the pin takes) for 30 days; `check.ps1` fails a leg whose DLL holds code for
+another GPU or was linked by a newer toolset than the C++ runtime install.ps1 asks for (`$VcRuntimeMin`). The
+comparison (`compare.py`) says whether the legs gave the same bytes, and where not, section by section; and whether
+the DLL imports the same DLLs and exports the same names as the release's, downloaded and checked against the pin.
+With `[attest]` beside `[tu11x]` in that last run of markers (or the input `attest` by hand) a last job attests leg
+a's ZIP and DLL with GitHub's artifact attestation: it alone gets `id-token: write` and `attestations: write`, and for
+a public repository the record is public in Sigstore's transparency log and stays, so only a build that is to be
+released is attested. A person can then check a file with `gh attestation verify <file> --repo tamachi955/taslation
+--signer-workflow tamachi955/taslation/.github/workflows/engine-tu11x.yml`: it came from that workflow, at that commit
+of this repository.
+
+Moving the pin to another release, step by step (a pin moved without the build fails
+`test_the_build_moves_with_the_engine_pin` in tests/test_engine_build.py):
+
+1. `engine-pin.json`: the release's tag, files, sizes, SHA-256 and `disk_bytes`, as before.
+2. `engine-tu11x.yml`: `LLAMA_TAG`, and `LLAMA_COMMIT` and `LLAMA_TREE` of the release's commit
+   (`gh api repos/ggml-org/llama.cpp/git/ref/tags/<tag> --jq .object.sha`, then
+   `gh api repos/ggml-org/llama.cpp/git/commits/<commit> --jq .tree.sha`).
+3. `tu11x.patch`: applied to the new commit (`git apply --3way`), mended where upstream moved, written again with
+   `git diff` (LF; its header names the tag and commit); a quantization type upstream added to
+   `template-instances/mmq-instance-*.cu` needs its `mmq-dp4a-instance-*.cu` twin.
+4. Where the release's CUDA moved: `cuda-windows-x86_64.json` from NVIDIA's `redistrib_<version>.json` (the parts
+   upstream's release installs, and `cuda_cuobjdump`; the list's own SHA-256 in its comment).
+5. A push to a `ci/` branch whose message ends with `[tu11x] [attest]` where its ZIP is to be released (else
+   `[tu11x]`): both legs green, the comparison read (same bytes, or what differs; the
+   same imports and exports as the release's DLL).
+6. On a computer with such a GPU, the build against the release's file (the developer's GTX 1660 Ti, the release's
+   package in a scratch folder with this DLL in place, nothing of the program folder touched): `test-backend-ops` for
+   MUL_MAT, MUL_MAT_ID and FLASH_ATTN_EXT against the processor; the pass table of 1 to 512 tokens; the sample set
+   at temperature 0.2 with three seeds and at 0 ("Comparing two settings fairly" above); the first start with an
+   empty CUDA cache and the second; the memory taken.
+7. The release: the build of step 5, attested in its own run (an attestation names the run's artifact: a build
+   attested later is another build), its leg a's ZIP attached to the GitHub release of the
+   version that pins it (`gh release upload vX.Y.Z <zip>`, right after the release is made: until then that
+   version's installation takes the release's own file, with its one line), and `gpu_builds.tu11x` filled from
+   `BUILD-INFO.txt` with `url` `https://github.com/tamachi955/taslation/releases/download/vX.Y.Z/<file>`. A later
+   version that keeps the pin keeps the entry as it is. Where the patch cannot follow a release, the entry goes
+   from the pin: every computer then gets the release's own files.
+
+Linux is not built: it would take a third leg building `libggml-cuda.so` from the same patch as upstream's Ubuntu
+CUDA package is built, an entry under the pin's `systems.linux-x64`, and install.sh choosing by `nvidia-smi` as
+install.ps1 does.
+
 ## Other operating systems: where the port stands
 
 TASlation runs on Windows, and on Linux and macOS as EXPERIMENTAL: released as such in 2.8.0 (CHANGELOG.md), built

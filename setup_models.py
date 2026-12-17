@@ -41,6 +41,7 @@ network; it loads the model from the local directory this script fills.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import http.client
 import json
@@ -935,6 +936,21 @@ ENGINE_BACKENDS = {"cuda": llama_server.BACKEND_DLL, "vulkan": llama_server.VULK
 # measured: the 3 times its download stands in).
 ENGINE_WINDOWS = "windows-x64"
 ENGINE_SYSTEMS = (ENGINE_WINDOWS, "linux-x64", "linux-arm64", "macos-arm64", "macos-x64")
+# TASlation's own builds of one file of the release (the pin's `llama_server.BUILDS_KEY`, "gpu_builds"; Windows'
+# alone: read alike on every system, never taken on another, `pin_for_system`): name -> its entry, ``variant`` (the
+# Windows build whose file it replaces), ``tag`` (the release it is made from: the pin's own, else it is never
+# installed), ``file``, ``url`` (TASlation's release on GitHub), ``bytes`` and ``sha256`` (the ZIP's), ``dll`` (the one
+# file of the release it replaces, `ENGINE_BUILD_DLLS`) and ``dll_sha256``, and the GPUs it is for, ``compute_cap`` and
+# ``names`` (`llama_server.build_fits`: install.ps1 chooses). One build now:
+# `llama_server.BUILD_TU11X`, ggml-cuda.dll for Turing GPUs without tensor cores (.github/workflows/engine-tu11x.yml).
+# Its ZIP holds the DLL, llama.cpp's licence text and TASlation's notice (`ENGINE_BUILD_FILES`), which go beside the
+# release's files; a build that does not come whole, or fails its checks, leaves the release's own file in place
+# (`install_engine`: one line says so, and the installation goes on).
+ENGINE_BUILD_HOST = "https://github.com/tamachi955/taslation/releases/download/"
+ENGINE_BUILD_FILES = ("ggml-cuda.dll", "LICENSE-llama.cpp.txt", "TASLATION-BUILD.txt")
+# the file of Windows' GPU build a build of TASlation's may replace (`ENGINE_BACKENDS` as Windows names them, whatever
+# system reads the pin)
+ENGINE_BUILD_DLLS = {"cuda": "ggml-cuda.dll", "vulkan": "ggml-vulkan.dll"}
 
 
 def _say_first(text: str) -> str:
@@ -982,7 +998,41 @@ def read_engine_pin(path: Path) -> dict[str, Any]:
         if system not in ENGINE_SYSTEMS or system == ENGINE_WINDOWS or not isinstance(entry, dict):
             raise ValueError(f"{name}: systems has {system!r}, which is no system it may hold")
         _check_variants(name, entry.get("variants"), entry.get("disk_bytes", {}), f"{system}'s ")
+    builds = data.get(llama_server.BUILDS_KEY, {})
+    if not isinstance(builds, dict):
+        raise ValueError(f"{name}: {llama_server.BUILDS_KEY} is no table of builds")
+    for build, entry in builds.items():
+        _check_build(name, build, entry, data["variants"])
     return data
+
+
+def _check_build(name: str, build: str, entry: Any, variants: dict) -> None:
+    """One of the pin's builds of TASlation's own (`ENGINE_BUILD_HOST`) as `read_engine_pin` describes them;
+    ValueError when it is not so. (Its ``tag`` is not held against the pin's here: a build of another release is
+    never installed, `engine_build`, and tests/test_engine_build.py fails on it.)"""
+    def text(key: str) -> bool:
+        return isinstance(entry.get(key), str) and bool(entry[key])
+
+    def digest(key: str) -> bool:
+        return text(key) and re.fullmatch(r"[0-9a-f]{64}", entry[key]) is not None
+
+    ok = (isinstance(entry, dict) and re.fullmatch(r"[a-z0-9]+", build) is not None and text("tag")
+          and entry.get("variant") in variants and entry.get("dll") == ENGINE_BUILD_DLLS.get(entry.get("variant"))
+          and text("file") and "/" not in entry["file"] and "\\" not in entry["file"]
+          and text("url") and entry["url"].startswith(ENGINE_BUILD_HOST) and entry["url"].endswith("/" + entry["file"])
+          and isinstance(entry.get("bytes"), int) and not isinstance(entry["bytes"], bool) and entry["bytes"] > 0
+          and digest("sha256") and digest("dll_sha256")
+          and text("compute_cap") and re.fullmatch(r"\d+\.\d+", entry["compute_cap"]) is not None
+          and isinstance(entry.get("names"), list) and bool(entry["names"]))
+    if ok:
+        for pattern in entry["names"]:
+            try:
+                ok = ok and isinstance(pattern, str) and pattern.startswith("^") and re.compile(pattern) is not None
+            except re.error:
+                ok = False
+    if not ok:
+        raise ValueError(f"{name}: {llama_server.BUILDS_KEY} has {build!r} without its variant, tag, file, address "
+                         "(TASlation's releases), bytes, sha256, dll, dll_sha256, compute_cap or names")
 
 
 def engine_system(platform: str | None = None, machine: str | None = None) -> str:
@@ -1003,12 +1053,14 @@ def engine_system(platform: str | None = None, machine: str | None = None) -> st
 def pin_for_system(pin: dict[str, Any], system: str | None = None) -> dict[str, Any]:
     """*pin* as *system* (`engine_system`; this one when None) reads it: the pin itself for Windows; for another
     system its ``variants`` and ``disk_bytes`` from ``systems`` in place of Windows' - none when the pin has no builds
-    for it (`install_engine` then installs nothing and says which build it lacks)."""
+    for it (`install_engine` then installs nothing and says which build it lacks) -, and none of TASlation's builds of
+    one file (`llama_server.BUILDS_KEY`: Windows' DLLs)."""
     system = engine_system() if system is None else system
     if system == ENGINE_WINDOWS:
         return pin
     entry = pin.get("systems", {}).get(system) or {}
-    return {**pin, "variants": entry.get("variants", {}), "disk_bytes": entry.get("disk_bytes", {})}
+    return {**pin, "variants": entry.get("variants", {}), "disk_bytes": entry.get("disk_bytes", {}),
+            llama_server.BUILDS_KEY: {}}
 
 
 def engine_disk_bytes(pin: dict[str, Any], variant: str) -> int:
@@ -1037,12 +1089,39 @@ def engine_serves(installed: Any, wanted: str) -> bool:
     return installed == wanted or (wanted == "cpu" and installed in ENGINE_VARIANTS)
 
 
-def engine_current(engine_dir: Path, pin: dict[str, Any], variant: str) -> bool:
+def engine_current(engine_dir: Path, pin: dict[str, Any], variant: str, build: dict[str, Any] | None = None) -> bool:
     """Whether *engine_dir* holds the pinned release in a build that serves *variant* (`engine_serves`: its stamp says
-    so) and llama-server.exe is there."""
+    so) and llama-server.exe is there - and, where its build is *variant* itself, with TASlation's build *build* of one
+    of its files (`engine_build`: the stamp's ``build`` of the same name and ZIP) where one is wanted, and with none
+    where none is (the release's own file). A GPU build kept where the CPU build is wanted is current whatever file
+    it holds."""
     stamp = engine_stamp(engine_dir) or {}
-    return (stamp.get("tag") == pin["tag"] and engine_serves(stamp.get("variant"), variant)
-            and (Path(engine_dir) / llama_server.EXE_NAME).is_file())
+    if not (stamp.get("tag") == pin["tag"] and engine_serves(stamp.get("variant"), variant)
+            and (Path(engine_dir) / llama_server.EXE_NAME).is_file()):
+        return False
+    return stamp.get("variant") != variant or build_installed(stamp) == _build_key(build)
+
+
+def engine_build(pin: dict[str, Any], name: str, variant: str) -> dict[str, Any] | None:
+    """The pin's build *name* of TASlation's own (`llama_server.BUILDS_KEY`) for *variant*, with its name as
+    ``name``; None where the pin has none, or one of another release or variant (never installed: the release's own
+    file stays)."""
+    entry = (pin.get(llama_server.BUILDS_KEY) or {}).get(name) if name else None
+    if not isinstance(entry, dict) or entry.get("tag") != pin["tag"] or entry.get("variant") != variant:
+        return None
+    return {**entry, "name": name}
+
+
+def _build_key(build: dict[str, Any] | None) -> tuple[str, str] | None:
+    return (build["name"], build["sha256"]) if build else None
+
+
+def build_installed(stamp: dict[str, Any]) -> tuple[str, str] | None:
+    """The build of TASlation's own the stamp *stamp* records (its name and ZIP's SHA-256), None for none."""
+    build = stamp.get("build")
+    if not isinstance(build, dict) or not isinstance(build.get("name"), str):
+        return None
+    return build["name"], str(build.get("sha256", ""))
 
 
 def engine_backend(folder: Path, variant: str) -> Path | None:
@@ -1240,9 +1319,137 @@ def _swap_engine(new: Path, engine_dir: Path, old: Path, keep_previous: Path | N
         shutil.rmtree(old, ignore_errors=True)
 
 
+BUILD_DOWNLOADING = "Downloading {0} ({1:,.0f} MB), TASlation's build of {2} for this GPU, from TASlation's release ..."
+BUILD_INSTALLED = "{0} is TASlation's build for this GPU now; the other files are llama.cpp's release {1}."
+BUILD_NOT_INSTALLED = ("TASlation's build of {0} for this GPU was not installed ({1}): llama.cpp's own file stays, and "
+                       "the installation goes on.")
+
+
+def _link_tree(source: Path, target: Path, leave_out: set[str]) -> None:
+    """Every file of *source* into *target* (made), each a hard link of its file (the same folder's disk: nothing is
+    copied), else a copy; the names of *leave_out* at *source*'s top left out."""
+    for path in sorted(Path(source).rglob("*")):
+        rel = path.relative_to(source)
+        if len(rel.parts) == 1 and rel.name in leave_out:
+            continue
+        there = target / rel
+        if path.is_dir():
+            there.mkdir(parents=True, exist_ok=True)
+            continue
+        there.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            os.link(path, there)
+        except OSError:
+            shutil.copy2(path, there)
+
+
+def _apply_build(folder: Path, build: dict[str, Any], variant: str, app_dir: Path,
+                 cancel: threading.Event) -> dict[str, Any] | None:
+    """TASlation's build *build* (`engine_build`) of one file put into the engine files in *folder*: its ZIP
+    downloaded into `ENGINE_DOWNLOADS` (deleted again after) and checked against the pin's size and SHA-256, its
+    entries checked (`ENGINE_BUILD_FILES`, no other) and its DLL against ``dll_sha256``, the notice and licence text
+    written beside the release's DLL (each a file of its own: one there may be a hard link of the engine it replaces)
+    and the DLL put in its place last, in one move. What the stamp records of it; None, with the line
+    `BUILD_NOT_INSTALLED`, when anything of it fails - the release's own file is then the one in *folder*.
+    `Cancelled` goes to the caller."""
+    downloads = app_dir / ENGINE_DOWNLOADS
+    archive = downloads / build["file"]
+    dll_name = build["dll"]
+    written: list[Path] = []
+
+    def forget() -> None:  # (the build's ZIP alone: the release's downloads beside it are install_engine's)
+        archive.unlink(missing_ok=True)
+        archive.with_name(archive.name + ".part").unlink(missing_ok=True)
+        with contextlib.suppress(OSError):
+            downloads.rmdir()
+    try:
+        short = _room(build["bytes"] * 3 / 1e9 + 0.1, app_dir)
+        if short:
+            raise OSError(short)
+        target_dll = engine_backend(folder, variant)
+        if target_dll is None or target_dll.name != dll_name:
+            raise OSError(f"the release's files hold no {dll_name}")
+        downloads.mkdir(parents=True, exist_ok=True)
+        whole = (archive.is_file() and archive.stat().st_size == build["bytes"]
+                 and sha256_of(archive) == build["sha256"])
+        if not whole:
+            archive.unlink(missing_ok=True)
+            print(_t(BUILD_DOWNLOADING, build["file"], build["bytes"] / 1e6, dll_name), flush=True)
+            _download_checked(build["url"], archive, build["bytes"], build["sha256"], cancel, 10)
+        with zipfile.ZipFile(archive) as zf:
+            names = sorted(zf.namelist())
+            if names != sorted(ENGINE_BUILD_FILES):
+                raise OSError(f"{build['file']} holds {', '.join(names)}, not {', '.join(ENGINE_BUILD_FILES)}")
+            data = {name: zf.read(name) for name in names}
+        if hashlib.sha256(data[dll_name]).hexdigest() != build["dll_sha256"]:
+            raise OSError(f"{dll_name} in {build['file']} is not the one the pin names")
+        for name, content in data.items():
+            if name != dll_name:
+                path = target_dll.parent / name
+                path.unlink(missing_ok=True)
+                written.append(path)
+                path.write_bytes(content)
+        staged = target_dll.with_name(dll_name + ".new")
+        staged.unlink(missing_ok=True)
+        written.append(staged)
+        staged.write_bytes(data[dll_name])
+        os.replace(staged, target_dll)  # (the one step that changes the release's file: whole, or not at all)
+    except (Cancelled, KeyboardInterrupt):
+        for path in written:
+            path.unlink(missing_ok=True)
+        forget()
+        raise
+    except (OSError, ValueError, KeyError, http.client.HTTPException, zipfile.BadZipFile) as e:
+        for path in written:
+            path.unlink(missing_ok=True)
+        forget()
+        print(_t(BUILD_NOT_INSTALLED, dll_name, e))
+        return None
+    forget()
+    return {"name": build["name"], "file": build["file"], "sha256": build["sha256"], "dll": dll_name,
+            "dll_sha256": build["dll_sha256"]}
+
+
+def _switch_build(engine_dir: Path, build: dict[str, Any], variant: str, app_dir: Path,
+                  keep_previous: Path | None, cancel: threading.Event) -> int:
+    """The pinned release in *engine_dir* as it is, with TASlation's build *build* of one of its files in place of the
+    file there: a new engine folder made of hard links to the files there (`_link_tree`), the build put into it
+    (`_apply_build`) and the stamp with it, then put in place as the release is (`_swap_engine`: the engine there goes
+    to *keep_previous* when given, update.ps1's way back). Where anything of it fails the engine there stays as it is,
+    with the line `BUILD_NOT_INSTALLED`: 0 either way (the installation goes on); `Cancelled` to the caller."""
+    new = app_dir / ENGINE_NEW
+    try:
+        if new.exists():
+            shutil.rmtree(new)
+        _link_tree(engine_dir, new, {ENGINE_STAMP})
+    except OSError as e:
+        shutil.rmtree(new, ignore_errors=True)
+        print(_t(BUILD_NOT_INSTALLED, build["dll"], e))
+        return 0
+    try:
+        got = _apply_build(new, build, variant, app_dir, cancel)
+    except (Cancelled, KeyboardInterrupt):
+        shutil.rmtree(new, ignore_errors=True)
+        raise
+    if got is None:
+        shutil.rmtree(new, ignore_errors=True)
+        return 0
+    stamp = {**(engine_stamp(engine_dir) or {}), "build": got,
+             "installed": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    try:
+        (new / ENGINE_STAMP).write_text(json.dumps(stamp, indent=1) + "\n", encoding="utf-8")
+        _swap_engine(new, engine_dir, app_dir / ENGINE_OLD, keep_previous)
+    except OSError as e:
+        shutil.rmtree(new, ignore_errors=True)
+        print(_t(BUILD_NOT_INSTALLED, build["dll"], e))
+        return 0
+    print(_t(BUILD_INSTALLED, build["dll"], stamp.get("tag")))
+    return 0
+
+
 def install_engine(variant: str, app_dir: Path = APP_DIR, pin_path: Path | None = None,
                    keep_previous: Path | None = None, keep_partial: bool = False,
-                   cancel: threading.Event | None = None) -> int:
+                   cancel: threading.Event | None = None, build: str = "") -> int:
     """The translation program in *variant* (`ENGINE_VARIANTS`: "cpu", "cuda", "vulkan") of the release the pin file
     names (`read_engine_pin`; on another system than Windows the build its ``systems`` entry names, `pin_for_system`),
     installed as ``<app_dir>\\engine`` (where `taslation.llama_server.find_engine` looks): each of the variant's files
@@ -1255,7 +1462,11 @@ def install_engine(variant: str, app_dir: Path = APP_DIR, pin_path: Path | None 
     update.ps1's way back). An engine of the pinned release that serves *variant* already (`engine_current`: the same
     build, or a GPU build where the CPU build is wanted) is left as it is. The downloads are deleted at the end; after a
     failure with *keep_partial* (install.ps1's attempts) they stay for the next try, unless the server refused them.
-    The exit code: 0, 1, CANCELLED, NO_ROOM, REFUSED."""
+    *build*: TASlation's build of one of the files the pin names for this GPU (`engine_build`, install.ps1's choice;
+    "" for none) - put into the new engine before it takes its place (`_apply_build`), or into the release there as it
+    is (`_switch_build`); the release's own file where it fails, with one line, and the installation goes on. An engine
+    with such a build where none is wanted is installed anew from the release. The exit code: 0, 1, CANCELLED, NO_ROOM,
+    REFUSED."""
     app_dir = Path(app_dir)
     pin_file = Path(pin_path) if pin_path else app_dir / ENGINE_PIN
     try:
@@ -1272,7 +1483,20 @@ def install_engine(variant: str, app_dir: Path = APP_DIR, pin_path: Path | None 
     files = pin["variants"][variant]
     engine_dir = app_dir / llama_server.ENGINE_FOLDER
     what = _t("the translation program (llama.cpp {0}, {1})", pin["tag"], variant)
-    if engine_current(engine_dir, pin, variant):
+    wanted = engine_build(pin, build, variant) if build else None
+    if build and wanted is None:
+        print(_t(BUILD_NOT_INSTALLED, ENGINE_BACKENDS.get(variant) or build,
+                 f"{pin_file.name} names no build {build!r} of llama.cpp {pin['tag']} ({variant})"))
+    cancel = cancel or threading.Event()
+    stamp = engine_stamp(engine_dir) or {}
+    if (wanted is not None and stamp.get("tag") == pin["tag"] and stamp.get("variant") == variant
+            and (engine_dir / llama_server.EXE_NAME).is_file() and build_installed(stamp) != _build_key(wanted)):
+        try:  # (the release is there: its one file replaced, nothing else downloaded)
+            return _switch_build(engine_dir, wanted, variant, app_dir, keep_previous, cancel)
+        except (Cancelled, KeyboardInterrupt):
+            print(_t("Stopped: nothing was left behind."))
+            return tinstall.CANCELLED
+    if engine_current(engine_dir, pin, variant, wanted):
         there = (engine_stamp(engine_dir) or {}).get("variant")
         if there == variant:
             print(_t("{0} is already installed.", _say_first(what)))
@@ -1283,14 +1507,13 @@ def install_engine(variant: str, app_dir: Path = APP_DIR, pin_path: Path | None 
     # the room it needs while it is installed: the downloads and the unpacked files beside them (an engine there is
     # moved aside, or into .previous\engine for update.cmd -Back, in the same folder: it takes no more room than it
     # takes now)
-    total = sum(item["bytes"] for item in files)
+    total = sum(item["bytes"] for item in files) + (wanted["bytes"] if wanted else 0)
     short = _room((total + engine_disk_bytes(pin, variant)) / 1e9 + 0.1, app_dir)
     if short:
         print(_t("Too little disk space for {0}: {1}. Nothing was downloaded.", what, short))
         return tinstall.NO_ROOM
     downloads = app_dir / ENGINE_DOWNLOADS
     new = app_dir / ENGINE_NEW
-    cancel = cancel or threading.Event()
     try:
         downloads.mkdir(parents=True, exist_ok=True)
         archives = []
@@ -1324,6 +1547,9 @@ def install_engine(variant: str, app_dir: Path = APP_DIR, pin_path: Path | None 
             raise OSError(f"the release's files hold no {ENGINE_BACKENDS[variant]}")
         stamp = {"tag": pin["tag"], "variant": variant, "files": [item["file"] for item in files],
                  "installed": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        got = _apply_build(new, wanted, variant, app_dir, cancel) if wanted else None
+        if got is not None:
+            stamp["build"] = got
         (new / ENGINE_STAMP).write_text(json.dumps(stamp, indent=1) + "\n", encoding="utf-8")
         _swap_engine(new, engine_dir, app_dir / ENGINE_OLD, keep_previous)
     except (Cancelled, KeyboardInterrupt):
@@ -1347,6 +1573,8 @@ def install_engine(variant: str, app_dir: Path = APP_DIR, pin_path: Path | None 
         return 1
     shutil.rmtree(downloads, ignore_errors=True)
     print(_t("{0} is installed.", _say_first(what)))
+    if wanted and stamp.get("build"):
+        print(_t(BUILD_INSTALLED, wanted["dll"], pin["tag"]))
     return 0
 
 
@@ -1372,6 +1600,9 @@ def check_engine(app_dir: Path) -> None:
             notes.append(f"its {ENGINE_BACKENDS[variant]} is missing")
         if stamp.get("tag") != pin["tag"]:
             notes.append(f"this version of TASlation names {pin['tag']}")
+        built = build_installed(stamp)
+        if built is not None:
+            notes.append(f"{(stamp.get('build') or {}).get('dll', 'one file')} is TASlation's build {built[0]}")
         print(f"Translation program: llama.cpp {stamp.get('tag')} ({variant})" + "".join("; " + n for n in notes))
 
 
@@ -1398,6 +1629,9 @@ def main(argv: list[str] | None = None) -> int:
                          "names) in this variant: cuda for an NVIDIA GPU, vulkan for a GPU of another maker (AMD, "
                          "Intel, ...), else cpu")
     ap.add_argument("--app-dir", type=Path, default=APP_DIR, help=argparse.SUPPRESS)  # (the tests: another folder)
+    ap.add_argument("--engine-build", metavar="NAME", default="",
+                    help="with --engine: TASlation's build NAME of one of its files, as engine-pin.json's gpu_builds "
+                         "names it (install.ps1 chooses it for the GPU: tu11x for Turing GPUs without tensor cores)")
     # update.ps1's run of install.ps1: the engine replaced goes there (update.cmd -Back puts it back)
     ap.add_argument("--engine-keep", type=Path, default=None, help=argparse.SUPPRESS)
     ap.add_argument("--plamo-agreed", metavar="WHERE", nargs="?", const="install",
@@ -1425,7 +1659,8 @@ def main(argv: list[str] | None = None) -> int:
     models_dir = (args.models_dir or default_models_dir()).expanduser().resolve()
 
     if args.engine:
-        return install_engine(args.engine, args.app_dir, keep_previous=args.engine_keep, keep_partial=args.keep_partial)
+        return install_engine(args.engine, args.app_dir, keep_previous=args.engine_keep, keep_partial=args.keep_partial,
+                              build=args.engine_build)
 
     if args.package_setup:
         state_dir, setting, _language = _settings_for_translator()

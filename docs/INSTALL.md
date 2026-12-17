@@ -91,6 +91,12 @@ The downloads are deleted once unpacked. Of the programs the release comes with,
 Which build is installed, and whether it is the release this version of TASlation expects, is shown under "Translation program" in Tools > "System..." (docs/MANUAL.md, "Settings").
 A computer whose GPU changes gets the build for it when install.cmd runs again.
 
+On a computer whose NVIDIA GPUs are all Turing GPUs without tensor cores (GeForce GTX 16 series, MX450, MX550, T400, T600, T1000; as `nvidia-smi` says, by compute capability 7.5 and the GPU's name), one file of the CUDA build, `ggml-cuda.dll`, is TASlation's build of it from the same release's source.
+That file is not llama.cpp's official one: it comes from a release of TASlation's own repository, checked against the address, size and SHA-256 written in `engine-pin.json`. Every other file is llama.cpp's release as it is.
+What is changed is only how such a GPU (compute capability 7.5 with at most 24 multiprocessors) computes: in place of instructions for tensor cores it runs llama.cpp's existing kernels that need none (the dp4a kernels written for Pascal for the quantized matrix multiplication, the tile kernel for FlashAttention), and the matrix-vector kernel serves at most 6 columns (llama.cpp: 8).
+Every other GPU runs llama.cpp's code as it is. The change (`.github/engine-tu11x/tu11x.patch` in TASlation's repository on GitHub), how the file is built (`.github/workflows/engine-tu11x.yml` there) and its licence (MIT) are written in `TASLATION-BUILD.txt`, which comes with it.
+When the file cannot be downloaded, or does not pass its checks, the installer says so in one line and goes on with llama.cpp's own file. `taslation doctor` says which of the two is there.
+
 TASlation starts the translation program itself and stops it when it ends, and also after 5 minutes without a translation (`translator_keep_alive` in `taslation.toml`); the next page starts it again.
 It listens only on this computer (127.0.0.1), on a port chosen anew at each start, and answers only TASlation, which gives it a key made anew at each start. It is started offline, so that it fetches nothing.
 The installer sets nothing for your Windows user for it, and nothing starts with Windows.

@@ -110,6 +110,13 @@ release the installer wrote into the engine folder (`installed_release`, setup_m
 the one this version of TASlation names (`pinned_release`, ``engine-pin.json`` in the app's folder), and the CUDA
 major version its backend was built for, as the names of the CUDA libraries beside it say (`backend_cuda`).
 
+TASlation's own build of one file (`BUILDS_KEY`): on a Windows computer whose NVIDIA GPUs are all Turing GPUs without
+tensor cores (GeForce GTX 16xx, MX450, MX550, T400, T600, T1000), install.ps1 puts TASlation's build of
+``ggml-cuda.dll`` (`BUILD_TU11X`, .github/workflows/engine-tu11x.yml) in the place of the release's; every other file
+is the release's, and every other computer's engine is the release as it is. The pin names the build
+(`pinned_builds`: its file, address, size and SHA-256, and the GPUs it is for, `build_fits`), the stamp records it
+(`installed_build`), and doctor says which ggml-cuda.dll is there (`backend_build`).
+
 Its log (`LOG_FILE`, ``engine.log`` in the state folder, made anew at each start: the server's standard output and
 error, nothing else). llama-server's verbosity levels, as its help lists them: 0 generic output, 1 error, 2 warning,
 3 info (the default), 4 trace, 5 debug. Logs of the 2B model at 3 (2026-12-01) and at 4 (2026-11-27) held the model's
@@ -331,6 +338,10 @@ LIBRARY_MISSING = re.compile(r"error while loading shared libraries: ([A-Za-z0-9
                              r"object file")
 STAMP_FILE = "engine-installed.json"  # in the engine folder: the release and variant installed (setup_models.py)
 PIN_FILE = "engine-pin.json"  # in the app's folder: the release this version of TASlation installs (setup_models.py)
+# ... and under this key TASlation's own builds of one file of that release, for some GPUs (name -> its entry, as
+# setup_models.read_engine_pin checks it); in the stamp, "build" names the one installed
+BUILDS_KEY = "gpu_builds"
+BUILD_TU11X = "tu11x"  # ggml-cuda.dll for Turing GPUs without tensor cores (.github/engine-tu11x/tu11x.patch)
 # the CUDA libraries a CUDA build of llama.cpp comes with, named after CUDA's major version (``cudart64_13.dll``,
 # ``cublas64_13.dll``; CUDA 11's ``cudart64_110.dll`` has three digits and is not taken: `backend_cuda`); on Linux
 # ``libcudart.so.13`` and ``libcublas.so.13`` - the names the release's CUDA runtime archive for Linux holds, beside
@@ -445,13 +456,11 @@ def backend_cuda(backend: Path | str | None) -> str:
     return found.pop() if len(found) == 1 else ""
 
 
-def installed_release(exe: Path | str | None, app_dir: Path | str | None = None) -> tuple[str, str]:
-    """(release, variant) the installer wrote into the engine folder (`STAMP_FILE`, setup_models.py's: ``tag``, the
-    release's name, ``variant`` "cpu" or "cuda") of the program *exe*: the stamp beside it, else in
-    ``<app_dir>\\engine`` when the program lies in that folder; ("", "") where there is none, or it cannot be read (an
-    engine unpacked by hand)."""
+def _stamp(exe: Path | str | None, app_dir: Path | str | None) -> dict:
+    """The stamp (`STAMP_FILE`) of the program *exe*'s engine: beside it, else in ``<app_dir>\\engine`` when the
+    program lies in that folder; {} where there is none, or it cannot be read (an engine unpacked by hand)."""
     if exe is None:
-        return "", ""
+        return {}
     exe = Path(exe)
     folders = [exe.parent]
     if app_dir:
@@ -464,9 +473,86 @@ def installed_release(exe: Path | str | None, app_dir: Path | str | None = None)
         except (OSError, ValueError):
             continue
         if isinstance(data, dict):
-            tag, variant = data.get("tag"), data.get("variant")
-            return (tag if isinstance(tag, str) else "", variant if isinstance(variant, str) else "")
-    return "", ""
+            return data
+    return {}
+
+
+def installed_release(exe: Path | str | None, app_dir: Path | str | None = None) -> tuple[str, str]:
+    """(release, variant) the installer wrote into the engine folder (`STAMP_FILE`, setup_models.py's: ``tag``, the
+    release's name, ``variant`` "cpu" or "cuda") of the program *exe*: the stamp beside it, else in
+    ``<app_dir>\\engine`` when the program lies in that folder; ("", "") where there is none, or it cannot be read (an
+    engine unpacked by hand)."""
+    data = _stamp(exe, app_dir)
+    tag, variant = data.get("tag"), data.get("variant")
+    return (tag if isinstance(tag, str) else "", variant if isinstance(variant, str) else "")
+
+
+def installed_build(exe: Path | str | None, app_dir: Path | str | None = None) -> dict:
+    """TASlation's build of one file the installer put into the engine of *exe* (the stamp's ``build``, `_stamp`:
+    ``name``, ``file``, ``sha256``, ``dll``, ``dll_sha256``); {} for the release as it is, and where there is no stamp."""
+    build = _stamp(exe, app_dir).get("build")
+    return build if isinstance(build, dict) and isinstance(build.get("name"), str) else {}
+
+
+def pinned_builds(app_dir: Path | str | None) -> dict[str, dict]:
+    """TASlation's builds `PIN_FILE` in *app_dir* names (`BUILDS_KEY`) for its own release: name -> entry; a build
+    of another release than the pin's (a pin moved without it: never installed) left out; {} where there is none, and
+    on another system than Windows (the builds are Windows' DLLs)."""
+    if not app_dir or osys.family() != osys.WINDOWS:
+        return {}
+    try:
+        data = json.loads((Path(app_dir) / PIN_FILE).read_text("utf-8"))
+    except (OSError, ValueError):
+        return {}
+    builds = data.get(BUILDS_KEY) if isinstance(data, dict) else None
+    if not isinstance(builds, dict):
+        return {}
+    return {name: entry for name, entry in builds.items()
+            if isinstance(entry, dict) and entry.get("tag") == data.get("tag")}
+
+
+def backend_build(exe: Path | str | None, app_dir: Path | str | None = None) -> tuple[str, str]:
+    """Which ``ggml-cuda.dll`` the engine of *exe* holds (doctor's line), from its stamp and, where the stamp names
+    TASlation's build of it (`installed_build`), the file's SHA-256: ("release", tag) for the release's own; (the
+    build's name, tag) for TASlation's build, as installed; ("changed", the build's name) for a file that is not the
+    one the installer put there; ("", "") without a CUDA backend or without a stamp."""
+    backend = find_backend(exe) if exe is not None else None
+    tag, variant = installed_release(exe, app_dir)
+    if backend is None or not tag or variant != KIND_CUDA:
+        return "", ""
+    build = installed_build(exe, app_dir)
+    if not build:
+        return "release", tag
+    import hashlib
+
+    h = hashlib.sha256()
+    try:
+        with open(backend, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+    except OSError:
+        return "changed", build["name"]
+    return (build["name"], tag) if h.hexdigest() == build.get("dll_sha256") else ("changed", build["name"])
+
+
+def build_fits(entry: dict, gpus: list[tuple[str, str]]) -> bool:
+    """Whether every NVIDIA GPU of *gpus* - (name, compute capability), as nvidia-smi gives them ("NVIDIA GeForce GTX
+    1660 Ti", "7.5") - is one the build *entry* (`pinned_builds`) is for: its ``compute_cap``, and a name one of its
+    ``names`` matches (regular expressions, each from the name's start). False without a GPU, for a GPU whose compute
+    capability is not given, and for an entry without either: in doubt the release's own file. install.ps1's
+    Test-EngineBuildFits keeps the same rule (tests/test_engine_build.py runs both on one table)."""
+    cap = entry.get("compute_cap")
+    if not gpus or not isinstance(cap, str) or not cap:
+        return False
+    return all((compute or "").strip() == cap and build_name_fits(entry, name) for name, compute in gpus)
+
+
+def build_name_fits(entry: dict, name: str) -> bool:
+    """Whether one of the build *entry*'s ``names`` matches the GPU's name *name* (`build_fits`' look at the name)."""
+    names = entry.get("names")
+    if not isinstance(names, list) or not (name or "").strip():
+        return False
+    return any(isinstance(p, str) and re.search(p, name.strip()) is not None for p in names)
 
 
 def pinned_release(app_dir: Path | str | None) -> str:

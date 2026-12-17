@@ -136,9 +136,16 @@ def test_the_pin_file_is_ascii_with_lf_line_ends():
     assert data.isascii() and b"\r" not in data and data.endswith(b"\n")
 
 
+# TASlation's build of one file of the release (.github/workflows/engine-tu11x.yml and its folder) names the release
+# and its CUDA as it was built from them: moving the pin means building it again, which tests/test_engine_build.py
+# holds to (test_the_build_moves_with_the_engine_pin)
+BUILT_FROM_THE_RELEASE = (".github/engine-tu11x/", ".github/workflows/engine-tu11x.yml")
+
+
 def test_the_release_and_the_cuda_version_are_written_nowhere_else():
-    """Swapping the release is an edit of engine-pin.json alone: no tracked file but it names the tag or the CUDA
-    version of the archives (tests compare against the file, docs say "the release engine-pin.json names")."""
+    """Swapping the release is an edit of engine-pin.json alone - and TASlation's build made again from the new
+    release (`BUILT_FROM_THE_RELEASE`) -: no other tracked file names the tag or the CUDA version of the archives
+    (tests compare against the file, docs say "the release engine-pin.json names")."""
     pin = setup_models.read_engine_pin(ROOT / "engine-pin.json")
     cuda = re.search(r"cuda-(\d+\.\d+)", pin["variants"]["cuda"][0]["file"]).group(1)
     named = re.compile(rf"cuda[ _-]?v?{re.escape(cuda)}", re.IGNORECASE)
@@ -146,8 +153,9 @@ def test_the_release_and_the_cuda_version_are_written_nowhere_else():
     found = []
     for name in tracked:
         path = ROOT / name
-        if name == "engine-pin.json" or path.suffix.lower() not in (".py", ".ps1", ".cmd", ".json", ".yml", ".md",
-                                                                    ".toml", ".txt"):
+        if name == "engine-pin.json" or name.startswith(BUILT_FROM_THE_RELEASE):
+            continue
+        if path.suffix.lower() not in (".py", ".ps1", ".cmd", ".json", ".yml", ".md", ".toml", ".txt"):
             continue
         try:
             text = path.read_text("utf-8")
