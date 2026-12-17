@@ -2911,9 +2911,10 @@ install.ps1 does.
 
 A trial, not installed by anything: `.github/workflows/engine-vulkan.yml` (a push to a `ci/vk-*` branch, or by hand)
 builds the pinned release's `ggml-vulkan.dll` with `.github/engine-vulkan/vulkan-small-n.patch` (other schedules for
-few new tokens on NVIDIA GPUs without matrix cores, each a `TASLATION_VK_*` setting read at the program's start: the
-folder's README) and checks the same tree with `test-backend-ops` on Mesa's lavapipe; moving the pin means applying
-that patch anew as well.
+few new tokens on NVIDIA GPUs without matrix cores and a small-n integer matmul shader of its own for q4_K and q6_K,
+each a `TASLATION_VK_*` setting read at the program's start: the folder's README) and checks the same tree with
+`test-backend-ops` on Mesa's lavapipe, with the cases of `test-cases.patch` added there; moving the pin means applying
+both patches anew as well.
 
 ## Other operating systems: where the port stands
 

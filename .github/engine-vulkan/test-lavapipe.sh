@@ -4,8 +4,10 @@
 # with the leg's environment (TASLATION_VK_* and GGML_VK_* as the workflow sets them). Each op's log goes to
 # logs/<leg>-<op>.log; the leg's table goes to the run's summary. PARAMS, where set, keeps the cases whose parameters
 # match it (test-backend-ops -p); OP_MINUTES bounds each op's run (20 by default). It fails when an op fails, when the run names no
-# Vulkan device, or when a leg that forces the trial's paths on (TASLATION_VK_SMALL_N=1) does not say so. Cases
-# lavapipe cannot run are counted and named ("not supported"), never left out silently.
+# Vulkan device, or when a leg that forces the trial's paths on (TASLATION_VK_SMALL_N=1) does not say so. MMQ=dot or
+# MMQ=nodot expects the small-n integer matmul (tas_mmq_small.comp) to run, with or without integer dot products; any
+# other MMQ expects it not to run. Cases lavapipe cannot run are counted and named ("not supported"), never left out
+# silently.
 #
 #     test-lavapipe.sh <test-backend-ops> <leg> <op>...
 set -u
@@ -54,7 +56,7 @@ first="logs/${leg}-$1.log"
 {
   echo
   echo '```'
-  grep -E '^ggml_vulkan: ' "$first" | head -n 6
+  grep -E '^ggml_vulkan: ' "$first" | head -n 8
   echo '```'
 } >> "$summary"
 
@@ -75,6 +77,30 @@ elif grep -q 'TASlation small-n on' "$first"; then
   echo "* **the trial's paths were on** on a device that is not an NVIDIA GPU without matrix cores" >> "$summary"
   status=1
 fi
+in_use='TASlation small-n matmul in use'
+case "${MMQ:-}" in
+  dot|nodot)
+    if grep -q "$in_use" "$first"; then
+      echo "* the small-n integer matmul ran: \`$(grep -m1 "$in_use" "$first" | sed 's/^ggml_vulkan: //')\`" >> "$summary"
+      if [ "$MMQ" = "nodot" ] && ! grep -q "${in_use}.*no integer dot product" "$first"; then
+        echo "* **the small-n integer matmul ran with integer dot products** in the leg of its build without them" >> "$summary"
+        status=1
+      fi
+    elif [ "$MMQ" = "dot" ] && grep -q 'TASlation small-n matmul off (no signed integer dot product)' "$first"; then
+      echo "* lavapipe offers no signed integer dot product here: the small-n integer matmul was NOT run in this leg (its build without them runs in the leg forced-nodot)" >> "$summary"
+      echo "::warning::${leg}: no signed integer dot product on lavapipe, the small-n integer matmul was not exercised"
+    else
+      echo "* **the small-n integer matmul did not run** although this leg expects it (MMQ=${MMQ})" >> "$summary"
+      status=1
+    fi
+    ;;
+  *)
+    if grep -q "$in_use" "$first"; then
+      echo "* **the small-n integer matmul ran** in a leg that expects it not to" >> "$summary"
+      status=1
+    fi
+    ;;
+esac
 for op in "$@"; do
   log="logs/${leg}-${op}.log"
   if grep -qE 'not supported' "$log"; then

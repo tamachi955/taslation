@@ -2,8 +2,10 @@
 (.github/workflows/engine-vulkan.yml, .github/engine-vulkan/): the workflow's shape - started only by a push to a
 ci/vk- branch or by hand, read-only, nothing released, attested or cached, the patch checked with `git apply --check`
 in both jobs before it is applied -, the patch's own shape (LF, ASCII, the Vulkan backend alone, its settings scoped to
-those GPUs), and its README naming every TASLATION_VK_ variable the patch reads, and no other. Whether the patch
-applies and builds is the workflow's to say, on its runners: nothing is built or run here."""
+those GPUs), its small-n integer matmul (a shader of its own, taken only where the trial is on), the test cases it
+adds to test-backend-ops for the lavapipe job alone, and its README naming every TASLATION_VK_ variable the patch
+reads with the patch's defaults and ranges, and no other. Whether the patch applies and builds is the workflow's to
+say, on its runners: nothing is built or run here."""
 
 from __future__ import annotations
 
@@ -17,6 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 FOLDER = ROOT / ".github" / "engine-vulkan"
 WORKFLOW = ROOT / ".github" / "workflows" / "engine-vulkan.yml"
 PATCH = FOLDER / "vulkan-small-n.patch"
+TEST_CASES = FOLDER / "test-cases.patch"
 README = FOLDER / "README.md"
 TU11X_WORKFLOW = ROOT / ".github" / "workflows" / "engine-tu11x.yml"
 
@@ -101,16 +104,24 @@ def test_the_tests_run_forced_on_and_as_upstream_and_say_what_lavapipe_cannot_ru
     lavapipe = _load()["jobs"]["lavapipe"]
     assert lavapipe["runs-on"].startswith("ubuntu-") and lavapipe["strategy"]["fail-fast"] is False
     legs = {leg["leg"]: leg for leg in lavapipe["strategy"]["matrix"]["include"]}
-    assert set(legs) == {"forced", "forced-extremes", "forced-f16", "default"}
+    assert set(legs) == {"forced", "forced-extremes", "forced-nodot", "forced-mmq-off", "forced-f16", "default"}
     assert legs["forced"]["ops"].split() == ["MUL_MAT", "MUL_MAT_ID"] and legs["forced"]["params"] == ""
     assert legs["default"]["small_n"] == "" and all(legs[n]["small_n"] == "1" for n in legs if n != "default")
     assert legs["forced-f16"]["f16_off"] == ""
+    # the small-n integer matmul: expected to run with integer dot products, in its build without them, or not
+    assert {n: legs[n]["mmq"] for n in legs} == {
+        "forced": "dot", "forced-extremes": "dot", "forced-f16": "dot", "forced-nodot": "nodot",
+        "forced-mmq-off": "off", "default": "off"}
+    assert "TASLATION_VK_MMQ_SMALL_NODOT=1" in legs["forced-nodot"]["extra"].split()
+    assert "TASLATION_VK_MMQ_SMALL=0" in legs["forced-mmq-off"]["extra"].split()
+    assert "TASLATION_VK_MMQ_SMALL_MIN_N=1" in legs["forced-extremes"]["extra"].split()
     test = [s for s in lavapipe["steps"] if "test-lavapipe.sh" in str(s.get("run", ""))][0]
     assert test["env"]["GGML_VK_VISIBLE_DEVICES"] == "0"  # (lavapipe is a processor device: named, else skipped)
     assert "TASLATION_VK_SMALL_N=" in test["run"] and "TASLATION_VK_SHADER_CORES=24" in test["run"]
     script = (FOLDER / "test-lavapipe.sh").read_text("utf-8")
     assert "-b Vulkan0" in script and "not supported" in script and "int dot: 0" in script
     assert "TASlation small-n on (forced)" in script and "TIMED OUT" in script
+    assert test["env"]["MMQ"] == "${{ matrix.mmq }}" and "TASlation small-n matmul in use" in script
     # every setting a leg sets is one the patch reads
     extra = " ".join(leg["extra"] for leg in legs.values())
     assert set(re.findall(r"(TASLATION_VK_[A-Z0-9_]+)=", extra)) <= _variables_read()
@@ -154,6 +165,50 @@ def test_the_patch_is_for_the_pinned_release_and_scoped_to_gpus_without_matrix_c
     body = text[text.index("\ndiff --git "):]
     removed = [line[1:].strip() for line in body.splitlines() if line.startswith("-") and not line.startswith("---")]
     assert len(removed) == 6  # (the lines above replace six of upstream's; everything else is added)
+
+
+def test_the_test_cases_are_added_for_the_lavapipe_job_alone():
+    data = TEST_CASES.read_bytes()
+    assert b"\r" not in data and data.isascii() and data.endswith(b"\n")
+    text = data.decode("ascii")
+    assert re.findall(r"(?m)^diff --git a/(\S+) b/\1$", text) == ["tests/test-backend-ops.cpp"]
+    body = text[text.index("\ndiff --git "):]
+    assert not [line for line in body.splitlines() if line.startswith("-") and not line.startswith("---")]
+    for shape in ("GGML_TYPE_Q4_K, GGML_TYPE_Q6_K", "2560", "3072", "10240", "63, 64, 65"):
+        assert shape in body, shape
+    linux = " ".join(str(s.get("run", "")) for s in _load()["jobs"]["lavapipe"]["steps"])
+    assert (linux.index("git apply --check --verbose ../.github/engine-vulkan/test-cases.patch")
+            < linux.index("git apply ../.github/engine-vulkan/test-cases.patch"))
+    windows = " ".join(str(s.get("run", "")) for s in _load()["jobs"]["windows"]["steps"])
+    assert "test-cases" not in windows and "test-cases" not in (FOLDER / "build.ps1").read_text("utf-8")
+
+
+def test_the_small_n_integer_matmul_runs_only_where_the_trial_is_on():
+    text = _patch_text()
+    paths = re.findall(r"(?m)^diff --git a/(\S+) b/\1$", text)
+    assert "ggml/src/ggml-vulkan/vulkan-shaders/tas_mmq_small.comp" in paths
+    added = [line[1:].strip() for line in text.splitlines() if line.startswith("+") and not line.startswith("+++")]
+    for guard in ("if (!device->tas_small_n || !device->tas_mmq_small || ctx->num_additional_fused_ops != 0) {",
+                  "if (device->tas_small_n && device->tas_mmq_small) {",  # its pipelines
+                  "} else if (ggml_vk_tas_mmq_small_ok(ctx, src0, src1, dst)) {",
+                  "(dot_ok || device->tas_mmq_nodot);"):
+        assert guard in added, guard
+    # the build without integer dot products asks for no integer dot product at all
+    shader = text[text.index("b/ggml/src/ggml-vulkan/vulkan-shaders/tas_mmq_small.comp"):]
+    assert "+#ifndef TAS_NO_DOT\n+#extension GL_EXT_integer_dot_product : require\n+#endif" in shader
+    for name in ("tas_mmq_small_q4_k", "tas_mmq_small_q6_k", "tas_mmq_small_q4_k_nodot", "tas_mmq_small_q6_k_nodot"):
+        assert f'string_to_spv("{name}", "tas_mmq_small.comp"' in text, name
+
+
+def test_the_readme_gives_the_patch_s_defaults_and_ranges():
+    consts = {"mul_mat_vec_max_cols": "8", "1u << 24": "16777216"}
+    read = re.findall(r'ggml_vk_tas_env_u32\("(TASLATION_VK_[A-Z0-9_]+)", ([^,]+), ([^,]+), ([^)]+)\)', _patch_text())
+    assert {m[0] for m in read} == _variables_read() - {"TASLATION_VK_SMALL_N"}  # (that one is 0 or 1, by device)
+    rows = {m[0]: m[1:] for m in re.findall(r"(?m)^\| `(TASLATION_VK_[A-Z0-9_]+)` \| `([^`]+)` \| ([0-9]+)\.\.([0-9]+) \|",
+                                             README.read_text("utf-8"))}
+    for name, default, lo, hi in read:
+        assert rows[name] == tuple(consts.get(v.strip(), v.strip()) for v in (default, lo, hi)), name
+    assert rows["TASLATION_VK_MMV_MAX_COLS"][0] == "8"  # (measured better than 4 on a GeForce GTX 1660 Ti)
 
 
 def test_the_readme_names_every_variable_the_patch_reads_and_no_other():

@@ -128,13 +128,16 @@ jobs:
       matrix:
         include:
           # the trial's paths forced on with its defaults, FP16 off as upstream's own lavapipe CI runs
+          # (mmq: whether the small-n integer matmul must run, with integer dot products or without)
           - leg: forced
             ops: MUL_MAT MUL_MAT_ID
             small_n: '1'
             f16_off: '1'
             params: ''
             extra: ''
-          # forced on with settings at the ends of their ranges: the smallest tiles, the most rows and splits
+            mmq: dot
+          # forced on with settings at the ends of their ranges: the smallest tiles, the most rows and splits, the
+          # small-n integer matmul from one column with its largest row tile and a split along k everywhere
           - leg: forced-extremes
             ops: MUL_MAT
             small_n: '1'
@@ -144,6 +147,28 @@ jobs:
               TASLATION_VK_MMV_MAX_COLS=1 TASLATION_VK_MMVQ_ROWS=8 TASLATION_VK_MMVQ_Q6K=1 TASLATION_VK_NARROW_N=64
               TASLATION_VK_NARROW_BM=16 TASLATION_VK_SPLIT_K_MAX=16 TASLATION_VK_SPLIT_K_WG_PER_SM=64
               TASLATION_VK_SPLIT_K_MIN_K=256 TASLATION_VK_SPLIT_K_MAX_N=256
+              TASLATION_VK_MMQ_SMALL_MIN_N=1 TASLATION_VK_MMQ_SMALL_BM=128 TASLATION_VK_MMQ_SMALL_SPLIT_K=3
+            mmq: dot
+          # the small-n integer matmul built without integer dot products (the same shader, the dot product written
+          # out), so that it is compared with the CPU even where lavapipe offers no integer dot product; one column
+          # up, the smallest row tile, a fixed narrow tile width
+          - leg: forced-nodot
+            ops: MUL_MAT
+            small_n: '1'
+            f16_off: '1'
+            params: 'type_a=(q4_K|q6_K),'
+            extra: >-
+              TASLATION_VK_MMQ_SMALL_NODOT=1 TASLATION_VK_MMQ_SMALL_MIN_N=1 TASLATION_VK_MMQ_SMALL_BM=32
+              TASLATION_VK_MMQ_SMALL_BN=16
+            mmq: nodot
+          # the small-n integer matmul switched off: q4_K and q6_K through the round-1 paths
+          - leg: forced-mmq-off
+            ops: MUL_MAT
+            small_n: '1'
+            f16_off: '1'
+            params: 'type_a=(q4_K|q6_K),'
+            extra: TASLATION_VK_MMQ_SMALL=0
+            mmq: 'off'
           # forced on with FP16 (the GTX 1660 Ti's shaders are the FP16 ones)
           - leg: forced-f16
             ops: MUL_MAT
@@ -151,6 +176,7 @@ jobs:
             f16_off: ''
             params: 'type_a=(f32|f16|q4_0|q8_0|q4_K|q6_K),'
             extra: ''
+            mmq: dot
           # nothing set: lavapipe is not an NVIDIA GPU, so upstream's code paths
           - leg: default
             ops: MUL_MAT
@@ -158,6 +184,7 @@ jobs:
             f16_off: '1'
             params: 'type_a=(f32|f16|q4_0|q8_0|q4_K|q6_K),'
             extra: ''
+            mmq: 'off'
     steps:
       - uses: actions/checkout@v5
         with:
@@ -196,6 +223,10 @@ jobs:
           if grep -q $'\r' ../.github/engine-vulkan/vulkan-small-n.patch; then echo "the patch holds a CR"; exit 1; fi
           git apply --check --verbose ../.github/engine-vulkan/vulkan-small-n.patch
           git apply ../.github/engine-vulkan/vulkan-small-n.patch
+          # the trial's test cases, here only (the DLL of the windows job is built without them)
+          if grep -q $'\r' ../.github/engine-vulkan/test-cases.patch; then echo "the test cases hold a CR"; exit 1; fi
+          git apply --check --verbose ../.github/engine-vulkan/test-cases.patch
+          git apply ../.github/engine-vulkan/test-cases.patch
           git diff --stat
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DGGML_VULKAN=ON -DGGML_NATIVE=OFF \
             -DLLAMA_BUILD_TESTS=ON -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_BORINGSSL=OFF \
@@ -213,6 +244,7 @@ jobs:
           F16_OFF: ${{ matrix.f16_off }}
           EXTRA: ${{ matrix.extra }}
           PARAMS: ${{ matrix.params }}
+          MMQ: ${{ matrix.mmq }}
           OP_MINUTES: '20'
         run: |
           source "$RUNNER_TEMP/vulkan_sdk/setup-env.sh"

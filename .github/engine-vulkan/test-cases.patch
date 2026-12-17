@@ -1,0 +1,28 @@
+TASlation's test cases for its trial patch of llama.cpp's Vulkan backend (vulkan-small-n.patch), against llama.cpp
+b12894 (commit ba16f3f8c9ba560657c211d507039c3856d38d05). Applied only where test-backend-ops is built to compare
+the patched backend with the CPU (the lavapipe job of .github/workflows/engine-vulkan.yml), never to the built DLL.
+It adds MUL_MAT cases with the shapes of the small-n integer matmul: q4_K and q6_K, 1 to 65 columns, rows that are
+not a multiple of its tile, and k = 2560, 3072, 10240.
+
+diff --git a/tests/test-backend-ops.cpp b/tests/test-backend-ops.cpp
+index d0f2bf4..dcd7046 100644
+--- a/tests/test-backend-ops.cpp
++++ b/tests/test-backend-ops.cpp
+@@ -13819,6 +13819,17 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
+     test_cases.emplace_back(new test_mul_mat_pos(GGML_TYPE_Q5_K, GGML_TYPE_F32, 1000, 13, 4608, {1, 1}, {1, 1}));
+     test_cases.emplace_back(new test_mul_mat(GGML_TYPE_Q4_K, GGML_TYPE_F32, 6170, 13, 4608, {1, 1}, {1, 1}, {0, 1, 2, 3}, 0, 1, false, 0, 0, 0, true));
+     test_cases.emplace_back(new test_mul_mat(GGML_TYPE_Q6_K, GGML_TYPE_F32, 1000, 21, 4608, {1, 1}, {1, 1}, {0, 1, 2, 3}, 0, 1, false, 0, 0, 0, true));
++    // TASlation small-n trial: the shapes of its small-n integer matmul, q4_K and q6_K with 1 to 65 columns, rows
++    // that are not a multiple of the tile, and the k of the translation model (2560, 3072, 10240)
++    for (ggml_type type_a : {GGML_TYPE_Q4_K, GGML_TYPE_Q6_K}) {
++        for (int n : {1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 15, 16, 17, 24, 31, 32, 33, 47, 48, 63, 64, 65}) {
++            test_cases.emplace_back(new test_mul_mat(type_a, GGML_TYPE_F32, 100, n, 2560, {1, 1}, {1, 1}));
++        }
++        for (int n : {5, 13, 32, 64}) {
++            test_cases.emplace_back(new test_mul_mat(type_a, GGML_TYPE_F32, 257, n, 3072, {1, 1}, {1, 1}));
++            test_cases.emplace_back(new test_mul_mat(type_a, GGML_TYPE_F32, 70, n, 10240, {1, 1}, {1, 1}));
++        }
++    }
+     // CUDA few-row MMQ for MUL_MAT_ID: strided experts, more than 32 experts
+     test_cases.emplace_back(new test_mul_mat_id(GGML_TYPE_Q4_K, GGML_TYPE_F32,  16, 4, true,  72, 13, 2048, 80));
+     test_cases.emplace_back(new test_mul_mat_id(GGML_TYPE_Q4_K, GGML_TYPE_F32, 128, 8, false, 72, 16, 2048));

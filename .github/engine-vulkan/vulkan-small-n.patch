@@ -9,13 +9,19 @@ read once from TASLATION_VK_* environment variables when the device is made:
   (as upstream already does on AMD RDNA3/4 from 5 columns), and q6_K may take that path (TASLATION_VK_MMVQ_Q6K);
 * the integer-dot matrix-matrix shader (mul_mmq.comp, unchanged) gets narrow tiles of 8, 16, 32 (and 64) columns
   for n up to TASLATION_VK_NARROW_N, using the narrow-tile selection upstream has for its matrix-core paths;
-* split-k for few output rows with a long k also without a narrow tile, with its targets as settings.
-Same shaders, same sums in another tiling and order; every other device runs upstream's code paths unchanged.
-Ideas from upstream llama.cpp (MIT): the narrow-n tiles and their split-k rule of the coopmat1/coopmat2 paths, and
-the four-row MMVQ of RDNA3/4, both already in b12894; no code from later pull requests.
+* split-k for few output rows with a long k also without a narrow tile, with its targets as settings;
+* a new shader, tas_mmq_small.comp, for q4_K and q6_K weights with TASLATION_VK_MMQ_SMALL_MIN_N to
+  TASLATION_VK_MMQ_SMALL_MAX_N columns (5 to 64), taken before the matrix-vector path: a tile of weight rows is
+  unpacked to int8 in shared memory once per 128 values of k and multiplied against all columns of the q8_1
+  activations with integer dot products, the tile width (8 to 64 columns) chosen from n, split along k when there
+  are few rows (TASLATION_VK_MMQ_SMALL=0 leaves these matmuls to the paths above).
+Every other device runs upstream's code paths unchanged, and the new shader is not made for it.
+Ideas from upstream llama.cpp (MIT): the narrow-n tiles and their split-k rule of the coopmat1/coopmat2 paths, the
+four-row MMVQ of RDNA3/4, both already in b12894, and the tiling of the integer MMQ kernels of its CUDA backend;
+no code from later pull requests.
 
 diff --git a/ggml/src/ggml-vulkan/ggml-vulkan-types.h b/ggml/src/ggml-vulkan/ggml-vulkan-types.h
-index fb2dfec..93e8444 100644
+index fb2dfec..279e727 100644
 --- a/ggml/src/ggml-vulkan/ggml-vulkan-types.h
 +++ b/ggml/src/ggml-vulkan/ggml-vulkan-types.h
 @@ -300,6 +300,8 @@ struct vk_tile_config {
@@ -27,7 +33,16 @@ index fb2dfec..93e8444 100644
  };
  
  using matmul_tile_selector_t = std::function<uint32_t(
-@@ -1086,6 +1088,20 @@ struct vk_device_struct {
+@@ -866,6 +868,8 @@ struct vk_device_struct {
+     vk_pipeline pipeline_matmul_stream_k_fixup;
+     vk_pipeline pipeline_mul_mat_scale_f32;
+     vk_pipeline pipeline_quantize_q8_1_x4;
++    // TASlation small-n trial: the small-n integer matmul, [q4_K, q6_K][BN = 8, 16, 32, 64]
++    vk_pipeline tas_mmq_small_pl[2][4];
+ 
+     vk_pipeline pipeline_dequant[GGML_TYPE_COUNT];
+     vk_pipeline pipeline_dequant_transpose[GGML_TYPE_COUNT]; // fused dequant+transpose for FA quant-KV
+@@ -1086,6 +1090,28 @@ struct vk_device_struct {
      bool xe_fa_support {};
      bool disable_narrow_mul_mat;
  
@@ -44,12 +59,20 @@ index fb2dfec..93e8444 100644
 +    uint32_t tas_split_k_wg_per_sm {};  // TASLATION_VK_SPLIT_K_WG_PER_SM
 +    uint32_t tas_split_k_min_k {};      // TASLATION_VK_SPLIT_K_MIN_K
 +    uint32_t tas_split_k_max_n {};      // TASLATION_VK_SPLIT_K_MAX_N
++    bool tas_mmq_small {};              // TASLATION_VK_MMQ_SMALL, with integer dot products or ..._NODOT
++    bool tas_mmq_nodot {};              // TASLATION_VK_MMQ_SMALL_NODOT (tests only)
++    uint32_t tas_mmq_min_n {};          // TASLATION_VK_MMQ_SMALL_MIN_N
++    uint32_t tas_mmq_max_n {};          // TASLATION_VK_MMQ_SMALL_MAX_N
++    uint32_t tas_mmq_bm {};             // TASLATION_VK_MMQ_SMALL_BM
++    uint32_t tas_mmq_bn {};             // TASLATION_VK_MMQ_SMALL_BN (0: from n)
++    uint32_t tas_mmq_split_k {};        // TASLATION_VK_MMQ_SMALL_SPLIT_K (0: from the rows)
++    bool tas_mmq_logged {};             // (its first use is logged once)
 +
      std::unique_ptr<vk_memory_logger> memory_logger;
  
      ~vk_device_struct();
 diff --git a/ggml/src/ggml-vulkan/ggml-vulkan.cpp b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
-index 7f38fe8..3463ea9 100644
+index 7f38fe8..804ad98 100644
 --- a/ggml/src/ggml-vulkan/ggml-vulkan.cpp
 +++ b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
 @@ -1681,9 +1681,32 @@ static vk_xe_fa_tuning_params get_xe_fa_tuning_params(const vk_device_struct * d
@@ -150,7 +173,49 @@ index 7f38fe8..3463ea9 100644
  
                      ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_q8_1_f32[w][shader.type][i],
                                              shader.name, shader.spv_size, shader.spv_data, "main", mul_mat_vec_num_bindings,
-@@ -5593,6 +5649,46 @@ vk_device ggml_vk_get_device(size_t idx) {
+@@ -3755,6 +3811,41 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
+         ggml_vk_create_pipeline(device, device->pipeline_quantize_q8_1_x4, "quantize_q8_1_x4", quantize_q8_1_x4_len, quantize_q8_1_x4_data, "main", 2, sizeof(vk_quantize_q8_1_push_constants), {32 * device->subgroup_size / 8, 1, 1}, { device->subgroup_size }, 1);
+     }
+ 
++    // TASlation small-n trial: the small-n integer matmul (tas_mmq_small.comp), BN = 8, 16, 32, 64 columns, 128
++    // invocations each holding TM x TN sums (TM the larger power of two with TM * TM <= TM * TN)
++    if (device->tas_small_n && device->tas_mmq_small) {
++        const uint32_t bm = device->tas_mmq_bm;
++        for (uint32_t t = 0; t < 2; ++t) {
++            const void * spv_data = nullptr;
++            size_t spv_size = 0;
++            if (device->tas_mmq_nodot) {
++                spv_data = t == 0 ? (const void *) tas_mmq_small_q4_k_nodot_data : (const void *) tas_mmq_small_q6_k_nodot_data;
++                spv_size = t == 0 ? tas_mmq_small_q4_k_nodot_len : tas_mmq_small_q6_k_nodot_len;
++            }
++#if defined(GGML_VULKAN_INTEGER_DOT_GLSLC_SUPPORT)
++            if (!device->tas_mmq_nodot) {
++                spv_data = t == 0 ? (const void *) tas_mmq_small_q4_k_data : (const void *) tas_mmq_small_q6_k_data;
++                spv_size = t == 0 ? tas_mmq_small_q4_k_len : tas_mmq_small_q6_k_len;
++            }
++#endif
++            if (spv_data == nullptr) {
++                continue;
++            }
++            for (uint32_t i = 0; i < 4; ++i) {
++                const uint32_t bn = 8u << i;
++                const uint32_t per_inv = bm * bn / 128;
++                uint32_t tm = 1;
++                while ((2 * tm) * (2 * tm) <= per_inv) {
++                    tm *= 2;
++                }
++                const uint32_t tn = per_inv / tm;
++                ggml_vk_create_pipeline2(device, device->tas_mmq_small_pl[t][i],
++                    std::string("tas_mmq_small_") + (t == 0 ? "q4_k" : "q6_k") + "_bn" + std::to_string(bn),
++                    spv_size, spv_data, "main", 4, sizeof(vk_mat_mat_push_constants), {bm, bn, 1}, {128u, bm, bn, tm, tn}, 1);
++            }
++        }
++    }
++
+     for (uint32_t i = 0; i < p021_max_gqa_ratio; ++i) {
+         if (device->subgroup_arithmetic && device->subgroup_require_full_support) {
+             ggml_vk_create_pipeline2(device, device->pipeline_mul_mat_vec_p021_f16_f32[i], "mul_mat_vec_p021_f16_f32"+std::to_string(i+1), mul_mat_vec_p021_f16_f32_subgroup_add_len, mul_mat_vec_p021_f16_f32_subgroup_add_data, "main", mul_mat_vec_num_bindings, sizeof(vk_mat_vec_p021_push_constants), {1, 1, 1}, {device->subgroup_size, i + 1}, 1, true, true);
+@@ -5593,6 +5684,77 @@ vk_device ggml_vk_get_device(size_t idx) {
          // Queues
          device->compute_queue = ggml_vk_create_queue(device, compute_queue_family_index, 0, { vk::PipelineStageFlagBits::eComputeShader | vk::PipelineStageFlagBits::eTransfer }, false);
  
@@ -162,7 +227,7 @@ index 7f38fe8..3463ea9 100644
 +            device->tas_small_n = forced_set ? strcmp(forced, "0") != 0 :
 +                (device->vendor_id == VK_VENDOR_ID_NVIDIA && !device->coopmat_support && !device->coopmat2);
 +            if (device->tas_small_n) {
-+                device->tas_mmv_max_cols       = ggml_vk_tas_env_u32("TASLATION_VK_MMV_MAX_COLS", 4, 1, mul_mat_vec_max_cols);
++                device->tas_mmv_max_cols       = ggml_vk_tas_env_u32("TASLATION_VK_MMV_MAX_COLS", 8, 1, mul_mat_vec_max_cols);
 +                device->tas_mmvq_rows          = ggml_vk_tas_env_u32("TASLATION_VK_MMVQ_ROWS", 4, 0, 8);
 +                device->tas_mmv_rows_from_cols = ggml_vk_tas_env_u32("TASLATION_VK_MMV_ROWS_FROM_COLS", 2, 1, mul_mat_vec_max_cols);
 +                device->tas_mmvq_q6k           = ggml_vk_tas_env_u32("TASLATION_VK_MMVQ_Q6K", 0, 0, 1) != 0;
@@ -182,6 +247,32 @@ index 7f38fe8..3463ea9 100644
 +                if (cores != 0) {
 +                    device->shader_core_count = cores;
 +                }
++                // the small-n integer matmul (tas_mmq_small.comp) needs signed integer dot products; the build without
++                // them (TASLATION_VK_MMQ_SMALL_NODOT=1) is for tests and is slower
++                bool dot_ok = device->integer_dot_product && device->integer_dot_signed;
++#if !defined(GGML_VULKAN_INTEGER_DOT_GLSLC_SUPPORT)
++                dot_ok = false;
++#endif
++                device->tas_mmq_nodot          = ggml_vk_tas_env_u32("TASLATION_VK_MMQ_SMALL_NODOT", 0, 0, 1) != 0;
++                device->tas_mmq_small          = ggml_vk_tas_env_u32("TASLATION_VK_MMQ_SMALL", 1, 0, 1) != 0 &&
++                                                 (dot_ok || device->tas_mmq_nodot);
++                device->tas_mmq_min_n          = ggml_vk_tas_env_u32("TASLATION_VK_MMQ_SMALL_MIN_N", 5, 1, 64);
++                device->tas_mmq_max_n          = ggml_vk_tas_env_u32("TASLATION_VK_MMQ_SMALL_MAX_N", 64, 1, 64);
++                uint32_t mbm                   = ggml_vk_tas_env_u32("TASLATION_VK_MMQ_SMALL_BM", 64, 32, 128);
++                while ((mbm & (mbm - 1)) != 0) {
++                    mbm &= mbm - 1;  // (32, 64 or 128)
++                }
++                // (176 bytes of shared memory for each row and each column of the tile, BN up to 64)
++                while (mbm > 32 && 176 * (mbm + 64) > device->properties.limits.maxComputeSharedMemorySize) {
++                    mbm /= 2;
++                }
++                device->tas_mmq_bm             = mbm;
++                uint32_t mbn                   = ggml_vk_tas_env_u32("TASLATION_VK_MMQ_SMALL_BN", 0, 0, 64);
++                while ((mbn & (mbn - 1)) != 0) {
++                    mbn &= mbn - 1;
++                }
++                device->tas_mmq_bn             = mbn == 0 ? 0 : std::max(mbn, 8u);  // (0, or 8, 16, 32, 64)
++                device->tas_mmq_split_k        = ggml_vk_tas_env_u32("TASLATION_VK_MMQ_SMALL_SPLIT_K", 0, 0, 16);
 +                GGML_LOG_INFO("ggml_vulkan: TASlation small-n on%s: mmv_max_cols=%u mmvq_rows=%u mmv_rows_from_cols=%u "
 +                              "mmvq_q6k=%u narrow_n=%u narrow_bm=%u split_k_max=%u split_k_wg_per_sm=%u "
 +                              "split_k_min_k=%u split_k_max_n=%u shader_cores=%u\n", forced_set ? " (forced)" : "",
@@ -189,6 +280,11 @@ index 7f38fe8..3463ea9 100644
 +                              device->tas_mmvq_q6k ? 1u : 0u, device->tas_narrow_n, device->tas_narrow_bm,
 +                              device->tas_split_k_max, device->tas_split_k_wg_per_sm, device->tas_split_k_min_k,
 +                              device->tas_split_k_max_n, device->shader_core_count);
++                GGML_LOG_INFO("ggml_vulkan: TASlation small-n matmul %s: min_n=%u max_n=%u bm=%u bn=%u split_k=%u\n",
++                              !device->tas_mmq_small ? (dot_ok ? "off" : "off (no signed integer dot product)") :
++                              device->tas_mmq_nodot ? "on (no integer dot product, for tests)" : "on",
++                              device->tas_mmq_min_n, device->tas_mmq_max_n, device->tas_mmq_bm, device->tas_mmq_bn,
++                              device->tas_mmq_split_k);
 +            } else if (forced_set) {
 +                GGML_LOG_INFO("ggml_vulkan: TASlation small-n off (TASLATION_VK_SMALL_N=0)\n");
 +            }
@@ -197,7 +293,7 @@ index 7f38fe8..3463ea9 100644
          // Shaders
          // Disable matmul tile sizes early if performance low or not supported
          for (uint32_t i = 0; i < GGML_TYPE_COUNT; ++i) {
-@@ -6750,12 +6846,19 @@ static uint32_t ggml_vk_guess_split_k(ggml_backend_vk_context * ctx, uint32_t m,
+@@ -6750,12 +6912,19 @@ static uint32_t ggml_vk_guess_split_k(ggml_backend_vk_context * ctx, uint32_t m,
      }
  
      const bool rdna = ctx->device->architecture == AMD_RDNA3 || ctx->device->architecture == AMD_RDNA4;
@@ -220,7 +316,7 @@ index 7f38fe8..3463ea9 100644
          }
      }
  
-@@ -7637,7 +7740,7 @@ static bool ggml_vk_should_use_mmvq(const vk_device& device, uint32_t m, uint32_
+@@ -7637,7 +7806,7 @@ static bool ggml_vk_should_use_mmvq(const vk_device& device, uint32_t m, uint32_
  
      // q6_k only has 2-byte alignment which makes it somewhat problematic,
      // using MMVQ is only a win on Intel.
@@ -229,3 +325,484 @@ index 7f38fe8..3463ea9 100644
      if (src0_type == GGML_TYPE_Q6_K && !mmvq_q6) {
          return false;
      }
+@@ -8414,6 +8583,146 @@ void ggml_vk_top_k_mask(ggml_backend_vk_context * ctx, vk_context& subctx, ggml_
+         { (uint32_t)dst->ne[1], (uint32_t)dst->ne[2], (uint32_t)dst->ne[3] });
+ }
+ 
++// TASlation small-n trial: whether a matmul goes to the small-n integer matmul (tas_mmq_small.comp): q4_K or q6_K
++// weights, f32 activations that may be quantized to q8_1, one matrix, everything contiguous, n in the set range.
++static bool ggml_vk_tas_mmq_small_ok(const ggml_backend_vk_context * ctx, const ggml_tensor * src0, const ggml_tensor * src1, const ggml_tensor * dst) {
++    const vk_device & device = ctx->device;
++    if (!device->tas_small_n || !device->tas_mmq_small || ctx->num_additional_fused_ops != 0) {
++        return false;
++    }
++    if ((src0->type != GGML_TYPE_Q4_K && src0->type != GGML_TYPE_Q6_K) || src1->type != GGML_TYPE_F32 || dst->type != GGML_TYPE_F32) {
++        return false;
++    }
++    const int64_t n = dst->ne[1];
++    if (n < (int64_t) device->tas_mmq_min_n || n > (int64_t) device->tas_mmq_max_n || src1->ne[1] != n) {
++        return false;
++    }
++    if (src0->ne[2] != 1 || src0->ne[3] != 1 || src1->ne[2] != 1 || src1->ne[3] != 1 || src0->ne[0] % 256 != 0) {
++        return false;
++    }
++    if (!ggml_is_contiguous(src0) || !ggml_is_contiguous(src1) || !ggml_is_contiguous(dst) || !ggml_vk_src1_prec_allows_q8(dst)) {
++        return false;
++    }
++    if (ggml_nbytes(src0) > device->properties.limits.maxStorageBufferRange ||
++        get_misalign_bytes(ctx, src0) != 0 || get_misalign_bytes(ctx, dst) != 0) {
++        return false;
++    }
++    return true;
++}
++
++// TASlation small-n trial: the activations quantized to q8_1 as for the MMQ path (and shared with it), then the
++// small-n integer matmul with the tile width chosen from n, split along k when there are few row tiles.
++static void ggml_vk_tas_mul_mat_small(ggml_backend_vk_context * ctx, vk_context& subctx, const ggml_tensor * src0, const ggml_tensor * src1, ggml_tensor * dst) {
++    vk_device & device = ctx->device;
++    const uint32_t m = (uint32_t) src0->ne[1];
++    const uint32_t n = (uint32_t) src1->ne[1];
++    const uint32_t k = (uint32_t) src0->ne[0];
++    const uint32_t stride_d = (uint32_t) (dst->nb[1] / ggml_type_size(dst->type));
++
++    const uint32_t want_bn = device->tas_mmq_bn != 0 ? device->tas_mmq_bn : n;
++    uint32_t bn_idx = 0;
++    while (bn_idx < 3 && (8u << bn_idx) < want_bn) {
++        bn_idx++;
++    }
++    vk_pipeline pipeline = device->tas_mmq_small_pl[src0->type == GGML_TYPE_Q4_K ? 0 : 1][bn_idx];
++    GGML_ASSERT(pipeline != nullptr);
++    const uint32_t bm = pipeline->wg_denoms[0];
++    const uint32_t bn = pipeline->wg_denoms[1];
++
++    uint32_t split_k = device->tas_mmq_split_k;
++    if (split_k == 0) {
++        // about two workgroups per shader core, at least 1024 values of k each
++        split_k = 1;
++        const uint32_t tiles = CEIL_DIV(m, bm) * CEIL_DIV(n, bn);
++        const uint32_t cores = device->shader_core_count;
++        if (cores != 0 && k >= 2048 && tiles < 2 * cores) {
++            split_k = std::min(std::min(8u, CEIL_DIV(2 * cores, tiles)), k / 1024);
++        }
++    }
++    // each split starts on a 256-value boundary; keep the last split nonempty
++    while (split_k > 1 && ROUNDUP_POW2(CEIL_DIV(uint64_t(k), split_k), 256) * (split_k - 1) >= k) {
++        --split_k;
++    }
++
++    const uint64_t y_ne = (uint64_t) n * k;
++    const uint64_t y_sz = ggml_vk_align_size(y_ne, 128) * ggml_type_size(GGML_TYPE_Q8_1) / ggml_blck_size(GGML_TYPE_Q8_1);
++    const uint64_t d_sz = sizeof(float) * ggml_nelements(dst);
++    const uint64_t split_k_size = split_k > 1 ? d_sz * split_k : 0;
++    if (y_sz > device->properties.limits.maxStorageBufferRange || split_k_size > device->properties.limits.maxStorageBufferRange) {
++        GGML_ABORT("Requested preallocation size is too large");
++    }
++
++    vk_pipeline to_q8_1 = ggml_vk_get_quantize_pipeline(ctx, GGML_TYPE_Q8_1);
++    if (ctx->prealloc_size_y < y_sz) {
++        ctx->prealloc_size_y = y_sz;
++        ggml_vk_preallocate_buffers(ctx, subctx);
++    }
++    if (split_k_size != 0 && ctx->prealloc_size_split_k < split_k_size) {
++        ctx->prealloc_size_split_k = split_k_size;
++        ggml_vk_preallocate_buffers(ctx, subctx);
++    }
++    ggml_pipeline_request_descriptor_sets(ctx, to_q8_1, 1);
++    if (split_k > 1) {
++        ggml_pipeline_request_descriptor_sets(ctx, device->pipeline_matmul_split_k_reduce, 1);
++    }
++
++    ggml_backend_vk_buffer_context * dst_buf_ctx = (ggml_backend_vk_buffer_context *) dst->buffer->context;
++    ggml_backend_vk_buffer_context * src0_buf_ctx = (ggml_backend_vk_buffer_context *) src0->buffer->context;
++    ggml_backend_vk_buffer_context * src1_buf_ctx = (ggml_backend_vk_buffer_context *) src1->buffer->context;
++
++    vk_buffer d_Qx = nullptr;
++    size_t qx_buf_offset = 0;
++    vk_buffer d_Qy = nullptr;
++    size_t qy_buf_offset = 0;
++    if (device->uma) {
++        ggml_vk_host_get(device, src0->data, d_Qx, qx_buf_offset);
++        ggml_vk_host_get(device, src1->data, d_Qy, qy_buf_offset);
++    }
++    if (d_Qx == nullptr) {
++        d_Qx = src0_buf_ctx->dev_buffer;
++        qx_buf_offset = vk_tensor_offset(src0) + src0->view_offs;
++    }
++    if (d_Qy == nullptr) {
++        d_Qy = src1_buf_ctx->dev_buffer;
++        qy_buf_offset = vk_tensor_offset(src1) + src1->view_offs;
++    }
++    vk_buffer d_D = dst_buf_ctx->dev_buffer;
++    const uint64_t d_buf_offset = vk_tensor_offset(dst) + dst->view_offs;
++    GGML_ASSERT(d_Qx != nullptr && d_Qy != nullptr && d_D != nullptr);
++    GGML_ASSERT(d_D->size >= d_buf_offset + d_sz);
++    vk_buffer d_Y = ctx->prealloc_y;
++    GGML_ASSERT(d_Y->size >= y_sz);
++
++    if (ctx->prealloc_y_last_pipeline_used != to_q8_1.get() ||
++        ctx->prealloc_y_last_tensor_used != src1 ||
++        ctx->prealloc_y_last_k_padded) {
++        if (ctx->prealloc_y_need_sync) {
++            ggml_vk_sync_buffers(ctx, subctx);
++        }
++        ggml_vk_quantize_q8_1(ctx, subctx, ggml_vk_subbuffer(ctx, d_Qy, qy_buf_offset), ggml_vk_subbuffer(ctx, d_Y, 0), (uint32_t) y_ne);
++        ctx->prealloc_y_last_pipeline_used = to_q8_1.get();
++        ctx->prealloc_y_last_tensor_used = src1;
++        ctx->prealloc_y_last_k_padded = false;
++    }
++
++    ggml_vk_matmul(
++        ctx, subctx, pipeline,
++        { d_Qx, qx_buf_offset, ggml_nbytes(src0) }, { d_Y, 0, y_sz },
++        ggml_vk_subbuffer(ctx, d_D, d_buf_offset), { ctx->prealloc_split_k, 0, split_k_size },
++        m, n, k,
++        k, k, stride_d, m * k, n * k, stride_d * n,
++        split_k, 0, 1, 1, 1, 1, 1, n,
++        (uint64_t) (k / ggml_blck_size(GGML_TYPE_Q8_1)) * ggml_type_size(GGML_TYPE_Q8_1), (uint64_t) dst->nb[1]);
++
++    ctx->prealloc_y_need_sync = true;
++
++    if (!device->tas_mmq_logged) {
++        device->tas_mmq_logged = true;
++        GGML_LOG_INFO("ggml_vulkan: TASlation small-n matmul in use (first: %s m=%u n=%u k=%u bm=%u bn=%u split_k=%u%s)\n",
++                      ggml_type_name(src0->type), m, n, k, bm, bn, split_k, device->tas_mmq_nodot ? ", no integer dot product" : "");
++    }
++}
++
+ void ggml_vk_mul_mat(ggml_backend_vk_context * ctx, vk_context& subctx, const struct ggml_cgraph * cgraph, int node_idx) {
+     ggml_tensor * dst = cgraph->nodes[node_idx];
+     ggml_tensor * src0 = dst->src[0];
+@@ -8480,6 +8789,9 @@ void ggml_vk_mul_mat(ggml_backend_vk_context * ctx, vk_context& subctx, const st
+                ggml_is_contiguous(src0) && ggml_is_contiguous(src1) && ggml_is_contiguous(dst) &&
+                get_misalign_bytes(ctx, src0) == 0 && get_misalign_bytes(ctx, src1) == 0 && get_misalign_bytes(ctx, dst) == 0) {
+         ggml_vk_mul_mat_vec_q_f16(ctx, subctx, cgraph, node_idx, true);
++    // TASlation small-n trial: q4_K and q6_K with a few columns go to the small-n integer matmul
++    } else if (ggml_vk_tas_mmq_small_ok(ctx, src0, src1, dst)) {
++        ggml_vk_tas_mul_mat_small(ctx, subctx, src0, src1, dst);
+     // mul_mat_vec supports batching ne12*ne13 when ne11==1, or treating ne11 as the batch size (up to four)
+     // when ne12 and ne13 are one.
+     } else if ((dst->ne[1] == 1 || (dst->ne[1] <= ggml_vk_mul_mat_vec_max_cols(ctx->device) && src1->ne[2] * src1->ne[3] == 1)) &&
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/tas_mmq_small.comp b/ggml/src/ggml-vulkan/vulkan-shaders/tas_mmq_small.comp
+new file mode 100644
+index 0000000..983ddeb
+--- /dev/null
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/tas_mmq_small.comp
+@@ -0,0 +1,298 @@
++#version 450
++
++// TASlation small-n trial: a quantized matmul for few columns (n up to 64) on GPUs without matrix cores,
++// after the integer MMQ kernels of ggml's CUDA backend. q4_K or q6_K weights (A) against q8_1 activations
++// (B, the quantize_q8_1_x4 layout of the MMQ path). Each workgroup takes a tile of BM rows and BN columns and
++// walks k in steps of 128 values (half a k-quant super-block): the weights of the step are unpacked once to
++// signed or unsigned int8 in shared memory with their scales as floats, the activations of the step are copied
++// to shared memory as they are, and every invocation then multiplies TM rows by TN columns with packed
++// 4 x 8-bit integer dot products, applying the scales once per 32 (q4_K) or 16 (q6_K) values. BN is chosen
++// from n on the host, so the weights are read from memory once for all columns; the host splits k into
++// several workgroups (k_split) when there are few rows. TAS_NO_DOT builds the same shader with the dot
++// product written out, for tests on devices without integer dot products.
++
++#extension GL_EXT_control_flow_attributes : enable
++#extension GL_EXT_shader_16bit_storage : require
++#extension GL_EXT_shader_explicit_arithmetic_types_int8 : require
++#extension GL_EXT_shader_explicit_arithmetic_types_int16 : require
++#extension GL_EXT_shader_explicit_arithmetic_types_int32 : require
++#ifndef TAS_NO_DOT
++#extension GL_EXT_integer_dot_product : require
++#endif
++
++#include "types.glsl"
++
++layout(local_size_x_id = 0, local_size_y = 1, local_size_z = 1) in;
++
++#if defined(DATA_A_Q4_K)
++layout (binding = 0) readonly buffer A_PACKED32 {block_q4_K_packed32 data_a_packed32[];};
++#elif defined(DATA_A_Q6_K)
++layout (binding = 0) readonly buffer A_PACKED16 {block_q6_K_packed16 data_a_packed16[];};
++#else
++#error "tas_mmq_small.comp: q4_K or q6_K only"
++#endif
++layout (binding = 1) readonly buffer B {block_q8_1_x4_packed128 data_b[];};
++layout (binding = 2) writeonly buffer D {float data_d[];};
++
++// the first fields of vk_mat_mat_push_constants, as mul_mmq.comp reads them
++layout (push_constant) uniform parameter
++{
++    uint M;
++    uint N;
++    uint K;
++    uint stride_a;
++    uint stride_b;
++    uint stride_d;
++
++    uint batch_stride_a;
++    uint batch_stride_b;
++    uint batch_stride_d;
++
++    uint base_work_group_z;
++    uint num_batches;
++    uint k_split;
++    uint ne02;
++    uint ne12;
++    uint broadcast2;
++    uint broadcast3;
++} p;
++
++layout (constant_id = 0) const uint BLOCK_SIZE = 128;
++layout (constant_id = 1) const uint BM = 64;  // rows of the tile
++layout (constant_id = 2) const uint BN = 16;  // columns of the tile
++layout (constant_id = 3) const uint TM = 2;   // rows of one invocation, BM / TM invocations along the rows
++layout (constant_id = 4) const uint TN = 4;   // columns of one invocation; (BM / TM) * (BN / TN) == BLOCK_SIZE
++
++// k values per step and the ivec4 pitch of a row in shared memory (8 ivec4 hold 128 int8 values; the ninth
++// keeps the rows of a quarter warp in different banks)
++#define TAS_KS 128
++#define TAS_PITCH 9
++
++shared ivec4 sh_a[BM * TAS_PITCH];
++#if defined(DATA_A_Q4_K)
++shared vec2 sh_a_dm[BM * 4];   // per 32 values: d * scale, dmin * min
++#else
++shared float sh_a_sc[BM * 8];  // per 16 values: d * scale
++#endif
++shared ivec4 sh_b[BN * TAS_PITCH];
++shared vec2 sh_b_ds[BN * 4];   // per 32 values: d, d * sum of the quants
++
++int tas_dot(const int a, const int b) {
++#ifdef TAS_NO_DOT
++    const ivec4 x = ivec4(unpack8(a));
++    const ivec4 y = ivec4(unpack8(b));
++    return x.x * y.x + x.y * y.y + x.z * y.z + x.w * y.w;
++#else
++    return dotPacked4x8EXT(a, b);
++#endif
++}
++
++int tas_dot4(const ivec4 a, const ivec4 b) {
++    return tas_dot(a.x, b.x) + tas_dot(a.y, b.y) + tas_dot(a.z, b.z) + tas_dot(a.w, b.w);
++}
++
++void tas_store_a(const uint r, const uint i, const uint v) {
++    // int i (0..31) of row r: four int8 values in the order of the k values
++    sh_a[r * TAS_PITCH + i / 4][i % 4] = int(v);
++}
++
++#if defined(DATA_A_Q4_K)
++uint tas_q4k_scale_byte(const uint ib, const uint b) {
++    return (data_a_packed32[ib].scales[b / 4] >> (8 * (b % 4))) & 0xFFu;
++}
++#endif
++
++void main() {
++    const uint tid = gl_LocalInvocationID.x;
++
++    const uint batch_idx = gl_WorkGroupID.z + p.base_work_group_z;
++    const uint i13 = batch_idx / p.ne12;
++    const uint i12 = batch_idx % p.ne12;
++    const uint i03 = i13 / p.broadcast3;
++    const uint i02 = i12 / p.broadcast2;
++    const uint batch_idx_a = i03 * p.ne02 + i02;
++
++    const uint blocks_m = (p.M + BM - 1) / BM;
++    const uint ir = gl_WorkGroupID.x % blocks_m;
++    const uint ik = gl_WorkGroupID.x / blocks_m;
++    const uint ic = gl_WorkGroupID.y;
++
++    const uint start_k = ik * p.k_split;
++    const uint end_k = min(p.K, (ik + 1) * p.k_split);
++
++    const uint RT = BM / TM;
++    const uint CT = BN / TN;
++    const uint tr = tid % RT;
++    const uint tc = tid / RT;
++
++    float sums[TM * TN];
++    [[unroll]] for (uint i = 0; i < TM * TN; i++) {
++        sums[i] = 0.0f;
++    }
++
++    for (uint k0 = start_k; k0 < end_k; k0 += TAS_KS) {
++        const uint hb = (k0 / TAS_KS) % 2;  // which half of the 256-value super-block
++
++        // weights: unpack to int8 once for all columns
++#if defined(DATA_A_Q4_K)
++        // 16 words of 8 nibbles per row and step: the low nibbles of word w are ints (w / 8) * 16 + w % 8,
++        // the high nibbles the 8 ints after them
++        for (uint idx = tid; idx < BM * 16; idx += BLOCK_SIZE) {
++            const uint r = idx / 16;
++            const uint w = idx % 16;
++            const uint row = ir * BM + r;
++            uint v = 0;
++            if (row < p.M) {
++                const uint ib = (batch_idx_a * p.batch_stride_a + row * p.stride_a + k0) / 256;
++                v = data_a_packed32[ib].qs[16 * hb + w];
++            }
++            const uint i0 = (w / 8) * 16 + w % 8;
++            tas_store_a(r, i0,     v & 0x0F0F0F0Fu);
++            tas_store_a(r, i0 + 8, (v >> 4) & 0x0F0F0F0Fu);
++        }
++        for (uint idx = tid; idx < BM * 4; idx += BLOCK_SIZE) {
++            const uint r = idx / 4;
++            const uint j = idx % 4;
++            const uint row = ir * BM + r;
++            vec2 dm = vec2(0.0f);
++            if (row < p.M) {
++                const uint ib = (batch_idx_a * p.batch_stride_a + row * p.stride_a + k0) / 256;
++                const uint is = 4 * hb + j;
++                uint sc;
++                uint mn;
++                if (is < 4) {
++                    sc = tas_q4k_scale_byte(ib, is) & 63u;
++                    mn = tas_q4k_scale_byte(ib, is + 4) & 63u;
++                } else {
++                    sc = (tas_q4k_scale_byte(ib, is + 4) & 0xFu) | ((tas_q4k_scale_byte(ib, is - 4) & 0xC0u) >> 2);
++                    mn = (tas_q4k_scale_byte(ib, is + 4) >> 4)   | ((tas_q4k_scale_byte(ib, is) & 0xC0u) >> 2);
++                }
++                dm = vec2(data_a_packed32[ib].dm) * vec2(float(sc), float(mn));
++            }
++            sh_a_dm[r * 4 + j] = dm;
++        }
++#else
++        // 8 items per row and step, item t gives the values 4t..4t+3 of each of the four groups of 32
++        // (ql bytes 4t and 32 + 4t, qh byte 4t), stored with the offset of 32 taken off; and the 8 scales
++        for (uint idx = tid; idx < BM * 8; idx += BLOCK_SIZE) {
++            const uint r = idx / 8;
++            const uint t = idx % 8;
++            const uint row = ir * BM + r;
++            uint v0 = 0;
++            uint v1 = 0;
++            uint v2 = 0;
++            uint v3 = 0;
++            float s = 0.0f;
++            if (row < p.M) {
++                const uint ib = (batch_idx_a * p.batch_stride_a + row * p.stride_a + k0) / 256;
++                const uint ql0 = 32 * hb + 2 * t;
++                const uint qh0 = 16 * hb + 2 * t;
++                const uint a = uint(data_a_packed16[ib].ql[ql0])      | (uint(data_a_packed16[ib].ql[ql0 + 1])  << 16);
++                const uint b = uint(data_a_packed16[ib].ql[ql0 + 16]) | (uint(data_a_packed16[ib].ql[ql0 + 17]) << 16);
++                const uint h = uint(data_a_packed16[ib].qh[qh0])      | (uint(data_a_packed16[ib].qh[qh0 + 1])  << 16);
++                v0 =  (a       & 0x0F0F0F0Fu) | (( h       & 0x03030303u) << 4);
++                v1 =  (b       & 0x0F0F0F0Fu) | (((h >> 2) & 0x03030303u) << 4);
++                v2 = ((a >> 4) & 0x0F0F0F0Fu) | (((h >> 4) & 0x03030303u) << 4);
++                v3 = ((b >> 4) & 0x0F0F0F0Fu) | (((h >> 6) & 0x03030303u) << 4);
++                // bytewise minus 32 (each byte is 0..63)
++                v0 = ((v0 | 0x80808080u) - 0x20202020u) ^ 0x80808080u;
++                v1 = ((v1 | 0x80808080u) - 0x20202020u) ^ 0x80808080u;
++                v2 = ((v2 | 0x80808080u) - 0x20202020u) ^ 0x80808080u;
++                v3 = ((v3 | 0x80808080u) - 0x20202020u) ^ 0x80808080u;
++
++                const uint si = 8 * hb + t;
++                const int sc = bitfieldExtract(int(data_a_packed16[ib].scales[si / 2]), int(8 * (si % 2)), 8);
++                s = float(data_a_packed16[ib].d) * float(sc);
++            }
++            tas_store_a(r, t,      v0);
++            tas_store_a(r, 8 + t,  v1);
++            tas_store_a(r, 16 + t, v2);
++            tas_store_a(r, 24 + t, v3);
++            sh_a_sc[r * 8 + t] = s;
++        }
++#endif
++
++        // activations: 4 q8_1 blocks of 32 values per column and step, one block_q8_1_x4
++        for (uint idx = tid; idx < BN * 8; idx += BLOCK_SIZE) {
++            const uint c = idx / 8;
++            const uint q = idx % 8;
++            const uint col = ic * BN + c;
++            ivec4 v = ivec4(0);
++            vec2 ds = vec2(0.0f);
++            if (col < p.N) {
++                const uint ib4 = (batch_idx * p.batch_stride_b + col * p.stride_b + k0) / TAS_KS;
++                v = data_b[ib4].qs[q];
++                if (q < 4) {
++                    ds = vec2(data_b[ib4].ds[q]);
++                }
++            }
++            sh_b[c * TAS_PITCH + q] = v;
++            if (q < 4) {
++                sh_b_ds[c * 4 + q] = ds;
++            }
++        }
++
++        barrier();
++
++        [[unroll]] for (uint s = 0; s < 4; s++) {
++#if defined(DATA_A_Q4_K)
++            int isum[TM * TN];
++            [[unroll]] for (uint i = 0; i < TM * TN; i++) {
++                isum[i] = 0;
++            }
++            [[unroll]] for (uint h = 0; h < 2; h++) {
++                ivec4 a[TM];
++                [[unroll]] for (uint i = 0; i < TM; i++) {
++                    a[i] = sh_a[(tr + i * RT) * TAS_PITCH + 2 * s + h];
++                }
++                [[unroll]] for (uint j = 0; j < TN; j++) {
++                    const ivec4 b = sh_b[(tc + j * CT) * TAS_PITCH + 2 * s + h];
++                    [[unroll]] for (uint i = 0; i < TM; i++) {
++                        isum[j * TM + i] += tas_dot4(a[i], b);
++                    }
++                }
++            }
++            [[unroll]] for (uint j = 0; j < TN; j++) {
++                const vec2 db = sh_b_ds[(tc + j * CT) * 4 + s];
++                [[unroll]] for (uint i = 0; i < TM; i++) {
++                    const vec2 da = sh_a_dm[(tr + i * RT) * 4 + s];
++                    sums[j * TM + i] += da.x * db.x * float(isum[j * TM + i]) - da.y * db.y;
++                }
++            }
++#else
++            [[unroll]] for (uint h = 0; h < 2; h++) {
++                ivec4 a[TM];
++                float sa[TM];
++                [[unroll]] for (uint i = 0; i < TM; i++) {
++                    a[i] = sh_a[(tr + i * RT) * TAS_PITCH + 2 * s + h];
++                    sa[i] = sh_a_sc[(tr + i * RT) * 8 + 2 * s + h];
++                }
++                [[unroll]] for (uint j = 0; j < TN; j++) {
++                    const ivec4 b = sh_b[(tc + j * CT) * TAS_PITCH + 2 * s + h];
++                    const float db = sh_b_ds[(tc + j * CT) * 4 + s].x;
++                    [[unroll]] for (uint i = 0; i < TM; i++) {
++                        sums[j * TM + i] += sa[i] * db * float(tas_dot4(a[i], b));
++                    }
++                }
++            }
++#endif
++        }
++
++        barrier();
++    }
++
++    const uint offsets = batch_idx * p.batch_stride_d + ik * p.batch_stride_d * p.num_batches;
++
++    [[unroll]] for (uint j = 0; j < TN; j++) {
++        const uint col = ic * BN + tc + j * CT;
++        if (col >= p.N) {
++            continue;
++        }
++        [[unroll]] for (uint i = 0; i < TM; i++) {
++            const uint row = ir * BM + tr + i * RT;
++            if (row < p.M) {
++                data_d[offsets + col * p.stride_d + row] = sums[j * TM + i];
++            }
++        }
++    }
++}
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp b/ggml/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp
+index 8e15600..00ff84c 100644
+--- a/ggml/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp
+@@ -991,6 +991,15 @@ void process_shaders() {
+     string_to_spv("quantize_q8_1_x4", "quantize_q8_1.comp", {{"QBLOCK_X4", "1"}});
+     string_to_spv("quantize_q8_1_x4_subgroup", "quantize_q8_1.comp", {{"QBLOCK_X4", "1"}, {"USE_SUBGROUPS", "1"}});
+ 
++    // TASlation small-n trial: the small-n integer matmul for q4_K and q6_K, and the same shader without integer
++    // dot products, for tests on devices that have none
++#if defined(GGML_VULKAN_INTEGER_DOT_GLSLC_SUPPORT)
++    string_to_spv("tas_mmq_small_q4_k", "tas_mmq_small.comp", {{"DATA_A_Q4_K", "1"}, {"FLOAT_TYPE", "float"}, {"FLOAT_TYPEV2", "vec2"}});
++    string_to_spv("tas_mmq_small_q6_k", "tas_mmq_small.comp", {{"DATA_A_Q6_K", "1"}, {"FLOAT_TYPE", "float"}, {"FLOAT_TYPEV2", "vec2"}});
++#endif
++    string_to_spv("tas_mmq_small_q4_k_nodot", "tas_mmq_small.comp", {{"DATA_A_Q4_K", "1"}, {"FLOAT_TYPE", "float"}, {"FLOAT_TYPEV2", "vec2"}, {"TAS_NO_DOT", "1"}});
++    string_to_spv("tas_mmq_small_q6_k_nodot", "tas_mmq_small.comp", {{"DATA_A_Q6_K", "1"}, {"FLOAT_TYPE", "float"}, {"FLOAT_TYPEV2", "vec2"}, {"TAS_NO_DOT", "1"}});
++
+     string_to_spv("mul_f32", "mul.comp", {{"A_TYPE", "float"}, {"B_TYPE", "float"}, {"D_TYPE", "float"}, {"FLOAT_TYPE", "float"}});
+ 
+     string_to_spv("div_f32", "div.comp", {{"A_TYPE", "float"}, {"B_TYPE", "float"}, {"D_TYPE", "float"}, {"FLOAT_TYPE", "float"}});
