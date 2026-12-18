@@ -1,12 +1,12 @@
 {
  "_about": "The lean torch's wheel the trial MSIX package is built with (tools/build_msix.py --torch lean; docs/DEVELOPMENT.md, \"The lean torch\"): an asset of this repository's release `release`, one release a recipe (lean-torch-<recipe>), its size and SHA-256 as tools/lean_torch.py deliver found them, the recipe's key it was built under (tools/lean_torch.py key) and its revision, the run that built it, and the asset's address in GitHub's API (null until delivered). store-package.yml downloads it by this file and checks both; a ci/torch-... run for which it names no address of its recipe's wheel takes its branch's cache instead.",
  "repository": "tamachi955/taslation",
- "release": "lean-torch-83c70cc26b73977ea793",
+ "release": "lean-torch-401aeb586dc4c9e38794",
  "wheel": "torch-2.15.0+lean-cp313-cp313-win_amd64.whl",
- "bytes": 63418847,
- "sha256": "8c521c3bdf42202bb435f913c74faa206dfec3286fced459a7e3ba040e9a827d",
- "recipe": "83c70cc26b73977ea793",
- "revision": 3,
- "run": 49956701783,
- "url": null
+ "bytes": 63691143,
+ "sha256": "c9f0d1edfaf63a6198d866772c8ccf29d5455bf65dd62ae0d9a854dece1f0428",
+ "recipe": "401aeb586dc4c9e38794",
+ "revision": 5,
+ "run": 50011789842,
+ "url": "https://api.github.com/repos/tamachi955/taslation/releases/assets/899566864"
 }
