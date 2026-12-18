@@ -82,8 +82,8 @@ GPU で失敗したモデルは、セッションの終わりまで CPU で続�
 | 版 | 対象 | ダウンロード | ディスク |
 |---|---|---|---|
 | CUDA 版（NVIDIA の CUDA ランタイム付き） | NVIDIA の GPU があるパソコン（`nvidia-smi` の答えで判断。ほかのメーカーの GPU と並んでいる場合も） | 約 0.66 GB | 約 0.8 GB |
-| Vulkan 版 | ほかのメーカー（AMD、Intel など）の GPU があり、そのメーカーのドライバーが入っているパソコン | 約 0.04 GB | 約 0.11 GB |
-| CPU 版 | それ以外のパソコン | 約 0.03 GB | 約 0.06 GB |
+| Vulkan 版 | ほかのメーカー（AMD、Intel など）の GPU があり、そのメーカーのドライバーが入っているパソコン | 約 0.03 GB | 約 0.08 GB |
+| CPU 版 | それ以外のパソコン | 約 0.03 GB | 約 0.07 GB |
 
 ダウンロードしたファイルは展開のあと消します。リリースに入っているプログラムのうち残すのは `llama-server.exe` だけで、それに要るライブラリとリリースのライセンスファイルも残します。
 どの版が入っているか、またこのバージョンの TASlation が想定するリリースかどうかは、「ツール」>「システム...」の「翻訳プログラム」に表示します（docs/MANUAL.ja.md の「設定」）。
@@ -301,7 +301,7 @@ macOS の TASlation は、2.8.0 では試験的なものです。確かめたの
 
 ### macOS で要るもの
 
-* Apple シリコンの Mac（M1 以降）。Intel の CPU の Mac では止まります。PyTorch はバージョン 2.3 から、その Mac 向けの版を出していません。
+* Apple シリコンの Mac（M1 以降）。Intel の CPU の Mac には対応していません。install.sh と update.sh はそこで止まります。
 * macOS 14 Sonoma 以降。
 * Apple シリコン向けの Python 3.11 以降（tkinter 付き。TASlation は 3.13 でテストしています）。macOS 自身の `/usr/bin/python3` は使いません。
   おすすめは python.org の macOS 用インストーラーで、tkinter も入ります。そのあと「/Applications/Python 3.13」の「Install Certificates.command」を一度ダブルクリックします（証明書がないと何もダウンロードできず、install.sh は止まります）。

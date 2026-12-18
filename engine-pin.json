@@ -1,24 +1,24 @@
 {
- "_about": "The translation program TASlation installs into <app folder>\\engine: llama.cpp's server, from one release of llama.cpp's own GitHub releases. install.ps1 and setup_models.py read this file alone (install.ps1 picks the variant: cuda with an NVIDIA GPU, vulkan with a GPU of another maker, else cpu; a GPU build runs on the processor too, so it is kept where cpu is wanted, never where the other GPU build is); a variant's files are downloaded from base_url, checked against their exact size and SHA-256, and unpacked together into one folder. Another release is an edit of this file alone: tag, base_url and each file's name, bytes and sha256 (the sizes and sums as GitHub lists them for the release's assets), and disk_bytes: what each variant takes on disk once unpacked, measured on 2026-12-02 with this release and rounded up (CUDA's after the programs TASlation never runs were deleted, the Vulkan and CPU builds' before), measured again and updated with each release: install.ps1 counts it in what TASlation takes, and both check the room for it beside the downloads (3 times a variant's downloads where it has none). The top level's variants and disk_bytes are Windows' (x64); systems holds the same release's builds for the other systems setup_models.py installs on (linux-x64 and linux-arm64: the release's ubuntu archives; macos-arm64 and macos-x64), each with its variants and, once measured, its disk_bytes, their files as GitHub lists them: the CPU builds of all four; Linux's Vulkan builds (x64 and arm64) and, for linux-x64 alone, the CUDA build of the newest CUDA the release has, with its CUDA runtime as a second archive, as for Windows (install.sh picks among them as install.ps1 does; the release's other Linux builds - an older CUDA, ROCm, SYCL, OpenVINO - and arm64's CUDA build are not pinned); linux-x64's CPU and Vulkan builds measured unpacked and pruned on the Linux workflow's runner on 2026-12-08 (48,170,120 and 94,976,650 bytes, rounded up), macos-arm64's unpacked on the macOS workflow's runner the same day (34,001,965 bytes, rounded up), the others not yet. Each of their archives holds its files in one folder - llama-<tag>/ for a build, the archive's own name for the CUDA runtime -, which is left out when they are unpacked: a variant's archives land together in one flat folder, as Windows' ZIPs do.",
- "tag": "b12894",
- "base_url": "https://github.com/ggml-org/llama.cpp/releases/download/b12894/",
+ "_about": "The translation program TASlation installs into <app folder>\\engine: llama.cpp's server, from one release of llama.cpp's own GitHub releases. install.ps1 and setup_models.py read this file alone (install.ps1 picks the variant: cuda with an NVIDIA GPU, vulkan with a GPU of another maker, else cpu; a GPU build runs on the processor too, so it is kept where cpu is wanted, never where the other GPU build is); a variant's files are downloaded from base_url, checked against their exact size and SHA-256, and unpacked together into one folder. Another release is an edit of this file alone: tag, base_url and each file's name, bytes and sha256 (the sizes and sums as GitHub lists them for the release's assets), and disk_bytes: what each variant takes on disk once unpacked, rounded up (CUDA's after the programs TASlation never runs were deleted, the Vulkan and CPU builds' before), measured again and updated with each release: Windows' for this release on 2026-12-18 as the sum of the sizes each ZIP's own list of its files gives (the list alone read from GitHub, the way that gave the figures measured unpacked on 2026-12-02 for the release before to the byte): install.ps1 counts it in what TASlation takes, and both check the room for it beside the downloads (3 times a variant's downloads where it has none). The top level's variants and disk_bytes are Windows' (x64); systems holds the same release's builds for the other systems setup_models.py installs on (linux-x64 and linux-arm64: the release's ubuntu archives; macos-arm64, Apple silicon: Intel Macs are not supported, and llama.cpp builds nothing for them after b13171), each with its variants and, once measured, its disk_bytes, their files as GitHub lists them: the CPU builds of all three; Linux's Vulkan builds (x64 and arm64) and, for linux-x64 alone, the CUDA build of the newest CUDA the release has, with its CUDA runtime as a second archive, as for Windows (install.sh picks among them as install.ps1 does; the release's other Linux builds - an older CUDA, ROCm, SYCL, OpenVINO - and arm64's CUDA build are not pinned); linux-x64's CPU and Vulkan builds measured unpacked and pruned on the Linux workflow's runner on 2026-12-08 (48,170,120 and 94,976,650 bytes, rounded up), macos-arm64's unpacked on the macOS workflow's runner the same day (34,001,965 bytes, rounded up), all three with release b12894 and not yet measured again with this one (those workflows print what they take; the check of the room adds 0.1 GB to it), the others not yet. Each of their archives holds its files in one folder - llama-<tag>/ for a build, the archive's own name for the CUDA runtime -, which is left out when they are unpacked: a variant's archives land together in one flat folder, as Windows' ZIPs do.",
+ "tag": "b13435",
+ "base_url": "https://github.com/ggml-org/llama.cpp/releases/download/b13435/",
  "variants": {
   "cpu": [
-   {"file": "llama-b12894-bin-win-cpu-x64.zip", "bytes": 25430926,
-    "sha256": "98ce6d0a8b081afd9fc5b89f2af9ead030fc4ea9d54957eddd778e573c7ae52f"}
+   {"file": "llama-b13435-bin-win-cpu-x64.zip", "bytes": 27614131,
+    "sha256": "370cb8d2d0c1735a5fb83eec6d4a6916f39566b9fbb864baee9f0d409b47189c"}
   ],
   "cuda": [
-   {"file": "llama-b12894-bin-win-cuda-13.5-x64.zip", "bytes": 234052424,
-    "sha256": "a8fdf61ce0a9db79844be792d74a1e660f19dcffa6cd1a0d1140637e89e1c170"},
+   {"file": "llama-b13435-bin-win-cuda-13.5-x64.zip", "bytes": 230106910,
+    "sha256": "87fbc108d57e6aad439463efa6d1753702eae45fecbca133616247e5b6737dde"},
    {"file": "cudart-llama-bin-win-cuda-13.5-x64.zip", "bytes": 426314199,
     "sha256": "c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba"}
   ],
   "vulkan": [
-   {"file": "llama-b12894-bin-win-vulkan-x64.zip", "bytes": 40122984,
-    "sha256": "75aaf4026c986f011687850d93659129a26c8febdd7a3d3d4f47ca4ff4db648b"}
+   {"file": "llama-b13435-bin-win-vulkan-x64.zip", "bytes": 30929806,
+    "sha256": "3944d9c22ea564b768eff65086dd701686912b9d4c4f88306dff6fe9c35fffc4"}
   ]
  },
- "disk_bytes": {"cpu": 67000000, "cuda": 835000000, "vulkan": 115000000},
+ "disk_bytes": {"cpu": 73000000, "cuda": 830000000, "vulkan": 81000000},
  "gpu_builds": {
   "tu11x": {"variant": "cuda", "tag": "b12894", "file": "taslation-ggml-cuda-b12894-tu11x.zip",
    "url": "https://github.com/tamachi955/taslation/releases/download/v2.12.0/taslation-ggml-cuda-b12894-tu11x.zip",
@@ -29,31 +29,27 @@
  },
  "systems": {
   "linux-x64": {"variants": {"cpu": [
-   {"file": "llama-b12894-bin-ubuntu-x64.tar.gz", "bytes": 23610858,
-    "sha256": "6c2ac2df701df27020074f18fd2042078297250a5e40ba4e569092cef42c6a7e"}
+   {"file": "llama-b13435-bin-ubuntu-x64.tar.gz", "bytes": 24713351,
+    "sha256": "019514439e3397a7c83686c3529132bfe75787e6fd9893214a1416b84763f045"}
   ], "cuda": [
-   {"file": "llama-b12894-bin-ubuntu-cuda-13.5-x64.tar.gz", "bytes": 232960533,
-    "sha256": "53b49b68365690aefe20035025d563ae01d81eab53cfb556dd353a1ad0406b12"},
-   {"file": "cudart-llama-b12894-bin-ubuntu-cuda-13.5-x64.tar.gz", "bytes": 444080175,
-    "sha256": "1920bcae3ba0f7336ea22b16d5fea1f15436b657b80ef16885f026c2eba0e384"}
+   {"file": "llama-b13435-bin-ubuntu-cuda-13.5-x64.tar.gz", "bytes": 228009079,
+    "sha256": "8755bb668d6e8f8fe3141f01e180444a687abb9b1d3802d75af5d007a723febc"},
+   {"file": "cudart-llama-b13435-bin-ubuntu-cuda-13.5-x64.tar.gz", "bytes": 444078983,
+    "sha256": "77988467ba0ba1c60b68324573c7b355f0cf35bcc47bd3b22989c5a29b612e56"}
   ], "vulkan": [
-   {"file": "llama-b12894-bin-ubuntu-vulkan-x64.tar.gz", "bytes": 38168185,
-    "sha256": "eb0e8070c52f943ddaea83cf7a4e4d29f12552d28157056dc6f771e8a55f1629"}
+   {"file": "llama-b13435-bin-ubuntu-vulkan-x64.tar.gz", "bytes": 29285949,
+    "sha256": "ee501b9984abf969c13f98bf05b71046f8d15020fcf7049af11bc17769afc2e4"}
   ]}, "disk_bytes": {"cpu": 49000000, "vulkan": 95000000}},
   "linux-arm64": {"variants": {"cpu": [
-   {"file": "llama-b12894-bin-ubuntu-arm64.tar.gz", "bytes": 19149274,
-    "sha256": "68f48ef23cd00c2a0b6562e89b37c6bf198074912d6e37fd43eaf564b13bb82d"}
+   {"file": "llama-b13435-bin-ubuntu-arm64.tar.gz", "bytes": 20100607,
+    "sha256": "9a892f7a3741e116fcdb0ab6f1de3cf72ece97fb143572b575ca48fe7840c40a"}
   ], "vulkan": [
-   {"file": "llama-b12894-bin-ubuntu-vulkan-arm64.tar.gz", "bytes": 30988864,
-    "sha256": "54a0dd545f5963a6050efd5bc1540dfe9348c2babf7d709ce9032d17ba1e889f"}
+   {"file": "llama-b13435-bin-ubuntu-vulkan-arm64.tar.gz", "bytes": 24650489,
+    "sha256": "3b9613b5b50d0c5ee24569d3d41596fb12e646ced50109d9040982dc6a529394"}
   ]}},
   "macos-arm64": {"variants": {"cpu": [
-   {"file": "llama-b12894-bin-macos-arm64.tar.gz", "bytes": 16978875,
-    "sha256": "98c11a603b1f2ccc68ef127741335a43731c10f734a6a5dd2006d90440ba91b8"}
-  ]}, "disk_bytes": {"cpu": 35000000}},
-  "macos-x64": {"variants": {"cpu": [
-   {"file": "llama-b12894-bin-macos-x64.tar.gz", "bytes": 12708962,
-    "sha256": "cc8b0a76c8458fbaf32b5dc201526d44d71ac755ec2636289985a7847e910189"}
-  ]}}
+   {"file": "llama-b13435-bin-macos-arm64.tar.gz", "bytes": 17775148,
+    "sha256": "b8fc9481304339d3cc5f65765c15a586ac23685a889e7f1c0d72a2e3218240b4"}
+  ]}, "disk_bytes": {"cpu": 35000000}}
  }
 }

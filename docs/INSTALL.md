@@ -84,8 +84,8 @@ It comes in one of three builds, chosen by what the computer has; the installer 
 | Build | For | Download | On disk |
 |---|---|---|---|
 | CUDA (with NVIDIA's CUDA runtime) | a computer with an NVIDIA GPU (as `nvidia-smi` says; also beside a GPU of another maker) | about 0.66 GB | about 0.8 GB |
-| Vulkan | a computer with a GPU of another maker (AMD, Intel, ...), with that maker's driver | about 0.04 GB | about 0.11 GB |
-| CPU | any other computer | about 0.03 GB | about 0.06 GB |
+| Vulkan | a computer with a GPU of another maker (AMD, Intel, ...), with that maker's driver | about 0.03 GB | about 0.08 GB |
+| CPU | any other computer | about 0.03 GB | about 0.07 GB |
 
 The downloads are deleted once unpacked. Of the programs the release comes with, only `llama-server.exe` is kept, with the libraries it needs and the release's licence files.
 Which build is installed, and whether it is the release this version of TASlation expects, is shown under "Translation program" in Tools > "System..." (docs/MANUAL.md, "Settings").
@@ -300,7 +300,7 @@ install.sh's questions in a terminal (the check answers none of them), and the G
 
 ### What TASlation needs on macOS
 
-* A Mac with Apple silicon (M1 or newer). A Mac with an Intel processor is refused: PyTorch publishes no build for it since its version 2.3.
+* A Mac with Apple silicon (M1 or newer). Intel Macs are not supported: install.sh and update.sh stop there.
 * macOS 14 Sonoma or newer.
 * Python 3.11 or newer for Apple silicon, with tkinter (TASlation is tested with 3.13). macOS's own `/usr/bin/python3` is not used.
   Recommended: python.org's installer for macOS, which brings tkinter; then double-click "Install Certificates.command" in "/Applications/Python 3.13" once (without the certificates nothing can be downloaded, and install.sh stops).

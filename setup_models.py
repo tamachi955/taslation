@@ -61,7 +61,7 @@ from typing import Any, Callable
 
 APP_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(APP_DIR))
-from taslation import llama_server  # noqa: E402
+from taslation import llama_server, osys  # noqa: E402
 from taslation import translator_install as tinstall  # noqa: E402
 from taslation.config import (OCR_CPT, OCR_CPT_FLEX, OCR_MODELS, PAGE_MODELS, ConfigError, OcrModel,  # noqa: E402
                               PagedModel, Settings, default_models_dir, default_state_dir)
@@ -764,14 +764,24 @@ ENGINE_BACKENDS = {"cuda": llama_server.BACKEND_DLL, "vulkan": llama_server.VULK
 # unpacked (`_unpack`, each archive's own), so that a variant's archives land together in one flat folder, as
 # Windows' ZIPs do. (Their layouts from llama.cpp's release workflow and the asset list, read on 2026-12-08; the CPU
 # and Vulkan builds of linux-x64 are installed and started by the Linux workflow, the CUDA pair is never downloaded
-# there: tests/test_osys.py lays it out with stand-ins.) The macOS archive (the release's one build for each of its
-# processors; arm64's with Metal) is under "cpu": the choice of a GPU build is install.ps1's and install.sh's, on
-# Windows and Linux (install.sh takes that one build on a Mac with Apple silicon). The arm64 one is installed and
-# started by the macOS workflow (.github/workflows/macos-core.yml: its libraries by @rpath, the run path @loader_path),
-# and measured there unpacked: 34,001,965 bytes on 2026-12-08, its disk_bytes rounded up (the x64 one's are not
-# measured: the 3 times its download stands in).
+# there: tests/test_osys.py lays it out with stand-ins.) The macOS archive (the release's one build, for Apple silicon,
+# with Metal) is under "cpu": the choice of a GPU build is install.ps1's and install.sh's, on Windows and Linux
+# (install.sh takes that one build on a Mac with Apple silicon). It is installed and started by the macOS workflow
+# (.github/workflows/macos-core.yml: its libraries by @rpath, the run path @loader_path), and measured there unpacked:
+# 34,001,965 bytes on 2026-12-08 (release b12894), its disk_bytes rounded up. An Intel Mac is not supported
+# (`ENGINE_INTEL_MAC`, `osys.intel_mac`).
 ENGINE_WINDOWS = "windows-x64"
-ENGINE_SYSTEMS = (ENGINE_WINDOWS, "linux-x64", "linux-arm64", "macos-arm64", "macos-x64")
+ENGINE_SYSTEMS = (ENGINE_WINDOWS, "linux-x64", "linux-arm64", "macos-arm64")
+# a Mac with an Intel processor: no longer supported (llama.cpp builds nothing for it after b13171), said as such
+ENGINE_INTEL_MAC = "macos-x64"
+
+
+def _refuse_intel_mac(before: str, stream: Any) -> int:
+    """On a Mac with an Intel processor: says `osys.INTEL_MAC_UNSUPPORTED` (after *before*) on *stream*, and the exit
+    code, 1. In English alone: it is never said in a run of install.ps1 or update.ps1, whose texts installer-texts.json
+    holds."""
+    print(before + osys.INTEL_MAC_UNSUPPORTED, file=stream)
+    return 1
 # TASlation's own builds of one file of the release (the pin's `llama_server.BUILDS_KEY`, "gpu_builds"; Windows'
 # alone: read alike on every system, never taken on another, `pin_for_system`): name -> its entry, ``variant`` (the
 # Windows build whose file it replaces), ``tag`` (the release it is made from: the pin's own, else it is never
@@ -1311,6 +1321,8 @@ def install_engine(variant: str, app_dir: Path = APP_DIR, pin_path: Path | None 
         print(_t("The translation program was not installed: its pin file cannot be read ({0}).", e))
         return 1
     system = engine_system()
+    if system == ENGINE_INTEL_MAC:
+        return _refuse_intel_mac("The translation program was not installed: ", sys.stdout)
     pin = pin_for_system(pin, system)  # (Windows: the pin as it is)
     if variant not in pin["variants"]:
         named = repr(variant) if system == ENGINE_WINDOWS else repr(f"{variant} for {system or sys.platform}")
@@ -1479,6 +1491,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--texts", type=Path, default=None, help=argparse.SUPPRESS)
     ap.add_argument("--language", default="", help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
+    if osys.intel_mac():  # (before anything is downloaded)
+        return _refuse_intel_mac("", sys.stderr)
     global _brief, _progress, _texts
     _brief = args.brief
     _progress = args.progress

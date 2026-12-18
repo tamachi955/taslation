@@ -214,6 +214,20 @@ def test_doctor_without_the_program_is_something_missing_and_stops_nothing(tmp_p
     assert engine.asked == [] and engine.stops == 0
 
 
+def test_doctor_on_an_intel_mac_says_it_is_no_longer_supported(tmp_path, monkeypatch, capsys):
+    s = _settings(tmp_path)
+    monkeypatch.setattr(cli, "doctor_engine", lambda settings: True)
+    monkeypatch.setattr(osys, "intel_mac", lambda: True)
+    assert cli.cmd_doctor(SimpleNamespace(config=None), s) == 1
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[1] == ("This computer: NOT SUPPORTED - Intel Macs are no longer supported: TASlation runs on Macs "
+                        "with Apple silicon only.")
+    assert lines[-1] == "Result: something is missing (see above)"
+    monkeypatch.setattr(osys, "intel_mac", lambda: False)
+    cli.cmd_doctor(SimpleNamespace(config=None), s)
+    assert not [line for line in capsys.readouterr().out.splitlines() if "Intel" in line]
+
+
 def test_a_doctor_look_that_fails_is_said_and_the_rest_goes_on(tmp_path, monkeypatch, capsys):
     s = _settings(tmp_path)
 

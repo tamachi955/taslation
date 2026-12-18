@@ -14,6 +14,11 @@ ROOT=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd) || {
     echo "update.sh cannot find its own folder." >&2
     exit 1
 }
+if [ "$(uname -s)" = Darwin ] && [ "$(sysctl -n hw.optional.arm64 2> /dev/null || true)" != 1 ]; then
+    # (before anything is downloaded: install.sh, setup_models.py and doctor say the same)
+    echo "Intel Macs are no longer supported: TASlation runs on Macs with Apple silicon only." >&2
+    exit 1
+fi
 PYTHON="$ROOT/.venv/bin/python"
 if [ ! -x "$PYTHON" ] || ! "$PYTHON" -c "" > /dev/null 2>&1; then
     echo "TASlation's program files here are missing or do not run, so update.sh cannot run." >&2

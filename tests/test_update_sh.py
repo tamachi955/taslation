@@ -343,6 +343,33 @@ def test_update_sh_without_program_files_says_install_sh_in_two_lines(tmp_path):
 
 
 @POSIX_BASH
+@pytest.mark.parametrize("arm64", [False, True])
+def test_update_sh_stops_on_an_intel_mac_before_anything_else(tmp_path, arm64):
+    """On a Mac with an Intel processor (``hw.optional.arm64`` not 1: stand-ins of ``uname`` and ``sysctl``) update.sh
+    says in one line that Intel Macs are no longer supported and stops, update.py never run, nothing downloaded; on
+    Apple silicon (also in a terminal under Rosetta 2, where the hardware still says 1) it goes on."""
+    folder = tmp_path / "TASlation folder"
+    (folder / ".venv" / "bin").mkdir(parents=True)
+    shutil.copy(ROOT / "update.sh", folder / "update.sh")
+    _write(folder / "update.py", "# stand-in\n")
+    python = _write(folder / ".venv" / "bin" / "python",
+                    '#!/bin/sh\nif [ "$1" = -c ]; then exit 0; fi\necho update.py ran\n')
+    python.chmod(0o755)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    _write(bin_dir / "uname", '#!/bin/sh\ncase "$1" in -m) echo x86_64 ;; *) echo Darwin ;; esac\n').chmod(0o755)
+    _write(bin_dir / "sysctl", "#!/bin/sh\n" + ("echo 1" if arm64 else "exit 1") + "\n").chmod(0o755)
+    done = subprocess.run(["bash", str(folder / "update.sh"), "--yes"], capture_output=True, text=True, timeout=60,
+                          env={"PATH": f"{bin_dir}:{os.environ.get('PATH', '/usr/bin:/bin')}"})
+    if arm64:
+        assert done.returncode == 0 and done.stdout.strip() == "update.py ran", done.stderr
+    else:
+        assert done.returncode == 1 and done.stdout == ""
+        assert done.stderr.splitlines() == ["Intel Macs are no longer supported: TASlation runs on Macs with Apple "
+                                            "silicon only."]
+
+
+@POSIX_BASH
 def test_update_sh_runs_update_py_isolated_with_its_arguments(tmp_path):
     folder = tmp_path / "TASlation folder"
     (folder / ".venv" / "bin").mkdir(parents=True)

@@ -239,8 +239,10 @@ FLAGS: dict[str, str] = {
     "reasoning_format": "--reasoning-format",  # help: "none" leaves the chat model's answer as it comes
 }
 # What is never passed, whatever a later stage adds: flags that fetch from the internet, open a tunnel or a tool
-# runtime, serve or read files, write prompts or the KV cache to the disk, or change the server from outside
-# (`Launch.args` refuses each, and every ``--...-default`` preset, which "can download weights from the internet").
+# runtime, serve or read files, write prompts or the KV cache to the disk (the disk prompt cache, ``--cache-disk`` and
+# its kin, among them), change the server from outside (``--service-sock``), or read special tokens out of a chat
+# message (``--chat-input-special``) (`Launch.args` refuses each, and every ``--...-default`` preset, which "can
+# download weights from the internet").
 NEVER_PASSED = frozenset({
     "-hf", "-hfr", "--hf-repo", "-hff", "--hf-file", "-hft", "--hf-token", "-mu", "--model-url", "-dr",
     "--docker-repo", "-mmu", "--mmproj-url", "-hfd", "-hfrd", "--hf-repo-draft", "--spec-draft-hf", "--connect",
@@ -248,7 +250,8 @@ NEVER_PASSED = frozenset({
     "--ui-mcp-proxy-allow-private-urls", "--allow-unauthenticated-tools", "--mcp-servers-config",
     "--mcp-servers-json", "--media-path", "--media-allow-private-urls", "--log-prompts-dir", "--slot-save-path",
     "--path", "--props", "--rpc", "--ui", "--webui", "-v", "--verbose", "--log-verbose", "--slots", "-cl",
-    "--cache-list", "--log-file", "--video-ffmpeg-dir",
+    "--cache-list", "--log-file", "--video-ffmpeg-dir", "-cdisk", "--cache-disk", "--cache-disk-max-size",
+    "--cache-disk-min-tokens", "--service-sock", "--chat-input-special",
 })
 HOST = "127.0.0.1"  # where the server listens, the only address this module talks to
 FORBIDDEN_PORT = 11434  # Ollama's: never the engine's (on a person's computer their own Ollama may listen there)

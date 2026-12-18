@@ -2427,9 +2427,9 @@ On a Mac with Apple silicon TASlation may use the GPU: the translation program's
 model, torch's MPS for the OCR readers. It is EXPERIMENTAL and NOT VERIFIED: the project has no Mac, and GitHub's
 macOS runner has a virtual GPU ("Apple Paravirtual device") on which the Metal build starts and lists its device but
 torch's MPS is not available. Nothing of the speed or the correctness on Metal or MPS has been seen on a real Mac;
-the models' memory needs below were measured on CUDA and only stand in for figures nobody has. An Intel Mac
-gets none of it (torch has no build for Intel Macs, and the translation program's build for them was never tried on
-a GPU): everything runs on the processor there, as before.
+the models' memory needs below were measured on CUDA and only stand in for figures nobody has. Intel Macs are not
+supported (neither torch nor llama.cpp's translation program is built for them; `osys.intel_mac`: install.sh,
+update.sh, setup_models.py and doctor say so and stop).
 
 **The one judgement at the start** is the same rule as on an NVIDIA card (`ocr.place`: the capacity alone, judged
 once at the start, nothing moved during the session; what other programs hold is the person's business). The GPU has
@@ -2877,10 +2877,14 @@ released is attested. A person can then check a file with `gh attestation verify
 --signer-workflow tamachi955/taslation/.github/workflows/engine-tu11x.yml`: it came from that workflow, at that commit
 of this repository.
 
-Moving the pin to another release, step by step (a pin moved without the build fails
+Moving the pin to another release, step by step (a pin moved without the build's sources, steps 2 to 4, fails
 `test_the_build_moves_with_the_engine_pin` in tests/test_engine_build.py):
 
-1. `engine-pin.json`: the release's tag, files, sizes, SHA-256 and `disk_bytes`, as before.
+1. `engine-pin.json`: the release's tag, files, sizes, SHA-256 and `disk_bytes`, as before (Windows' `disk_bytes`
+   can be had from each ZIP's own list of its files, read by HTTP range requests: a few kilobytes, the sizes as
+   unpacking gives them). `gpu_builds.tu11x` keeps naming the build of the release before until step 7: an entry whose
+   `tag` is not the pin's is never taken (setup_models.py's `engine_build`, install.ps1's `Select-EngineBuild`,
+   `llama_server.pinned_builds`), so every computer gets the release's own `ggml-cuda.dll` meanwhile.
 2. `engine-tu11x.yml`: `LLAMA_TAG`, and `LLAMA_COMMIT` and `LLAMA_TREE` of the release's commit
    (`gh api repos/ggml-org/llama.cpp/git/ref/tags/<tag> --jq .object.sha`, then
    `gh api repos/ggml-org/llama.cpp/git/commits/<commit> --jq .tree.sha`).
@@ -2901,7 +2905,8 @@ Moving the pin to another release, step by step (a pin moved without the build f
    attested later is another build), its leg a's ZIP attached to the GitHub release of the
    version that pins it (`gh release upload vX.Y.Z <zip>`, right after the release is made: until then that
    version's installation takes the release's own file, with its one line), and `gpu_builds.tu11x` filled from
-   `BUILD-INFO.txt` with `url` `https://github.com/tamachi955/taslation/releases/download/vX.Y.Z/<file>`. A later
+   `BUILD-INFO.txt` (its `tag` the pin's again) with `url`
+   `https://github.com/tamachi955/taslation/releases/download/vX.Y.Z/<file>`. A later
    version that keeps the pin keeps the entry as it is. Where the patch cannot follow a release, the entry goes
    from the pin: every computer then gets the release's own files.
 
@@ -3870,7 +3875,8 @@ the bash every Mac has, 3.2 (/bin/bash, which the macOS workflow runs it with): 
 folder, `./install.sh`:
 
 1. *This computer.* Refused in one line, before anything is made: an Intel Mac (`sysctl hw.optional.arm64` is not 1:
-   PyTorch has published no build for Intel Macs since 2.3), a terminal that runs under Rosetta 2 (`uname -m` says
+   "Intel Macs are no longer supported", as neither PyTorch, since 2.3, nor llama.cpp's translation program, after
+   b13171, is built for them; update.sh says the same before anything else), a terminal that runs under Rosetta 2 (`uname -m` says
    x86_64 on Apple silicon: its Python would too), macOS older than `MACOS_FLOOR`, 14 - the builds of PyTorch on PyPI
    TASlation is tested with are made for 14 and newer (their wheels' tag, macosx_14_0_arm64: torch 2.15 on the runner,
    2026-12), NumPy's newest too, and pip would take older ones below it, which nothing is tested with; pyobjc's 13.1

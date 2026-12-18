@@ -85,7 +85,7 @@ def test_the_artifact_is_the_dll_to_drop_over_the_official_package():
     assert "install-vulkan-sdk.ps1" in runs and "build.ps1" in runs and "pack.py" in runs
     pack = (FOLDER / "pack.py").read_text("utf-8")
     assert 'PATCHED = "ggml-vulkan.dll"' in pack and "compare.stands_in" in pack and "BUILD-INFO.txt" in pack
-    # (the CUDA build of the tests takes about an hour, as engine-tu11x.yml's; since b13435 the others build Shaderc too)
+    # (the CUDA build of the tests takes about an hour, as engine-tu11x.yml's; since the pinned release the others build Shaderc too)
     for name, job in jobs.items():
         assert job["timeout-minutes"] <= (180 if name == "windows-cuda-tests" else 90), name
 
@@ -463,7 +463,7 @@ def test_the_port_of_the_cuda_one_column_product_runs_only_where_the_trial_is_on
 
 
 def test_the_trial_s_matmuls_are_never_the_anchor_of_a_generated_epilogue():
-    # Since b13435 upstream fuses the ops after a matrix-vector product into it (ggml-vulkan-codegen.cpp), where
+    # Since the pinned release upstream fuses the ops after a matrix-vector product into it (ggml-vulkan-codegen.cpp), where
     # ggml_vk_mul_mat_path says VK_MUL_MAT_VEC. The trial's shaders have no store hook: a matmul one of them takes
     # gets a path of its own, decided by the node alone, so it is never an epilogue's anchor.
     text = _patch_text()
@@ -500,7 +500,7 @@ def test_the_trial_s_matmuls_are_never_the_anchor_of_a_generated_epilogue():
 
 
 def test_the_trial_s_shaders_are_built_at_run_time_as_upstream_s():
-    # b13435 keeps the shaders as GLSL recipes in the DLL and compiles them with its own Shaderc when first used:
+    # The pinned release keeps the shaders as GLSL recipes in the DLL and compiles them with its own Shaderc when first used:
     # no glslc, no compile-time switch for integer dot products any more
     text = _patch_text()
     added = [line[1:].strip() for line in text.splitlines() if line.startswith("+") and not line.startswith("+++")]

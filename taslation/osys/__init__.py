@@ -93,6 +93,32 @@ def machine() -> str:
     return str(uname().machine) if uname is not None else ""
 
 
+# What the install, the update, setup_models.py and doctor say on a Mac with an Intel processor (`intel_mac`)
+INTEL_MAC_UNSUPPORTED = "Intel Macs are no longer supported: TASlation runs on Macs with Apple silicon only."
+
+
+def intel_mac() -> bool:
+    """Whether this is a Mac with an Intel processor, which TASlation no longer supports (llama.cpp builds its
+    translation program for Apple silicon alone, and PyTorch for nothing else either): macOS, and neither the kernel
+    (`machine`) nor the hardware (``hw.optional.arm64``, which says 1 to a program run under Rosetta 2 on Apple silicon
+    too) says arm64. False off macOS."""
+    return family() == MACOS and machine() != ARM64 and not _hardware_arm64()
+
+
+def _hardware_arm64() -> bool:
+    """(macOS) Whether the hardware is Apple silicon: ``sysctlbyname("hw.optional.arm64")`` says 1 (an Intel Mac
+    has no such key, or 0); False where it cannot be asked."""
+    try:
+        import ctypes
+
+        value, size = ctypes.c_int(0), ctypes.c_size_t(ctypes.sizeof(ctypes.c_int))
+        libc = ctypes.CDLL(None)
+        return libc.sysctlbyname(b"hw.optional.arm64", ctypes.byref(value), ctypes.byref(size), None, 0) == 0 \
+            and value.value == 1
+    except (OSError, AttributeError, TypeError):
+        return False
+
+
 X11, WAYLAND, AQUA = "x11", "wayland", "aqua"
 
 
