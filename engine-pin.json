@@ -20,10 +20,10 @@
  },
  "disk_bytes": {"cpu": 73000000, "cuda": 830000000, "vulkan": 81000000},
  "gpu_builds": {
-  "tu11x": {"variant": "cuda", "tag": "b12894", "file": "taslation-ggml-cuda-b12894-tu11x.zip",
-   "url": "https://github.com/tamachi955/taslation/releases/download/v2.12.0/taslation-ggml-cuda-b12894-tu11x.zip",
-   "bytes": 59621106, "sha256": "cd377924768b7d9c341a7656265dbb0440d1c03ee5c884dcf0288002665a32aa",
-   "dll": "ggml-cuda.dll", "dll_sha256": "41449b1e1e0dda6f9b0e46c49708732391c0d8438ad99b037a928ff3c04058e1",
+  "tu11x": {"variant": "cuda", "tag": "b13435", "file": "taslation-ggml-cuda-b13435-tu11x.zip",
+   "url": "https://github.com/tamachi955/taslation/releases/download/v2.13.0/taslation-ggml-cuda-b13435-tu11x.zip",
+   "bytes": 58190792, "sha256": "a7a31c171d67b33b990dfa4653eda19c34d5f292ddc7d23203c88716935ac65b",
+   "dll": "ggml-cuda.dll", "dll_sha256": "d165a29c87a2033ace088e0a1c7b7905b3bb79dcb71e7ce3751609cc3b030483",
    "compute_cap": "7.5", "names": ["^(NVIDIA )?GeForce GTX 16[0-9]0( |$)", "^(NVIDIA )?GeForce MX(450|550)( |$)",
     "^NVIDIA T(400|600|1000)( |$)", "^(NVIDIA )?Quadro T1000( |$)"]}
  },
