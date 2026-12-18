@@ -307,7 +307,8 @@ def test_no_flag_that_fetches_and_127_0_0_1_alone(app, monkeypatch):
         assert not set(args) & NEVER_PASSED and not any(a.endswith("-default") for a in args)
         assert args[args.index("--host") + 1] == "127.0.0.1" and args.count("--host") == 1
         assert "--offline" in args and "--no-slots" in args
-    for wrong in ("--hf-repo", "--model-url", "--gpt-oss-20b-default", "--slot-save-path", "--log-prompts-dir"):
+    for wrong in ("--hf-repo", "--model-url", "--gpt-oss-20b-default", "--slot-save-path", "--log-prompts-dir",
+                  "--cache-disk", "-cdisk", "--service-sock", "--chat-input-special"):  # (the last four: new upstream)
         monkeypatch.setitem(FLAGS, "offline", wrong)  # (a table changed for the worse is refused)
         with pytest.raises(ValueError):
             plamo(app).at(50127).args(app["exe"])

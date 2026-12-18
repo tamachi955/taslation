@@ -1,6 +1,6 @@
 TASlation's build of llama.cpp's CUDA backend (ggml-cuda.dll) for Turing GPUs without tensor cores (TU116, TU117:
-GeForce GTX 16xx, MX450, MX550, T400, T600, T1000). Applies to llama.cpp b12894
-(ba16f3f8c9ba560657c211d507039c3856d38d05); built by .github/workflows/engine-tu11x.yml. Not part of upstream
+GeForce GTX 16xx, MX450, MX550, T400, T600, T1000). Applies to llama.cpp b13435
+(0c93da0d76cbbb62489684e048407cfeff73bd31); built by .github/workflows/engine-tu11x.yml. Not part of upstream
 llama.cpp, and never offered there.
 
 On compute capability 7.5 upstream runs the quantized matrix multiplication (MMQ) with int8 tensor-core instructions
@@ -8,26 +8,27 @@ and FlashAttention with FP16 tensor-core instructions, which these GPUs execute 
 kernels that need none. On a device with compute capability 7.5 and at most 24 multiprocessors (tu11x.cuh; every
 Turing GPU with tensor cores has 30 or more), and on no other, this build runs:
 - MMQ with the dp4a kernels and tile sizes of Pascal: mmq-dp4a.cu and template-instances/mmq-dp4a-instance-*.cu
-  compile MMQ a second time with GGML_CUDA_MMQ_DP4A_VARIANT (mmq.cuh: TURING_MMA_AVAILABLE undefined, the Pascal
-  dp4a configuration, its functions under other names), and ggml_cuda_mul_mat_q (mmq.cu) hands the work to it;
+  compile MMQ a second time with GGML_CUDA_MMQ_DP4A_VARIANT (mmq-config.cuh: TURING_MMA_AVAILABLE undefined, the
+  Pascal dp4a configuration, its functions under other names, those mm.cuh declares among them), and
+  ggml_cuda_mul_mat_q (mmq.cu) hands the work to it (ggml_cuda_mul_mat_q_dp4a, declared in mm.cuh);
   fusion.cu fuses no gate/up/GLU MMQ for it (the dp4a kernels have no fused write-back);
 - MMVQ for at most 6 src1 columns, MMQ from 7 on (mmvq.cu; upstream: MMVQ up to 8);
 - FlashAttention's FP16 tile kernel where the tensor-core kernel would run (fattn.cu), for head sizes 64, 128 and 256.
 No environment variable, no setting: every other device runs upstream's code unchanged.
 
 diff --git a/ggml/src/ggml-cuda/fattn.cu b/ggml/src/ggml-cuda/fattn.cu
-index 3f2fb01..103b68b 100644
+index 723df0c..f3a5dc7 100644
 --- a/ggml/src/ggml-cuda/fattn.cu
 +++ b/ggml/src/ggml-cuda/fattn.cu
-@@ -4,6 +4,7 @@
+@@ -8,6 +8,7 @@
  #include "fattn-tile.cuh"
  #include "fattn-vec.cuh"
  #include "fattn.cuh"
 +#include "tu11x.cuh"
  
- #if !defined(GGML_USE_MUSA)
- 
-@@ -641,7 +642,7 @@ static bool ggml_cuda_fattn_kv_type_supported(const ggml_type type) {
+ template <int ncols1>
+ __launch_bounds__(FATTN_KQ_STRIDE/2, 1)
+@@ -798,7 +799,7 @@ static bool ggml_cuda_fattn_kv_type_supported(const ggml_type type) {
      }
  }
  
@@ -36,7 +37,7 @@ index 3f2fb01..103b68b 100644
  #ifndef FLASH_ATTN_AVAILABLE
      GGML_UNUSED(device); GGML_UNUSED(dst);
      return BEST_FATTN_KERNEL_NONE;
-@@ -877,6 +878,19 @@ static best_fattn_kernel ggml_cuda_get_best_fattn_kernel(const int device, const
+@@ -1056,6 +1057,19 @@ static best_fattn_kernel ggml_cuda_get_best_fattn_kernel(const int device, const
      return tile_kernel;
  }
  
@@ -57,18 +58,18 @@ index 3f2fb01..103b68b 100644
      GGML_ASSERT(dst->op == GGML_OP_FLASH_ATTN_EXT);
  
 diff --git a/ggml/src/ggml-cuda/fusion.cu b/ggml/src/ggml-cuda/fusion.cu
-index 3438575..325b628 100644
+index 24d8518..9a7fc1d 100644
 --- a/ggml/src/ggml-cuda/fusion.cu
 +++ b/ggml/src/ggml-cuda/fusion.cu
-@@ -7,6 +7,7 @@
+@@ -9,6 +9,7 @@
  #include "inkling2.cuh"
- #include "mmq.cuh"
+ #include "mm.cuh"
  #include "mmq-few.cuh"
 +#include "tu11x.cuh"
  #include "mmvf.cuh"
  #include "mmvq.cuh"
  #include "moe-weighted-reduction.cuh"
-@@ -265,7 +266,7 @@ static bool ggml_cuda_mul_mat_q_fusion_matches(const ggml_tensor * up, const ggm
+@@ -271,7 +272,7 @@ static bool ggml_cuda_mul_mat_q_fusion_matches(const ggml_tensor * up, const ggm
      }
  
      // NVIDIA only: the fused write-back relies on the MMA accumulator layout.
@@ -77,98 +78,11 @@ index 3438575..325b628 100644
  }
  
  static bool ggml_cuda_should_fuse_mul_mat_q(const ggml_tensor * up, const ggml_tensor * gate, const ggml_tensor * glu) {
-diff --git a/ggml/src/ggml-cuda/mmq-dp4a.cu b/ggml/src/ggml-cuda/mmq-dp4a.cu
-new file mode 100644
-index 0000000..a334f82
---- /dev/null
-+++ b/ggml/src/ggml-cuda/mmq-dp4a.cu
-@@ -0,0 +1,3 @@
-+// TASlation's build (tu11x.cuh): MMQ compiled a second time with the dp4a kernels of Pascal, under other names.
-+#define GGML_CUDA_MMQ_DP4A_VARIANT
-+#include "mmq.cu"
-diff --git a/ggml/src/ggml-cuda/mmq.cu b/ggml/src/ggml-cuda/mmq.cu
-index ecdeb34..6822924 100644
---- a/ggml/src/ggml-cuda/mmq.cu
-+++ b/ggml/src/ggml-cuda/mmq.cu
-@@ -2,6 +2,7 @@
- #include "mmq.cuh"
- #include "quantize.cuh"
- #include "mmid.cuh"
-+#include "tu11x.cuh"
- 
- #include <cstdint>
- 
-@@ -164,6 +165,12 @@ static int ggml_cuda_mmq_get_J_best(
- void ggml_cuda_mul_mat_q(
-         ggml_backend_cuda_context & ctx, const ggml_tensor * src0, const ggml_tensor * src1, const ggml_tensor * ids, ggml_tensor * dst,
-         const ggml_cuda_mm_fusion_args_host * fusion) {
-+#ifndef GGML_CUDA_MMQ_DP4A_VARIANT
-+    if (ggml_cuda_tu11x(ctx.device)) { // TASlation's build (tu11x.cuh)
-+        ggml_cuda_mul_mat_q_dp4a(ctx, src0, src1, ids, dst, fusion);
-+        return;
-+    }
-+#endif // GGML_CUDA_MMQ_DP4A_VARIANT
-     GGML_ASSERT(        src1->type == GGML_TYPE_F32 || src1->type == GGML_TYPE_BF16);
-     GGML_ASSERT(        dst->type  == GGML_TYPE_F32);
-     GGML_ASSERT(!ids || ids->type  == GGML_TYPE_I32); // Optional, used for batched GGML_MUL_MAT_ID.
-diff --git a/ggml/src/ggml-cuda/mmq.cuh b/ggml/src/ggml-cuda/mmq.cuh
-index 637e913..593eeb6 100644
---- a/ggml/src/ggml-cuda/mmq.cuh
-+++ b/ggml/src/ggml-cuda/mmq.cuh
-@@ -7,6 +7,18 @@
- #include <climits>
- #include <cstdint>
- 
-+// TASlation's build (tu11x.cuh): mmq-dp4a.cu and template-instances/mmq-dp4a-instance-*.cu compile MMQ a second time,
-+// with the dp4a kernels of Pascal and under other names, for Turing GPUs without tensor cores.
-+#ifdef GGML_CUDA_MMQ_DP4A_VARIANT
-+#undef TURING_MMA_AVAILABLE
-+#define ggml_cuda_mmq_config              ggml_cuda_mmq_config_dp4a
-+#define mul_mat_q_switch_J                mul_mat_q_switch_J_dp4a
-+#define mul_mat_q_case                    mul_mat_q_case_dp4a
-+#define ggml_cuda_mul_mat_q               ggml_cuda_mul_mat_q_dp4a
-+#define ggml_cuda_should_use_mmq          ggml_cuda_should_use_mmq_dp4a
-+#define ggml_cuda_mmq_fusion_is_efficient ggml_cuda_mmq_fusion_is_efficient_dp4a
-+#endif // GGML_CUDA_MMQ_DP4A_VARIANT
-+
- #define MMQ_DP4A_MAX_BATCH_SIZE 64 // Max. batch size to use for dp4a MMQ kernels when FP16 tensor cores are available.
- #define MMQ_ITER_K             256
- #define MMQ_ITER_K_FP4         512
-@@ -190,6 +202,11 @@ struct ggml_cuda_mmq_config {
- 
-     // TODO transition all combinations of GPUs and quantizations to the MMA data layout.
-     __host__ int use_mma_data_layout(const int cc) const {
-+#ifdef GGML_CUDA_MMQ_DP4A_VARIANT
-+        if (GGML_CUDA_CC_IS_NVIDIA(cc)) {
-+            return false;
-+        }
-+#endif // GGML_CUDA_MMQ_DP4A_VARIANT
-         if (amd_mfma_available(cc) || amd_wmma_available(cc) || turing_mma_available(cc)) {
-             return true;
-         }
-@@ -231,6 +248,12 @@ struct ggml_cuda_mmq_config {
- #undef CASE
- 
- static __host__ ggml_cuda_mmq_config ggml_cuda_mmq_get_config(const ggml_type type, const int J, const bool fallback, const int cc, const ggml_prec prec_src1) {
-+#ifdef GGML_CUDA_MMQ_DP4A_VARIANT
-+    if (GGML_CUDA_CC_IS_NVIDIA(cc)) {
-+        GGML_UNUSED(prec_src1);
-+        return ggml_cuda_mmq_get_config_pascal_dp4a(type, J, fallback);
-+    }
-+#endif // GGML_CUDA_MMQ_DP4A_VARIANT
-     if (GGML_CUDA_CC_IS_AMD(cc)) {
-         if (GGML_CUDA_CC_IS_GCN(cc)) {
-             return ggml_cuda_mmq_get_config_gcn(type, J, fallback);
-@@ -292,7 +315,7 @@ static constexpr __device__ ggml_cuda_mmq_config ggml_cuda_mmq_get_config(ggml_t
-         return ggml_cuda_mmq_get_config_ampere(type, J, fallback);
-     }
-     return ggml_cuda_mmq_get_config_blackwell(type, J, fallback);
--#elif !defined(GGML_USE_MUSA) && __CUDA_ARCH__ >= GGML_CUDA_CC_VOLTA
-+#elif !defined(GGML_USE_MUSA) && !defined(GGML_CUDA_MMQ_DP4A_VARIANT) && __CUDA_ARCH__ >= GGML_CUDA_CC_VOLTA
-     return ggml_cuda_mmq_get_config_ampere(type, J, fallback);
- #elif !defined(GGML_USE_MUSA) && __CUDA_ARCH__ >= GGML_CUDA_CC_DP4A
-     return ggml_cuda_mmq_get_config_pascal_dp4a(type, J, fallback);
-@@ -1725,6 +1748,13 @@ void ggml_cuda_mul_mat_q(
+diff --git a/ggml/src/ggml-cuda/mm.cuh b/ggml/src/ggml-cuda/mm.cuh
+index e3f98d3..37cb574 100644
+--- a/ggml/src/ggml-cuda/mm.cuh
++++ b/ggml/src/ggml-cuda/mm.cuh
+@@ -52,6 +52,13 @@ void ggml_cuda_mul_mat_q(
          ggml_backend_cuda_context & ctx, const ggml_tensor * src0, const ggml_tensor * src1, const ggml_tensor * ids, ggml_tensor * dst,
          const ggml_cuda_mm_fusion_args_host * fusion = nullptr);
  
@@ -181,19 +95,115 @@ index 637e913..593eeb6 100644
 +
  bool ggml_cuda_should_use_mmq(enum ggml_type type, int cc, int64_t ne11, int64_t n_experts);
  
- // prec_requested: the src1 precision requested by the fused MUL_MATs.
+ // The src1 precision of MMQ: GGML_PREC_Q4 for MXFP4 and NVFP4 on Blackwell unless the precision is GGML_PREC_Q8, else GGML_PREC_Q8.
+diff --git a/ggml/src/ggml-cuda/mmq-config.cuh b/ggml/src/ggml-cuda/mmq-config.cuh
+index 994d637..202f9d5 100644
+--- a/ggml/src/ggml-cuda/mmq-config.cuh
++++ b/ggml/src/ggml-cuda/mmq-config.cuh
+@@ -2,6 +2,22 @@
+ 
+ #include "common-arch.cuh"
+ #include "common-context.cuh"
++
++// TASlation's build (tu11x.cuh): mmq-dp4a.cu and template-instances/mmq-dp4a-instance-*.cu compile MMQ a second time,
++// with the dp4a kernels of Pascal and under other names, for Turing GPUs without tensor cores. (Before mm.cuh, which
++// declares ggml_cuda_mul_mat_q and its kin.)
++#ifdef GGML_CUDA_MMQ_DP4A_VARIANT
++#undef TURING_MMA_AVAILABLE
++#define ggml_cuda_mmq_config              ggml_cuda_mmq_config_dp4a
++#define mul_mat_q_switch_J                mul_mat_q_switch_J_dp4a
++#define mul_mat_q_case                    mul_mat_q_case_dp4a
++#define ggml_cuda_mul_mat_q               ggml_cuda_mul_mat_q_dp4a
++#define ggml_cuda_should_use_mmq          ggml_cuda_should_use_mmq_dp4a
++#define ggml_cuda_mmq_fusion_is_efficient ggml_cuda_mmq_fusion_is_efficient_dp4a
++#define ggml_cuda_mmq_get_prec_src1       ggml_cuda_mmq_get_prec_src1_dp4a
++#define ggml_cuda_mmq_prec_src1_supported ggml_cuda_mmq_prec_src1_supported_dp4a
++#endif // GGML_CUDA_MMQ_DP4A_VARIANT
++
+ #include "mm.cuh"
+ #include "mmid.cuh"
+ #include "quantize-types.cuh"
+@@ -98,6 +114,11 @@ struct ggml_cuda_mmq_config {
+ 
+     // TODO transition all combinations of GPUs and quantizations to the MMA data layout.
+     __host__ int use_mma_data_layout(const int cc) const {
++#ifdef GGML_CUDA_MMQ_DP4A_VARIANT
++        if (GGML_CUDA_CC_IS_NVIDIA(cc)) {
++            return false;
++        }
++#endif // GGML_CUDA_MMQ_DP4A_VARIANT
+         if (amd_mfma_available(cc) || amd_wmma_available(cc) || turing_mma_available(cc)) {
+             return true;
+         }
+@@ -141,6 +162,12 @@ struct ggml_cuda_mmq_config {
+ #undef CASE
+ 
+ static constexpr __host__ ggml_cuda_mmq_config ggml_cuda_mmq_get_config(const ggml_type type, const int J, const bool fallback, const int cc, const ggml_prec prec_src1) {
++#ifdef GGML_CUDA_MMQ_DP4A_VARIANT
++    if (GGML_CUDA_CC_IS_NVIDIA(cc)) {
++        GGML_UNUSED(prec_src1);
++        return ggml_cuda_mmq_get_config_pascal_dp4a(type, J, fallback);
++    }
++#endif // GGML_CUDA_MMQ_DP4A_VARIANT
+ #ifdef GGML_USE_HIP
+     if (GGML_CUDA_CC_IS_AMD(cc)) {
+         if (GGML_CUDA_CC_IS_GCN(cc)) {
+@@ -204,7 +231,7 @@ static constexpr __device__ ggml_cuda_mmq_config ggml_cuda_mmq_get_config(ggml_t
+         return ggml_cuda_mmq_get_config_ampere(type, J, fallback);
+     }
+     return ggml_cuda_mmq_get_config_blackwell(type, J, fallback);
+-#elif !defined(GGML_USE_MUSA) && __CUDA_ARCH__ >= GGML_CUDA_CC_VOLTA
++#elif !defined(GGML_USE_MUSA) && !defined(GGML_CUDA_MMQ_DP4A_VARIANT) && __CUDA_ARCH__ >= GGML_CUDA_CC_VOLTA
+     return ggml_cuda_mmq_get_config_ampere(type, J, fallback);
+ #elif !defined(GGML_USE_MUSA) && __CUDA_ARCH__ >= GGML_CUDA_CC_DP4A
+     return ggml_cuda_mmq_get_config_pascal_dp4a(type, J, fallback);
+diff --git a/ggml/src/ggml-cuda/mmq-dp4a.cu b/ggml/src/ggml-cuda/mmq-dp4a.cu
+new file mode 100644
+index 0000000..a334f82
+--- /dev/null
++++ b/ggml/src/ggml-cuda/mmq-dp4a.cu
+@@ -0,0 +1,3 @@
++// TASlation's build (tu11x.cuh): MMQ compiled a second time with the dp4a kernels of Pascal, under other names.
++#define GGML_CUDA_MMQ_DP4A_VARIANT
++#include "mmq.cu"
+diff --git a/ggml/src/ggml-cuda/mmq.cu b/ggml/src/ggml-cuda/mmq.cu
+index 988b2ee..377f740 100644
+--- a/ggml/src/ggml-cuda/mmq.cu
++++ b/ggml/src/ggml-cuda/mmq.cu
+@@ -3,6 +3,7 @@
+ #include "mmq-config.cuh"
+ #include "quantize.cuh"
+ #include "mmid.cuh"
++#include "tu11x.cuh"
+ 
+ #include <climits>
+ #include <cstdint>
+@@ -172,6 +173,12 @@ static int ggml_cuda_mmq_get_J_best(
+ void ggml_cuda_mul_mat_q(
+         ggml_backend_cuda_context & ctx, const ggml_tensor * src0, const ggml_tensor * src1, const ggml_tensor * ids, ggml_tensor * dst,
+         const ggml_cuda_mm_fusion_args_host * fusion) {
++#ifndef GGML_CUDA_MMQ_DP4A_VARIANT
++    if (ggml_cuda_tu11x(ctx.device)) { // TASlation's build (tu11x.cuh)
++        ggml_cuda_mul_mat_q_dp4a(ctx, src0, src1, ids, dst, fusion);
++        return;
++    }
++#endif // GGML_CUDA_MMQ_DP4A_VARIANT
+     GGML_ASSERT(        src1->type == GGML_TYPE_F32 || src1->type == GGML_TYPE_BF16);
+     GGML_ASSERT(        dst->type  == GGML_TYPE_F32 || dst->type  == GGML_TYPE_BF16);
+     GGML_ASSERT(!ids || ids->type  == GGML_TYPE_I32); // Optional, used for batched GGML_MUL_MAT_ID.
 diff --git a/ggml/src/ggml-cuda/mmvq.cu b/ggml/src/ggml-cuda/mmvq.cu
-index fad806d..324dec9 100644
+index fe0c4d3..4c5c989 100644
 --- a/ggml/src/ggml-cuda/mmvq.cu
 +++ b/ggml/src/ggml-cuda/mmvq.cu
-@@ -1,5 +1,6 @@
+@@ -7,6 +7,7 @@
  #include "mmvq.cuh"
+ #include "convert.cuh"
  #include "quantize.cuh"
 +#include "tu11x.cuh"
+ #include "fusion.cuh"
  #include "unary.cuh"
  #include "vecdotq.cuh"
- 
-@@ -328,6 +329,9 @@ bool ggml_cuda_should_use_mmvq(enum ggml_type type, int cc, int64_t ne11) {
+@@ -349,6 +350,9 @@ bool ggml_cuda_should_use_mmvq(enum ggml_type type, int cc, int64_t ne11) {
      if (!ggml_is_quantized(type)) {
          return false;
      }
@@ -203,63 +213,6 @@ index fad806d..324dec9 100644
      // k-quants cost more to decode and mvq redoes that per column, so MMQ wins sooner.
      // Only list quant-types MMQ supports, others would fall back to cuBLAS.
      if (GGML_CUDA_CC_IS_NVIDIA(cc) && cc == GGML_CUDA_CC_ADA_LOVELACE) {
-diff --git a/ggml/src/ggml-cuda/tu11x.cu b/ggml/src/ggml-cuda/tu11x.cu
-new file mode 100644
-index 0000000..29bffb6
---- /dev/null
-+++ b/ggml/src/ggml-cuda/tu11x.cu
-@@ -0,0 +1,25 @@
-+// TASlation's build, see tu11x.cuh. Not part of upstream llama.cpp.
-+
-+#include "tu11x.cuh"
-+#include "ggml-impl.h"
-+
-+#include <mutex>
-+
-+bool ggml_cuda_tu11x(const int device) {
-+    static bool tu11x[GGML_CUDA_MAX_DEVICES] = {};
-+    static std::once_flag once;
-+    std::call_once(once, []() {
-+        const ggml_cuda_device_info & info = ggml_cuda_info();
-+        for (int id = 0; id < info.device_count && id < GGML_CUDA_MAX_DEVICES; ++id) {
-+            const int cc  = info.devices[id].cc;
-+            const int nsm = info.devices[id].nsm;
-+            tu11x[id] = GGML_CUDA_CC_IS_NVIDIA(cc) && cc == GGML_CUDA_CC_TURING && nsm <= GGML_CUDA_TU11X_MAX_SM;
-+            if (tu11x[id]) {
-+                GGML_LOG_INFO("%s: device %d: compute capability 7.5, %d multiprocessors, no tensor cores: dp4a MMQ, "
-+                    "MMVQ for up to %d columns, tile FlashAttention (TASlation's build)\n",
-+                    __func__, id, nsm, GGML_CUDA_TU11X_MMVQ_MAX);
-+            }
-+        }
-+    });
-+    return device >= 0 && device < GGML_CUDA_MAX_DEVICES && tu11x[device];
-+}
-diff --git a/ggml/src/ggml-cuda/tu11x.cuh b/ggml/src/ggml-cuda/tu11x.cuh
-new file mode 100644
-index 0000000..2f5b2b4
---- /dev/null
-+++ b/ggml/src/ggml-cuda/tu11x.cuh
-@@ -0,0 +1,20 @@
-+#pragma once
-+
-+// TASlation's build of ggml-cuda for Turing GPUs without tensor cores (TU116, TU117: GeForce GTX 16xx, MX450, MX550,
-+// T400, T600, T1000). Not part of upstream llama.cpp; made by TASlation, https://github.com/tamachi955/taslation.
-+//
-+// On compute capability 7.5 upstream runs the quantized matrix multiplication (MMQ) with int8 tensor-core instructions
-+// and FlashAttention with FP16 tensor-core instructions, which these GPUs execute without tensor cores, far slower than
-+// kernels that need none. On such a device (ggml_cuda_tu11x) this build runs instead:
-+//   - MMQ with the dp4a kernels and tile sizes of Pascal (mmq-dp4a.cu: MMQ compiled a second time under other names);
-+//   - MMVQ for at most GGML_CUDA_TU11X_MMVQ_MAX src1 columns (upstream: 8), MMQ from there on;
-+//   - FlashAttention's FP16 tile kernel where the tensor-core (MMA) kernel would run.
-+// Every other device runs upstream's code. A device is told by its properties alone: compute capability 7.5 and at
-+// most GGML_CUDA_TU11X_MAX_SM multiprocessors (a TU116 has 24 at most, every Turing GPU with tensor cores 30 or more).
-+
-+#include "common.cuh"
-+
-+#define GGML_CUDA_TU11X_MAX_SM   24
-+#define GGML_CUDA_TU11X_MMVQ_MAX  6
-+
-+bool ggml_cuda_tu11x(int device);
 diff --git a/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-iq1_s.cu b/ggml/src/ggml-cuda/template-instances/mmq-dp4a-instance-iq1_s.cu
 new file mode 100644
 index 0000000..be5b28c
@@ -458,3 +411,61 @@ index 0000000..941e206
 +// TASlation's build (../tu11x.cuh): mmq-instance-q8_0.cu with the dp4a kernels, see ../mmq-dp4a.cu.
 +#define GGML_CUDA_MMQ_DP4A_VARIANT
 +#include "mmq-instance-q8_0.cu"
+diff --git a/ggml/src/ggml-cuda/tu11x.cu b/ggml/src/ggml-cuda/tu11x.cu
+new file mode 100644
+index 0000000..ba17bf7
+--- /dev/null
++++ b/ggml/src/ggml-cuda/tu11x.cu
+@@ -0,0 +1,26 @@
++// TASlation's build, see tu11x.cuh. Not part of upstream llama.cpp.
++
++#include "tu11x.cuh"
++#include "common-context.cuh"
++#include "ggml-impl.h"
++
++#include <mutex>
++
++bool ggml_cuda_tu11x(const int device) {
++    static bool tu11x[GGML_CUDA_MAX_DEVICES] = {};
++    static std::once_flag once;
++    std::call_once(once, []() {
++        const ggml_cuda_device_info & info = ggml_cuda_info();
++        for (int id = 0; id < info.device_count && id < GGML_CUDA_MAX_DEVICES; ++id) {
++            const int cc  = info.devices[id].cc;
++            const int nsm = info.devices[id].nsm;
++            tu11x[id] = GGML_CUDA_CC_IS_NVIDIA(cc) && cc == GGML_CUDA_CC_TURING && nsm <= GGML_CUDA_TU11X_MAX_SM;
++            if (tu11x[id]) {
++                GGML_LOG_INFO("%s: device %d: compute capability 7.5, %d multiprocessors, no tensor cores: dp4a MMQ, "
++                    "MMVQ for up to %d columns, tile FlashAttention (TASlation's build)\n",
++                    __func__, id, nsm, GGML_CUDA_TU11X_MMVQ_MAX);
++            }
++        }
++    });
++    return device >= 0 && device < GGML_CUDA_MAX_DEVICES && tu11x[device];
++}
+diff --git a/ggml/src/ggml-cuda/tu11x.cuh b/ggml/src/ggml-cuda/tu11x.cuh
+new file mode 100644
+index 0000000..2f5b2b4
+--- /dev/null
++++ b/ggml/src/ggml-cuda/tu11x.cuh
+@@ -0,0 +1,20 @@
++#pragma once
++
++// TASlation's build of ggml-cuda for Turing GPUs without tensor cores (TU116, TU117: GeForce GTX 16xx, MX450, MX550,
++// T400, T600, T1000). Not part of upstream llama.cpp; made by TASlation, https://github.com/tamachi955/taslation.
++//
++// On compute capability 7.5 upstream runs the quantized matrix multiplication (MMQ) with int8 tensor-core instructions
++// and FlashAttention with FP16 tensor-core instructions, which these GPUs execute without tensor cores, far slower than
++// kernels that need none. On such a device (ggml_cuda_tu11x) this build runs instead:
++//   - MMQ with the dp4a kernels and tile sizes of Pascal (mmq-dp4a.cu: MMQ compiled a second time under other names);
++//   - MMVQ for at most GGML_CUDA_TU11X_MMVQ_MAX src1 columns (upstream: 8), MMQ from there on;
++//   - FlashAttention's FP16 tile kernel where the tensor-core (MMA) kernel would run.
++// Every other device runs upstream's code. A device is told by its properties alone: compute capability 7.5 and at
++// most GGML_CUDA_TU11X_MAX_SM multiprocessors (a TU116 has 24 at most, every Turing GPU with tensor cores 30 or more).
++
++#include "common.cuh"
++
++#define GGML_CUDA_TU11X_MAX_SM   24
++#define GGML_CUDA_TU11X_MMVQ_MAX  6
++
++bool ggml_cuda_tu11x(int device);

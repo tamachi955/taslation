@@ -794,13 +794,12 @@ def test_the_checkouts_pin_names_the_builds_of_linux_and_macos_of_its_release():
     it for linux-x64's CPU and Vulkan builds, the macOS workflow for macos-arm64's): the CPU build of each, of the same
     release as Windows' builds; Linux's
     Vulkan builds; for linux-x64 the CUDA build with its CUDA runtime, of one CUDA version, the newest the release
-    has - as Windows' cuda variant is -, and no arm64 CUDA build. Their names are the release's."""
+    has - as Windows' cuda variant is -, and no arm64 CUDA build. Their names are the release's. No build for Intel
+    Macs: they are no longer supported (llama.cpp builds nothing for them after b13171)."""
     real = setup_models.read_engine_pin(ROOT / "engine-pin.json")
     tag = real["tag"]
-    names = {"linux-x64": "ubuntu-x64", "linux-arm64": "ubuntu-arm64", "macos-arm64": "macos-arm64",
-             "macos-x64": "macos-x64"}
-    builds = {"linux-x64": ["cpu", "cuda", "vulkan"], "linux-arm64": ["cpu", "vulkan"], "macos-arm64": ["cpu"],
-              "macos-x64": ["cpu"]}
+    names = {"linux-x64": "ubuntu-x64", "linux-arm64": "ubuntu-arm64", "macos-arm64": "macos-arm64"}
+    builds = {"linux-x64": ["cpu", "cuda", "vulkan"], "linux-arm64": ["cpu", "vulkan"], "macos-arm64": ["cpu"]}
     assert sorted(real["systems"]) == sorted(names)
     assert set(names) | {"windows-x64"} == set(setup_models.ENGINE_SYSTEMS)
     for system, name in names.items():
@@ -827,6 +826,42 @@ def test_the_checkouts_pin_names_the_builds_of_linux_and_macos_of_its_release():
     assert linux_cuda == windows_cuda  # (the newest CUDA the release has, on both systems)
     assert runtime["file"] == "cudart-" + build["file"]  # (the release's name for the build's CUDA runtime)
     assert runtime["bytes"] > build["bytes"]  # (the runtime is the larger part, as on Windows)
+
+
+def test_an_intel_mac_is_no_longer_supported_and_said_so_before_anything_is_downloaded(tmp_path, monkeypatch,
+                                                                                        capsys):
+    """An Intel Mac (`osys.intel_mac`: macOS, neither the kernel nor the hardware arm64; a program under Rosetta 2 on
+    Apple silicon is none): setup_models.py stops at once with the one line, exit code 1, nothing fetched or made -
+    also `install_engine` asked for its build directly -, and doctor says it as a fault."""
+    app = tmp_path / "app"
+    app.mkdir()
+    (app / setup_models.ENGINE_PIN).write_bytes((ROOT / "engine-pin.json").read_bytes())
+    monkeypatch.setattr(setup_models.urllib.request, "urlopen", lambda *a, **k: pytest.fail("something was fetched"))
+    monkeypatch.setattr(setup_models, "engine_system", lambda *a, **k: setup_models.ENGINE_INTEL_MAC)
+    assert setup_models.install_engine("cpu", app) == 1
+    assert capsys.readouterr().out.strip() == ("The translation program was not installed: Intel Macs are no longer "
+                                               "supported: TASlation runs on Macs with Apple silicon only.")
+    assert sorted(p.name for p in app.iterdir()) == [setup_models.ENGINE_PIN]
+    assert setup_models.engine_system("darwin", "x86_64") == setup_models.ENGINE_INTEL_MAC
+    assert setup_models.ENGINE_INTEL_MAC not in setup_models.ENGINE_SYSTEMS
+    real = setup_models.read_engine_pin(ROOT / "engine-pin.json")
+    assert setup_models.ENGINE_INTEL_MAC not in real["systems"]
+    monkeypatch.setattr(setup_models.osys, "intel_mac", lambda: True)
+    assert setup_models.main(["--engine", "cpu", "--app-dir", str(app)]) == 1
+    out = capsys.readouterr()
+    assert out.out == "" and out.err.strip() == osys.INTEL_MAC_UNSUPPORTED
+
+
+
+@pytest.mark.parametrize("family, kernel, hardware, intel", [
+    ("macos", "x86_64", False, True), ("macos", "arm64", True, False),
+    ("macos", "x86_64", True, False),  # (a program under Rosetta 2 on Apple silicon: install.sh names that itself)
+    ("linux", "x86_64", False, False), ("windows", "", False, False)])
+def test_an_intel_mac_is_told_by_the_kernel_and_the_hardware(monkeypatch, family, kernel, hardware, intel):
+    monkeypatch.setattr(osys, "family", lambda platform=None: family)
+    monkeypatch.setattr(osys, "machine", lambda: kernel)
+    monkeypatch.setattr(osys, "_hardware_arm64", lambda: hardware)
+    assert osys.intel_mac() is intel
 
 
 def test_a_system_the_pin_has_no_build_for_installs_nothing_and_says_which(tmp_path, monkeypatch, capsys):
@@ -1586,8 +1621,7 @@ MAC_PLACES = ("/opt/homebrew/bin/python3.13", "/opt/homebrew/bin/python3.12", "/
 
 @POSIX_BASH
 @pytest.mark.parametrize("case, said", [
-    ("intel", "TASlation needs a Mac with Apple silicon (M1 or newer): PyTorch publishes no build for Macs with an "
-              "Intel processor since its version 2.3."),
+    ("intel", "Intel Macs are no longer supported: TASlation runs on Macs with Apple silicon only."),
     ("rosetta", "This terminal runs as a program for Intel processors (under Rosetta 2)"),
     ("old", "TASlation needs macOS 14 (Sonoma) or newer: this Mac has macOS 13.6.7"),
     ("python 3.10", "PYTHON names {python}, which TASlation cannot use: it is Python 3.10, older than 3.11."),

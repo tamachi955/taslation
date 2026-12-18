@@ -4528,11 +4528,11 @@ def test_the_file_of_texts_has_every_question_s_text_and_nothing_else():
 
 # What each program says to a person through (the calls that print or raise a sentence), and the functions whose lines
 # never come in a run install.ps1 or update.ps1 makes: setup_models.py's run by hand (`_say`, the questions, --check)
-# and the window's JSON lines (`_report`).
+# and the window's JSON lines (`_report`), and what an Intel Mac is told (`_refuse_intel_mac`: never on Windows).
 PROGRAM_SPEAKERS = {
     "setup_models.py": ({"print", "SystemExit"}, {"_say", "report_dir", "agreed_to_ocr_licence",
                                                   "agreed_to_page_models", "agreed_to_plamo", "check_translators",
-                                                  "check_engine", "_report"}),
+                                                  "check_engine", "_report", "_refuse_intel_mac"}),
     "check_update.py": ({"say", "AskError", "Refused", "Broken", "TooLarge"}, set()),
 }
 

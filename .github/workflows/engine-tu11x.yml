@@ -44,9 +44,9 @@ concurrency:
 
 env:
   # llama.cpp's release engine-pin.json pins (its tag) and the commit and tree it was made from
-  LLAMA_TAG: b12894
-  LLAMA_COMMIT: ba16f3f8c9ba560657c211d507039c3856d38d05
-  LLAMA_TREE: bfe6e2d9d3d8fafdbfa5670c48b2a77757bda291
+  LLAMA_TAG: b13435
+  LLAMA_COMMIT: 0c93da0d76cbbb62489684e048407cfeff73bd31
+  LLAMA_TREE: 49bda4a7d37993d4bffe4f21f91b8e97023c70ec
   WORK: C:\tu11x
 
 jobs:

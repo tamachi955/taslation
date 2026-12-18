@@ -814,6 +814,9 @@ def cmd_doctor(args: argparse.Namespace, settings: Settings) -> int:
     wayland = osys.x11_system() and session == osys.WAYLAND
     mac_missing = lacks if osys.family() == osys.MACOS or wayland else []
     print(f"taslation {__version__}  python {sys.version.split()[0]}  {sys.platform}")
+    if osys.intel_mac():  # (no translation program is built for it: install.sh and update.sh stop there too)
+        print(f"This computer: NOT SUPPORTED - {osys.INTEL_MAC_UNSUPPORTED}")
+        ok = False
     print(netguard.describe())
     print(f"Config file: {_config_line(getattr(args, 'config', None))}")
     if window_part:

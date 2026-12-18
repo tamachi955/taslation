@@ -448,9 +448,10 @@ def _workflow_env() -> dict[str, str]:
 
 
 def test_the_build_moves_with_the_engine_pin():
-    """A pin moved to another release, or to another CUDA, without the build (its workflow's commit, its patch, its
-    CUDA parts, its entry) fails here: the build is made again from the new release first (docs/DEVELOPMENT.md, "The
-    translation program's pin")."""
+    """A pin moved to another release, or to another CUDA, without the build's sources (its workflow's commit, its
+    patch, its CUDA parts) fails here: they move with the pin (docs/DEVELOPMENT.md, "The translation program's pin").
+    The pin's entry of the build may still name the build of the release before until the new one is made and
+    released: it is then never taken (`test_the_checkout_s_build_of_another_release_is_never_taken`)."""
     pin = setup_models.read_engine_pin(PIN)
     env = _workflow_env()
     assert set(env) == {"LLAMA_TAG", "LLAMA_COMMIT", "LLAMA_TREE"}
@@ -462,16 +463,40 @@ def test_the_build_moves_with_the_engine_pin():
     pinned_cuda = re.search(r"cuda-(\d+\.\d+)", pin["variants"]["cuda"][0]["file"]).group(1)
     assert cuda["toolkit"] == pinned_cuda, "the official package's CUDA and the build's differ"
     assert f"\\CUDA\\v{pinned_cuda}\n" in WORKFLOW.read_text("utf-8")
-    for path in [WORKFLOW, *BUILD_DIR.iterdir()]:  # (no other release or CUDA named in the build's files)
+    # (no other release or CUDA named in the build's files; a __pycache__ the tests leave there is none of them)
+    for path in [WORKFLOW, *(p for p in BUILD_DIR.iterdir() if p.is_file())]:
         text = path.read_text("utf-8")
         assert set(re.findall(r"(?i)\bcuda[ _\\-]?v?(\d+\.\d+)", text)) <= {pinned_cuda}, path.name
         assert set(re.findall(r"\bb(\d{4,6})\b", text)) <= {pin["tag"][1:]}, path.name
     for name, entry in pin.get(llama_server.BUILDS_KEY, {}).items():
-        assert entry["tag"] == pin["tag"], f"the build {name} is of another release than the pin's"
-        assert entry["file"] == f"taslation-ggml-cuda-{pin['tag']}-{name}.zip"
+        assert re.fullmatch(r"b\d+", entry["tag"]) and int(entry["tag"][1:]) <= int(pin["tag"][1:]), name
+        assert entry["file"] == f"taslation-ggml-cuda-{entry['tag']}-{name}.zip"
         assert re.fullmatch(re.escape(setup_models.ENGINE_BUILD_HOST) + r"v\d+\.\d+\.\d+/" + re.escape(entry["file"]),
                             entry["url"])
     assert set(pin.get(llama_server.BUILDS_KEY, {})) <= {llama_server.BUILD_TU11X}
+
+
+def test_the_checkout_s_build_of_another_release_is_never_taken(monkeypatch):
+    """A build the pin names for another release than its own (the build of the release before, kept in the pin until
+    the build of the new one is made and released) is never taken, on a computer it is for: not by setup_models.py
+    (`engine_build`: the release's own file stays), not by the app's look at the pin (`pinned_builds`), not by
+    install.ps1 (Select-EngineBuild). With the pin's build of its own release, all three take it."""
+    pin = setup_models.read_engine_pin(PIN)
+    gtx = [("NVIDIA GeForce GTX 1660 Ti", "7.5")]
+    monkeypatch.setattr(llama_server.osys, "family", lambda: llama_server.osys.WINDOWS)
+    for name, entry in pin.get(llama_server.BUILDS_KEY, {}).items():
+        current = entry["tag"] == pin["tag"]
+        assert llama_server.build_fits(entry, gtx)
+        assert (setup_models.engine_build(pin, name, entry["variant"]) is not None) == current, name
+        assert (name in llama_server.pinned_builds(ROOT)) == current, name
+        if SHELLS:
+            command = _functions("ConvertTo-NvidiaGpu", "Test-EngineBuildFits", "Select-EngineBuild", "Get-JsonField") + (
+                f"$pin = Get-Content -LiteralPath '{PIN}' -Raw | ConvertFrom-Json; "
+                f"$g = @(ConvertTo-NvidiaGpu '{_line(*gtx[0])}'); "
+                f"Write-Output ('chosen|' + (Select-EngineBuild $pin '{entry['variant']}' $g));")
+            r = _ps(command)
+            assert r.returncode == 0, r.stderr
+            assert f"chosen|{name if current else ''}" in r.stdout.splitlines(), r.stdout
 
 
 def test_the_patch_changes_ggml_cuda_alone_reads_no_environment_and_stays_lf():

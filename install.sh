@@ -17,7 +17,8 @@
 #      load. A missing package is never installed here - this script never runs sudo -: the distribution's own command
 #      for all that lacks is printed (apt, dnf or pacman; else the libraries' file names), and the run goes on, the
 #      final check saying what still lacks;
-#      on macOS: a Mac with Apple silicon (an Intel Mac is refused: PyTorch has no build for it), a terminal that does
+#      on macOS: a Mac with Apple silicon (an Intel Mac is refused: no longer supported, as neither llama.cpp's
+#      translation program nor PyTorch is built for it), a terminal that does
 #      not run under Rosetta 2, macOS 14 or newer (`MACOS_FLOOR`: why that one), Python 3.11 or newer as a program for
 #      Apple silicon - python.org's (the way recommended where none is found: its installer brings tkinter) or
 #      Homebrew's (for who uses Homebrew already); never macOS's own /usr/bin/python3, which is 3.9 and, where Apple's
@@ -461,8 +462,8 @@ linux_system() {
 # ------------------------------------------------------------------ 1. what the system has: macOS
 macos_system() {
     local version name path
-    [ "$(sysctl -n hw.optional.arm64 2> /dev/null || true)" = 1 ] || stop "TASlation needs a Mac with Apple silicon" \
-        "(M1 or newer): PyTorch publishes no build for Macs with an Intel processor since its version 2.3."
+    [ "$(sysctl -n hw.optional.arm64 2> /dev/null || true)" = 1 ] || stop "Intel Macs are no longer supported:" \
+        "TASlation runs on Macs with Apple silicon only."
     [ "$(uname -m)" = arm64 ] || stop "This terminal runs as a program for Intel processors (under Rosetta 2): untick" \
         "\"Open using Rosetta\" in its Get Info window in the Finder, open it again and run install.sh again."
     version=$(sw_vers -productVersion 2> /dev/null || true)

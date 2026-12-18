@@ -127,8 +127,15 @@ which stay in `<app>\engine` beside it.
   computer it runs on; the project never redistributes them, and neither TASlation's repository nor its releases hold
   them.
 * The Vulkan build (with a GPU of another maker): `llama-<release>-bin-win-vulkan-x64.zip`, the same MIT program built
-  for Vulkan; it uses the Vulkan driver of the GPU's maker that is on the computer already.
+  for Vulkan; it uses the Vulkan driver of the GPU's maker that is on the computer already. Its `ggml-vulkan.dll` holds
+  [Shaderc](https://github.com/google/shaderc) with SPIRV-Tools linked in (Apache-2.0; their licence text is
+  `licenses/LICENSE-shaderc` in llama.cpp's source), with which it compiles its GPU programs on the computer when they
+  are first needed.
 * The CPU build (otherwise): `llama-<release>-bin-win-cpu-x64.zip`.
+
+Every build's server also holds [Wuffs](https://github.com/google/wuffs) (MIT and Apache-2.0; its licence text is
+`vendor/wuffs/LICENSE` in llama.cpp's source), with which it decodes images sent to a model that reads images; the
+translation models TASlation uses read none.
 
 One file comes from TASlation's own repository instead, on a Windows computer whose NVIDIA GPUs are all Turing GPUs
 without tensor cores (GeForce GTX 16 series, MX450, MX550, T400, T600, T1000; install.ps1 judges by `nvidia-smi`'s
@@ -159,8 +166,8 @@ On Linux and macOS (experimental) install.sh does the same through `setup_models
   64-bit Arm, `llama-<release>-bin-ubuntu-vulkan-arm64.tar.gz` or `llama-<release>-bin-ubuntu-arm64.tar.gz` (never
   tried).
 * macOS on Apple silicon: `llama-<release>-bin-macos-arm64.tar.gz`, built with Metal. Its unpacked files, and only
-  they, lose macOS's quarantine mark after the check. (`engine-pin.json` also names the build for Intel Macs, which
-  install.sh does not install: it refuses an Intel Mac.)
+  they, lose macOS's quarantine mark after the check. (Intel Macs are not supported: llama.cpp builds nothing for them
+  any more, and install.sh stops there.)
 
 What the PLaMo Community License, as revised on November 17, 2026, means here, in short (the licence itself decides):
 
@@ -230,7 +237,7 @@ External program and models (not bundled, not required to install TASlation):
 
 | Program / model | License | Role |
 |---|---|---|
-| [llama.cpp](https://github.com/ggml-org/llama.cpp) `llama-server.exe` (`llama-server` on Linux and macOS), with [ggml](https://github.com/ggml-org/ggml) (the release `engine-pin.json` names) | MIT | the translation program: serves the translation model on 127.0.0.1 only, started and stopped by TASlation; downloaded by install.ps1 (install.sh on Linux and macOS) from llama.cpp's official releases in its CUDA, Vulkan or CPU build (on macOS its Metal build); its licence files stay in `<app>\engine` (see "The translation program" above) |
+| [llama.cpp](https://github.com/ggml-org/llama.cpp) `llama-server.exe` (`llama-server` on Linux and macOS), with [ggml](https://github.com/ggml-org/ggml) (the release `engine-pin.json` names) | MIT (the parts it holds of others: Shaderc and SPIRV-Tools in the Vulkan build, Apache-2.0; Wuffs, MIT and Apache-2.0) | the translation program: serves the translation model on 127.0.0.1 only, started and stopped by TASlation; downloaded by install.ps1 (install.sh on Linux and macOS) from llama.cpp's official releases in its CUDA, Vulkan or CPU build (on macOS its Metal build); its licence files stay in `<app>\engine` (see "The translation program" above) |
 | TASlation's build of `ggml-cuda.dll` for Turing GPUs without tensor cores (`taslation-ggml-cuda-<release>-tu11x.zip`, a release of TASlation's repository) | MIT (llama.cpp's licence text in the ZIP; TASlation's changes MIT as well) | a modified build of llama.cpp's CUDA backend from the release `engine-pin.json` names, with `.github/engine-tu11x/tu11x.patch`; only where every NVIDIA GPU is such a GPU, in place of the release's `ggml-cuda.dll` (see "The translation program" above) |
 | NVIDIA's CUDA runtime libraries, in llama.cpp's `cudart-llama-bin-win-cuda-<version>-x64.zip` (on Linux `cudart-llama-<release>-bin-ubuntu-cuda-<version>-x64.tar.gz`) | NVIDIA's own licence terms for them, not MIT | with the CUDA build only; downloaded by install.ps1 (install.sh) from llama.cpp's release, never redistributed by the project |
 | [PLaMo 3 Translate 2B](https://huggingface.co/pfnet/plamo-3-translate-2b-GGUF) (PFN; served as `taslation-plamo3-translate-2b`) | PLaMo Community License | default translation model (see "The translation models" above) |
