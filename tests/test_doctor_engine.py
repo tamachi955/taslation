@@ -225,7 +225,7 @@ def test_doctor_on_an_intel_mac_says_it_is_no_longer_supported(tmp_path, monkeyp
     assert lines[-1] == "Result: something is missing (see above)"
     monkeypatch.setattr(osys, "intel_mac", lambda: False)
     cli.cmd_doctor(SimpleNamespace(config=None), s)
-    assert not [line for line in capsys.readouterr().out.splitlines() if "Intel" in line]
+    assert not [line for line in capsys.readouterr().out.splitlines() if "no longer supported" in line]
 
 
 def test_a_doctor_look_that_fails_is_said_and_the_rest_goes_on(tmp_path, monkeypatch, capsys):
