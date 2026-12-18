@@ -3,9 +3,9 @@
 A trial, not part of what TASlation installs. `vulkan-small-n.patch` changes llama.cpp's Vulkan backend (release
 b12894, the one `engine-pin.json` pins) so that a prompt of a few new tokens (n = 2..64) on an NVIDIA GPU without
 matrix cores (Turing GTX 16xx and older; no VK_KHR_cooperative_matrix, no VK_NV_cooperative_matrix2) is scheduled
-more like llama.cpp's CUDA backend does it, and so that the generation of one token after another (n = 1) gets a
-q4_K matrix-vector product of its own and replays the command buffers of a repeated graph, as the CUDA backend
-replays its CUDA graphs. Every choice can be changed at run time by an environment variable, so one build can be
+more like llama.cpp's CUDA backend does it, and so that the generation of one token after another (n = 1) runs a
+port of the CUDA backend's one-column matrix-vector product for q4_K and q6_K and replays the command buffers of a
+repeated graph, as the CUDA backend replays its CUDA graphs. Every choice can be changed at run time by an environment variable, so one build can be
 measured with several settings on the real GPU without building again.
 
 Built by `.github/workflows/engine-vulkan.yml` for a push to a `ci/vk-*` branch (or by hand). The artifact
@@ -14,7 +14,9 @@ Built by `.github/workflows/engine-vulkan.yml` for a push to a `ci/vk-*` branch 
 file of that package stays the official one; the patch touches nothing but `ggml/src/ggml-vulkan/`). A second
 artifact, `taslation-test-backend-ops-b12894-small-n`, holds `test-backend-ops.exe` and `test-tas-decode.exe` of the
 same patched tree with the DLLs they were built with, for checking on a real GPU (below); none of its files goes into
-an engine folder.
+an engine folder. A third, `taslation-test-backend-ops-b12894-cuda-tu11x`, holds the same programs built with
+TASlation's CUDA backend for these GPUs (`../engine-tu11x/tu11x.patch`) instead, to time the same ops on CUDA and on
+Vulkan on one GPU (below).
 
 ## What it changes, and why
 
@@ -70,8 +72,9 @@ On such a GPU, and on no other unless forced:
    q8_1 and takes the integer-dot matrix-vector shader. `0` sends the k = 2560 products of the translation model
    (q4_K 20480 x 2560 and 4096 x 2560) there too; q6_K stays on the float path unless `TASLATION_VK_MMVQ_Q6K=1`.
    Default as upstream (measured: `0` made a token 10.25 -> 11.0 ms slower on the GTX 1660 Ti).
-7. **A matrix-vector product for one column of q4_K** (`vulkan-shaders/tas_mmv_q4k.comp`, new; on by default,
-   `TASLATION_VK_MMV_Q4K=0` leaves it to upstream's float path): f32 activations, no quantization of the column. A
+7. **A matrix-vector product for one column of q4_K** (`vulkan-shaders/tas_mmv_q4k.comp`, new; off by default
+   since round 5, as it was measured slower than upstream's float path on the GTX 1660 Ti (a token 10.77 ms against
+   9.97); `TASLATION_VK_MMV_Q4K=1` takes it where item 10 does not): f32 activations, no quantization of the column. A
    workgroup takes `TASLATION_VK_MMV_Q4K_ROWS` (4) rows; its invocations walk k in tasks of 32 values, each task one
    16-byte load of the nibbles and one of the super-block's d, dmin and scales a row, and its 32 activations (eight
    16-byte loads and their two sums) loaded once for all rows of the workgroup. The sums of the invocations are added
@@ -105,16 +108,42 @@ On such a GPU, and on no other unless forced:
    backend's graph_compute (recording and submitting; with the replay the signature's check C and one submit), D
    when the GPU got its first work, E the time from the end of graph_compute to the synchronize, F the wait for the
    GPU in it and G the whole synchronize (the reads of the results included).
+10. **One column of q4_K and q6_K as the CUDA backend computes it** (`vulkan-shaders/tas_mmvq_cuda.comp`, new; on by
+   default, `TASLATION_VK_MMVQ_CUDA=0` leaves one column to items 6 and 7 and upstream's paths): a port of the
+   matrix-vector kernel llama.cpp's CUDA backend runs for n = 1 on a Turing GPU (`mmvq.cu`, `mul_mat_vec_q` with
+   its Turing table, and `vecdotq.cuh`, `vec_dot_q4_K_q8_1` and `vec_dot_q6_K_q8_1`, of b12894; TASlation's
+   `tu11x.patch` leaves that kernel as it is). The column is quantized to q8_1 first by upstream's own shader
+   (`quantize_q8_1.comp`, the x4 layout of its integer-dot paths) into upstream's buffer for it, and a column
+   that several matrices read in a row (Q, K and V; gate and up) is quantized once, as upstream's own cache of
+   that buffer does. Then, as CUDA does: a workgroup of 32 x `TASLATION_VK_MMVQ_CUDA_WARPS` (2) invocations takes
+   `TASLATION_VK_MMVQ_CUDA_ROWS` (1) rows, or as many rows as warps where a row has fewer super-blocks than the
+   workgroup takes in a step (k < 1024 with 2 warps: CUDA's `small_k`); 16 invocations share a super-block of 256
+   values, each taking two 32-bit words of weights (q4_K: 16 values of two sub-blocks of 32, with the super-block's
+   d, dmin, scales and mins from one 16-byte load; q6_K: the low 4 and the high 2 bits of 8 values of two
+   sub-blocks, read with 16-bit loads as CUDA's `get_int_b2` reads them, because a q6_K super-block of 210 bytes is
+   only 2-byte aligned) and two words of each of the two q8_1 blocks they meet, and computing them with packed 4 x
+   8-bit integer dot products (the min of q4_K and the offset of 32 of q6_K by further dot products, as CUDA's
+   `dp4a`); each subgroup adds its sums (`subgroupAdd`, CUDA's `warp_reduce_sum`), the subgroups' sums are added in
+   shared memory, and up to two fused ADDs (a bias, a residual) are added to the result. Subgroups of 32 are asked
+   for where the device allows it, as CUDA's warps. The rows past the device's limit of workgroups along x are
+   spread along z (the 107520-row output matrix). It needs signed integer dot products and subgroup arithmetic;
+   `TASLATION_VK_MMVQ_CUDA_NODOT=1` takes the same shader built without dot products (for tests on devices that
+   have none). `TASLATION_VK_MMVQ_CUDA_Q6K=0` leaves q6_K to upstream's float path. Logged once a pipeline
+   (`ggml_vulkan: TASlation n=1 MMVQ in use (q4_K warps=2 rows=1, first m=... k=... bias=... groups=XxZ)`).
 
-Flash attention, the n = 1 path of every type but q4_K (unless `TASLATION_VK_MMVQ_MIN_K` is set) and `MUL_MAT_ID`
-are unchanged, and so is every shader of upstream's; two are added.
+Flash attention is unchanged: for one query with the model's 24 heads on 4 KV heads, upstream's scalar shader of
+b12894 already takes the 6 query heads of a KV head together in one workgroup and splits the 768 KV rows across
+workgroups with a reduce pass after (split-k), which is the structure of the CUDA backend's vector kernel and its
+combine step; the perf cases below say whether that holds on the GPU. `MUL_MAT_ID` and every shader of upstream's
+are unchanged; three are added.
 
 ## Settings
 
 Read once when the Vulkan device is made (at the program's start). A value that is not a number is ignored (the
 default is used); a value outside its range is clamped; both are said in the log. When the trial is on, the log
 has the lines `ggml_vulkan: TASlation small-n on: ...`, `ggml_vulkan: TASlation small-n matmul on: ...`,
-`ggml_vulkan: TASlation q4_K mat-vec on: ...` and `ggml_vulkan: TASlation graph replay on` with every value in use.
+`ggml_vulkan: TASlation q4_K mat-vec on: ...`, `ggml_vulkan: TASlation n=1 MMVQ on: ...` and
+`ggml_vulkan: TASlation graph replay on` with every value in use.
 
 | Variable | Default | Range | What it does |
 |---|---|---|---|
@@ -137,12 +166,17 @@ has the lines `ggml_vulkan: TASlation small-n on: ...`, `ggml_vulkan: TASlation 
 | `TASLATION_VK_MMQ_SMALL_SPLIT_K` | `0` | 0..16 | `0`: split k where the tiles are fewer than `TASLATION_VK_MMQ_SMALL_WG_PER_SM` a multiprocessor; otherwise k is split into this many parts (fewer where k is short). |
 | `TASLATION_VK_MMQ_SMALL_WG_PER_SM` | `4` | 1..64 | Workgroups of the small-n integer matmul a multiprocessor should get, for its own split-k rule. |
 | `TASLATION_VK_MMVQ_MIN_K` | `4096` | 0..16777216 | n = 1 on NVIDIA: the largest k kept on the float matrix-vector path (upstream: 4096); `0` takes the integer-dot one for every k (q6_K only with `TASLATION_VK_MMVQ_Q6K=1`). |
-| `TASLATION_VK_MMV_Q4K` | `1` | 0..1 | `0`: no q4_K matrix-vector product of the trial (one column of q4_K goes to upstream's float path). |
+| `TASLATION_VK_MMV_Q4K` | `0` | 0..1 | `1`: one column of q4_K that item 10 does not take goes to the trial's q4_K matrix-vector product (item 7); `0`: to upstream's float path. |
 | `TASLATION_VK_MMV_Q4K_ROWS` | `4` | 1..8 | Rows a workgroup of the q4_K matrix-vector product computes, rounded down to a power of two (1, 2, 4, 8). |
 | `TASLATION_VK_MMV_Q4K_WG` | `0` | 0..128 | Its invocations a workgroup: `0` 64 for k <= 4096 and 128 above; otherwise 32, 64 or 128 (rounded down to a power of two, at least 32). |
+| `TASLATION_VK_MMVQ_CUDA` | `1` | 0..1 | `0`: no port of the CUDA backend's one-column matrix-vector product (item 10). Off by itself where the device has no signed integer dot product or no subgroup arithmetic. |
+| `TASLATION_VK_MMVQ_CUDA_Q6K` | `1` | 0..1 | `0`: q6_K stays on upstream's paths; only q4_K takes item 10. |
+| `TASLATION_VK_MMVQ_CUDA_WARPS` | `2` | 1..4 | Warps of 32 invocations a workgroup of item 10, rounded down to a power of two (1, 2, 4); CUDA's 2 on Turing. |
+| `TASLATION_VK_MMVQ_CUDA_ROWS` | `1` | 1..4 | Rows a workgroup of item 10 computes, rounded down to a power of two (1, 2, 4); as many as warps where k is short. CUDA's 1. |
 | `TASLATION_VK_GRAPH_REPLAY` | (by device) | `0` or `1` | Unset: on where the trial is on (`TASLATION_VK_SMALL_N`), off elsewhere. `1`: on for every device; `0`: off (every graph recorded, as upstream). |
 | `TASLATION_VK_HOST_TIMING` | `0` | 0..1 | `1`: one line a graph with the host's times (item 9), on any device. |
 | `TASLATION_VK_MMQ_SMALL_NODOT` | `0` | 0..1 | For tests only: `1` takes the build of the small-n integer matmul without integer dot products, also where the device has them. |
+| `TASLATION_VK_MMVQ_CUDA_NODOT` | `0` | 0..1 | For tests only: `1` takes the build of item 10 without integer dot products, also where the device has them (and where it has none). |
 | `TASLATION_VK_SHADER_CORES` | `0` | 0..1024 | For tests only: the multiprocessor count the schedules assume where the device does not say it (lavapipe); `0` keeps the device's own. |
 
 Upstream's own variables still work (`GGML_VK_DISABLE_INTEGER_DOT_PRODUCT`, `GGML_VK_DISABLE_NARROW_MUL_MAT` - the
@@ -159,8 +193,10 @@ likely at n = 17..64); `TASLATION_VK_MMQ_SMALL_MAX_N` 64, 128 (n = 65..128); `TA
 `GGML_VK_FORCE_MMVQ=1` it leaves q6_K, among them the 107520 x 2560 output matrix, on the float path);
 `TASLATION_VK_MMV_MAX_COLS` 2, 4, 8; `TASLATION_VK_MMVQ_ROWS` 0, 2, 4, 8; `TASLATION_VK_MMVQ_Q6K` 0, 1;
 `TASLATION_VK_NARROW_BM` 32, 64, 128; `TASLATION_VK_NARROW_N` 0, 32, 64; `TASLATION_VK_SPLIT_K_MAX` 1, 4, 8, 16;
-`TASLATION_VK_SPLIT_K_WG_PER_SM` 4, 8, 16; for generation `TASLATION_VK_MMV_Q4K` 0, 1, `TASLATION_VK_MMV_Q4K_ROWS` 1,
-2, 4, 8, `TASLATION_VK_MMV_Q4K_WG` 32, 64, 128 and `TASLATION_VK_GRAPH_REPLAY` 0, 1 (with
+`TASLATION_VK_SPLIT_K_WG_PER_SM` 4, 8, 16; for generation `TASLATION_VK_MMVQ_CUDA` 0, 1, `TASLATION_VK_MMVQ_CUDA_Q6K`
+0, 1, `TASLATION_VK_MMVQ_CUDA_WARPS` 1, 2, 4, `TASLATION_VK_MMVQ_CUDA_ROWS` 1, 2, 4, `TASLATION_VK_MMV_Q4K` 0, 1 (with
+`TASLATION_VK_MMVQ_CUDA=0`), `TASLATION_VK_MMV_Q4K_ROWS` 1, 2, 4, 8, `TASLATION_VK_MMV_Q4K_WG` 32, 64, 128 and
+`TASLATION_VK_GRAPH_REPLAY` 0, 1 (with
 `TASLATION_VK_HOST_TIMING=1` to see where the host's time goes; the perf logger turns the replay off). A setting kept for use is first checked on the GPU as below (the small-n
 integer matmul uses the q8_1 activations of upstream's MMQ path, so it is as exact as that path, not as the
 matrix-vector path in f16).
@@ -204,10 +240,16 @@ foreach ($sk in 1, 3) {
 }
 # 6. one column on the integer-dot matrix-vector path for every k (the setting for generation)
 Clear-TasVk; $env:TASLATION_VK_MMVQ_MIN_K = '0'; .\test-backend-ops.exe test -o MUL_MAT -b Vulkan0 2>&1 | Tee-Object mmvq-min-k-0.log
-# 7. the q4_K matrix-vector product with each row count and workgroup size, with the fused adds
+# 7. the q4_K matrix-vector product of round 4 with each row count and workgroup size, with the fused adds
 foreach ($rows in 1, 2, 4, 8) { foreach ($wg in 32, 64, 128) {
-  Clear-TasVk; $env:TASLATION_VK_MMV_Q4K_ROWS = "$rows"; $env:TASLATION_VK_MMV_Q4K_WG = "$wg"
+  Clear-TasVk; $env:TASLATION_VK_MMVQ_CUDA = '0'; $env:TASLATION_VK_MMV_Q4K = '1'
+  $env:TASLATION_VK_MMV_Q4K_ROWS = "$rows"; $env:TASLATION_VK_MMV_Q4K_WG = "$wg"
   .\test-backend-ops.exe test -o 'MUL_MAT,MUL_MAT_ADD,MUL_MAT_ADD_ADD' -b Vulkan0 -p 'type_a=q4_K,' 2>&1 | Tee-Object "mmv-q4k-r$rows-wg$wg.log"
+} }
+# 8. the port of the CUDA backend's one-column product with each warp and row count, with the fused adds
+foreach ($warps in 1, 2, 4) { foreach ($rows in 1, 2, 4) {
+  Clear-TasVk; $env:TASLATION_VK_MMVQ_CUDA_WARPS = "$warps"; $env:TASLATION_VK_MMVQ_CUDA_ROWS = "$rows"
+  .\test-backend-ops.exe test -o 'MUL_MAT,MUL_MAT_ADD,MUL_MAT_ADD_ADD' -b Vulkan0 -p 'type_a=(q4_K|q6_K),' 2>&1 | Tee-Object "mmvq-cuda-w$warps-r$rows.log"
 } }
 Clear-TasVk
 ```
@@ -219,7 +261,9 @@ is in the log's first lines: `ggml_vulkan: TASlation small-n on: ...` and `ggml_
 on: ...` with the values in use, and from runs 2 to 5 one `ggml_vulkan: TASlation small-n matmul in use (...)` line
 for each type and tile width that ran (in run 3 only the width set; in run 4 with `bm=32` or `bm=128`; in run 5
 with `split_k=1` or `split_k=3` where k allows). Run 1 with `TASLATION_VK_SMALL_N=0` has neither line. Run 7 has
-one `ggml_vulkan: TASlation q4_K mat-vec in use (rows=R wg=W, ...)` line with the values set.
+one `ggml_vulkan: TASlation q4_K mat-vec in use (rows=R wg=W, ...)` line with the values set; runs 1 and 8 have
+`ggml_vulkan: TASlation n=1 MMVQ in use (q4_K warps=W rows=R, ...)` lines for q4_K and q6_K (in run 8 with the
+warps set, and the rows set or, where k is short, as many rows as warps).
 
 The graph replay is checked with llama.cpp's own decode and the translation model (its GGUF file; `$model` below):
 `test-tas-decode.exe` decodes the same 8 tokens and then 63 steps of one token (one of three in the middle, so
@@ -234,7 +278,7 @@ Clear-TasVk; $env:TASLATION_VK_GRAPH_REPLAY = '1'; $env:TASLATION_VK_HOST_TIMING
 .\test-tas-decode.exe -m $model -o replay-on.bin -n 64 2>&1 | Tee-Object replay-on.log
 Clear-TasVk
 (Get-FileHash replay-off.bin).Hash -eq (Get-FileHash replay-on.bin).Hash
-Select-String -Path replay-on.log -Pattern 'graph replay|q4_K mat-vec in use'
+Select-String -Path replay-on.log -Pattern 'graph replay|q4_K mat-vec in use|n=1 MMVQ in use'
 Select-String -Path replay-on.log -Pattern 'host timing' | Select-Object -Last 5
 ```
 
@@ -242,6 +286,68 @@ It passes when the comparison says `True` and the log has `ggml_vulkan: TASlatio
 replayed` with N near M (every step of one token after the first two of each run of them). `--cpu` runs the same
 on the CPU backend for a comparison of the GPU's logits with the CPU's (close, not the same: slow with the
 translation model).
+
+## The same ops on CUDA and on Vulkan
+
+`test-cases.patch` also adds to test-backend-ops' `perf` mode the ops of one generated token of the translation
+model (PLaMo 3, Q4_K_M; KV cache q8_0): the matrix products q4_K 20480 x 2560 (FFN gate and up), 2560 x 10240 (FFN
+down), 2560 x 3072 (attention output), 4096 x 2560 (QKV), q6_K 2560 x 10240 and 4096 x 2560 (the layers that keep
+q6_K) and 107520 x 2560 (output), each with 1 column, and the first six with 16 and 32 columns too; flash attention
+with one query, 24 heads of 128 on 4 KV heads, 768 KV rows of q8_0; RMS_NORM with its MUL (and with an ADD after);
+the NEOX rope of q (128 x 24) and k (128 x 4), alone and fused with the norm before it (RMS_NORM_MUL_ROPE, as the
+model's graph has it); SWIGLU of 2 x 10240; SET_ROWS of a q8_0 cache row; ADD of 2560. The model's graph fuses no ADD
+into a matrix product (a norm stands between the attention output or the FFN and the residual add), so there is no
+MUL_MAT_ADD case among them.
+
+Unpack `taslation-test-backend-ops-b12894-cuda-tu11x` and `taslation-test-backend-ops-b12894-small-n` into two empty
+folders of their own. The CUDA build holds no CUDA runtime: the folder of TASlation's CUDA engine (`engine` in
+TASlation's folder, where `cudart64_*.dll` and `cublas64_*.dll` lie) goes on `PATH` for it. Then, in PowerShell,
+with no other program using the GPU (TASlation closed):
+
+```powershell
+function Clear-TasVk { Get-ChildItem Env:TASLATION_VK_* | ForEach-Object { Remove-Item "Env:$($_.Name)" } }
+$cuda = 'C:\path\to\cuda-tu11x'      # the unpacked CUDA test build
+$vk = 'C:\path\to\small-n'           # the unpacked Vulkan test build
+$engine = Split-Path (Get-ChildItem 'C:\path\to\TASlation\engine' -Recurse -Filter 'cudart64_*.dll' | Select-Object -First 1).FullName
+$cases = [ordered]@{
+  'MUL_MAT'           = 'type_a=(q4_K|q6_K),type_b=f32,m=(20480|2560|4096|107520),n=(1|16|32),k=(2560|3072|10240),bs=\[1,1\]'
+  'FLASH_ATTN_EXT'    = 'hsk=128,hsv=128,nh=4,nr23=\[6,1\],kv=768,nb=1,'
+  'RMS_NORM_MUL_ADD'  = 'ne=\[2560,1,1,1\]'
+  'RMS_NORM_MUL_ROPE' = 'ne=\[128,(24|4),1,1\]'
+  'ROPE'              = 'ne_a=\[128,(24|4),1,1\]'
+  'SWIGLU'            = 'ne_a=\[20480,1,1,1\]'
+  'SET_ROWS'          = 'type_dst=q8_0,type_idx=i64,ne=\[512,8192,1,1\]'
+  'ADD'               = 'ne=\[2560,1,1,1\],nr=\[1,1,1,1\]'
+}
+function Invoke-TasPerf([string] $Dir, [string] $Backend, [string] $Log) {
+  foreach ($op in $cases.Keys) {
+    & (Join-Path $Dir 'test-backend-ops.exe') perf -b $Backend -o $op -p $cases[$op] 2>&1 | Tee-Object -Append $Log
+  }
+}
+# CUDA (TASlation's build for these GPUs)
+$path = $env:PATH; $env:PATH = "$cuda;$engine;$path"
+Invoke-TasPerf $cuda 'CUDA0' perf-cuda.log
+$env:PATH = $path
+# Vulkan: the trial's defaults, upstream's paths, and the trial without the port of item 10
+Clear-TasVk; Invoke-TasPerf $vk 'Vulkan0' perf-vk.log
+Clear-TasVk; $env:TASLATION_VK_SMALL_N = '0'; Invoke-TasPerf $vk 'Vulkan0' perf-vk-upstream.log
+Clear-TasVk; $env:TASLATION_VK_MMVQ_CUDA = '0'; Invoke-TasPerf $vk 'Vulkan0' perf-vk-no-port.log
+Clear-TasVk; $env:TASLATION_VK_MMVQ_CUDA = '0'; $env:TASLATION_VK_MMV_Q4K = '1'; Invoke-TasPerf $vk 'Vulkan0' perf-vk-mmv-q4k.log
+foreach ($w in 1, 4) { Clear-TasVk; $env:TASLATION_VK_MMVQ_CUDA_WARPS = "$w"; Invoke-TasPerf $vk 'Vulkan0' "perf-vk-warps-$w.log" }
+foreach ($r in 2, 4) { Clear-TasVk; $env:TASLATION_VK_MMVQ_CUDA_ROWS = "$r"; Invoke-TasPerf $vk 'Vulkan0' "perf-vk-rows-$r.log" }
+Clear-TasVk
+Select-String -Path perf-*.log -Pattern 'us/run' | ForEach-Object { "$($_.Filename): $($_.Line.Trim())" }
+```
+
+Each case is one line: `MUL_MAT(type_a=q4_K,...,m=20480,n=1,k=2560,...): N runs - T us/run - F GFLOP/run - R
+GFLOPS` (the other ops say `kB/run` and `GB/s` instead). Compare `us/run` of the same case across the logs; for a
+matrix product with one column the memory's share is the weight's bytes (m x k x 0.5625 for q4_K, x 0.8203 for q6_K)
+over `us/run`, against the GPU's 288 GB/s on a GTX 1660 Ti. `perf` repeats one op many times in one graph: on
+Vulkan the column of an integer-dot product is quantized only for the first repetition (upstream's cache of the
+quantized column keeps it while the same column is read again), so the one-column times of the trial's port and of
+upstream's integer-dot path leave out the quantization (a small shader of k values) that CUDA's times hold; in the
+model the column is quantized once for the products that read it. The graph replay does not take part in `perf`.
+The whole token is the measure that counts (`llama-bench -n`, or the translation's own speed).
 
 ## Correctness on the runner (and the end-to-end decode)
 
@@ -258,24 +364,32 @@ summary. Lavapipe offers no integer dot product at all: the trial's integer-dot 
 1-3 and 6, and the small-n integer matmul's build with dot products) are NOT compared with the CPU there - that is a
 warning, not a failure, and the check for them is the run on a real GPU above; the small-n integer matmul's build
 without them is compared there. A leg fails, with an error line in the job's log, for a failed case, an op cut by
-its time, or the small-n integer matmul or the q4_K matrix-vector product running or not running against the
-leg's expectation. Two legs run the q4_K matrix-vector product's fused adds (MUL_MAT_ADD, MUL_MAT_ADD_ADD) with its
-defaults and with 8 rows and 128 invocations; others run it with 1 and 32, 2 and 32, 8 and 128, and switched off.
+its time, or the small-n integer matmul, the q4_K matrix-vector product or the port of item 10 running or not
+running against the leg's expectation. Two legs run the q4_K matrix-vector product's fused adds (MUL_MAT_ADD,
+MUL_MAT_ADD_ADD) with its defaults and with 8 rows and 128 invocations (switched on, the port off); others run it with
+1 and 32, 2 and 32, and switched off. The port of item 10 is built without integer dot products there
+(`TASLATION_VK_MMVQ_CUDA_NODOT=1`) and compared with the CPU for one column of q4_K and q6_K (`test-cases.patch` adds
+k = 256 to 1280, where CUDA's `small_k` rule applies, 65600 rows, more workgroups than a dispatch holds along x, and
+the fused adds for q6_K): with its defaults (2 warps, 1 row), with 4 warps and 4 rows, with 1 warp and 2 rows, and
+with the fused adds; its build with dot products is checked on a real GPU (run 8 above).
 The leg `replay` (`test-replay.sh`) runs llama.cpp's own decode end to end: a small random model made by
 llama.cpp's test tooling (`test-llama-archs`, architecture llama, 2 layers, 256 wide; nothing downloaded), as it is
 and quantized to Q4_K_M by `llama-quantize`, decoded by `test-tas-decode` with the graph replay off and on (with
-`TASLATION_VK_HOST_TIMING=1`) and on the CPU backend. It fails when the logits with the replay on are not the same
-to the bit as with it off, when no graph was replayed, when the host timing said nothing, when the q4_K
-matrix-vector product did not run on the Q4_K_M model, or when the logits are far from the CPU's (NMSE above 1e-2).
+`TASLATION_VK_HOST_TIMING=1`) and on the CPU backend, with the q4_K matrix-vector product of item 7 (leg `replay`)
+and with the port of item 10 built without dot products (leg `replay-mmvq`). It fails when the logits with the
+replay on are not the same to the bit as with it off, when no graph was replayed, when the host timing said nothing,
+when the leg's one-column product did not run on the Q4_K_M model, or when the logits are far from the CPU's (NMSE
+above 1e-2).
 
 ## Provenance
 
 llama.cpp is MIT-licensed (its licence text is in the artifact). The patch is TASlation's; the ideas it takes from
 upstream - narrow-n tiles with their split-k rule (coopmat1/coopmat2 paths) and four-row MMVQ (RDNA3/4) - are
 already in b12894, the small-n integer matmul follows the tiling of the CUDA backend's integer MMQ kernels of
-b12894 (written anew in GLSL, with the q4_K and q6_K unpacking of upstream's `mul_mmq_funcs.glsl`), and the graph
-replay follows the CUDA backend's reuse of CUDA graphs (its check that a graph's nodes are unchanged); no code from
-later upstream changes. Upstream's later Vulkan pull requests looked at (#34261 idle
+b12894 (written anew in GLSL, with the q4_K and q6_K unpacking of upstream's `mul_mmq_funcs.glsl`), the one-column
+product of item 10 is a port of the CUDA backend's `mul_mat_vec_q` and its q4_K and q6_K dot products of b12894
+(the same arithmetic in GLSL), and the graph replay follows the CUDA backend's reuse of CUDA graphs (its check that
+a graph's nodes are unchanged); no code from later upstream changes. Upstream's later Vulkan pull requests looked at (#34261 idle
 thread groups for small-K K-quant mat-vec, #34197 n-first quantized matmul for AMD GCN, #34141, #32585, #33267) do
 not address few columns on GPUs without matrix cores; upstream's code of mid-December 2026 still has no narrow
 tile there.

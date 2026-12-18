@@ -3,10 +3,11 @@
 # the trial's graph replay off and on (TASLATION_VK_GRAPH_REPLAY=0 and 1, the trial's paths forced on by the leg's
 # TASLATION_VK_SMALL_N=1). The model is a small random one made by llama.cpp's own test tooling (test-llama-archs,
 # architecture llama: 2 layers, 256 wide, 128 tokens; nothing downloaded), as it is (F32) and quantized to Q4_K_M with
-# llama-quantize (so that the q4_K matrix-vector product runs too). test-tas-decode decodes the same 8-token prompt
+# llama-quantize (so that a one-column product of q4_K runs too: the round-4 q4_K matrix-vector product where MMV=on,
+# the port of the CUDA backend's where MMVC=dot or nodot). test-tas-decode decodes the same 8-token prompt
 # and 47 more steps of one token (one of three in the middle) with each, writing the logits of every step.
 # It fails when the logits with the replay on are not the same to the bit as with it off, when no graph was replayed,
-# when HOST_TIMING says nothing, when the q4_K matrix-vector product did not run on the Q4_K_M model, or when the
+# when HOST_TIMING says nothing, when the one-column product the leg expects did not run on the Q4_K_M model, or when the
 # logits are far from those of the CPU backend (normalized mean squared error above 1e-2: a check that the run is
 # sound at all, not of the replay). Logs and logits go to logs/; every reason it fails is an error line of the job's
 # log.
@@ -53,7 +54,7 @@ decode() {  # decode <model> <name> <gpu|cpu> [VAR=value...]: one run of test-ta
     tail -n 20 "logs/replay-${name}.log"
     return
   fi
-  grep -E '^test-tas-decode: |TASlation (graph replay|q4_K mat-vec)' "logs/replay-${name}.log" | head -n 8
+  grep -E '^test-tas-decode: |TASlation (graph replay|q4_K mat-vec|n=1 MMVQ)' "logs/replay-${name}.log" | head -n 8
 }
 
 nmse() {  # nmse <a.bin> <b.bin>: the normalized mean squared error of a against b
@@ -94,8 +95,12 @@ for model in llama-dense llama-q4km; do
   else
     grep 'TASlation host timing: ' "logs/replay-${model}-on.log" | sed -n '1,3p;$p'
   fi
-  if [ "$model" = "llama-q4km" ] && ! grep -q 'TASlation q4_K mat-vec in use' "logs/replay-${model}-on.log"; then
+  if [ "$model" = "llama-q4km" ] && [ "${MMV:-}" = "on" ] && ! grep -q 'TASlation q4_K mat-vec in use' "logs/replay-${model}-on.log"; then
     fail "${model}: the q4_K matrix-vector product did not run"
+  fi
+  if [ "$model" = "llama-q4km" ] && [ -n "${MMVC:-}" ] && [ "${MMVC}" != "off" ] &&
+     ! grep -q 'TASlation n=1 MMVQ in use' "logs/replay-${model}-on.log"; then
+    fail "${model}: the port of the CUDA backend's matrix-vector product did not run"
   fi
   err="-"
   if [ -f "logs/${model}-cpu.bin" ] && [ -f "logs/${model}-on.bin" ]; then

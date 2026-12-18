@@ -17,16 +17,24 @@
 #   with llama.cpp's own decode on a real GPU by hand (README.md, "Checking on a real GPU"). Artifact
 #   taslation-test-backend-ops-<tag>-small-n, kept 7 days: test-backend-ops.exe, test-tas-decode.exe, the DLLs of that
 #   build, llama.cpp's licence text, TEST-BUILD-INFO.txt. Nothing of it belongs in an engine folder.
+# * windows-cuda-tests: the same source with TASlation's CUDA patch (../engine-tu11x/tu11x.patch) and test-cases.patch
+#   in place of the Vulkan patch, the CUDA 13.5 parts engine-tu11x.yml pins, built for compute capability 7.5 alone
+#   as shared libraries with the CPU backend (build-cuda-tests.ps1), to time the same ops on the CUDA backend and on
+#   the Vulkan trial on one GPU (README.md, "The same ops on CUDA and on Vulkan"). Artifact
+#   taslation-test-backend-ops-<tag>-cuda-tu11x, kept 7 days: test-backend-ops.exe, test-tas-decode.exe, the DLLs of
+#   that build without the CUDA runtime's (taken from the engine folder), llama.cpp's licence text,
+#   TEST-BUILD-INFO.txt (with the DLLs ggml-cuda.dll imports). About an hour or more to build.
 # * lavapipe (legs): the same patched tree built on Linux with the same SDK's glslc, and test-backend-ops run against
 #   llama.cpp's CPU backend on Mesa's lavapipe (runners have no GPU): MUL_MAT (in two legs by weight type, so that
 #   each ends in its time) and MUL_MAT_ID with the trial's paths forced on (TASLATION_VK_SMALL_N=1, 24 shader cores
 #   as a GTX 1660 Ti has), MUL_MAT with extreme settings, the small-n integer matmul's build without integer dot
 #   products (lavapipe has none), MUL_MAT with FP16 on, and MUL_MAT as the build runs on any device that is not such
 #   a GPU (lavapipe is not one: upstream's code paths); one column of q4_K with fused adds through the trial's q4_K
-#   matrix-vector product; each op within the leg's minutes. Cases lavapipe cannot run, and a run cut by its time,
-#   are said in the run's summary and as errors of the job's log, not hidden. The leg replay runs llama.cpp's own
-#   decode end to end on a small random model of its test tooling with the graph replay off and on
-#   (test-replay.sh): the logits must be the same to the bit.
+#   matrix-vector product; one column of q4_K and q6_K, with fused adds too, through the port of the CUDA backend's
+#   matrix-vector product built without integer dot products; each op within the leg's minutes. Cases lavapipe
+#   cannot run, and a run cut by its time, are said in the run's summary and as errors of the job's log, not hidden.
+#   The legs replay and replay-mmvq run llama.cpp's own decode end to end on a small random model of its test
+#   tooling with the graph replay off and on (test-replay.sh): the logits must be the same to the bit.
 name: Engine Vulkan trial build
 
 on:
@@ -221,6 +229,112 @@ jobs:
           }
           $lines | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
 
+  windows-cuda-tests:
+    runs-on: windows-2022
+    timeout-minutes: 180
+    env:
+      WORK: C:\cudat
+      CUDA_ROOT: C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.5
+    steps:
+      - name: Line endings as committed (the patches apply to upstream's LF files)
+        shell: pwsh
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: CUDA 13.5 parts (as engine-tu11x.yml pins them, checked by size and SHA-256)
+        id: cuda
+        shell: pwsh
+        run: .github/engine-tu11x/install-cuda.ps1 -Root "$env:CUDA_ROOT"
+
+      - name: Source, tu11x.patch and test-cases.patch (checked, then applied) and build of test-backend-ops
+        id: build
+        shell: pwsh
+        run: >-
+          .github/engine-vulkan/build-cuda-tests.ps1 -Commit "$env:LLAMA_COMMIT" -Tree "$env:LLAMA_TREE"
+          -Work "$env:WORK"
+
+      - name: test-backend-ops.exe and test-tas-decode.exe with the DLLs of their build, and TEST-BUILD-INFO.txt
+        id: pack
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bin = Join-Path $env:WORK 'build\bin\Release'
+          $out = Join-Path $env:WORK 'out'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          foreach ($exe in 'test-backend-ops.exe', 'test-tas-decode.exe') {
+            Copy-Item -LiteralPath (Join-Path $bin $exe) -Destination $out
+          }
+          $dlls = @(Get-ChildItem -LiteralPath $bin -Filter '*.dll')
+          foreach ($name in 'ggml.dll', 'ggml-base.dll', 'ggml-cuda.dll', 'llama.dll') {
+            if (-not ($dlls | Where-Object Name -eq $name)) { throw "no $name in $bin" }
+          }
+          if (-not ($dlls | Where-Object Name -like 'ggml-cpu*.dll')) { throw "no ggml-cpu DLL in $bin" }
+          # (the CUDA runtime's DLLs stay out: they come from the engine folder of TASlation's CUDA engine)
+          $dlls | Where-Object Name -notmatch '^(cudart|cublas|cublasLt)64_' | ForEach-Object {
+            Copy-Item -LiteralPath $_.FullName -Destination $out
+          }
+          Copy-Item -LiteralPath (Join-Path $env:WORK 'llama.cpp\LICENSE') -Destination (Join-Path $out 'LICENSE-llama.cpp.txt')
+          $imports = python -c "import sys; sys.path.insert(0, '.github/engine-tu11x'); import pe; print(' '.join(pe.read_file(sys.argv[1])[0].imports))" (Join-Path $out 'ggml-cuda.dll')
+          if ($LASTEXITCODE -ne 0) { throw 'could not read the imports of ggml-cuda.dll' }
+          $info = @(
+            'A TEST build, for timing the ops of one generated token on the CUDA backend beside the Vulkan trial on a real GPU.',
+            'Not an engine: none of these files goes into an engine folder.',
+            "llama.cpp $env:LLAMA_TAG, commit $env:LLAMA_COMMIT, tree $env:LLAMA_TREE",
+            "tu11x.patch SHA-256 $((Get-FileHash .github/engine-tu11x/tu11x.patch -Algorithm SHA256).Hash.ToLower())",
+            "test-cases.patch SHA-256 $((Get-FileHash .github/engine-vulkan/test-cases.patch -Algorithm SHA256).Hash.ToLower())",
+            "CMake options: $(Get-Content -LiteralPath (Join-Path $env:WORK 'logs\cmake-options.txt') -Raw)".Trim(),
+            "ggml-cuda.dll imports: $imports",
+            '(the CUDA runtime DLLs it imports are not here: put the folder of TASlation''s CUDA engine on PATH, README.md)',
+            '', 'Files (SHA-256):'
+          )
+          $info += Get-ChildItem -LiteralPath $out | Sort-Object Name | ForEach-Object {
+            "$((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
+          }
+          $info += ''
+          $info += @(Get-Content -LiteralPath (Join-Path $env:WORK 'logs\tools.txt'))
+          $info | Set-Content -LiteralPath (Join-Path $out 'TEST-BUILD-INFO.txt') -Encoding utf8
+          $info
+
+      - uses: actions/upload-artifact@v6
+        if: always() && steps.pack.outcome == 'success'
+        with:
+          name: taslation-test-backend-ops-${{ env.LLAMA_TAG }}-cuda-tu11x
+          path: ${{ env.WORK }}\out
+          retention-days: 7
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: engine-vulkan-windows-cuda-tests-logs
+          path: ${{ env.WORK }}\logs
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Summary
+        if: always()
+        shell: pwsh
+        env:
+          CUDA: ${{ steps.cuda.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+          PACK: ${{ steps.pack.outcome }}
+        run: |
+          $lines = @('### Windows x64, test-backend-ops with the CUDA backend (tu11x.patch)', '', "CUDA parts: $env:CUDA, build: $env:BUILD, pack: $env:PACK", '')
+          $log = Join-Path $env:WORK 'logs\build.log'
+          if (Test-Path -LiteralPath $log) {
+            $errors = @(Select-String -LiteralPath $log -Pattern ' error[ :]|error C\d+|FAILED:' | Select-Object -First 40)
+            if ($errors.Count -gt 0) { $lines += '```'; $lines += $errors.Line; $lines += '```' }
+            $lines += (Get-Content -LiteralPath $log -Tail 1)
+          }
+          $lines | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+
   lavapipe:
     name: lavapipe (${{ matrix.leg }})
     runs-on: ubuntu-24.04
@@ -231,8 +345,9 @@ jobs:
         include:
           # the trial's paths forced on with its defaults, FP16 off as upstream's own lavapipe CI runs; MUL_MAT of
           # every weight type in two legs and MUL_MAT_ID in a third, as all of it ran past 20 minutes in one
-          # (mmq: whether the small-n integer matmul must run, with integer dot products or without; minutes: the
-          # most an op may take)
+          # (mmq: whether the small-n integer matmul must run, with integer dot products or without; mmv: whether
+          # the round-4 q4_K matrix-vector product must run; mmvc: whether the port of the CUDA backend's one-column
+          # matrix-vector product must run, with integer dot products or without; minutes: the most an op may take)
           - leg: forced
             ops: MUL_MAT
             small_n: '1'
@@ -240,7 +355,8 @@ jobs:
             params: 'type_a=(f32|f16|bf16|q4_0|q4_1|q5_0|q5_1|q8_0|q4_K|q5_K|q6_K),'
             extra: ''
             mmq: dot
-            mmv: 'on'
+            mmv: 'off'
+            mmvc: dot
             e2e: ''
             minutes: '40'
           - leg: forced-other-types
@@ -251,6 +367,7 @@ jobs:
             extra: ''
             mmq: dot
             mmv: 'off'
+            mmvc: 'off'
             e2e: ''
             minutes: '40'
           - leg: forced-mul-mat-id
@@ -261,6 +378,7 @@ jobs:
             extra: ''
             mmq: dot
             mmv: 'off'
+            mmvc: 'off'
             e2e: ''
             minutes: '40'
           # forced on with settings at the ends of their ranges: the smallest tiles, the most rows and splits, the
@@ -275,15 +393,19 @@ jobs:
               TASLATION_VK_NARROW_BM=16 TASLATION_VK_SPLIT_K_MAX=16 TASLATION_VK_SPLIT_K_WG_PER_SM=64
               TASLATION_VK_SPLIT_K_MIN_K=256 TASLATION_VK_SPLIT_K_MAX_N=256
               TASLATION_VK_MMQ_SMALL_MIN_N=1 TASLATION_VK_MMQ_SMALL_MAX_N=128 TASLATION_VK_MMQ_SMALL_BM=128
-              TASLATION_VK_MMQ_SMALL_SPLIT_K=3 TASLATION_VK_MMV_Q4K_ROWS=2 TASLATION_VK_MMV_Q4K_WG=32
+              TASLATION_VK_MMQ_SMALL_SPLIT_K=3 TASLATION_VK_MMVQ_CUDA=0 TASLATION_VK_MMV_Q4K=1
+              TASLATION_VK_MMV_Q4K_ROWS=2 TASLATION_VK_MMV_Q4K_WG=32
             mmq: dot
             mmv: 'on'
+            mmvc: 'off'
             e2e: ''
             minutes: '20'
           # the small-n integer matmul built without integer dot products (the same shader, the dot product written
           # out), so that it is compared with the CPU even where lavapipe offers no integer dot product: one column
           # up to 128, the tile width from n with the default rows, and with the smallest and the largest row tile
-          # and a fixed tile width (the tiles of each run are named by its "in use" lines)
+          # and a fixed tile width (the tiles of each run are named by its "in use" lines); one column goes to the
+          # port of the CUDA backend's matrix-vector product, built without them too (2 warps of 1 row, and 4 warps
+          # of 4 rows), or with it off to the round-4 q4_K matrix-vector product
           - leg: forced-nodot
             ops: MUL_MAT
             small_n: '1'
@@ -291,8 +413,10 @@ jobs:
             params: 'type_a=(q4_K|q6_K),'
             extra: >-
               TASLATION_VK_MMQ_SMALL_NODOT=1 TASLATION_VK_MMQ_SMALL_MIN_N=1 TASLATION_VK_MMQ_SMALL_MAX_N=128
+              TASLATION_VK_MMVQ_CUDA_NODOT=1
             mmq: nodot
-            mmv: 'on'
+            mmv: 'off'
+            mmvc: nodot
             e2e: ''
             minutes: '20'
           - leg: forced-nodot-bm32
@@ -303,9 +427,10 @@ jobs:
             extra: >-
               TASLATION_VK_MMQ_SMALL_NODOT=1 TASLATION_VK_MMQ_SMALL_MIN_N=1 TASLATION_VK_MMQ_SMALL_MAX_N=128
               TASLATION_VK_MMQ_SMALL_BM=32 TASLATION_VK_MMQ_SMALL_BN=16 TASLATION_VK_MMQ_SMALL_SPLIT_K=1
-              TASLATION_VK_MMV_Q4K_ROWS=1 TASLATION_VK_MMV_Q4K_WG=32
+              TASLATION_VK_MMVQ_CUDA=0 TASLATION_VK_MMV_Q4K=1 TASLATION_VK_MMV_Q4K_ROWS=1 TASLATION_VK_MMV_Q4K_WG=32
             mmq: nodot
             mmv: 'on'
+            mmvc: 'off'
             e2e: ''
             minutes: '20'
           - leg: forced-nodot-bm128
@@ -316,21 +441,23 @@ jobs:
             extra: >-
               TASLATION_VK_MMQ_SMALL_NODOT=1 TASLATION_VK_MMQ_SMALL_MIN_N=1 TASLATION_VK_MMQ_SMALL_MAX_N=128
               TASLATION_VK_MMQ_SMALL_BM=128 TASLATION_VK_MMQ_SMALL_SPLIT_K=3
-              TASLATION_VK_MMV_Q4K_ROWS=8 TASLATION_VK_MMV_Q4K_WG=128
+              TASLATION_VK_MMVQ_CUDA_NODOT=1 TASLATION_VK_MMVQ_CUDA_WARPS=4 TASLATION_VK_MMVQ_CUDA_ROWS=4
             mmq: nodot
-            mmv: 'on'
+            mmv: 'off'
+            mmvc: nodot
             e2e: ''
             minutes: '20'
-          # the small-n integer matmul and the q4_K matrix-vector product switched off: q4_K and q6_K through the
-          # round-1 paths
+          # the small-n integer matmul and both one-column products switched off: q4_K and q6_K through the round-1
+          # paths
           - leg: forced-mmq-off
             ops: MUL_MAT
             small_n: '1'
             f16_off: '1'
             params: 'type_a=(q4_K|q6_K),'
-            extra: TASLATION_VK_MMQ_SMALL=0 TASLATION_VK_MMV_Q4K=0
+            extra: TASLATION_VK_MMQ_SMALL=0 TASLATION_VK_MMV_Q4K=0 TASLATION_VK_MMVQ_CUDA=0
             mmq: 'off'
             mmv: 'off'
+            mmvc: 'off'
             e2e: ''
             minutes: '20'
           # forced on with FP16 (the GTX 1660 Ti's shaders are the FP16 ones)
@@ -341,19 +468,22 @@ jobs:
             params: 'type_a=(f32|f16|q4_0|q8_0|q4_K|q6_K),'
             extra: ''
             mmq: dot
-            mmv: 'on'
+            mmv: 'off'
+            mmvc: dot
             e2e: ''
             minutes: '20'
-          # one column of q4_K with a residual (and a bias) added in the matmul, through the q4_K matrix-vector
-          # product with its default rows and workgroup and with the most rows and the largest workgroup
+          # one column of q4_K with a residual (and a bias) added in the matmul, through the round-4 q4_K
+          # matrix-vector product (switched on, the port off) with its default rows and workgroup and with the most
+          # rows and the largest workgroup
           - leg: forced-add
             ops: MUL_MAT_ADD MUL_MAT_ADD_ADD
             small_n: '1'
             f16_off: '1'
             params: ''
-            extra: ''
+            extra: TASLATION_VK_MMVQ_CUDA=0 TASLATION_VK_MMV_Q4K=1
             mmq: 'off'
             mmv: 'on'
+            mmvc: 'off'
             e2e: ''
             minutes: '15'
           - leg: forced-add-rows8
@@ -361,11 +491,37 @@ jobs:
             small_n: '1'
             f16_off: '1'
             params: ''
-            extra: TASLATION_VK_MMV_Q4K_ROWS=8 TASLATION_VK_MMV_Q4K_WG=128
+            extra: >-
+              TASLATION_VK_MMVQ_CUDA=0 TASLATION_VK_MMV_Q4K=1 TASLATION_VK_MMV_Q4K_ROWS=8 TASLATION_VK_MMV_Q4K_WG=128
             mmq: 'off'
             mmv: 'on'
+            mmvc: 'off'
             e2e: ''
             minutes: '15'
+          # one column of q4_K and q6_K through the port of the CUDA backend's matrix-vector product, built without
+          # integer dot products (lavapipe has none): with fused adds, and one warp of two rows a workgroup
+          - leg: forced-add-mmvq
+            ops: MUL_MAT_ADD MUL_MAT_ADD_ADD
+            small_n: '1'
+            f16_off: '1'
+            params: ''
+            extra: TASLATION_VK_MMVQ_CUDA_NODOT=1
+            mmq: 'off'
+            mmv: 'off'
+            mmvc: nodot
+            e2e: ''
+            minutes: '15'
+          - leg: forced-mmvq-w1
+            ops: MUL_MAT
+            small_n: '1'
+            f16_off: '1'
+            params: 'type_a=(q4_K|q6_K),type_b=f32,m=[0-9]+,n=1,'
+            extra: TASLATION_VK_MMVQ_CUDA_NODOT=1 TASLATION_VK_MMVQ_CUDA_WARPS=1 TASLATION_VK_MMVQ_CUDA_ROWS=2
+            mmq: 'off'
+            mmv: 'off'
+            mmvc: nodot
+            e2e: ''
+            minutes: '20'
           # llama.cpp's own decode end to end (test-replay.sh) on a small random model of its test tooling, F32 and
           # Q4_K_M, the graph replay off and on: the logits the same to the bit, and near the CPU backend's
           - leg: replay
@@ -373,9 +529,23 @@ jobs:
             small_n: '1'
             f16_off: '1'
             params: ''
-            extra: ''
+            extra: TASLATION_VK_MMVQ_CUDA=0 TASLATION_VK_MMV_Q4K=1
             mmq: 'off'
             mmv: 'on'
+            mmvc: 'off'
+            e2e: '1'
+            minutes: '20'
+          # the same with the port of the CUDA backend's matrix-vector product (without integer dot products) in
+          # place of the q4_K matrix-vector product
+          - leg: replay-mmvq
+            ops: ''
+            small_n: '1'
+            f16_off: '1'
+            params: ''
+            extra: TASLATION_VK_MMVQ_CUDA_NODOT=1
+            mmq: 'off'
+            mmv: 'off'
+            mmvc: nodot
             e2e: '1'
             minutes: '20'
           # nothing set: lavapipe is not an NVIDIA GPU, so upstream's code paths
@@ -387,6 +557,7 @@ jobs:
             extra: ''
             mmq: 'off'
             mmv: 'off'
+            mmvc: 'off'
             e2e: ''
             minutes: '20'
     steps:
@@ -456,6 +627,7 @@ jobs:
           PARAMS: ${{ matrix.params }}
           MMQ: ${{ matrix.mmq }}
           MMV: ${{ matrix.mmv }}
+          MMVC: ${{ matrix.mmvc }}
           E2E: ${{ matrix.e2e }}
           OP_MINUTES: ${{ matrix.minutes }}
         run: |

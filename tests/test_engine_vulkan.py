@@ -75,7 +75,7 @@ def test_it_reads_the_repository_and_publishes_nothing():
 def test_the_artifact_is_the_dll_to_drop_over_the_official_package():
     wf = _load()
     jobs = wf["jobs"]
-    assert set(jobs) == {"windows", "windows-tests", "lavapipe"}
+    assert set(jobs) == {"windows", "windows-tests", "windows-cuda-tests", "lavapipe"}
     windows = jobs["windows"]
     assert windows["runs-on"] == "windows-2025"  # (as upstream's release builds win-vulkan-x64)
     artifacts = [s for s in windows["steps"] if s.get("uses", "").startswith("actions/upload-artifact@")]
@@ -85,8 +85,8 @@ def test_the_artifact_is_the_dll_to_drop_over_the_official_package():
     assert "install-vulkan-sdk.ps1" in runs and "build.ps1" in runs and "pack.py" in runs
     pack = (FOLDER / "pack.py").read_text("utf-8")
     assert 'PATCHED = "ggml-vulkan.dll"' in pack and "compare.stands_in" in pack and "BUILD-INFO.txt" in pack
-    for job in jobs.values():
-        assert job["timeout-minutes"] <= 60
+    for name, job in jobs.items():  # (the CUDA build of the tests takes about an hour, as engine-tu11x.yml's)
+        assert job["timeout-minutes"] <= (180 if name == "windows-cuda-tests" else 60), name
 
 
 def test_test_backend_ops_for_a_real_gpu_is_a_separate_artifact():
@@ -121,6 +121,49 @@ def test_test_backend_ops_for_a_real_gpu_is_a_separate_artifact():
         assert text in flat, text
 
 
+def test_test_backend_ops_with_the_cuda_backend_is_a_separate_artifact():
+    jobs = _load()["jobs"]
+    cuda = jobs["windows-cuda-tests"]
+    # (as engine-tu11x.yml builds TASlation's ggml-cuda.dll: the same runner, the same CUDA parts)
+    yaml = pytest.importorskip("yaml")
+    tu11x = yaml.safe_load(TU11X_WORKFLOW.read_text("utf-8"))["jobs"]["build"]
+    assert cuda["runs-on"] == tu11x["runs-on"] == "windows-2022"
+    assert cuda["env"]["CUDA_ROOT"] == tu11x["env"]["CUDA_ROOT"]
+    assert len({cuda["env"]["WORK"], jobs["windows"]["env"]["WORK"], jobs["windows-tests"]["env"]["WORK"]}) == 3
+    runs = " ".join(str(s.get("run", "")) for s in cuda["steps"])
+    assert '.github/engine-tu11x/install-cuda.ps1 -Root "$env:CUDA_ROOT"' in runs
+    assert "build-cuda-tests.ps1" in runs and "install-vulkan-sdk.ps1" not in runs and "pack.py" not in runs
+    for name in ("test-backend-ops.exe", "test-tas-decode.exe", "ggml.dll", "ggml-base.dll", "ggml-cuda.dll",
+                 "llama.dll", "ggml-cpu*.dll", "TEST-BUILD-INFO.txt", "LICENSE-llama.cpp.txt", "tu11x.patch",
+                 "test-cases.patch", "import pe", "imports"):
+        assert name in runs, name
+    artifacts = [s for s in cuda["steps"] if s.get("uses", "").startswith("actions/upload-artifact@")]
+    assert [s["with"]["name"] for s in artifacts] == [
+        "taslation-test-backend-ops-${{ env.LLAMA_TAG }}-cuda-tu11x", "engine-vulkan-windows-cuda-tests-logs"]
+    build = (FOLDER / "build-cuda-tests.ps1").read_text("utf-8")
+    assert "..\\engine-tu11x\\tu11x.patch" in build and "'test-cases.patch'" in build
+    assert build.index("apply --check --verbose $patch") < build.index("apply --verbose $patch")
+    for option in ("'-DCMAKE_CUDA_ARCHITECTURES=75'", "'-DGGML_CUDA=ON'", "'-DGGML_BACKEND_DL=OFF'",
+                   "'-DBUILD_SHARED_LIBS=ON'", "'-DLLAMA_BUILD_TESTS=ON'", "'Ninja Multi-Config'"):
+        assert option in build, option
+    assert "$targets = @('test-backend-ops', 'test-tas-decode')" in build and "rev-parse" in build
+    assert "Using CMAKE_CUDA_ARCHITECTURES=(\\S*)" in build
+    # the README says how to time the same ops on both backends, with the CUDA runtime from the engine folder
+    flat = " ".join(README.read_text("utf-8").split())
+    tag = json.loads((ROOT / "engine-pin.json").read_text("utf-8"))["tag"]
+    for text in (f"taslation-test-backend-ops-{tag}-cuda-tu11x", "perf -b $Backend -o $op -p $cases[$op]",
+                 "Invoke-TasPerf $cuda 'CUDA0'", "Invoke-TasPerf $vk 'Vulkan0'", "-Filter 'cudart64_*.dll'",
+                 "$env:PATH = \"$cuda;$engine;$path\"", "us/run"):
+        assert text in flat, text
+    # and test-cases.patch has the perf cases of one generated token
+    cases = TEST_CASES.read_bytes().decode("ascii")
+    for shape in ("GGML_TYPE_Q4_K, GGML_TYPE_F32, 20480, n, 2560", "GGML_TYPE_Q6_K, GGML_TYPE_F32, 107520, 1, 2560",
+                  "for (int n : {1, 16, 32})", "test_flash_attn_ext(128, 128, 4, {6, 1}, 768, 1",
+                  "GGML_TYPE_Q8_0, GGML_TYPE_Q8_0", "GGML_ROPE_TYPE_NEOX", "GGML_GLU_OP_SWIGLU, GGML_TYPE_F32, {20480, 1, 1, 1}",
+                  "test_set_rows(GGML_TYPE_F32, GGML_TYPE_Q8_0, GGML_TYPE_I64, {512, 8192, 1, 1}"):
+        assert shape in cases, shape
+
+
 def test_both_jobs_check_that_the_patch_applies_before_applying_it():
     build = (FOLDER / "build.ps1").read_text("utf-8")
     check, apply = build.index("apply --check"), build.index("apply --verbose $patch")
@@ -138,9 +181,9 @@ def test_the_tests_run_forced_on_and_as_upstream_and_say_what_lavapipe_cannot_ru
     legs = {leg["leg"]: leg for leg in lavapipe["strategy"]["matrix"]["include"]}
     assert set(legs) == {"forced", "forced-other-types", "forced-mul-mat-id", "forced-extremes", "forced-nodot",
                          "forced-nodot-bm32", "forced-nodot-bm128", "forced-mmq-off", "forced-f16", "forced-add",
-                         "forced-add-rows8", "replay", "default"}
-    assert all(set(leg) == {"leg", "ops", "small_n", "f16_off", "params", "extra", "mmq", "mmv", "e2e", "minutes"}
-               for leg in legs.values())
+                         "forced-add-rows8", "forced-add-mmvq", "forced-mmvq-w1", "replay", "replay-mmvq", "default"}
+    assert all(set(leg) == {"leg", "ops", "small_n", "f16_off", "params", "extra", "mmq", "mmv", "mmvc", "e2e",
+                            "minutes"} for leg in legs.values())
     # the forced legs with the trial's defaults cover all of MUL_MAT (the types in two legs, the second the
     # complement of the first) and all of MUL_MAT_ID
     assert legs["forced"]["ops"] == "MUL_MAT" and legs["forced-other-types"]["ops"] == "MUL_MAT"
@@ -157,18 +200,37 @@ def test_the_tests_run_forced_on_and_as_upstream_and_say_what_lavapipe_cannot_ru
     assert {n: legs[n]["mmq"] for n in legs} == {
         "forced": "dot", "forced-other-types": "dot", "forced-mul-mat-id": "dot", "forced-extremes": "dot",
         "forced-f16": "dot", "forced-nodot": "nodot", "forced-nodot-bm32": "nodot", "forced-nodot-bm128": "nodot",
-        "forced-mmq-off": "off", "forced-add": "off", "forced-add-rows8": "off", "replay": "off", "default": "off"}
-    # (mmv: whether the q4_K matrix-vector product must run)
-    assert {n: legs[n]["mmv"] for n in legs} == {
-        "forced": "on", "forced-other-types": "off", "forced-mul-mat-id": "off", "forced-extremes": "on",
-        "forced-f16": "on", "forced-nodot": "on", "forced-nodot-bm32": "on", "forced-nodot-bm128": "on",
-        "forced-mmq-off": "off", "forced-add": "on", "forced-add-rows8": "on", "replay": "on", "default": "off"}
-    assert "TASLATION_VK_MMV_Q4K=0" in legs["forced-mmq-off"]["extra"].split()
-    for name in ("forced-add", "forced-add-rows8"):
+        "forced-mmq-off": "off", "forced-add": "off", "forced-add-rows8": "off", "forced-add-mmvq": "off",
+        "forced-mmvq-w1": "off", "replay": "off", "replay-mmvq": "off", "default": "off"}
+    # (mmv: whether the round-4 q4_K matrix-vector product must run; off by default, so set where it must)
+    mmv = {n: legs[n]["mmv"] for n in legs}
+    assert {n for n in mmv if mmv[n] == "on"} == {"forced-extremes", "forced-nodot-bm32", "forced-add",
+                                                  "forced-add-rows8", "replay"}
+    assert set(mmv.values()) == {"on", "off"}
+    # (mmvc: whether the port of the CUDA backend's one-column product must run, with integer dot products or without)
+    mmvc = {n: legs[n]["mmvc"] for n in legs}
+    assert {n for n in mmvc if mmvc[n] == "dot"} == {"forced", "forced-f16"}
+    assert {n for n in mmvc if mmvc[n] == "nodot"} == {"forced-nodot", "forced-nodot-bm128", "forced-add-mmvq",
+                                                       "forced-mmvq-w1", "replay-mmvq"}
+    assert set(mmvc.values()) == {"dot", "nodot", "off"}
+    for name in legs:
+        extra = legs[name]["extra"].split()
+        if mmv[name] == "on":  # (the round-4 product switched on, the port that would take its cases first off)
+            assert {"TASLATION_VK_MMV_Q4K=1", "TASLATION_VK_MMVQ_CUDA=0"} <= set(extra), name
+        if mmvc[name] == "nodot":
+            assert "TASLATION_VK_MMVQ_CUDA_NODOT=1" in extra, name
+        assert not (mmv[name] == "on" and mmvc[name] != "off"), name
+    assert {"TASLATION_VK_MMQ_SMALL=0", "TASLATION_VK_MMV_Q4K=0",
+            "TASLATION_VK_MMVQ_CUDA=0"} <= set(legs["forced-mmq-off"]["extra"].split())
+    assert {"TASLATION_VK_MMVQ_CUDA_WARPS=4", "TASLATION_VK_MMVQ_CUDA_ROWS=4"} <= set(legs["forced-nodot-bm128"]["extra"].split())
+    assert {"TASLATION_VK_MMVQ_CUDA_WARPS=1", "TASLATION_VK_MMVQ_CUDA_ROWS=2"} <= set(legs["forced-mmvq-w1"]["extra"].split())
+    assert legs["forced-mmvq-w1"]["params"] == "type_a=(q4_K|q6_K),type_b=f32,m=[0-9]+,n=1,"
+    for name in ("forced-add", "forced-add-rows8", "forced-add-mmvq"):
         assert legs[name]["ops"] == "MUL_MAT_ADD MUL_MAT_ADD_ADD" and legs[name]["params"] == ""
     assert {"TASLATION_VK_MMV_Q4K_ROWS=8", "TASLATION_VK_MMV_Q4K_WG=128"} <= set(legs["forced-add-rows8"]["extra"].split())
     assert {"TASLATION_VK_MMV_Q4K_ROWS=1", "TASLATION_VK_MMV_Q4K_WG=32"} <= set(legs["forced-nodot-bm32"]["extra"].split())
-    assert [n for n in legs if legs[n]["e2e"]] == ["replay"] and legs["replay"]["ops"] == ""
+    assert [n for n in legs if legs[n]["e2e"]] == ["replay", "replay-mmvq"]
+    assert legs["replay"]["ops"] == "" and legs["replay-mmvq"]["ops"] == ""
     for name in ("forced-nodot", "forced-nodot-bm32", "forced-nodot-bm128"):
         assert {"TASLATION_VK_MMQ_SMALL_NODOT=1", "TASLATION_VK_MMQ_SMALL_MIN_N=1",
                 "TASLATION_VK_MMQ_SMALL_MAX_N=128"} <= set(legs[name]["extra"].split()), name
@@ -185,12 +247,17 @@ def test_the_tests_run_forced_on_and_as_upstream_and_say_what_lavapipe_cannot_ru
     assert test["env"]["MMQ"] == "${{ matrix.mmq }}" and "TASlation small-n matmul in use" in script
     assert test["env"]["OP_MINUTES"] == "${{ matrix.minutes }}"
     assert test["env"]["MMV"] == "${{ matrix.mmv }}" and "TASlation q4_K mat-vec in use" in script
+    assert test["env"]["MMVC"] == "${{ matrix.mmvc }}" and "TASlation n=1 MMVQ in use" in script
+    replay = (FOLDER / "test-replay.sh").read_text("utf-8")
+    assert "TASlation n=1 MMVQ in use" in replay and '"${MMV:-}" = "on"' in replay
     assert test["env"]["E2E"] == "${{ matrix.e2e }}" and "test-replay.sh" in test["run"]
     # a leg fails by an error line of the job's log; lavapipe without integer dot products is only a warning
     assert script.count("status=1") == 3 and "::error::" in script
     # failed cases are counted also from "Failing tests:" (a FAIL line can be broken by another worker's message)
     assert "/^Failing tests:$/" in script and "grep -cE '[A-Z_0-9]+\\(.*\\): .*FAIL$'" in script
     nodot = script[script.index("if [ \"$MMQ\" = \"dot\" ] && grep -q 'TASlation small-n matmul off (no signed"):]
+    assert nodot.index("::warning::") < nodot.index("else")
+    nodot = script[script.index("elif [ \"$MMVC\" = \"dot\" ] && grep -q 'TASlation n=1 MMVQ off (no signed"):]
     assert nodot.index("::warning::") < nodot.index("else")
     # every setting a leg sets is one the patch reads
     extra = " ".join(leg["extra"] for leg in legs.values())
@@ -307,8 +374,10 @@ def test_the_q4_k_matrix_vector_product_runs_only_where_the_trial_is_on():
                   # and where the trial is on, such an ADD is not fused into upstream's matrix-vector shaders either
                   "ggml_vk_tas_overlap(cgraph->nodes[node_idx + ops.size() - 1], mul->src[1])) {"):
         assert guard in added, guard
-    # before the small-n integer matmul and upstream's matrix-vector path
+    # after the port of the CUDA backend's one-column product, before the small-n integer matmul and upstream's
+    # matrix-vector path
     route = text.index("} else if (ggml_vk_tas_mmv_q4k_ok(ctx, cgraph, node_idx)) {")
+    assert text.index("} else if (ggml_vk_tas_mmvq_cuda_ok(ctx, cgraph, node_idx)) {") < route
     assert route < text.index("} else if (ggml_vk_tas_mmq_small_ok(ctx, src0, src1, dst)) {", route)
     # one module for each row count, every one named by the backend
     made = {f"tas_mmv_q4k_r{r}" for r in (1, 2, 4, 8)}
@@ -323,6 +392,55 @@ def test_the_q4_k_matrix_vector_product_runs_only_where_the_trial_is_on():
     code = [line.split("//")[0] for line in added]
     assert not [line for line in code if re.search(r"\bvk::MemoryBarrier\b|\bMemoryBarrier\s*[({]", line)]
     assert not [line for line in code if re.search(r"(?<![\w:.])(near|far|small)\b\s*[=;,)]", line)]
+
+
+def test_the_port_of_the_cuda_one_column_product_runs_only_where_the_trial_is_on():
+    text = _patch_text()
+    paths = re.findall(r"(?m)^diff --git a/(\S+) b/\1$", text)
+    assert "ggml/src/ggml-vulkan/vulkan-shaders/tas_mmvq_cuda.comp" in paths
+    added = [line[1:].strip() for line in text.splitlines() if line.startswith("+") and not line.startswith("+++")]
+    for guard in ("if (!device->tas_small_n || !device->tas_mmvq_cuda || ctx->num_additional_fused_ops > 2) {",
+                  "if (device->tas_small_n && device->tas_mmvq_cuda) {",  # its pipelines
+                  "} else if (ggml_vk_tas_mmvq_cuda_ok(ctx, cgraph, node_idx)) {",
+                  "mmvq_cuda_dot_ok && device->subgroup_arithmetic;",
+                  "if (add->op != GGML_OP_ADD) {"):
+        assert guard in added, guard
+    # on by default where the trial is on, the round-4 q4_K product off by default
+    assert 'device->tas_mmvq_cuda          = ggml_vk_tas_env_u32("TASLATION_VK_MMVQ_CUDA", 1, 0, 1) != 0 &&' in added
+    assert 'device->tas_mmv_q4k            = ggml_vk_tas_env_u32("TASLATION_VK_MMV_Q4K", 0, 0, 1) != 0;' in added
+    # before every other one-column path of the trial and upstream's matrix-vector path
+    route = text.index("} else if (ggml_vk_tas_mmvq_cuda_ok(ctx, cgraph, node_idx)) {")
+    assert route < text.index("} else if (ggml_vk_tas_mmq_small_ok(ctx, src0, src1, dst)) {", route)
+    # the column quantized by upstream's shader into upstream's buffer, with upstream's cache of it
+    body = text[text.index("+static void ggml_vk_tas_mul_mat_vec_cuda("):]
+    body = body[:body.index("\n+}\n")]
+    for line in ("ggml_vk_quantize_q8_1(ctx, subctx, d_Qy, d_Y, k);", "ctx->prealloc_y_last_tensor_used = src1;",
+                 "ctx->prealloc_y_need_sync = true;", "if (ctx->prealloc_y_need_sync) {"):
+        assert line in body, line
+    # CUDA's small_k rule on Turing: fewer super-blocks a row than the workgroup takes in a step (2 a warp)
+    assert "const uint32_t s_idx = warps > 1 && k / 256 < 2 * warps ? 1 : 0;" in body
+    # subgroups of 32 asked for where the device allows it
+    assert "device->subgroup_size_control && device->subgroup_min_size <= 32 && 32 <= device->subgroup_max_size" in text
+    # every module the generator makes is one the backend names, and the other way round
+    made = {f"tas_mmvq_cuda_{t}{s}" for t in ("q4_k", "q6_k") for s in ("", "_nodot")}
+    assert set(re.findall(r"\b(tas_mmvq_cuda_q[46]_k(?:_nodot)?)_data\b", text)) == made
+    assert set(re.findall(r"\b(tas_mmvq_cuda_q[46]_k(?:_nodot)?)_len\b", text)) == made
+    assert 'string_to_spv("tas_mmvq_cuda_" + tname, "tas_mmvq_cuda.comp", defines);' in text
+    assert 'string_to_spv("tas_mmvq_cuda_" + tname + "_nodot", "tas_mmvq_cuda.comp", defines);' in text
+    # the shader: CUDA's arithmetic (16 invocations a super-block, two words each, the dot products), its loads
+    shader = text[text.index("b/ggml/src/ggml-vulkan/vulkan-shaders/tas_mmvq_cuda.comp"):]
+    shader = shader[:shader.find("\ndiff --git ") if "\ndiff --git " in shader else len(shader)]
+    assert "+#ifndef TAS_NO_DOT\n+#extension GL_EXT_integer_dot_product : require\n+#endif" in shader
+    for line in ("#define TAS_TPB 16", "const uint iqs = 2 * (tid % TAS_TPB);",
+                 "for (uint kbx = tid / TAS_TPB; kbx < nb; kbx += blocks_per_iter) {",
+                 "const uint bq8_offset = 2 * ((iqs / 2) / 4);",  # q4_K
+                 "const uint bq8_offset = 4 * (iqs / 16) + (iqs % 16) / 8;",  # q6_K
+                 "const uint scale_offset = 8 * (iqs / 16) + (iqs % 16) / 4;",
+                 "const uint vh_shift = 2 * ((iqs % 16) / 8);",
+                 "tas_dot(int(0xE0E0E0E0u), u[2 * i + 0]);", "tas_dot(0x01010101, u[2 * i + 1])",
+                 "tmp[r] = subgroupAdd(tmp[r]);", "data_a_packed128[ib].q4k[0];", "data_a_packed16[ib].ql[q0 + 0]",
+                 "return dotPacked4x8EXT(a, b);"):
+        assert line in shader, line
 
 
 def test_the_graph_replay_falls_back_to_recording_and_says_why():

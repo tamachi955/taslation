@@ -8,7 +8,10 @@
 # MMQ=nodot expects the small-n integer matmul (tas_mmq_small.comp) to run, with or without integer dot products; any
 # other MMQ expects it not to run; where lavapipe has no signed integer dot product, MMQ=dot only warns. MMV=on or
 # MMV=off expects the q4_K matrix-vector product (tas_mmv_q4k.comp) to run or not, with the rows and workgroup of
-# TASLATION_VK_MMV_Q4K_ROWS and _WG where they are set. Cases lavapipe
+# TASLATION_VK_MMV_Q4K_ROWS and _WG where they are set. MMVC=dot or MMVC=nodot expects the port of the CUDA backend's
+# one-column matrix-vector product (tas_mmvq_cuda.comp) to run, with or without integer dot products, with the warps
+# of TASLATION_VK_MMVQ_CUDA_WARPS and the rows of TASLATION_VK_MMVQ_CUDA_ROWS where they are set; MMVC=off expects it
+# not to run; where lavapipe has no signed integer dot product, MMVC=dot only warns. Cases lavapipe
 # cannot run are counted and named ("not supported"), never left out silently. Every reason a leg fails is also an
 # error line of the job's log (::error::), and the lines that say what ran are repeated there.
 #
@@ -149,6 +152,37 @@ case "${MMV:-}" in
   off)
     if grep -q "$mmv_use" "$first"; then
       fail "the q4_K matrix-vector product ran in a leg that expects it not to"
+    fi
+    ;;
+esac
+mmvc_use='TASlation n=1 MMVQ in use'
+case "${MMVC:-}" in
+  dot|nodot)
+    if grep -q "$mmvc_use" "$first"; then
+      echo "* the port of the CUDA backend's matrix-vector product ran ($(grep -c "$mmvc_use" "$first") of its pipelines; the first use of each):" >> "$summary"
+      echo '```' >> "$summary"
+      grep "$mmvc_use" "$first" >> "$summary"
+      echo '```' >> "$summary"
+      grep "$mmvc_use" "$first" | while read -r line; do echo "::notice::${leg}: ${line#ggml_vulkan: }"; done
+      if [ "$MMVC" = "nodot" ] && grep "$mmvc_use" "$first" | grep -qv 'no integer dot product'; then
+        fail "the port of the CUDA backend's matrix-vector product ran with integer dot products in a leg of its build without them"
+      fi
+      if [ -n "${TASLATION_VK_MMVQ_CUDA_WARPS:-}" ] && grep "$mmvc_use" "$first" | grep -qv " warps=${TASLATION_VK_MMVQ_CUDA_WARPS} "; then
+        fail "the port of the CUDA backend's matrix-vector product ran with other warps than TASLATION_VK_MMVQ_CUDA_WARPS=${TASLATION_VK_MMVQ_CUDA_WARPS}"
+      fi
+      if [ -n "${TASLATION_VK_MMVQ_CUDA_ROWS:-}" ] && ! grep "$mmvc_use" "$first" | grep -q " rows=${TASLATION_VK_MMVQ_CUDA_ROWS},"; then
+        fail "the port of the CUDA backend's matrix-vector product never ran with the rows of TASLATION_VK_MMVQ_CUDA_ROWS=${TASLATION_VK_MMVQ_CUDA_ROWS}"
+      fi
+    elif [ "$MMVC" = "dot" ] && grep -q 'TASlation n=1 MMVQ off (no signed integer dot product)' "$first"; then
+      echo "* lavapipe offers no signed integer dot product here: the port of the CUDA backend's matrix-vector product was NOT run in this leg (its build without them runs in the legs forced-nodot, forced-add-mmvq and forced-mmvq-w1)" >> "$summary"
+      echo "::warning::${leg}: no signed integer dot product on lavapipe, the port of the CUDA backend's matrix-vector product was not exercised (only warned)"
+    else
+      fail "the port of the CUDA backend's matrix-vector product did not run although this leg expects it (MMVC=${MMVC})"
+    fi
+    ;;
+  off)
+    if grep -q "$mmvc_use" "$first"; then
+      fail "the port of the CUDA backend's matrix-vector product ran in a leg that expects it not to"
     fi
     ;;
 esac
