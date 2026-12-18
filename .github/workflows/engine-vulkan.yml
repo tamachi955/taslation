@@ -406,10 +406,13 @@ jobs:
             minutes: '20'
           # the small-n integer matmul built without integer dot products (the same shader, the dot product written
           # out), so that it is compared with the CPU even where lavapipe offers no integer dot product: one column
-          # up to 128, the tile width from n with the default rows, and with the smallest and the largest row tile
-          # and a fixed tile width (the tiles of each run are named by its "in use" lines); one column goes to the
-          # port of the CUDA backend's matrix-vector product, built without them too (2 warps of 4 rows, its
-          # defaults, and 4 warps of 1 row, as CUDA), or with it off to the round-4 q4_K matrix-vector product
+          # up to 128, the tile width from n with the default rows, workgroups and stream-k; with the smallest row
+          # tile, a fixed tile width, 128 invocations, q4_K unpacked and split-k by its own rule (stream-k off); with
+          # the largest row tile, 256 invocations and a fixed split-k; and with stream-k on one shader core holding 3
+          # workgroups, so that ranges run over several tiles (the tiles of each run are named by its "in use"
+          # lines); one column goes to the port of the CUDA backend's matrix-vector product, built without them too (2
+          # warps of 4 rows, its defaults, and 4 warps of 1 row, as CUDA), or with it off to the round-4 q4_K
+          # matrix-vector product
           - leg: forced-nodot
             ops: MUL_MAT
             small_n: '1'
@@ -430,7 +433,8 @@ jobs:
             params: 'type_a=(q4_K|q6_K),'
             extra: >-
               TASLATION_VK_MMQ_SMALL_NODOT=1 TASLATION_VK_MMQ_SMALL_MIN_N=1 TASLATION_VK_MMQ_SMALL_MAX_N=128
-              TASLATION_VK_MMQ_SMALL_BM=32 TASLATION_VK_MMQ_SMALL_BN=16 TASLATION_VK_MMQ_SMALL_SPLIT_K=1
+              TASLATION_VK_MMQ_SMALL_BM=32 TASLATION_VK_MMQ_SMALL_BN=16 TASLATION_VK_MMQ_SMALL_STREAM_K=0
+              TASLATION_VK_MMQ_SMALL_WG=128 TASLATION_VK_MMQ_SMALL_Q4K_PACKED=0
               TASLATION_VK_MMVQ_CUDA=0 TASLATION_VK_MMV_Q4K=1 TASLATION_VK_MMV_Q4K_ROWS=1 TASLATION_VK_MMV_Q4K_WG=32
             mmq: nodot
             mmv: 'on'
@@ -444,8 +448,22 @@ jobs:
             params: 'type_a=(q4_K|q6_K),'
             extra: >-
               TASLATION_VK_MMQ_SMALL_NODOT=1 TASLATION_VK_MMQ_SMALL_MIN_N=1 TASLATION_VK_MMQ_SMALL_MAX_N=128
-              TASLATION_VK_MMQ_SMALL_BM=128 TASLATION_VK_MMQ_SMALL_SPLIT_K=3
+              TASLATION_VK_MMQ_SMALL_BM=128 TASLATION_VK_MMQ_SMALL_SPLIT_K=3 TASLATION_VK_MMQ_SMALL_WG=256
               TASLATION_VK_MMVQ_CUDA_NODOT=1 TASLATION_VK_MMVQ_CUDA_WARPS=4 TASLATION_VK_MMVQ_CUDA_ROWS=1
+            mmq: nodot
+            mmv: 'off'
+            mmvc: nodot
+            e2e: ''
+            minutes: '20'
+          - leg: forced-nodot-streamk
+            ops: MUL_MAT
+            small_n: '1'
+            f16_off: '1'
+            params: 'type_a=(q4_K|q6_K),'
+            extra: >-
+              TASLATION_VK_MMQ_SMALL_NODOT=1 TASLATION_VK_MMQ_SMALL_MIN_N=1 TASLATION_VK_MMQ_SMALL_MAX_N=128
+              TASLATION_VK_MMQ_SMALL_WG=128 TASLATION_VK_MMQ_SMALL_WG_PER_SM=3 TASLATION_VK_SHADER_CORES=1
+              TASLATION_VK_MMVQ_CUDA_NODOT=1
             mmq: nodot
             mmv: 'off'
             mmvc: nodot

@@ -163,7 +163,7 @@ def test_test_backend_ops_with_the_cuda_backend_is_a_separate_artifact():
     # and test-cases.patch has the perf cases of one generated token
     cases = TEST_CASES.read_bytes().decode("ascii")
     for shape in ("GGML_TYPE_Q4_K, GGML_TYPE_F32, 20480, n, 2560", "GGML_TYPE_Q6_K, GGML_TYPE_F32, 107520, 1, 2560",
-                  "for (int n : {1, 16, 32})", "test_flash_attn_ext(128, 128, 4, {6, 1}, 768, 1",
+                  "for (int n : {1, 16, 32, 64})", "test_flash_attn_ext(128, 128, 4, {6, 1}, 768, 1",
                   "GGML_TYPE_Q8_0, GGML_TYPE_Q8_0", "GGML_ROPE_TYPE_NEOX", "GGML_GLU_OP_SWIGLU, GGML_TYPE_F32, {20480, 1, 1, 1}",
                   "test_set_rows(GGML_TYPE_F32, GGML_TYPE_Q8_0, GGML_TYPE_I64, {512, 8192, 1, 1}"):
         assert shape in cases, shape
@@ -185,7 +185,8 @@ def test_the_tests_run_forced_on_and_as_upstream_and_say_what_lavapipe_cannot_ru
     assert lavapipe["runs-on"].startswith("ubuntu-") and lavapipe["strategy"]["fail-fast"] is False
     legs = {leg["leg"]: leg for leg in lavapipe["strategy"]["matrix"]["include"]}
     assert set(legs) == {"forced", "forced-other-types", "forced-mul-mat-id", "forced-extremes", "forced-nodot",
-                         "forced-nodot-bm32", "forced-nodot-bm128", "forced-mmq-off", "forced-f16", "forced-add",
+                         "forced-nodot-bm32", "forced-nodot-bm128", "forced-nodot-streamk", "forced-mmq-off",
+                         "forced-f16", "forced-add",
                          "forced-add-rows8", "forced-add-mmvq", "forced-mmvq-w1", "forced-epilogue", "replay",
                          "replay-mmvq", "default"}
     assert all(set(leg) == {"leg", "ops", "small_n", "f16_off", "params", "extra", "mmq", "mmv", "mmvc", "e2e",
@@ -206,6 +207,7 @@ def test_the_tests_run_forced_on_and_as_upstream_and_say_what_lavapipe_cannot_ru
     assert {n: legs[n]["mmq"] for n in legs} == {
         "forced": "dot", "forced-other-types": "dot", "forced-mul-mat-id": "dot", "forced-extremes": "dot",
         "forced-f16": "dot", "forced-nodot": "nodot", "forced-nodot-bm32": "nodot", "forced-nodot-bm128": "nodot",
+        "forced-nodot-streamk": "nodot",
         "forced-mmq-off": "off", "forced-add": "off", "forced-add-rows8": "off", "forced-add-mmvq": "off",
         "forced-mmvq-w1": "off", "forced-epilogue": "nodot", "replay": "off", "replay-mmvq": "off", "default": "off"}
     # (mmv: whether the round-4 q4_K matrix-vector product must run; off by default, so set where it must)
@@ -216,8 +218,9 @@ def test_the_tests_run_forced_on_and_as_upstream_and_say_what_lavapipe_cannot_ru
     # (mmvc: whether the port of the CUDA backend's one-column product must run, with integer dot products or without)
     mmvc = {n: legs[n]["mmvc"] for n in legs}
     assert {n for n in mmvc if mmvc[n] == "dot"} == {"forced", "forced-f16"}
-    assert {n for n in mmvc if mmvc[n] == "nodot"} == {"forced-nodot", "forced-nodot-bm128", "forced-add-mmvq",
-                                                       "forced-mmvq-w1", "forced-epilogue", "replay-mmvq"}
+    assert {n for n in mmvc if mmvc[n] == "nodot"} == {"forced-nodot", "forced-nodot-bm128", "forced-nodot-streamk",
+                                                       "forced-add-mmvq", "forced-mmvq-w1", "forced-epilogue",
+                                                       "replay-mmvq"}
     assert set(mmvc.values()) == {"dot", "nodot", "off"}
     for name in legs:
         extra = legs[name]["extra"].split()
@@ -244,11 +247,21 @@ def test_the_tests_run_forced_on_and_as_upstream_and_say_what_lavapipe_cannot_ru
     assert {"TASLATION_VK_MMV_Q4K_ROWS=1", "TASLATION_VK_MMV_Q4K_WG=32"} <= set(legs["forced-nodot-bm32"]["extra"].split())
     assert [n for n in legs if legs[n]["e2e"]] == ["replay", "replay-mmvq"]
     assert legs["replay"]["ops"] == "" and legs["replay-mmvq"]["ops"] == ""
-    for name in ("forced-nodot", "forced-nodot-bm32", "forced-nodot-bm128"):
+    for name in ("forced-nodot", "forced-nodot-bm32", "forced-nodot-bm128", "forced-nodot-streamk"):
         assert {"TASLATION_VK_MMQ_SMALL_NODOT=1", "TASLATION_VK_MMQ_SMALL_MIN_N=1",
                 "TASLATION_VK_MMQ_SMALL_MAX_N=128"} <= set(legs[name]["extra"].split()), name
-    assert "TASLATION_VK_MMQ_SMALL_BM=32" in legs["forced-nodot-bm32"]["extra"].split()
-    assert "TASLATION_VK_MMQ_SMALL_BM=128" in legs["forced-nodot-bm128"]["extra"].split()
+    # round 6: the defaults (256 invocations up to 16 columns, q4_K packed, stream-k) in forced-nodot; 128
+    # invocations, q4_K unpacked and split-k by its own rule; 256 invocations with a fixed split-k; stream-k with
+    # ranges over several tiles (one shader core of 3 workgroups)
+    assert not [v for v in legs["forced-nodot"]["extra"].split() if v.startswith("TASLATION_VK_MMQ_SMALL_") and
+                v.split("=")[0] not in ("TASLATION_VK_MMQ_SMALL_NODOT", "TASLATION_VK_MMQ_SMALL_MIN_N",
+                                        "TASLATION_VK_MMQ_SMALL_MAX_N")]
+    assert {"TASLATION_VK_MMQ_SMALL_BM=32", "TASLATION_VK_MMQ_SMALL_STREAM_K=0", "TASLATION_VK_MMQ_SMALL_WG=128",
+            "TASLATION_VK_MMQ_SMALL_Q4K_PACKED=0"} <= set(legs["forced-nodot-bm32"]["extra"].split())
+    assert {"TASLATION_VK_MMQ_SMALL_BM=128", "TASLATION_VK_MMQ_SMALL_SPLIT_K=3",
+            "TASLATION_VK_MMQ_SMALL_WG=256"} <= set(legs["forced-nodot-bm128"]["extra"].split())
+    assert {"TASLATION_VK_SHADER_CORES=1", "TASLATION_VK_MMQ_SMALL_WG_PER_SM=3",
+            "TASLATION_VK_MMQ_SMALL_WG=128"} <= set(legs["forced-nodot-streamk"]["extra"].split())
     assert "TASLATION_VK_MMQ_SMALL=0" in legs["forced-mmq-off"]["extra"].split()
     assert "TASLATION_VK_MMQ_SMALL_MIN_N=1" in legs["forced-extremes"]["extra"].split()
     test = [s for s in lavapipe["steps"] if "test-lavapipe.sh" in str(s.get("run", ""))][0]
@@ -258,6 +271,11 @@ def test_the_tests_run_forced_on_and_as_upstream_and_say_what_lavapipe_cannot_ru
     assert "-b Vulkan0" in script and "not supported" in script and "int dot: 0" in script
     assert "TASlation small-n on (forced)" in script and "TIMED OUT" in script
     assert test["env"]["MMQ"] == "${{ matrix.mmq }}" and "TASlation small-n matmul in use" in script
+    # the stream-k decomposition must run where it is on and not split by a fixed split-k, and not run elsewhere
+    assert "TASlation small-n matmul stream-k in use" in script
+    assert '"${TASLATION_VK_MMQ_SMALL_STREAM_K:-1}" != "0" ] && [ "${TASLATION_VK_MMQ_SMALL_SPLIT_K:-0}" = "0" ]' in script
+    # (the shader core count a leg sets is exported after the job's 24)
+    assert test["run"].index("TASLATION_VK_SHADER_CORES=24") < test["run"].index('for setting in $EXTRA; do export "$setting"; done')
     assert test["env"]["OP_MINUTES"] == "${{ matrix.minutes }}"
     assert test["env"]["MMV"] == "${{ matrix.mmv }}" and "TASlation q4_K mat-vec in use" in script
     assert test["env"]["MMVC"] == "${{ matrix.mmvc }}" and "TASlation n=1 MMVQ in use" in script
@@ -336,6 +354,8 @@ def test_the_test_cases_are_added_for_the_lavapipe_job_alone():
     assert not [line for line in body.splitlines() if line.startswith("-") and not line.startswith("---")]
     for shape in ("GGML_TYPE_Q4_K, GGML_TYPE_Q6_K", "2560", "3072", "10240", "63, 64, 65", "127, 128, 129",
                   "for (int n : {1, 5, 13, 32, 64, 128})", "new test_mul_mat_add(GGML_TYPE_Q4_K, 1000, 1, 1024, mode)",
+                  "for (int n : {2, 16, 33, 64})", "test_mul_mat(type_a, GGML_TYPE_F32, 6170, n, 2560",
+                  "test_mul_mat(type_a, GGML_TYPE_F32, 2560, n, 10240", "for (int n : {1, 16, 32, 64})",
                   "struct test_tas_mul_mat_add_add : public test_case", "+llama_build(test-tas-decode.cpp)"):
         assert shape in body, shape
     # the end-to-end decode writes the logits of every step and has a CPU-only run for comparison
@@ -368,13 +388,23 @@ def test_the_small_n_integer_matmul_runs_only_where_the_trial_is_on():
     assert "+#ifndef TAS_NO_DOT\n+#extension GL_EXT_integer_dot_product : require\n+#endif" in shader
     assert 'string_to_spv(name, "tas_mmq_small.comp", defines);' in text
     assert 'string_to_spv(name + "_nodot", "tas_mmq_small.comp", defines);' in text
-    # every module the generator makes is one the backend names, and the other way round
-    made = {f"tas_mmq_small_{t}_bm{bm}_bn{bn}{s}" for t in ("q4_k", "q6_k") for bm in (32, 64, 128)
-            for bn in (8, 16, 32, 64) for s in ("", "_nodot")}
-    named = set(re.findall(r"\b(tas_mmq_small_q[46]_k_bm\d+_bn\d+(?:_nodot)?)_data\b", text))
-    assert named == made and named == set(re.findall(r"\b(tas_mmq_small_q[46]_k_bm\d+_bn\d+(?:_nodot)?)_len\b", text))
-    # the tile sizes are compile-time constants that fill 128 invocations
-    assert "#if RT * CT != BLOCK_SIZE" in shader
+    # every module the generator makes (type, BM, BN, 128 or 256 invocations, q4_K packed, with or without integer
+    # dot products) is in the tables the backend picks them from, by the same names
+    assert 'const std::string name = "tas_mmq_small_" + tname + "_bm" + std::to_string(bm) + "_bn" + std::to_string(bn) +' in added
+    assert '(wg == 256 ? "_wg256" : "") + (pk ? "_pk" : "");' in added
+    assert 'declare_table(field, "tas_mmq_small", "[2][2][3][4][2][2]");' in added
+    assert ('src << "tas_mmq_small_" << tname << "_bm" << bm << "_bn" << bn << wg << (tname == "q4_k" ? pk : "")'
+            in added)
+    assert ("tas_mmq_small_len[t][nd][bm_idx][i][wg_idx][pk ? 1 : 0], tas_mmq_small_data[t][nd][bm_idx][i][wg_idx][pk ? 1 : 0],"
+            in added)
+    assert not re.findall(r"\btas_mmq_small_q[46]_k_bm\d+_bn\d+\w*_(?:data|len)\b", text)
+    # the stream-k fixup, its own shader, made where the small-n integer matmul is
+    assert "ggml/src/ggml-vulkan/vulkan-shaders/tas_mmq_fixup.comp" in paths
+    assert 'string_to_spv("tas_mmq_fixup", "tas_mmq_fixup.comp", {});' in added
+    assert ('ggml_vk_create_pipeline2(device, device->tas_mmq_fixup_pl, "tas_mmq_fixup", tas_mmq_fixup_len, tas_mmq_fixup_data,'
+            in added)
+    # the tile sizes are compile-time constants that fill the workgroup's 128 or 256 invocations
+    assert "#if RT * CT != BLOCK_SIZE" in shader and "#define BLOCK_SIZE TAS_WG" in shader
 
 
 def test_the_q4_k_matrix_vector_product_runs_only_where_the_trial_is_on():

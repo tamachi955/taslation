@@ -21,7 +21,7 @@ and on Vulkan on one GPU (below).
 
 Since b13435 llama.cpp compiles the Vulkan shaders at run time, when each is first needed, with a Shaderc it builds
 into `ggml-vulkan.dll` (its sources fetched by the build, pinned by URL and SHA-256); the shaders are kept in the
-DLL as GLSL with the defines of each variant. The trial's three shaders are registered in `vulkan-shaders-gen.cpp`
+DLL as GLSL with the defines of each variant. The trial's four shaders are registered in `vulkan-shaders-gen.cpp`
 as upstream's are and built the same way; the SDK's `glslc` is no longer needed, only its headers and loader.
 
 ## What it changes, and why
@@ -53,26 +53,39 @@ On such a GPU, and on no other unless forced:
 5. **A small-n integer matmul for q4_K and q6_K** (`vulkan-shaders/tas_mmq_small.comp`, new; on by default,
    `TASLATION_VK_MMQ_SMALL=0` leaves these matmuls to 1-4): n from `TASLATION_VK_MMQ_SMALL_MIN_N` to
    `TASLATION_VK_MMQ_SMALL_MAX_N` (5 to 128 by default), taken before the matrix-vector path. Modelled on
-   the integer MMQ kernels of llama.cpp's CUDA backend (`mmq.cuh`): a workgroup of 128 invocations takes BM weight
-   rows (`TASLATION_VK_MMQ_SMALL_BM`, 64) and BN columns, BN = 8, 16, 32 or 64, the smallest that holds n
-   (`TASLATION_VK_MMQ_SMALL_BN` fixes it; above 64 columns tiles of 64 side by side), so that the weights are read
-   once for all columns, as CUDA picks its `mmq_x`. For every 128 values of k the weights are unpacked once to int8
-   in shared memory (q6_K with its offset of 32 taken off) with their scales as floats (q4_K: d x scale and dmin x
-   min per 32 values; q6_K: d x scale per 16), and the q8_1 activations of the MMQ path are copied there as they
-   are; the global loads of the next 128 values are issued into registers before the current ones are computed.
-   Each invocation multiplies TM rows by TN columns (BM x BN / 128 sums; with BM 64: 2 x 2 for BN 8, 2 x 4 for 16,
-   4 x 4 for 32, 4 x 8 for 64; with BM 128 twice as many, up to 8 x 8) with packed 4 x 8-bit integer dot products
-   and applies the scales once per 32 (q4_K) or 16 (q6_K) values. The tile sizes are compile-time constants, one
-   SPIR-V module for each type, BM (32, 64, 128) and BN, so that every loop unrolls and the sums stay in
-   registers; only the four of the BM in use are compiled at run time, when first used. Shared memory: 176 bytes
-   for each row and each column of the tile (144 for the values, 32 for the scales), 22 KiB with BM 64 and BN 64,
-   33 KiB with BM 128; BM is lowered for a tile width where the device has less shared memory. Where the tiles are
-   fewer than `TASLATION_VK_MMQ_SMALL_WG_PER_SM` (4) a multiprocessor and k >= 1024, k is split into up to 8 parts
-   of at least 512 so that about that many workgroups run (`TASLATION_VK_MMQ_SMALL_SPLIT_K` fixes the parts), added
-   by upstream's split-k reduce shader. It needs signed integer dot products; `TASLATION_VK_MMQ_SMALL_NODOT=1` takes
-   the same shader built without them (slower; for tests on devices that have none). The first use of each of its
-   pipelines is logged once (`ggml_vulkan: TASlation small-n matmul in use (q4_K bm=64 bn=16, first m=... n=...
-   k=... split_k=...)`).
+   the integer MMQ kernels of llama.cpp's CUDA backend (`mmq.cuh`; round 6 below says how it now follows them): a
+   workgroup takes BM weight rows (`TASLATION_VK_MMQ_SMALL_BM`, 64, as CUDA's 64) and BN columns, BN = 8, 16, 32 or
+   64, the smallest that holds n (`TASLATION_VK_MMQ_SMALL_BN` fixes it; above 64 columns tiles of 64 side by side),
+   so that the weights are read once for all columns, as CUDA picks its tile width. A workgroup has 256
+   invocations for BN <= 16, laid out as CUDA's dp4a kernel (an invocation's rows are its lane and the lane + 32,
+   its columns its warp and the warp + 8), and 128 for wider tiles (`TASLATION_VK_MMQ_SMALL_WG` fixes 128 or 256).
+   For every 128 values of k the weights are stored once in shared memory - q4_K as its packed nibbles, as CUDA
+   keeps them (`TASLATION_VK_MMQ_SMALL_Q4K_PACKED=0`: unpacked to int8), q6_K unpacked to int8 with its offset of
+   32 taken off - with their scales (q4_K: d x scale and dmin x min per 32 values as floats; q6_K: its 8-bit scales
+   per 16 values and d), and the q8_1 activations of the MMQ path are copied there as they are; the global loads of
+   the next 128 values are issued into registers before the current ones are computed. Each invocation multiplies
+   TM rows by TN columns with packed 4 x 8-bit integer dot products and applies the scales once per 32 values (q6_K:
+   the two scales of 16 values as integers, then d, one conversion to float, as CUDA). The tile sizes are
+   compile-time constants, one module for each type, BM (32, 64, 128), BN, workgroup size and q4_K layout, so that
+   every loop unrolls and the sums stay in registers; only those in use are compiled at run time, when first used.
+   Shared memory: 176 bytes for each column of the tile and for each row (112 for packed q4_K, 180 for q6_K), 18 KiB
+   with BM 64, BN 64 and packed q4_K; BM is lowered for a tile width where the device has less shared memory. Where
+   the tiles fill less than 90 % of the last wave of the workgroups the device holds at once
+   (`TASLATION_VK_MMQ_SMALL_WG_PER_SM` a multiprocessor; by default from the tile: 512 invocations and what 64 KiB
+   of shared memory hold) and k has at least 512 values, the work is split by **stream-k** (`TASLATION_VK_MMQ_SMALL_STREAM_K`,
+   on by default): each of those workgroups takes an equal, contiguous range of the work units (256 values of k of
+   one tile), a range that ends within a tile writes its partial sums to a scratch buffer, and a small second shader
+   (`vulkan-shaders/tas_mmq_fixup.comp`, new, after upstream's `mul_mat_stream_k_fixup.comp`, with the bounds of
+   tiles that stand out over the last row or column) adds them to the tile's sums; the order of the sums changes,
+   nothing else. With `TASLATION_VK_MMQ_SMALL_STREAM_K=0`, k is split as before round 6: into up to 8 parts of at
+   least 512 values where the tiles are fewer than the workgroups held at once and k >= 1024
+   (`TASLATION_VK_MMQ_SMALL_SPLIT_K` fixes the parts, also with stream-k on), added by upstream's split-k reduce
+   shader. It needs signed integer dot products; `TASLATION_VK_MMQ_SMALL_NODOT=1` takes the same shaders built
+   without them (slower; for tests on devices that have none). The first use of each of its pipelines is logged
+   once (`ggml_vulkan: TASlation small-n matmul in use (q4_K bm=64 bn=16 wg=256 packed, first m=... n=... k=...
+   split_k=... stream_k=...)`, stream_k the workgroups of the stream-k or 0), and the first stream-k of each type
+   (`ggml_vulkan: TASlation small-n matmul stream-k in use (q4_K bm=64 bn=16, first m=... n=... k=...: T tiles, W
+   workgroups of U or U+1 units of 256 values of k)`).
 6. **One column, the k up to which the float matrix-vector path is kept** (`TASLATION_VK_MMVQ_MIN_K`, upstream's
    4096 for NVIDIA): above it a q4_K (or other non-q6_K) matrix-vector product with n = 1 quantizes its column to
    q8_1 and takes the integer-dot matrix-vector shader. `0` sends the k = 2560 products of the translation model
@@ -160,13 +173,69 @@ Flash attention is unchanged: for one query with the model's 24 heads on 4 KV he
 b13435 already takes the 6 query heads of a KV head together in one workgroup and splits the 768 KV rows across
 workgroups with a reduce pass after (split-k), which is the structure of the CUDA backend's vector kernel and its
 combine step; the perf cases below say whether that holds on the GPU. `MUL_MAT_ID` and every shader of upstream's
-are unchanged; three are added.
+are unchanged; four are added.
 
-Still open on the prompt side (n = 16..64, round 5 on the release before b13435, us a run, CUDA against the trial):
-q4_K 20480 x 2560 with 16 columns 317 against 408, q4_K 2560 x 10240 with 16 columns 207 against 340, q6_K 4096 x
-2560 with 32 columns 125 against 145. Upstream's own matrix-vector paths changed in b13435 (#34261 idle thread
-groups for small-k K-quant mat-vec, #33704 dequantization once a row, #31022 the K-quant dequantization hoisted in
-the integer-dot mat-vec): the comparisons with upstream above are to be measured again on this release.
+## Round 6: why CUDA's dp4a MMQ was faster, per shape, and what changed
+
+What TASlation's CUDA build runs on this GPU for n = 7..128 (`tu11x.patch`: the MMQ of compute capability 6.1 with
+its tiles, `mmq-config-pascal-dp4a.cuh`, the same in the release measured and in the pinned one): for q4_K and
+q6_K a block of 256 threads (8 warps), 2 blocks a multiprocessor (16 warps), I = 64 weight rows, J = the width of
+8, 16, 24, ..., 64 that gives the fewest column tiles (n = 16: 16; 17: 24; 32: 32; 64: 64), k in iterations of 256
+values (a whole super-block), and **no split of k at all** (`stream_k` is false in that table; ragged rows are
+clamped to the last row, ragged columns bounded at the write). Thread layout: lane = row (rows lane and lane + 32),
+warp = column (columns warp, warp + 8, ...): J / 4 sums a thread. The weights in shared memory: q4_K as its packed
+nibbles (33 words a row: lane = row reads conflict-free 32-bit words, the nibbles split at the dot), its 6-bit
+scales unpacked to bytes and d, dmin per row; q6_K unpacked to int8 with the offset taken off, its 8-bit scales and
+d per row. The activations (q8_1 in CUDA's MMQ layout: the J columns of a 128-value block lie side by side, one
+contiguous read) are loaded per half iteration and read by a whole warp at one address (broadcast). Per 32 values
+one integer sum of 8 dp4a, then for q4_K `d8 * (scale * sum)` and the min term, for q6_K the two 16-value sums
+times their 8-bit scales added as integers and converted once. No prefetch into registers: load, sync, compute,
+sync, the latency hidden by the 16 warps. The activations are not kept for the whole block (at n = 16, k = 10240
+they are 184 KiB).
+
+Against the trial as round 5 left it (us a run on the GTX 1660 Ti, CUDA / the trial):
+
+* m = 2560 (FFN down k = 10240: q4_K 207 / 340, q6_K 249 / 257..327; attention output k = 3072: 65 / 95): 40 tiles
+  of 64 rows. CUDA runs 40 blocks in one wave (16 multiprocessors with 2, 8 with 1). The trial split k into 3 (120
+  workgroups), of which 96 fit at once (4 a multiprocessor at 14 KiB): a second wave of 24 workgroups, one a
+  multiprocessor, then the reduce pass. That half of the work took 83 % of the time of the twice larger 20480-row
+  product shows it is the schedule, not the arithmetic.
+* m = 20480 (q4_K FFN gate and up, k = 2560: 317 / 408 at n = 16, 613 / 550 at n = 32): 320 tiles, enough for
+  both. At n = 16 the trial's tile (128 invocations of 2 x 4 sums) loads about twice the shared memory a dot
+  product that its n = 32 tile (4 x 4) loads, and ran at 0.49 ns a multiply-add against 0.33 at n = 32 (CUDA 0.37
+  at both): its n = 32 tile beats CUDA, its n = 16 tile does not. 3.3 waves of 96 also leave the last two thirds
+  of the device idle.
+* m = 4096 (QKV, k = 2560: q4_K 75 / 89 at 16, 104 / 131..180 at 32; q6_K 97 / 109, 126 / 145): 64 tiles; the
+  trial split k into 2 (128 workgroups, again a second wave of 32).
+* q6_K everywhere: the trial converted each 16-value sum to float and multiplied it by d x scale (two conversions
+  and two multiplies a 32 values against CUDA's one conversion after integer scaling); conversions run at a quarter
+  of the rate of the dot products on Turing.
+
+What round 6 changes (each switchable, defaults are estimates, to be measured with the loops below):
+
+1. **Stream-k** in place of split-k where the tiles fill less than 90 % of the last wave
+   (`TASLATION_VK_MMQ_SMALL_STREAM_K`, CUDA's own rule for when its stream-k pays, `mmq.cuh`): every workgroup the
+   device holds at once gets an equal share of the tile x k work, so the m = 2560 and 4096 products run in exactly
+   one wave with no idle multiprocessor, and a larger product whose tiles leave its last wave less than 90 % full
+   (the 20480-row one with 128 invocations) has no tail. (CUDA's dp4a table does not use it
+   because its 2 blocks of 256 a multiprocessor leave few tiles; it is the decomposition of CUDA's matrix-core MMQ
+   and of upstream's own Vulkan matmul on matrix cores.)
+2. **CUDA's layout for tiles of up to 16 columns** (`TASLATION_VK_MMQ_SMALL_WG`): 256 invocations, lane = row, warp
+   = column, 2 x 2 sums at n = 16; 128 invocations stay for 32 and 64 columns, where the trial was already as fast
+   as CUDA or faster.
+3. **q4_K's nibbles packed in shared memory** (`TASLATION_VK_MMQ_SMALL_Q4K_PACKED`): half the shared memory and
+   half the shared loads for the weights, the nibbles split with a shift and a mask at the dot, as CUDA.
+4. **q6_K's scales as integers**, as CUDA (always: the same sums in exact integer arithmetic, one conversion a 32
+   values).
+5. `TASLATION_VK_MMQ_SMALL_WG_PER_SM` now 0 by default: the workgroups a multiprocessor holds from the tile (512
+   invocations, and what 64 KiB of shared memory hold: 4 for the round-5 tile, as its old default 4).
+
+Estimates, not measured: q4_K 2560 x 10240 at n = 16 from 340 to 200..240 us, 2560 x 3072 from 95 to 65..80,
+4096 x 2560 at n = 32 from 131..180 to 100..120, 20480 x 2560 at n = 16 from 408 to 320..370; q6_K 5..15 % less;
+the prompt part of a line on the sample set from 50.9 to 42..46 ms (CUDA 39.0). Not done: keeping the activations
+of the whole block in shared memory (they do not fit; CUDA does not either), CUDA's K iteration of 256 values (the
+trial's 128 with its register prefetch is kept), and CUDA's MMQ layout of the q8_1 activations (the trial reads
+upstream's quantized column, 144 contiguous bytes a column and 128 values).
 
 ## Settings
 
@@ -194,8 +263,11 @@ has the lines `ggml_vulkan: TASlation small-n on: ...`, `ggml_vulkan: TASlation 
 | `TASLATION_VK_MMQ_SMALL_MAX_N` | `128` | 1..128 | Most columns that go to the small-n integer matmul (above it: the matrix-matrix path); above 64, tiles of 64 columns side by side (measured: n = 128 110 ms against 130 ms with 64). |
 | `TASLATION_VK_MMQ_SMALL_BM` | `64` | 32..128 | Weight rows of its tile, rounded down to a power of two (32, 64, 128); lowered for a tile width the device's shared memory does not hold. |
 | `TASLATION_VK_MMQ_SMALL_BN` | `0` | 0..64 | `0`: the tile width from n (8, 16, 32, 64, the smallest that holds n); otherwise that width, rounded down to a power of two, at least 8. |
-| `TASLATION_VK_MMQ_SMALL_SPLIT_K` | `0` | 0..16 | `0`: split k where the tiles are fewer than `TASLATION_VK_MMQ_SMALL_WG_PER_SM` a multiprocessor; otherwise k is split into this many parts (fewer where k is short). |
-| `TASLATION_VK_MMQ_SMALL_WG_PER_SM` | `4` | 1..64 | Workgroups of the small-n integer matmul a multiprocessor should get, for its own split-k rule. |
+| `TASLATION_VK_MMQ_SMALL_SPLIT_K` | `0` | 0..16 | `0`: stream-k, or (with `TASLATION_VK_MMQ_SMALL_STREAM_K=0`) split k where the tiles are fewer than the workgroups held at once; otherwise k is split into this many parts (fewer where k is short) and stream-k is not used. |
+| `TASLATION_VK_MMQ_SMALL_WG_PER_SM` | `0` | 0..64 | Workgroups of the small-n integer matmul a multiprocessor holds at once, for its stream-k and split-k rules; `0`: from the tile (512 invocations, and what 64 KiB of shared memory hold; 4 for the round-5 tile, 2 for 256 invocations). |
+| `TASLATION_VK_MMQ_SMALL_WG` | `0` | 0..256 | Invocations a workgroup of the small-n integer matmul: `0` 256 for tiles of up to 16 columns (CUDA's layout: lane = row, warp = column) and 128 above (estimate); below 256: 128; 256: 256 for every tile width. |
+| `TASLATION_VK_MMQ_SMALL_Q4K_PACKED` | `1` | 0..1 | `1`: q4_K's nibbles kept packed in shared memory, as CUDA keeps them, split at the dot (estimate); `0`: unpacked to int8 when stored, as before round 6. |
+| `TASLATION_VK_MMQ_SMALL_STREAM_K` | `1` | 0..1 | `1`: stream-k where the tiles fill less than 90 % of the last wave and k >= 512 (estimate); `0`: the split-k rule of round 5. |
 | `TASLATION_VK_MMVQ_MIN_K` | `4096` | 0..16777216 | n = 1 on NVIDIA: the largest k kept on the float matrix-vector path (upstream: 4096); `0` takes the integer-dot one for every k (q6_K only with `TASLATION_VK_MMVQ_Q6K=1`). |
 | `TASLATION_VK_MMV_Q4K` | `0` | 0..1 | `1`: one column of q4_K that item 10 does not take goes to the trial's q4_K matrix-vector product (item 7); `0`: to upstream's float path. |
 | `TASLATION_VK_MMV_Q4K_ROWS` | `4` | 1..8 | Rows a workgroup of the q4_K matrix-vector product computes, rounded down to a power of two (1, 2, 4, 8). |
@@ -219,8 +291,9 @@ latter also removes the narrow tiles -, `GGML_VK_PERF_LOGGER`, `GGML_VK_DISABLE_
 with m, n, k and the time (the name follows the column limit only: q4_K and q6_K from
 `TASLATION_VK_MMQ_SMALL_MIN_N` columns run the small-n integer matmul under either name). Settings worth trying one
 at a time from the defaults: `TASLATION_VK_MMQ_SMALL` 0, 1; `TASLATION_VK_MMQ_SMALL_BM` 32, 64, 128 (128 most
-likely at n = 17..64); `TASLATION_VK_MMQ_SMALL_MAX_N` 64, 128 (n = 65..128); `TASLATION_VK_MMQ_SMALL_WG_PER_SM` 2,
-4, 8; `TASLATION_VK_MMQ_SMALL_SPLIT_K` 0, 1, 2, 4; `TASLATION_VK_MMVQ_MIN_K` 4096, 0 (generation; unlike
+likely at n = 17..64); `TASLATION_VK_MMQ_SMALL_MAX_N` 64, 128 (n = 65..128); `TASLATION_VK_MMQ_SMALL_WG_PER_SM` 0,
+2, 3, 4, 8; `TASLATION_VK_MMQ_SMALL_SPLIT_K` 0, 1, 2, 4; `TASLATION_VK_MMQ_SMALL_STREAM_K` 0, 1; `TASLATION_VK_MMQ_SMALL_WG` 0,
+128, 256; `TASLATION_VK_MMQ_SMALL_Q4K_PACKED` 0, 1; `TASLATION_VK_MMVQ_MIN_K` 4096, 0 (generation; unlike
 `GGML_VK_FORCE_MMVQ=1` it leaves q6_K, among them the 107520 x 2560 output matrix, on the float path);
 `TASLATION_VK_MMV_MAX_COLS` 2, 4, 8; `TASLATION_VK_MMVQ_ROWS` 0, 2, 4, 8; `TASLATION_VK_MMVQ_Q6K` 0, 1;
 `TASLATION_VK_NARROW_BM` 32, 64, 128; `TASLATION_VK_NARROW_N` 0, 32, 64; `TASLATION_VK_SPLIT_K_MAX` 1, 4, 8, 16;
@@ -237,7 +310,9 @@ matrix-vector path in f16).
 Unpack `taslation-test-backend-ops-b13435-small-n` into an empty folder of its own (its `ggml-vulkan.dll` belongs to
 its `test-backend-ops.exe` alone; the Visual C++ runtime and the GPU's Vulkan driver are needed) and run in
 PowerShell from that folder, with no other program using the GPU. The cases are those of upstream's test-backend-ops
-plus `test-cases.patch` (q4_K and q6_K with 1 to 129 columns, k = 2560, 3072, 10240; one column of q4_K with a
+plus `test-cases.patch` (q4_K and q6_K with 1 to 129 columns, k = 2560, 3072, 10240, and the translation model's
+few-row shapes 2560 x 10240 and 2560 x 3072 and 6170 rows with 2 to 64 columns, where this GPU takes the stream-k
+decomposition with ranges that end within a tile and ranges over several tiles; one column of q4_K with a
 residual and a bias added in the matmul; the ops upstream's generated epilogues fuse, after q4_K and q6_K matmuls
 the trial's shaders take). Each line clears the trial's settings first, so that only those named are
 in use:
@@ -288,15 +363,30 @@ Clear-TasVk; .\test-backend-ops.exe test -o 'MUL_MAT_EPILOGUE,EPILOGUE_ALIAS' -b
 Clear-TasVk; $env:GGML_VK_DISABLE_CODEGEN = '1'
 .\test-backend-ops.exe test -o 'MUL_MAT_EPILOGUE,EPILOGUE_ALIAS' -b Vulkan0 2>&1 | Tee-Object epilogue-off.log
 Remove-Item Env:GGML_VK_DISABLE_CODEGEN; Clear-TasVk
+# 10. round 6: the small-n integer matmul with each workgroup size, q4_K packed and unpacked, stream-k on and off
+foreach ($wg in 128, 256) { foreach ($pk in 0, 1) { foreach ($sk in 0, 1) {
+  Clear-TasVk; $env:TASLATION_VK_MMQ_SMALL_MIN_N = '1'; $env:TASLATION_VK_MMQ_SMALL_MAX_N = '128'
+  $env:TASLATION_VK_MMQ_SMALL_WG = "$wg"; $env:TASLATION_VK_MMQ_SMALL_Q4K_PACKED = "$pk"; $env:TASLATION_VK_MMQ_SMALL_STREAM_K = "$sk"
+  .\test-backend-ops.exe test -o MUL_MAT -b Vulkan0 -p $p 2>&1 | Tee-Object "r6-wg$wg-pk$pk-sk$sk.log"
+} } }
+# 11. stream-k with fewer and more workgroups a multiprocessor than the tile's own (ranges over several tiles)
+foreach ($per in 1, 3, 8) {
+  Clear-TasVk; $env:TASLATION_VK_MMQ_SMALL_MIN_N = '1'; $env:TASLATION_VK_MMQ_SMALL_MAX_N = '128'
+  $env:TASLATION_VK_MMQ_SMALL_WG_PER_SM = "$per"
+  .\test-backend-ops.exe test -o MUL_MAT -b Vulkan0 -p $p 2>&1 | Tee-Object "r6-per-sm-$per.log"
+}
+Clear-TasVk
 ```
 
 A run passes when every case line ends in `OK` (a `FAIL` line names the case and its error against the CPU; cases
 the backend does not support are said as such and are not failures), and the run ends with `2/2 backends passed`
 and `OK`. `Select-String -Path *.log -Pattern 'FAIL|backends passed'` lists both at once. That the trial's paths ran
 is in the log's first lines: `ggml_vulkan: TASlation small-n on: ...` and `ggml_vulkan: TASlation small-n matmul
-on: ...` with the values in use, and from runs 2 to 5 one `ggml_vulkan: TASlation small-n matmul in use (...)` line
-for each type and tile width that ran (in run 3 only the width set; in run 4 with `bm=32` or `bm=128`; in run 5
-with `split_k=1` or `split_k=3` where k allows). Run 1 with `TASLATION_VK_SMALL_N=0` has neither line. Run 7 has
+on: ...` with the values in use, and from runs 2 to 5, 10 and 11 one `ggml_vulkan: TASlation small-n matmul in use (...)`
+line for each type and tile width that ran (in run 3 only the width set; in run 4 with `bm=32` or `bm=128`; in run 5
+with `split_k=1` or `split_k=3` where k allows and `stream_k=0`; in run 10 with `wg=128` or `wg=256`, `packed` for
+q4_K where set); runs 2 to 4, 10 with stream-k on and 11 have a `ggml_vulkan: TASlation small-n matmul stream-k in
+use (...)` line for q4_K and q6_K, runs 5 and 10 with stream-k off none. Run 1 with `TASLATION_VK_SMALL_N=0` has neither line. Run 7 has
 one `ggml_vulkan: TASlation q4_K mat-vec in use (rows=R wg=W, ...)` line with the values set; runs 1 and 8 have
 `ggml_vulkan: TASlation n=1 MMVQ in use (q4_K warps=W rows=R, ...)` lines for q4_K and q6_K (in run 8 with the
 warps set, and the rows set or, where k is short, as many rows as warps); run 9 has them too (with 5 and 8 columns
@@ -329,7 +419,7 @@ translation model).
 `test-cases.patch` also adds to test-backend-ops' `perf` mode the ops of one generated token of the translation
 model (PLaMo 3, Q4_K_M; KV cache q8_0): the matrix products q4_K 20480 x 2560 (FFN gate and up), 2560 x 10240 (FFN
 down), 2560 x 3072 (attention output), 4096 x 2560 (QKV), q6_K 2560 x 10240 and 4096 x 2560 (the layers that keep
-q6_K) and 107520 x 2560 (output), each with 1 column, and the first six with 16 and 32 columns too; flash attention
+q6_K) and 107520 x 2560 (output), each with 1 column, and the first six with 16, 32 and 64 columns too; flash attention
 with one query, 24 heads of 128 on 4 KV heads, 768 KV rows of q8_0; RMS_NORM with its MUL (and with an ADD after);
 the NEOX rope of q (128 x 24) and k (128 x 4), alone and fused with the norm before it (RMS_NORM_MUL_ROPE, as the
 model's graph has it); SWIGLU of 2 x 10240; SET_ROWS of a q8_0 cache row; ADD of 2560. The model's graph fuses no ADD
@@ -347,7 +437,7 @@ $cuda = 'C:\path\to\cuda-tu11x'      # the unpacked CUDA test build
 $vk = 'C:\path\to\small-n'           # the unpacked Vulkan test build
 $engine = Split-Path (Get-ChildItem 'C:\path\to\TASlation\engine' -Recurse -Filter 'cudart64_*.dll' | Select-Object -First 1).FullName
 $cases = [ordered]@{
-  'MUL_MAT'           = 'type_a=(q4_K|q6_K),type_b=f32,m=(20480|2560|4096|107520),n=(1|16|32),k=(2560|3072|10240),bs=\[1,1\]'
+  'MUL_MAT'           = 'type_a=(q4_K|q6_K),type_b=f32,m=(20480|2560|4096|107520),n=(1|16|32|64),k=(2560|3072|10240),bs=\[1,1\]'
   'FLASH_ATTN_EXT'    = 'hsk=128,hsv=128,nh=4,nr23=\[6,1\],kv=768,nb=1,'
   'RMS_NORM_MUL_ADD'  = 'ne=\[2560,1,1,1\]'
   'RMS_NORM_MUL_ROPE' = 'ne=\[128,(24|4),1,1\]'
@@ -376,6 +466,42 @@ Clear-TasVk
 Select-String -Path perf-*.log -Pattern 'us/run' | ForEach-Object { "$($_.Filename): $($_.Line.Trim())" }
 ```
 
+Round 6's settings, one at a time, on the prompt's matrix products (16, 32 and 64 columns), against CUDA (same
+folders and variables as above; each run is a log of its own):
+
+```powershell
+$prompt = 'type_a=(q4_K|q6_K),type_b=f32,m=(20480|2560|4096),n=(16|32|64),k=(2560|3072|10240),bs=\[1,1\]'
+$path = $env:PATH; $env:PATH = "$cuda;$engine;$path"
+& (Join-Path $cuda 'test-backend-ops.exe') perf -b CUDA0 -o MUL_MAT -p $prompt 2>&1 | Tee-Object prompt-cuda.log
+$env:PATH = $path
+$runs = [ordered]@{
+  'default'     = @{}
+  'round5'      = @{ TASLATION_VK_MMQ_SMALL_STREAM_K = '0'; TASLATION_VK_MMQ_SMALL_WG = '128'; TASLATION_VK_MMQ_SMALL_Q4K_PACKED = '0' }
+  'stream-k-0'  = @{ TASLATION_VK_MMQ_SMALL_STREAM_K = '0' }
+  'wg-128'      = @{ TASLATION_VK_MMQ_SMALL_WG = '128' }
+  'wg-256'      = @{ TASLATION_VK_MMQ_SMALL_WG = '256' }
+  'packed-0'    = @{ TASLATION_VK_MMQ_SMALL_Q4K_PACKED = '0' }
+  'per-sm-2'    = @{ TASLATION_VK_MMQ_SMALL_WG_PER_SM = '2' }
+  'per-sm-3'    = @{ TASLATION_VK_MMQ_SMALL_WG_PER_SM = '3' }
+  'per-sm-4'    = @{ TASLATION_VK_MMQ_SMALL_WG_PER_SM = '4' }
+  'per-sm-6'    = @{ TASLATION_VK_MMQ_SMALL_WG_PER_SM = '6' }
+  'bm-128'      = @{ TASLATION_VK_MMQ_SMALL_BM = '128' }
+  'bm-128-256'  = @{ TASLATION_VK_MMQ_SMALL_BM = '128'; TASLATION_VK_MMQ_SMALL_WG = '256' }
+  'bm-32'       = @{ TASLATION_VK_MMQ_SMALL_BM = '32' }
+}
+foreach ($name in $runs.Keys) {
+  Clear-TasVk
+  foreach ($kv in $runs[$name].GetEnumerator()) { Set-Item "Env:$($kv.Key)" $kv.Value }
+  & (Join-Path $vk 'test-backend-ops.exe') perf -b Vulkan0 -o MUL_MAT -p $prompt 2>&1 | Tee-Object "prompt-vk-$name.log"
+}
+Clear-TasVk
+Select-String -Path prompt-*.log -Pattern 'us/run' | ForEach-Object { "$($_.Filename): $($_.Line.Trim())" }
+```
+
+`round5` is the round-5 schedule and layout (q6_K's integer scales aside, which have no setting). A setting is
+worth keeping as a default where it is faster at n = 16 and 32 on most of the six products and not slower at 64;
+the whole prompt (the sample set's ms a line) decides in the end.
+
 Each case is one line: `MUL_MAT(type_a=q4_K,...,m=20480,n=1,k=2560,...): N runs - T us/run - F GFLOP/run - R
 GFLOPS` (the other ops say `kB/run` and `GB/s` instead). Compare `us/run` of the same case across the logs; for a
 matrix product with one column the memory's share is the weight's bytes (m x k x 0.5625 for q4_K, x 0.8203 for q6_K)
@@ -392,11 +518,15 @@ Runners have no GPU: the workflow's lavapipe jobs build the same patched tree on
 against llama.cpp's CPU backend on Mesa's lavapipe, with `TASLATION_VK_SMALL_N=1` and `TASLATION_VK_SHADER_CORES=24`
 (MUL_MAT in two legs by weight type and MUL_MAT_ID in a third, as all of it does not end in 20 minutes on
 lavapipe; MUL_MAT at the ends of the ranges; MUL_MAT with FP16; q4_K and q6_K with the small-n integer matmul built
-without integer dot products, with the default rows, BM 32 and BM 128, n up to 128; and with it off) and without any
-setting (upstream's paths). There `test-cases.patch` adds MUL_MAT cases with the small-n integer matmul's shapes
-(q4_K and q6_K, n = 1..129 with odd n, m = 70, 100, 257, k = 2560, 3072, 10240) to `test-backend-ops`; it is never
-applied to the DLL's build. Each leg checks from the log whether the small-n integer matmul ran where it should and
-not elsewhere, and repeats its `in use` lines in the job's log. What lavapipe cannot run is counted in the run's
+without integer dot products, n up to 128: with its defaults (256 invocations up to 16 columns, q4_K packed,
+stream-k), with BM 32, 128 invocations, q4_K unpacked and its split-k rule, with BM 128, 256 invocations and a
+fixed split-k, and with stream-k on one shader core holding 3 workgroups, so that ranges run over several tiles;
+and with it off) and without any setting (upstream's paths). There `test-cases.patch` adds MUL_MAT cases with the
+small-n integer matmul's shapes (q4_K and q6_K, n = 1..129 with odd n, m = 70, 100, 257, k = 2560, 3072, 10240,
+and m = 2560 and 6170 with 2 to 64 columns) to `test-backend-ops`; it is never applied to the DLL's build. Each leg
+checks from the log whether the small-n integer matmul ran where it should and not elsewhere, whether its stream-k
+ran where it is on (and not where it is off) and with the workgroup size set, and repeats its `in use` lines in the
+job's log. What lavapipe cannot run is counted in the run's
 summary. Lavapipe offers no integer dot product at all: the trial's integer-dot paths (the integer-dot shaders of
 1-3 and 6, and the small-n integer matmul's build with dot products) are NOT compared with the CPU there - that is a
 warning, not a failure, and the check for them is the run on a real GPU above; the small-n integer matmul's build

@@ -6,7 +6,10 @@
 # match it (test-backend-ops -p); OP_MINUTES bounds each op's run (20 by default). It fails when an op fails, when the run names no
 # Vulkan device, or when a leg that forces the trial's paths on (TASLATION_VK_SMALL_N=1) does not say so. MMQ=dot or
 # MMQ=nodot expects the small-n integer matmul (tas_mmq_small.comp) to run, with or without integer dot products; any
-# other MMQ expects it not to run; where lavapipe has no signed integer dot product, MMQ=dot only warns. MMV=on or
+# other MMQ expects it not to run; where lavapipe has no signed integer dot product, MMQ=dot only warns. Where it
+# runs, its stream-k decomposition must run too unless TASLATION_VK_MMQ_SMALL_STREAM_K=0 or a fixed
+# TASLATION_VK_MMQ_SMALL_SPLIT_K turns it off (then it must not), and its pipelines must have the workgroup size of
+# TASLATION_VK_MMQ_SMALL_WG where that is 128 or 256. MMV=on or
 # MMV=off expects the q4_K matrix-vector product (tas_mmv_q4k.comp) to run or not, with the rows and workgroup of
 # TASLATION_VK_MMV_Q4K_ROWS and _WG where they are set. MMVC=dot or MMVC=nodot expects the port of the CUDA backend's
 # one-column matrix-vector product (tas_mmvq_cuda.comp) to run, with or without integer dot products, with the warps
@@ -116,6 +119,27 @@ case "${MMQ:-}" in
       grep "$in_use" "$first" | while read -r line; do echo "::notice::${leg}: ${line#ggml_vulkan: }"; done
       if [ "$MMQ" = "nodot" ] && grep "$in_use" "$first" | grep -qv 'no integer dot product'; then
         fail "the small-n integer matmul ran with integer dot products in the leg of its build without them"
+      fi
+      case "${TASLATION_VK_MMQ_SMALL_WG:-}" in
+        128|256)
+          if grep "$in_use" "$first" | grep -qv " wg=${TASLATION_VK_MMQ_SMALL_WG}[ ,]"; then
+            fail "the small-n integer matmul ran with another workgroup size than TASLATION_VK_MMQ_SMALL_WG=${TASLATION_VK_MMQ_SMALL_WG}"
+          fi
+          ;;
+      esac
+      sk_use='TASlation small-n matmul stream-k in use'
+      if [ "${TASLATION_VK_MMQ_SMALL_STREAM_K:-1}" != "0" ] && [ "${TASLATION_VK_MMQ_SMALL_SPLIT_K:-0}" = "0" ]; then
+        if grep -q "$sk_use" "$first"; then
+          echo '* its stream-k decomposition ran (the first use for each weight type):' >> "$summary"
+          echo '```' >> "$summary"
+          grep "$sk_use" "$first" >> "$summary"
+          echo '```' >> "$summary"
+          grep "$sk_use" "$first" | while read -r line; do echo "::notice::${leg}: ${line#ggml_vulkan: }"; done
+        else
+          fail "the stream-k decomposition of the small-n integer matmul did not run although this leg expects it"
+        fi
+      elif grep -q "$sk_use" "$first"; then
+        fail "the stream-k decomposition of the small-n integer matmul ran although this leg turns it off"
       fi
     elif [ "$MMQ" = "dot" ] && grep -q 'TASlation small-n matmul off (no signed integer dot product)' "$first"; then
       echo "* lavapipe offers no signed integer dot product here: the small-n integer matmul was NOT run in this leg (its build without them runs in the leg forced-nodot)" >> "$summary"
