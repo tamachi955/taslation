@@ -185,7 +185,8 @@ def test_the_tests_run_forced_on_and_as_upstream_and_say_what_lavapipe_cannot_ru
     assert lavapipe["runs-on"].startswith("ubuntu-") and lavapipe["strategy"]["fail-fast"] is False
     legs = {leg["leg"]: leg for leg in lavapipe["strategy"]["matrix"]["include"]}
     assert set(legs) == {"forced", "forced-other-types", "forced-mul-mat-id", "forced-extremes", "forced-nodot",
-                         "forced-nodot-bm32", "forced-nodot-bm128", "forced-nodot-streamk", "forced-mmq-off",
+                         "forced-nodot-bm32", "forced-nodot-bm128", "forced-nodot-streamk",
+                         "forced-nodot-precompile", "forced-mmq-off",
                          "forced-f16", "forced-add",
                          "forced-add-rows8", "forced-add-mmvq", "forced-mmvq-w1", "forced-epilogue", "replay",
                          "replay-mmvq", "default"}
@@ -207,7 +208,7 @@ def test_the_tests_run_forced_on_and_as_upstream_and_say_what_lavapipe_cannot_ru
     assert {n: legs[n]["mmq"] for n in legs} == {
         "forced": "dot", "forced-other-types": "dot", "forced-mul-mat-id": "dot", "forced-extremes": "dot",
         "forced-f16": "dot", "forced-nodot": "nodot", "forced-nodot-bm32": "nodot", "forced-nodot-bm128": "nodot",
-        "forced-nodot-streamk": "nodot",
+        "forced-nodot-streamk": "nodot", "forced-nodot-precompile": "nodot",
         "forced-mmq-off": "off", "forced-add": "off", "forced-add-rows8": "off", "forced-add-mmvq": "off",
         "forced-mmvq-w1": "off", "forced-epilogue": "nodot", "replay": "off", "replay-mmvq": "off", "default": "off"}
     # (mmv: whether the round-4 q4_K matrix-vector product must run; off by default, so set where it must)
@@ -219,7 +220,7 @@ def test_the_tests_run_forced_on_and_as_upstream_and_say_what_lavapipe_cannot_ru
     mmvc = {n: legs[n]["mmvc"] for n in legs}
     assert {n for n in mmvc if mmvc[n] == "dot"} == {"forced", "forced-f16"}
     assert {n for n in mmvc if mmvc[n] == "nodot"} == {"forced-nodot", "forced-nodot-bm128", "forced-nodot-streamk",
-                                                       "forced-add-mmvq", "forced-mmvq-w1", "forced-epilogue",
+                                                       "forced-nodot-precompile", "forced-add-mmvq", "forced-mmvq-w1", "forced-epilogue",
                                                        "replay-mmvq"}
     assert set(mmvc.values()) == {"dot", "nodot", "off"}
     for name in legs:
@@ -250,9 +251,9 @@ def test_the_tests_run_forced_on_and_as_upstream_and_say_what_lavapipe_cannot_ru
     for name in ("forced-nodot", "forced-nodot-bm32", "forced-nodot-bm128", "forced-nodot-streamk"):
         assert {"TASLATION_VK_MMQ_SMALL_NODOT=1", "TASLATION_VK_MMQ_SMALL_MIN_N=1",
                 "TASLATION_VK_MMQ_SMALL_MAX_N=128"} <= set(legs[name]["extra"].split()), name
-    # round 6: the defaults (256 invocations up to 16 columns, q4_K packed, stream-k) in forced-nodot; 128
-    # invocations, q4_K unpacked and split-k by its own rule; 256 invocations with a fixed split-k; stream-k with
-    # ranges over several tiles (one shader core of 3 workgroups)
+    # the defaults (round 7: 128 invocations, q4_K packed, stream-k up to 32 columns) in forced-nodot; 128
+    # invocations, q4_K unpacked and split-k by its own rule; 256 invocations with a fixed split-k; stream-k for
+    # every n and m with ranges over several tiles (one shader core of 3 workgroups)
     assert not [v for v in legs["forced-nodot"]["extra"].split() if v.startswith("TASLATION_VK_MMQ_SMALL_") and
                 v.split("=")[0] not in ("TASLATION_VK_MMQ_SMALL_NODOT", "TASLATION_VK_MMQ_SMALL_MIN_N",
                                         "TASLATION_VK_MMQ_SMALL_MAX_N")]
@@ -260,8 +261,22 @@ def test_the_tests_run_forced_on_and_as_upstream_and_say_what_lavapipe_cannot_ru
             "TASLATION_VK_MMQ_SMALL_Q4K_PACKED=0"} <= set(legs["forced-nodot-bm32"]["extra"].split())
     assert {"TASLATION_VK_MMQ_SMALL_BM=128", "TASLATION_VK_MMQ_SMALL_SPLIT_K=3",
             "TASLATION_VK_MMQ_SMALL_WG=256"} <= set(legs["forced-nodot-bm128"]["extra"].split())
-    assert {"TASLATION_VK_SHADER_CORES=1", "TASLATION_VK_MMQ_SMALL_WG_PER_SM=3",
-            "TASLATION_VK_MMQ_SMALL_WG=128"} <= set(legs["forced-nodot-streamk"]["extra"].split())
+    assert {"TASLATION_VK_SHADER_CORES=1", "TASLATION_VK_MMQ_SMALL_WG_PER_SM=3", "TASLATION_VK_MMQ_SMALL_WG=128",
+            "TASLATION_VK_MMQ_SMALL_STREAM_K_MAX_N=128",
+            "TASLATION_VK_MMQ_SMALL_STREAM_K_MAX_M=0"} <= set(legs["forced-nodot-streamk"]["extra"].split())
+    # round 7: the precompile in one leg alone (lavapipe compiles slowly), with the trial's defaults, on the cases
+    # the trial takes (n = 1 to 128, no case above it, which upstream's tiles take), and nothing compiled after it
+    precompile = legs["forced-nodot-precompile"]
+    assert precompile["ops"] == "MUL_MAT"
+    assert set(precompile["extra"].split()) == {"TASLATION_VK_PRECOMPILE=1", "TASLATION_VK_PRECOMPILE_THREADS=2",
+                                                "TASLATION_VK_MMQ_SMALL_NODOT=1", "TASLATION_VK_MMVQ_CUDA_NODOT=1"}
+    selected = re.compile(precompile["params"])
+    case = "type_a=q4_K,type_b=f32,m={},n={},k={},bs=[1,1],nr=[1,1],per=[0,1,2,3],k_v=0,o=1,src_overlap=0"
+    assert all(selected.search(case.format(m, n, k)) for m in (70, 100, 257, 2560, 6170) for n in (1, 5, 32, 64, 128)
+               for k in (2560, 3072, 10240))
+    assert not selected.search(case.format(100, 129, 2560)) and not selected.search(case.format(16, 1, 256))
+    assert not selected.search(case.replace("per=[0,1,2,3]", "per=[0,2,1,3]").format(100, 5, 2560))
+    assert all("TASLATION_VK_PRECOMPILE=" not in legs[n]["extra"] for n in legs if n != "forced-nodot-precompile")
     assert "TASLATION_VK_MMQ_SMALL=0" in legs["forced-mmq-off"]["extra"].split()
     assert "TASLATION_VK_MMQ_SMALL_MIN_N=1" in legs["forced-extremes"]["extra"].split()
     test = [s for s in lavapipe["steps"] if "test-lavapipe.sh" in str(s.get("run", ""))][0]
@@ -284,6 +299,10 @@ def test_the_tests_run_forced_on_and_as_upstream_and_say_what_lavapipe_cannot_ru
     assert test["env"]["E2E"] == "${{ matrix.e2e }}" and "test-replay.sh" in test["run"]
     # a leg fails by an error line of the job's log; lavapipe without integer dot products is only a warning
     assert script.count("status=1") == 3 and "::error::" in script
+    # the precompile off unless a leg sets it; where set, its line and nothing compiled after it; else neither line
+    assert 'export TASLATION_VK_PRECOMPILE="${TASLATION_VK_PRECOMPILE:-0}"' in script
+    assert "TASlation precompile: [0-9]+ pipelines in" in script
+    assert "precompile: 0 pipelines compiled after it" in script and "compiled after the precompile: " in script
     # failed cases are counted also from "Failing tests:" (a FAIL line can be broken by another worker's message)
     assert "/^Failing tests:$/" in script and "grep -cE '[A-Z_0-9]+\\(.*\\): .*FAIL$'" in script
     nodot = script[script.index("if [ \"$MMQ\" = \"dot\" ] && grep -q 'TASlation small-n matmul off (no signed"):]
@@ -545,6 +564,51 @@ def test_the_trial_s_shaders_are_built_at_run_time_as_upstream_s():
     assert "glslc" not in installer and "vulkan-1.lib" in installer
     linux = " ".join(str(s.get("run", "")) for s in _load()["jobs"]["lavapipe"]["steps"])
     assert "glslc" not in linux and "cmake/shaderc/sources.json" in linux
+
+
+def test_the_pipelines_are_compiled_ahead_only_where_the_trial_is_on_and_the_first_graph_waits():
+    text = _patch_text()
+    added = [line[1:].strip() for line in text.splitlines() if line.startswith("+") and not line.startswith("+++")]
+    # started once a device, where the trial is on and TASLATION_VK_PRECOMPILE is not 0, with the device's first
+    # buffer (while the weights load) and with a backend
+    assert "if (!d->tas_small_n || !d->tas_precompile || d->tas_pc_started.exchange(true)) {" in added
+    assert added.count("ggml_vk_tas_precompile_start(ctx->device);  // (TASlation small-n trial: while the weights load)") == 1
+    assert added.count("ggml_vk_tas_precompile_start(ctx->device);  // (TASlation small-n trial)") == 1
+    assert 'device->tas_precompile         = ggml_vk_tas_env_u32("TASLATION_VK_PRECOMPILE", 1, 0, 1) != 0;' in added
+    # through upstream's own entry point (which compiles outside its lock), on worker threads
+    assert "ggml_vk_load_shaders(device, it.pipeline);" in added
+    assert "const vk_compiled_shader & shader = ggml_vk_cached_shader(it.size, it.data);" in added
+    assert "d->tas_pc_threads.emplace_back(ggml_vk_tas_precompile_worker, d);" in added
+    # the first graph and the backend's end wait for the workers; the program's end and the device's stop them
+    # without joining (a library may be unloading)
+    assert added.count("ggml_vk_tas_precompile_wait(ctx->device.get());") == 2
+    assert "std::call_once(registered, [] { std::atexit(ggml_vk_tas_precompile_atexit); });" in added
+    assert "ggml_vk_tas_precompile_stop(this);" in added
+    # its line, and every pipeline compiled after it said and counted (upstream's epilogues too)
+    assert any(line.startswith('GGML_LOG_INFO("ggml_vulkan: TASlation precompile: %u pipelines in %.0f ms (threads %u)')
+               for line in added)
+    assert 'GGML_LOG_INFO("ggml_vulkan: TASlation precompile: %u pipelines compiled after it (%u of the trial\'s)\\n",' in added
+    assert added.count("const int64_t tas_late_t0 = device->tas_pc_done.load() ? tas_now_us() : 0;") == 2
+    # the list: the trial's pipelines, upstream's of q4_K and q6_K beyond them, and flash attention's shaders
+    for item in ("ggml_vk_tas_pc_add(d, d->tas_mmq_small_pl[t][i]);", "ggml_vk_tas_pc_add(d, d->tas_mmq_fixup_pl);",
+                 "ggml_vk_tas_pc_add(d, d->tas_mmvq_cuda_pl[t][s]);", "ggml_vk_tas_pc_add(d, d->pipeline_quantize_q8_1_x4);",
+                 "ggml_vk_tas_pc_add(d, d->pipeline_dequant_mul_mat_vec_q8_1_f32[w][t][c]);",
+                 "ggml_vk_tas_pc_add(d, pp.unaligned);",
+                 "ggml_vk_tas_pc_add_shader(d, flash_attn_f32_f16_int8_data, flash_attn_f32_f16_int8_len);"):
+        assert item in added, item
+
+
+def test_stream_k_and_the_workgroup_size_follow_round_7_s_measurements():
+    text = _patch_text()
+    added = [line[1:].strip() for line in text.splitlines() if line.startswith("+") and not line.startswith("+++")]
+    assert 'const uint32_t mwg             = ggml_vk_tas_env_u32("TASLATION_VK_MMQ_SMALL_WG", 128, 0, 256);' in added
+    assert ('device->tas_mmq_sk_max_n       = ggml_vk_tas_env_u32("TASLATION_VK_MMQ_SMALL_STREAM_K_MAX_N", 32, 1, 128);'
+            in added)
+    assert ('device->tas_mmq_sk_max_m       = ggml_vk_tas_env_u32("TASLATION_VK_MMQ_SMALL_STREAM_K_MAX_M", 4096, 0, 1u << 24);'
+            in added)
+    rule = text[text.index("const bool sk_ok = device->tas_mmq_stream_k && n <= device->tas_mmq_sk_max_n &&"):]
+    assert rule.index("(bn <= 16 || device->tas_mmq_sk_max_m == 0 || m < device->tas_mmq_sk_max_m);") < rule.index("if (sk_ok) {")
+    assert rule.index("if (sk_ok) {") < rule.index("} else if (slots != 0 && k >= 1024 && tiles < slots) {")
 
 
 def test_the_graph_replay_falls_back_to_recording_and_says_why():

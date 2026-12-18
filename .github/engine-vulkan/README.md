@@ -22,7 +22,8 @@ and on Vulkan on one GPU (below).
 Since b13435 llama.cpp compiles the Vulkan shaders at run time, when each is first needed, with a Shaderc it builds
 into `ggml-vulkan.dll` (its sources fetched by the build, pinned by URL and SHA-256); the shaders are kept in the
 DLL as GLSL with the defines of each variant. The trial's four shaders are registered in `vulkan-shaders-gen.cpp`
-as upstream's are and built the same way; the SDK's `glslc` is no longer needed, only its headers and loader.
+as upstream's are and built the same way; the SDK's `glslc` is no longer needed, only its headers and loader. Where
+the trial is on, the pipelines it and a dense model use are compiled ahead, while the model loads (round 7).
 
 ## What it changes, and why
 
@@ -237,13 +238,85 @@ of the whole block in shared memory (they do not fit; CUDA does not either), CUD
 trial's 128 with its register prefetch is kept), and CUDA's MMQ layout of the q8_1 activations (the trial reads
 upstream's quantized column, 144 contiguous bytes a column and 128 values).
 
+## Round 7: the shaders compiled ahead, and round 6's defaults as measured
+
+Measured on the GTX 1660 Ti with TASlation's sample set (1,586 lines; ms of the prompt part a request, mean /
+median / p99 / max, and the first request): the trial on the release before b13435 50.9 / 36.9 / 437 / 1043, first
+0.35 s; round 5 on b13435 55.4 / 37.7 / 464 / 1708, first 1.24 s; round 6's defaults 57.9 / 35.3 / 508 / 3993; the
+official b13435 build: first 0.99 s, max 2963. The time of every op on the GPU was the same or lower on b13435, and
+the median did not move: the loss is in single requests, the first and those that first meet a new shape. Since
+b13435 a pipeline is compiled when a graph first asks for it, first its GLSL by Shaderc, then by the driver, so each
+new shape (a new column count takes a new tile width or matrix-vector variant, a longer prompt upstream's tiles)
+waits for its compiles in the middle of a request.
+
+What round 7 changes:
+
+1. **The precompile** (`TASLATION_VK_PRECOMPILE`, on where the trial is on): the pipelines are compiled ahead by
+   worker threads (`TASLATION_VK_PRECOMPILE_THREADS`, by default half the processor's threads, 1 to 8), started
+   when the device gets its first buffer or backend, so that they compile while the model's weights load. The list:
+   every pipeline the trial's settings made (the small-n integer matmul of q4_K and q6_K at each tile width, its
+   fixup, the port of item 10 with both row counts, the q4_K matrix-vector product where on), the quantization of the
+   activations to q8_1 and the split-k reduce; upstream's matrix-vector products of q4_K, q6_K and q8_0 for every
+   column count up to `TASLATION_VK_MMV_MAX_COLS` with both workgroup sizes, with q8_1 and float activations;
+   upstream's tiled products of those weights (all tile sizes; with q8_1 activations where the device has integer
+   dot products, else with float ones and their aligned variants) and their dequantization; and upstream's
+   pipelines of the other ops of a dense model in f32: get_rows of those types and f16 and f32, RMS norm with its
+   fusions (with MUL, ADD, ROPE, SET_ROWS, the partial sums), norm, rope (norm and neox, to f32 and f16), every gated
+   unit, SiLU and GELU, set_rows to q8_0, f16 and f32, ADD, MUL and their fused forms, scale, the copies between f32
+   and f16, the q8_0 transpose and the reduce of flash attention. Each is compiled by upstream's own entry point,
+   `ggml_vk_load_shaders` with the pipeline asked for, which already lets several threads compile at once (it walks
+   the definitions under the device's compile lock and compiles outside it). Flash attention's pipelines are made
+   only when a graph gives their settings (head size, rows, split, cache type), so for them the shaders are compiled
+   to SPIR-V ahead (`ggml_vk_cached_shader`: the scalar path with f32 accumulators, with integer dot products for a
+   quantized cache and without, and the mask's): only the driver's part is left for the first graph, where the
+   driver's own cache may hold it. The first graph waits for the workers, so a server that decodes a warm-up batch
+   before it says it is ready (llama-server does) is ready only with everything compiled. When they are done the
+   log says `ggml_vulkan: TASlation precompile: N pipelines in X ms (threads T), S shaders compiled ahead of their
+   pipelines`; from then on every pipeline compiled is said with its time (`ggml_vulkan: TASlation compiled after
+   the precompile: NAME in X ms`), and the backend's end says `ggml_vulkan: TASlation precompile: K pipelines
+   compiled after it (J of the trial's)`. Nothing is written to disk. Not in the list: upstream's generated epilogues
+   (item 11; compiled for each chain of ops when a graph first has it, and said as compiled after), the float
+   products of attention without flash attention, MUL_MAT_ID (mixture-of-experts models) and every other type. At
+   the program's end, or where the device ends before the first graph, the workers stop after the item in hand.
+2. **128 invocations for every tile width** (`TASLATION_VK_MMQ_SMALL_WG` now `128`; `0` keeps round 6's rule):
+   measured (us a run, 128 / 256 at n = 16) q4_K 2560 x 3072 63 / 79, 20480 x 2560 364 / 396, q6_K 2560 x 10240 236 /
+   281.
+3. **Stream-k only where it was not slower**: up to `TASLATION_VK_MMQ_SMALL_STREAM_K_MAX_N` (32) columns, and for
+   tiles wider than 16 columns only below `TASLATION_VK_MMQ_SMALL_STREAM_K_MAX_M` (4096) rows; elsewhere the split-k
+   rule of round 5. Measured (us a run, stream-k on / off): q4_K 2560 x 3072 at n = 64 2619 / 200, 2560 x 10240 at
+   n = 64 1503 / 531, q6_K 2560 x 10240 at n = 64 1046 / 586, q4_K 4096 x 2560 at n = 32 559 / 123. On the sample
+   set: round 6's defaults 57.9, with 128 invocations 57.7, with 128 invocations and stream-k off 56.3, round 5's
+   settings 59.9.
+4. q4_K packed stays on (it helped at n = 16), and `TASLATION_VK_MMQ_SMALL_WG_PER_SM` stays 0 (from the tile; 4 was
+   slower).
+
+Why stream-k was that much slower is **not found**. It is not the work: at n = 64 on 2560 x 3072 the split-k rule
+gives 40 tiles x 3 parts (120 workgroups of 4 units of 256 values of k) and stream-k about 96 workgroups of 5 units,
+nearly the same loads and multiply-adds, yet the time was 13 times higher; the fixup adds a few KiB of partial sums
+and the scratch is the one split-k uses. Both paths are the same pipeline (same registers, shared memory and
+occupancy); they differ in the stream-k copy of the tile loop, inlined a second time inside a loop over tiles, and
+in the order of the work (consecutive workgroups take consecutive parts of k of one tile instead of the same part
+of k of consecutive tiles). The excess is not proportional to the work or to the number of workgroups, which points
+at the code the driver made for that copy (spilled sums, for instance, at 16 and 32 sums an invocation) rather than
+at the decomposition; it is a guess until the driver's statistics are read on the GPU
+(`$env:GGML_VK_PIPELINE_STATS = 'tas_mmq_small'` prints them for the trial's pipelines when they are compiled) and
+a stream-k run is timed with one tile a workgroup. Until then the limits keep it to the shapes where it was not
+measured slower; `TASLATION_VK_MMQ_SMALL_STREAM_K_MAX_N=128` and `TASLATION_VK_MMQ_SMALL_STREAM_K_MAX_M=0` give round
+6's rule back for measuring.
+
+Estimates, not measured: the first request near its time on the release before b13435 (about 0.35 s) and the
+largest a request near the 1043 ms of then, since what remains compiled late is the driver's part of flash
+attention's pipelines and upstream's epilogues; llama-server ready later by what the compiles take beyond the load
+of the weights (with 6 threads perhaps 0.5 to 2 s; the run is timed by run 12 below); the prompt part a line on the
+sample set near 56 ms.
+
 ## Settings
 
 Read once when the Vulkan device is made (at the program's start). A value that is not a number is ignored (the
 default is used); a value outside its range is clamped; both are said in the log. When the trial is on, the log
 has the lines `ggml_vulkan: TASlation small-n on: ...`, `ggml_vulkan: TASlation small-n matmul on: ...`,
-`ggml_vulkan: TASlation q4_K mat-vec on: ...`, `ggml_vulkan: TASlation n=1 MMVQ on: ...` and
-`ggml_vulkan: TASlation graph replay on` with every value in use.
+`ggml_vulkan: TASlation precompile on: ...`, `ggml_vulkan: TASlation q4_K mat-vec on: ...`,
+`ggml_vulkan: TASlation n=1 MMVQ on: ...` and `ggml_vulkan: TASlation graph replay on` with every value in use.
 
 | Variable | Default | Range | What it does |
 |---|---|---|---|
@@ -265,9 +338,11 @@ has the lines `ggml_vulkan: TASlation small-n on: ...`, `ggml_vulkan: TASlation 
 | `TASLATION_VK_MMQ_SMALL_BN` | `0` | 0..64 | `0`: the tile width from n (8, 16, 32, 64, the smallest that holds n); otherwise that width, rounded down to a power of two, at least 8. |
 | `TASLATION_VK_MMQ_SMALL_SPLIT_K` | `0` | 0..16 | `0`: stream-k, or (with `TASLATION_VK_MMQ_SMALL_STREAM_K=0`) split k where the tiles are fewer than the workgroups held at once; otherwise k is split into this many parts (fewer where k is short) and stream-k is not used. |
 | `TASLATION_VK_MMQ_SMALL_WG_PER_SM` | `0` | 0..64 | Workgroups of the small-n integer matmul a multiprocessor holds at once, for its stream-k and split-k rules; `0`: from the tile (512 invocations, and what 64 KiB of shared memory hold; 4 for the round-5 tile, 2 for 256 invocations). |
-| `TASLATION_VK_MMQ_SMALL_WG` | `0` | 0..256 | Invocations a workgroup of the small-n integer matmul: `0` 256 for tiles of up to 16 columns (CUDA's layout: lane = row, warp = column) and 128 above (estimate); below 256: 128; 256: 256 for every tile width. |
-| `TASLATION_VK_MMQ_SMALL_Q4K_PACKED` | `1` | 0..1 | `1`: q4_K's nibbles kept packed in shared memory, as CUDA keeps them, split at the dot (estimate); `0`: unpacked to int8 when stored, as before round 6. |
-| `TASLATION_VK_MMQ_SMALL_STREAM_K` | `1` | 0..1 | `1`: stream-k where the tiles fill less than 90 % of the last wave and k >= 512 (estimate); `0`: the split-k rule of round 5. |
+| `TASLATION_VK_MMQ_SMALL_WG` | `128` | 0..256 | Invocations a workgroup of the small-n integer matmul: below 256 (the default): 128 for every tile width (measured faster than 256 at 16 columns too, round 7); 256: 256 for every tile width (CUDA's layout: lane = row, warp = column); `0`: round 6's rule, 256 for tiles of up to 16 columns and 128 above. |
+| `TASLATION_VK_MMQ_SMALL_Q4K_PACKED` | `1` | 0..1 | `1`: q4_K's nibbles kept packed in shared memory, as CUDA keeps them, split at the dot (measured faster at 16 columns); `0`: unpacked to int8 when stored, as before round 6. |
+| `TASLATION_VK_MMQ_SMALL_STREAM_K` | `1` | 0..1 | `1`: stream-k where the tiles fill less than 90 % of the last wave and k >= 512, within the two limits below; `0`: the split-k rule of round 5 everywhere. |
+| `TASLATION_VK_MMQ_SMALL_STREAM_K_MAX_N` | `32` | 1..128 | The most columns that may take stream-k (above: the split-k rule of round 5); measured slower at 64 columns (round 7). |
+| `TASLATION_VK_MMQ_SMALL_STREAM_K_MAX_M` | `4096` | 0..16777216 | For tiles wider than 16 columns, stream-k only below this many weight rows (measured slower for 4096 rows at 32 columns); `0`: no limit. |
 | `TASLATION_VK_MMVQ_MIN_K` | `4096` | 0..16777216 | n = 1 on NVIDIA: the largest k kept on the float matrix-vector path (upstream: 4096); `0` takes the integer-dot one for every k (q6_K only with `TASLATION_VK_MMVQ_Q6K=1`). |
 | `TASLATION_VK_MMV_Q4K` | `0` | 0..1 | `1`: one column of q4_K that item 10 does not take goes to the trial's q4_K matrix-vector product (item 7); `0`: to upstream's float path. |
 | `TASLATION_VK_MMV_Q4K_ROWS` | `4` | 1..8 | Rows a workgroup of the q4_K matrix-vector product computes, rounded down to a power of two (1, 2, 4, 8). |
@@ -278,6 +353,8 @@ has the lines `ggml_vulkan: TASlation small-n on: ...`, `ggml_vulkan: TASlation 
 | `TASLATION_VK_MMVQ_CUDA_ROWS` | `4` | 1..4 | Rows a workgroup of item 10 computes, rounded down to a power of two (1, 2, 4); as many as warps where k is short. CUDA's 1; 4 measured fastest on a GTX 1660 Ti (item 10). |
 | `TASLATION_VK_GRAPH_REPLAY` | (by device) | `0` or `1` | Unset: on where the trial is on (`TASLATION_VK_SMALL_N`), off elsewhere. `1`: on for every device; `0`: off (every graph recorded, as upstream). |
 | `TASLATION_VK_HOST_TIMING` | `0` | 0..1 | `1`: one line a graph with the host's times (item 9), on any device. |
+| `TASLATION_VK_PRECOMPILE` | `1` | 0..1 | Where the trial is on: `1` compiles its pipelines and upstream's of a dense model's ops ahead on worker threads, and the first graph waits for them (round 7); `0`: each pipeline when a graph first asks for it, as upstream. |
+| `TASLATION_VK_PRECOMPILE_THREADS` | `0` | 0..64 | Threads of the precompile; `0`: half the processor's threads, 1 to 8. |
 | `TASLATION_VK_MMQ_SMALL_NODOT` | `0` | 0..1 | For tests only: `1` takes the build of the small-n integer matmul without integer dot products, also where the device has them. |
 | `TASLATION_VK_MMVQ_CUDA_NODOT` | `0` | 0..1 | For tests only: `1` takes the build of item 10 without integer dot products, also where the device has them (and where it has none). |
 | `TASLATION_VK_SHADER_CORES` | `0` | 0..1024 | For tests only: the multiprocessor count the schedules assume where the device does not say it (lavapipe); `0` keeps the device's own. |
@@ -292,8 +369,9 @@ with m, n, k and the time (the name follows the column limit only: q4_K and q6_K
 `TASLATION_VK_MMQ_SMALL_MIN_N` columns run the small-n integer matmul under either name). Settings worth trying one
 at a time from the defaults: `TASLATION_VK_MMQ_SMALL` 0, 1; `TASLATION_VK_MMQ_SMALL_BM` 32, 64, 128 (128 most
 likely at n = 17..64); `TASLATION_VK_MMQ_SMALL_MAX_N` 64, 128 (n = 65..128); `TASLATION_VK_MMQ_SMALL_WG_PER_SM` 0,
-2, 3, 4, 8; `TASLATION_VK_MMQ_SMALL_SPLIT_K` 0, 1, 2, 4; `TASLATION_VK_MMQ_SMALL_STREAM_K` 0, 1; `TASLATION_VK_MMQ_SMALL_WG` 0,
-128, 256; `TASLATION_VK_MMQ_SMALL_Q4K_PACKED` 0, 1; `TASLATION_VK_MMVQ_MIN_K` 4096, 0 (generation; unlike
+2, 3, 4, 8; `TASLATION_VK_MMQ_SMALL_SPLIT_K` 0, 1, 2, 4; `TASLATION_VK_MMQ_SMALL_STREAM_K` 0, 1 (with
+`TASLATION_VK_MMQ_SMALL_STREAM_K_MAX_N` 16, 32, 128 and `TASLATION_VK_MMQ_SMALL_STREAM_K_MAX_M` 0, 4096);
+`TASLATION_VK_MMQ_SMALL_WG` 0, 128, 256; `TASLATION_VK_MMQ_SMALL_Q4K_PACKED` 0, 1; `TASLATION_VK_MMVQ_MIN_K` 4096, 0 (generation; unlike
 `GGML_VK_FORCE_MMVQ=1` it leaves q6_K, among them the 107520 x 2560 output matrix, on the float path);
 `TASLATION_VK_MMV_MAX_COLS` 2, 4, 8; `TASLATION_VK_MMVQ_ROWS` 0, 2, 4, 8; `TASLATION_VK_MMVQ_Q6K` 0, 1;
 `TASLATION_VK_NARROW_BM` 32, 64, 128; `TASLATION_VK_NARROW_N` 0, 32, 64; `TASLATION_VK_SPLIT_K_MAX` 1, 4, 8, 16;
@@ -367,14 +445,21 @@ Remove-Item Env:GGML_VK_DISABLE_CODEGEN; Clear-TasVk
 foreach ($wg in 128, 256) { foreach ($pk in 0, 1) { foreach ($sk in 0, 1) {
   Clear-TasVk; $env:TASLATION_VK_MMQ_SMALL_MIN_N = '1'; $env:TASLATION_VK_MMQ_SMALL_MAX_N = '128'
   $env:TASLATION_VK_MMQ_SMALL_WG = "$wg"; $env:TASLATION_VK_MMQ_SMALL_Q4K_PACKED = "$pk"; $env:TASLATION_VK_MMQ_SMALL_STREAM_K = "$sk"
+  $env:TASLATION_VK_MMQ_SMALL_STREAM_K_MAX_N = '128'; $env:TASLATION_VK_MMQ_SMALL_STREAM_K_MAX_M = '0'
   .\test-backend-ops.exe test -o MUL_MAT -b Vulkan0 -p $p 2>&1 | Tee-Object "r6-wg$wg-pk$pk-sk$sk.log"
 } } }
 # 11. stream-k with fewer and more workgroups a multiprocessor than the tile's own (ranges over several tiles)
 foreach ($per in 1, 3, 8) {
   Clear-TasVk; $env:TASLATION_VK_MMQ_SMALL_MIN_N = '1'; $env:TASLATION_VK_MMQ_SMALL_MAX_N = '128'
   $env:TASLATION_VK_MMQ_SMALL_WG_PER_SM = "$per"
+  $env:TASLATION_VK_MMQ_SMALL_STREAM_K_MAX_N = '128'; $env:TASLATION_VK_MMQ_SMALL_STREAM_K_MAX_M = '0'
   .\test-backend-ops.exe test -o MUL_MAT -b Vulkan0 -p $p 2>&1 | Tee-Object "r6-per-sm-$per.log"
 }
+# 12. round 7: the precompile, then every q4_K and q6_K case and the ops after them: nothing may be compiled later
+Clear-TasVk; .\test-backend-ops.exe test -o 'MUL_MAT,MUL_MAT_ADD,MUL_MAT_ADD_ADD' -b Vulkan0 -p $p 2>&1 | Tee-Object precompile.log
+Select-String -Path precompile.log -Pattern 'TASlation precompile|compiled after the precompile'
+Clear-TasVk; $env:TASLATION_VK_PRECOMPILE = '0'
+.\test-backend-ops.exe test -o 'MUL_MAT,MUL_MAT_ADD,MUL_MAT_ADD_ADD' -b Vulkan0 -p $p 2>&1 | Tee-Object precompile-off.log
 Clear-TasVk
 ```
 
@@ -390,7 +475,45 @@ use (...)` line for q4_K and q6_K, runs 5 and 10 with stream-k off none. Run 1 w
 one `ggml_vulkan: TASlation q4_K mat-vec in use (rows=R wg=W, ...)` line with the values set; runs 1 and 8 have
 `ggml_vulkan: TASlation n=1 MMVQ in use (q4_K warps=W rows=R, ...)` lines for q4_K and q6_K (in run 8 with the
 warps set, and the rows set or, where k is short, as many rows as warps); run 9 has them too (with 5 and 8 columns
-the small-n integer matmul's lines as well).
+the small-n integer matmul's lines as well). Every run but the one of run 12 with `TASLATION_VK_PRECOMPILE=0` has
+`ggml_vulkan: TASlation precompile: N pipelines in X ms (threads T), ...` before its first case; run 12 must end
+with `ggml_vulkan: TASlation precompile: 0 pipelines compiled after it (0 of the trial's)` and have no
+`compiled after the precompile` line (where it has one, that line names the pipeline the list lacks), and its run
+with the precompile off neither line.
+
+The precompile is timed with llama-server of the official package for b13435 (`llama-b13435-bin-win-vulkan-x64.zip`)
+with the trial's `ggml-vulkan.dll` dropped over its own, in a folder of its own, and the translation model, from
+its launch to the first `200` of `/health` (it answers `503` while it loads and warms up), then the first request,
+three times with the precompile on and off. Run it with TASlation closed (it uses the GPU and a port), and add the
+flags TASlation starts the server with where they differ:
+
+```powershell
+$server = 'C:\path\to\llama-vulkan-trial\llama-server.exe'
+$model = 'C:\path\to\the-model.gguf'
+$body = @{ prompt = 'Translate into English: Good morning. It is raining again today.'; n_predict = 32; temperature = 0 } | ConvertTo-Json
+foreach ($pc in 1, 0) { foreach ($run in 1, 2, 3) {
+  Clear-TasVk; $env:TASLATION_VK_PRECOMPILE = "$pc"
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  $proc = Start-Process -FilePath $server -PassThru -NoNewWindow -RedirectStandardError "server-pc$pc-$run.log" `
+    -ArgumentList '-m', $model, '-ngl', '99', '-fa', 'on', '-ctk', 'q8_0', '-ctv', 'q8_0', '--host', '127.0.0.1', '--port', '8099'
+  do {
+    Start-Sleep -Milliseconds 20
+    try { $ok = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 http://127.0.0.1:8099/health).StatusCode -eq 200 } catch { $ok = $false }
+  } until ($ok -or $sw.Elapsed.TotalSeconds -gt 180)
+  $ready = [int]$sw.Elapsed.TotalMilliseconds
+  $sw.Restart()
+  $r = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8099/completion -Body $body -ContentType 'application/json'
+  $first = [int]$sw.Elapsed.TotalMilliseconds
+  Stop-Process -Id $proc.Id; $proc.WaitForExit()
+  "precompile=$pc run=$run ready $ready ms, first request $first ms (prompt $([int]$r.timings.prompt_ms) ms, answer $([int]$r.timings.predicted_ms) ms)"
+} }
+Clear-TasVk
+Select-String -Path server-pc1-*.log -Pattern 'TASlation precompile|compiled after the precompile'
+```
+
+The first run of each setting also pays for the driver's own cache of pipelines being filled; the second and
+third say what a start costs from then on. The precompile pays where `first request` drops by more than `ready`
+grows; the requests after the first are timed by TASlation's own measurement of the sample set as before.
 
 The graph replay is checked with llama.cpp's own decode and the translation model (its GGUF file; `$model` below):
 `test-tas-decode.exe` decodes the same 8 tokens and then 63 steps of one token (one of three in the middle, so
@@ -518,15 +641,20 @@ Runners have no GPU: the workflow's lavapipe jobs build the same patched tree on
 against llama.cpp's CPU backend on Mesa's lavapipe, with `TASLATION_VK_SMALL_N=1` and `TASLATION_VK_SHADER_CORES=24`
 (MUL_MAT in two legs by weight type and MUL_MAT_ID in a third, as all of it does not end in 20 minutes on
 lavapipe; MUL_MAT at the ends of the ranges; MUL_MAT with FP16; q4_K and q6_K with the small-n integer matmul built
-without integer dot products, n up to 128: with its defaults (256 invocations up to 16 columns, q4_K packed,
-stream-k), with BM 32, 128 invocations, q4_K unpacked and its split-k rule, with BM 128, 256 invocations and a
-fixed split-k, and with stream-k on one shader core holding 3 workgroups, so that ranges run over several tiles;
+without integer dot products, n up to 128: with its defaults (128 invocations, q4_K packed, stream-k up to 32
+columns), with BM 32, q4_K unpacked and its split-k rule, with BM 128, 256 invocations and a fixed split-k, and
+with stream-k for every n and m on one shader core holding 3 workgroups, so that ranges run over several tiles;
 and with it off) and without any setting (upstream's paths). There `test-cases.patch` adds MUL_MAT cases with the
 small-n integer matmul's shapes (q4_K and q6_K, n = 1..129 with odd n, m = 70, 100, 257, k = 2560, 3072, 10240,
 and m = 2560 and 6170 with 2 to 64 columns) to `test-backend-ops`; it is never applied to the DLL's build. Each leg
 checks from the log whether the small-n integer matmul ran where it should and not elsewhere, whether its stream-k
 ran where it is on (and not where it is off) and with the workgroup size set, and repeats its `in use` lines in the
-job's log. What lavapipe cannot run is counted in the run's
+job's log. The precompile is off in these legs (`test-lavapipe.sh` sets `TASLATION_VK_PRECOMPILE=0` where the leg
+does not set it: lavapipe compiles slowly, and each run of test-backend-ops would compile the whole list) and then
+must not run; the leg `forced-nodot-precompile` runs it, with 2 threads, the trial's defaults and its builds
+without dot products, on the MUL_MAT cases of `test-cases.patch` the trial takes (q4_K and q6_K, m = 70, 100, 257,
+2560, 6170, n = 1 to 128): its log must have the precompile's line and end with no pipeline compiled after it.
+The replay legs run with the precompile on (its default), end to end. What lavapipe cannot run is counted in the run's
 summary. Lavapipe offers no integer dot product at all: the trial's integer-dot paths (the integer-dot shaders of
 1-3 and 6, and the small-n integer matmul's build with dot products) are NOT compared with the CPU there - that is a
 warning, not a failure, and the check for them is the run on a real GPU above; the small-n integer matmul's build

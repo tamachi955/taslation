@@ -408,8 +408,8 @@ jobs:
           # out), so that it is compared with the CPU even where lavapipe offers no integer dot product: one column
           # up to 128, the tile width from n with the default rows, workgroups and stream-k; with the smallest row
           # tile, a fixed tile width, 128 invocations, q4_K unpacked and split-k by its own rule (stream-k off); with
-          # the largest row tile, 256 invocations and a fixed split-k; and with stream-k on one shader core holding 3
-          # workgroups, so that ranges run over several tiles (the tiles of each run are named by its "in use"
+          # the largest row tile, 256 invocations and a fixed split-k; and with stream-k for every n and m on one
+          # shader core holding 3 workgroups, so that ranges run over several tiles (the tiles of each run are named by its "in use"
           # lines); one column goes to the port of the CUDA backend's matrix-vector product, built without them too (2
           # warps of 4 rows, its defaults, and 4 warps of 1 row, as CUDA), or with it off to the round-4 q4_K
           # matrix-vector product
@@ -463,6 +463,23 @@ jobs:
             extra: >-
               TASLATION_VK_MMQ_SMALL_NODOT=1 TASLATION_VK_MMQ_SMALL_MIN_N=1 TASLATION_VK_MMQ_SMALL_MAX_N=128
               TASLATION_VK_MMQ_SMALL_WG=128 TASLATION_VK_MMQ_SMALL_WG_PER_SM=3 TASLATION_VK_SHADER_CORES=1
+              TASLATION_VK_MMQ_SMALL_STREAM_K_MAX_N=128 TASLATION_VK_MMQ_SMALL_STREAM_K_MAX_M=0
+              TASLATION_VK_MMVQ_CUDA_NODOT=1
+            mmq: nodot
+            mmv: 'off'
+            mmvc: nodot
+            e2e: ''
+            minutes: '20'
+          # the precompile (off in the other legs of test-backend-ops) with the trial's defaults and its builds without
+          # integer dot products, 2 threads, on the MUL_MAT cases of test-cases.patch the trial takes (q4_K and q6_K,
+          # n = 1 to 128): its line must be there and no pipeline may be compiled after it
+          - leg: forced-nodot-precompile
+            ops: MUL_MAT
+            small_n: '1'
+            f16_off: '1'
+            params: 'type_a=(q4_K|q6_K),type_b=f32,m=(70|100|257|2560|6170),n=([1-9]|[1-9][0-9]|1[01][0-9]|12[0-8]),k=(2560|3072|10240),bs=\[1,1\],nr=\[1,1\],per=\[0,1,2,3\],k_v=0,o=1,'
+            extra: >-
+              TASLATION_VK_PRECOMPILE=1 TASLATION_VK_PRECOMPILE_THREADS=2 TASLATION_VK_MMQ_SMALL_NODOT=1
               TASLATION_VK_MMVQ_CUDA_NODOT=1
             mmq: nodot
             mmv: 'off'

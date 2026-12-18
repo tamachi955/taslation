@@ -14,13 +14,17 @@
 # TASLATION_VK_MMV_Q4K_ROWS and _WG where they are set. MMVC=dot or MMVC=nodot expects the port of the CUDA backend's
 # one-column matrix-vector product (tas_mmvq_cuda.comp) to run, with or without integer dot products, with the warps
 # of TASLATION_VK_MMVQ_CUDA_WARPS and the rows of TASLATION_VK_MMVQ_CUDA_ROWS where they are set; MMVC=off expects it
-# not to run; where lavapipe has no signed integer dot product, MMVC=dot only warns. Cases lavapipe
+# not to run; where lavapipe has no signed integer dot product, MMVC=dot only warns. The precompile
+# (TASLATION_VK_PRECOMPILE) is off unless the leg sets it (lavapipe compiles slowly, and each op's run would compile
+# the whole list); where the trial is on and the leg sets it to 1, each op's log must have its line and end with no
+# pipeline compiled after it; where it is 0, neither line may be there. Cases lavapipe
 # cannot run are counted and named ("not supported"), never left out silently. Every reason a leg fails is also an
 # error line of the job's log (::error::), and the lines that say what ran are repeated there.
 #
 #     test-lavapipe.sh <test-backend-ops> <leg> <op>...
 set -u
 bin="$1"; leg="$2"; shift 2
+export TASLATION_VK_PRECOMPILE="${TASLATION_VK_PRECOMPILE:-0}"
 mkdir -p logs
 summary="${GITHUB_STEP_SUMMARY:-/dev/stdout}"
 status=0
@@ -154,6 +158,29 @@ case "${MMQ:-}" in
     fi
     ;;
 esac
+pc_line='TASlation precompile: [0-9]+ pipelines in'
+pc_late='TASlation precompile: [0-9]+ pipelines compiled after it'
+if [ "${TASLATION_VK_SMALL_N:-}" = "1" ] && [ "$TASLATION_VK_PRECOMPILE" != "0" ]; then
+  for op in "$@"; do
+    log="logs/${leg}-${op}.log"
+    if ! grep -qE "$pc_line" "$log"; then
+      fail "${op}: the precompile said nothing although TASLATION_VK_PRECOMPILE=${TASLATION_VK_PRECOMPILE}"
+      continue
+    fi
+    grep -E "$pc_line" "$log" | head -n 1 | while read -r line; do echo "::notice::${leg}: ${op}: ${line#ggml_vulkan: }"; done
+    echo "* ${op}: $(grep -E "$pc_line" "$log" | head -n 1 | sed 's/^ggml_vulkan: //')" >> "$summary"
+    late=$(grep -E "$pc_late" "$log" | tail -n 1)
+    if [ -z "$late" ]; then
+      fail "${op}: the backend's end did not say how many pipelines were compiled after the precompile"
+    elif ! echo "$late" | grep -qE 'precompile: 0 pipelines compiled after it'; then
+      fail "${op}: pipelines were compiled after the precompile (${late#ggml_vulkan: })"
+      grep -E 'compiled after the precompile: ' "$log" | sort | uniq | head -n 20 |
+        while read -r line; do echo "::error::${leg}: ${op}: ${line#ggml_vulkan: }"; done
+    fi
+  done
+elif grep -qE "$pc_line|$pc_late" "logs/${leg}-$1.log"; then
+  fail "the precompile ran although TASLATION_VK_PRECOMPILE=${TASLATION_VK_PRECOMPILE} or the trial is off"
+fi
 mmv_use='TASlation q4_K mat-vec in use'
 case "${MMV:-}" in
   on)
