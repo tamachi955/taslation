@@ -1,18 +1,20 @@
 TASlation's test cases for its trial patch of llama.cpp's Vulkan backend (vulkan-small-n.patch), against llama.cpp
-b12894 (commit ba16f3f8c9ba560657c211d507039c3856d38d05). Applied only where the tests are built to compare the
+b13435 (commit 0c93da0d76cbbb62489684e048407cfeff73bd31). Applied only where the tests are built to compare the
 patched backend with the CPU or to time ops (the lavapipe, windows-tests and windows-cuda-tests jobs of
 .github/workflows/engine-vulkan.yml; the last with TASlation's CUDA patch, not the Vulkan one), never to the built
 DLL. It adds MUL_MAT cases with the shapes of the small-n integer matmul: q4_K and q6_K, 1 to 129 columns, rows
 that are not a multiple of its tile, and k = 2560, 3072, 10240; MUL_MAT_ADD cases of one column of q4_K and q6_K and
 a new MUL_MAT_ADD_ADD case (a bias and a residual) for the one-column products; one column of q4_K and q6_K with
-k = 256 to 1280 and with 65600 rows for the port of the CUDA backend's one-column product; perf cases with the ops
+k = 256 to 1280 and with 65600 rows for the port of the CUDA backend's one-column product; MUL_MAT_EPILOGUE cases
+of q4_K and q6_K with 1, 5 and 8 columns and k = 2560 (the ops upstream's generated epilogues fuse into a
+matrix-vector product, after a matmul the trial's shaders take); perf cases with the ops
 of one generated token of the translation model (its matrix products with 1, 16 and 32 columns, flash attention,
 the norms, the rope, SWIGLU, SET_ROWS, ADD); and a new program, test-tas-decode, that decodes a fixed sequence of
 tokens with a model and writes the logits of every step, to compare the graph replay on and off (and a GPU with
 the CPU).
 
 diff --git a/tests/CMakeLists.txt b/tests/CMakeLists.txt
-index 46fd38d..b756d8f 100644
+index 2a94822..c993a3b 100644
 --- a/tests/CMakeLists.txt
 +++ b/tests/CMakeLists.txt
 @@ -230,6 +230,8 @@ if (NOT WIN32 OR NOT BUILD_SHARED_LIBS)
@@ -25,10 +27,10 @@ index 46fd38d..b756d8f 100644
      llama_build(test-fp8.cpp)
      set(FP8_MODEL_DIR "${CMAKE_CURRENT_BINARY_DIR}/test-models-fp8")
 diff --git a/tests/test-backend-ops.cpp b/tests/test-backend-ops.cpp
-index d0f2bf4..d28dbcb 100644
+index bf32ccd..f053a45 100644
 --- a/tests/test-backend-ops.cpp
 +++ b/tests/test-backend-ops.cpp
-@@ -9306,6 +9306,41 @@ struct test_moe_reduce : public test_case {
+@@ -10035,6 +10035,41 @@ struct test_moe_reduce : public test_case {
      }
  };
  
@@ -70,7 +72,7 @@ index d0f2bf4..d28dbcb 100644
  // mul_mat with src1 in [0, 1]: a zero-mean src1 hides errors in the zero point or the min of a quantized src0
  struct test_mul_mat_pos : public test_mul_mat {
      using test_mul_mat::test_mul_mat;
-@@ -13819,6 +13854,42 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
+@@ -15623,6 +15658,56 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
      test_cases.emplace_back(new test_mul_mat_pos(GGML_TYPE_Q5_K, GGML_TYPE_F32, 1000, 13, 4608, {1, 1}, {1, 1}));
      test_cases.emplace_back(new test_mul_mat(GGML_TYPE_Q4_K, GGML_TYPE_F32, 6170, 13, 4608, {1, 1}, {1, 1}, {0, 1, 2, 3}, 0, 1, false, 0, 0, 0, true));
      test_cases.emplace_back(new test_mul_mat(GGML_TYPE_Q6_K, GGML_TYPE_F32, 1000, 21, 4608, {1, 1}, {1, 1}, {0, 1, 2, 3}, 0, 1, false, 0, 0, 0, true));
@@ -110,10 +112,24 @@ index d0f2bf4..d28dbcb 100644
 +    for (int64_t m : {2560, 1001}) {
 +        test_cases.emplace_back(new test_tas_mul_mat_add_add(GGML_TYPE_Q6_K, m, 2560));
 +    }
++    // TASlation small-n trial: the ops the Vulkan backend's generated epilogues fuse into a matrix-vector product,
++    // after a matmul of q4_K or q6_K that one of the trial's shaders takes instead (one column, a few columns): the
++    // trial's shaders have no store hook, so these ops must run after them as ops of their own, and must give the
++    // same results
++    for (ggml_type type_a : {GGML_TYPE_Q4_K, GGML_TYPE_Q6_K}) {
++        for (int64_t n : {1, 5, 8}) {
++            for (std::vector<std::string> ops : std::vector<std::vector<std::string>>{
++                    {"add"}, {"add", "add"}, {"mul"}, {"scale"}, {"silu", "mul"}, {"add", "silu", "mul"},
++                    {"swiglu"}, {"geglu", "add"}, {"set_rows"}, {"add", "set_rows_f32"}}) {
++                test_cases.emplace_back(new test_mul_mat_epilogue(type_a, 96, n, 2560, ops));
++            }
++            test_cases.emplace_back(new test_mul_mat_epilogue(type_a, 96, n, 2560, {"add", "silu", "mul"}, GGML_TYPE_F32, true));
++        }
++    }
      // CUDA few-row MMQ for MUL_MAT_ID: strided experts, more than 32 experts
      test_cases.emplace_back(new test_mul_mat_id(GGML_TYPE_Q4_K, GGML_TYPE_F32,  16, 4, true,  72, 13, 2048, 80));
      test_cases.emplace_back(new test_mul_mat_id(GGML_TYPE_Q4_K, GGML_TYPE_F32, 128, 8, false, 72, 16, 2048));
-@@ -16404,6 +16475,32 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_perf() {
+@@ -18851,6 +18936,32 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_perf() {
          test_cases.emplace_back(new test_l2_norm_batch(GGML_TYPE_F32, { n, 16, 16, 1 }, 4, 1e-12f, true));
      }
  

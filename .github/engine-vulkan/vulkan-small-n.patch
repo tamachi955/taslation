@@ -1,5 +1,5 @@
 TASlation's trial patch of llama.cpp's Vulkan backend for few new tokens on NVIDIA GPUs without matrix cores
-(Turing GTX 16xx and older), against llama.cpp b12894 (commit ba16f3f8c9ba560657c211d507039c3856d38d05).
+(Turing GTX 16xx and older), against llama.cpp b13435 (commit 0c93da0d76cbbb62489684e048407cfeff73bd31).
 Built by .github/workflows/engine-vulkan.yml; every setting and its default: .github/engine-vulkan/README.md.
 
 What it changes, on such a GPU only (or where TASLATION_VK_SMALL_N=1 forces it; =0 turns it off), each choice
@@ -20,7 +20,7 @@ read once from TASLATION_VK_* environment variables when the device is made:
   q6_K weights as it runs on Turing (mmvq.cu, vecdotq.cuh: 32 x TASLATION_VK_MMVQ_CUDA_WARPS invocations, 16 of them
   a super-block, two 32-bit words of weights and of q8_1 activations each, integer dot products, the sums added
   by subgroup and in shared memory), taken first for one column (TASLATION_VK_MMVQ_CUDA=0 turns it off) with a
-  fused ADD of a bias or residual added there;
+  fused ADD of a bias or residual added there, TASLATION_VK_MMVQ_CUDA_ROWS (4) rows a workgroup;
 * a new shader, tas_mmv_q4k.comp, for one column of q4_K weights (TASLATION_VK_MMV_Q4K, off by default): each task
   of 32 values reads its activations once for TASLATION_VK_MMV_Q4K_ROWS rows and the 16 bytes of nibbles with one
   load, and a fused ADD of a bias or residual is added as upstream's matrix-vector shaders add it;
@@ -29,19 +29,31 @@ read once from TASLATION_VK_* environment variables when the device is made:
   graphs; anything a replay could not repeat makes the graph be recorded anew, and each reason is logged once;
 * TASLATION_VK_HOST_TIMING=1 logs, for every graph on any device, the host's time to record and submit it and
   to wait for it.
+A MUL_MAT that one of the new shaders takes gets a path of its own (VK_MUL_MAT_TAS), so that upstream's generated
+epilogues (ggml-vulkan-codegen.cpp), which are fused only into its matrix-vector shaders, are never fused into it:
+the ops after it run as ops of their own. The new shaders are registered in vulkan-shaders-gen.cpp as upstream's
+are, and built at run time by the backend's shader compiler like them.
 Every other device runs upstream's code paths unchanged unless one of these variables forces a choice on it, and
 the new shaders are not made for it.
 Ideas from upstream llama.cpp (MIT): the narrow-n tiles and their split-k rule of the coopmat1/coopmat2 paths, the
-four-row MMVQ of RDNA3/4, both already in b12894, the tiling of the integer MMQ kernels of its CUDA backend, the
-CUDA graph reuse of ggml-cuda and its one-column MMVQ kernel (mmvq.cu, vecdotq.cuh of b12894, ported);
-no code from later pull requests.
+four-row MMVQ of RDNA3/4, both already in b13435, the tiling of the integer MMQ kernels of its CUDA backend, the
+CUDA graph reuse of ggml-cuda and its one-column MMVQ kernel (mmvq.cu, vecdotq.cuh, ported; their Turing path
+for q4_K and q6_K is the same in b13435); no code from later pull requests.
 
 diff --git a/ggml/src/ggml-vulkan/ggml-vulkan-common.h b/ggml/src/ggml-vulkan/ggml-vulkan-common.h
-index 301df8d..532ee11 100644
+index 3682675..7906cc9 100644
 --- a/ggml/src/ggml-vulkan/ggml-vulkan-common.h
 +++ b/ggml/src/ggml-vulkan/ggml-vulkan-common.h
-@@ -304,6 +304,7 @@ inline void ggml_vk_dispatch_pipeline(ggml_backend_vk_context* ctx, vk_context&
-     GGML_ASSERT(pipeline->push_constant_size == push_constant_size(push_constants));
+@@ -141,6 +141,7 @@ enum vk_mul_mat_path {
+     VK_MUL_MAT_VEC_TRANSPOSED, // one output row: B^T*A as a mat-vec
+     VK_MUL_MAT_VEC,            // mat-vec (mul_mat_vec*.comp)
+     VK_MUL_MAT_MAT,            // matmul
++    VK_MUL_MAT_TAS,            // TASlation small-n trial: one of the trial's shaders (never an epilogue's anchor)
+ };
+ vk_mul_mat_path ggml_vk_mul_mat_path(const ggml_backend_vk_context * ctx, const ggml_tensor * dst);
+ bool ggml_vk_mat_vec_folds_weight_scale(const ggml_tensor * scale, bool swap_inputs = false);
+@@ -353,6 +354,7 @@ inline void ggml_vk_dispatch_pipeline_impl(ggml_backend_vk_context* ctx, vk_cont
+     GGML_ASSERT(pipeline->push_constant_size == push_constants_size);
  
      const uint32_t descriptor_set_idx = ctx->descriptor_set_idx++;
 +    ctx->tas_dispatches++;  // (TASlation small-n trial: a replay checks that no other dispatch came between)
@@ -49,10 +61,10 @@ index 301df8d..532ee11 100644
  
      // a new buffer can get the handle of a destroyed one, so drop all cached bindings after any destroy
 diff --git a/ggml/src/ggml-vulkan/ggml-vulkan-types.h b/ggml/src/ggml-vulkan/ggml-vulkan-types.h
-index fb2dfec..659d7d2 100644
+index 2c04a27..66382b6 100644
 --- a/ggml/src/ggml-vulkan/ggml-vulkan-types.h
 +++ b/ggml/src/ggml-vulkan/ggml-vulkan-types.h
-@@ -300,6 +300,8 @@ struct vk_tile_config {
+@@ -322,6 +322,8 @@ struct vk_tile_config {
      std::array<uint32_t, 3> wg_denoms;
      uint32_t align;
      uint32_t narrow_n_max = 0;
@@ -61,10 +73,10 @@ index fb2dfec..659d7d2 100644
  };
  
  using matmul_tile_selector_t = std::function<uint32_t(
-@@ -866,6 +868,12 @@ struct vk_device_struct {
-     vk_pipeline pipeline_matmul_stream_k_fixup;
-     vk_pipeline pipeline_mul_mat_scale_f32;
-     vk_pipeline pipeline_quantize_q8_1_x4;
+@@ -917,6 +919,12 @@ struct vk_device_struct {
+     std::array<vk_pipeline, 2> pipeline_quantize_f8_e4m3_f32;
+     std::array<vk_pipeline, 2> pipeline_quantize_f8_e4m3_f16;
+     std::array<vk_pipeline, 2> pipeline_quantize_f8_e4m3_bf16;
 +    // TASlation small-n trial: the small-n integer matmul, [q4_K, q6_K][BN = 8, 16, 32, 64]
 +    vk_pipeline tas_mmq_small_pl[2][4];
 +    // TASlation small-n trial: the q4_K matrix-vector product for one column, [32, 64, 128 invocations]
@@ -74,7 +86,7 @@ index fb2dfec..659d7d2 100644
  
      vk_pipeline pipeline_dequant[GGML_TYPE_COUNT];
      vk_pipeline pipeline_dequant_transpose[GGML_TYPE_COUNT]; // fused dequant+transpose for FA quant-KV
-@@ -1086,6 +1094,42 @@ struct vk_device_struct {
+@@ -1162,6 +1170,42 @@ struct vk_device_struct {
      bool xe_fa_support {};
      bool disable_narrow_mul_mat;
  
@@ -117,7 +129,7 @@ index fb2dfec..659d7d2 100644
      std::unique_ptr<vk_memory_logger> memory_logger;
  
      ~vk_device_struct();
-@@ -1397,6 +1441,34 @@ struct ggml_backend_vk_context {
+@@ -1491,6 +1535,34 @@ struct ggml_backend_vk_context {
      std::vector<int> query_node_idx;
      int32_t num_queries {};
      int32_t query_idx {};
@@ -153,10 +165,10 @@ index fb2dfec..659d7d2 100644
  
  struct ggml_backend_vk_buffer_context {
 diff --git a/ggml/src/ggml-vulkan/ggml-vulkan.cpp b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
-index 7f38fe8..235d2c8 100644
+index 494a125..6720a95 100644
 --- a/ggml/src/ggml-vulkan/ggml-vulkan.cpp
 +++ b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
-@@ -1681,9 +1681,57 @@ static vk_xe_fa_tuning_params get_xe_fa_tuning_params(const vk_device_struct * d
+@@ -1809,9 +1809,57 @@ static vk_xe_fa_tuning_params get_xe_fa_tuning_params(const vk_device_struct * d
  
  // CM2 uses narrow tiles for 5 <= N <= 32; CM1 uses them for 9 <= N <= 32.
  static uint32_t ggml_vk_mul_mat_vec_max_cols(const vk_device & device) {
@@ -214,16 +226,16 @@ index 7f38fe8..235d2c8 100644
  static uint32_t ggml_vk_gated_delta_net_shmem_size(uint32_t v, bool coopmat2, bool replay = false) {
      const uint32_t C = 16;
      const uint32_t LDP = GGML_VK_GDN_CM_LDP;
-@@ -2584,7 +2632,7 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
+@@ -2887,7 +2935,7 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
              }
  
              // Intel coopmat1 pins the required subgroup size to each warptile's WARP element.
--            const bool pin_sg = pin_subgroup_to_warp || (!device->coopmat2 && tc.narrow_n_max != 0);
-+            const bool pin_sg = pin_subgroup_to_warp || (!device->coopmat2 && tc.narrow_n_max != 0 && !tc.tas_unpinned);
+-            const bool pin_sg = pin_subgroup_to_warp || (!device->coopmat2 && tc.narrow_n_max != 0 && required_subgroup_size == 0);
++            const bool pin_sg = pin_subgroup_to_warp || (!device->coopmat2 && tc.narrow_n_max != 0 && required_subgroup_size == 0 && !tc.tas_unpinned);
              const uint32_t rsgs = pin_sg ? tc.warptile[WARP_SIZE_IDX] : required_subgroup_size;
              const bool     rfs  = require_full_subgroups || pin_sg;
  
-@@ -2697,6 +2745,34 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
+@@ -3013,6 +3061,34 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
          add_narrow_n_cm1_tile(configs, type, 32);
      };
  
@@ -258,15 +270,15 @@ index 7f38fe8..235d2c8 100644
      std::vector<vk_tile_config> tc_mm = {{s_warptile, s_wg_denoms, s_align}, {m_warptile, m_wg_denoms, m_align}, {l_warptile, l_wg_denoms, l_align}};
      std::vector<vk_tile_config> tc_mmq = {{s_warptile_mmq, s_mmq_wg_denoms, s_align}, {m_warptile_mmq, m_mmq_wg_denoms, m_align}, {l_warptile_mmq, l_mmq_wg_denoms, l_align}};
  
-@@ -3063,6 +3139,7 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
-                                  const std::string& name, size_t len, const void* data, uint32_t pc_size, uint32_t pc,
-                                  uint32_t rsgs = 0) {
-             auto tc = filter_tc(tc_base, key.type_a, key.mul_mat_id, true);
-+            tas_add_narrow_int(tc, key.type_a, key.mul_mat_id);
-             if (!tc.empty()) {
-                 // constant_id 11 is MMQ_SUDOT
-                 spec_fn_t mmq_spec = [&](const std::vector<uint32_t>& wt, bool) {
-@@ -3516,7 +3593,11 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
+@@ -3020,6 +3096,7 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
+                              const std::string& name, size_t len, const char* data, uint32_t pc_size, uint32_t pc,
+                              uint32_t rsgs = 0) {
+         auto tc = filter_tc(tc_base, key.type_a, key.mul_mat_id, true);
++        tas_add_narrow_int(tc, key.type_a, key.mul_mat_id);
+         if (!tc.empty()) {
+             // constant_id 11 is MMQ_SUDOT
+             spec_fn_t mmq_spec = [&](const std::vector<uint32_t>& wt, bool) {
+@@ -3866,7 +3943,11 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
                      // Four rows can be slower for these quants on the AMD proprietary driver.
                      const bool use_default_rows = rdna4_amd_prop &&
                          (shader.type == GGML_TYPE_Q3_K || shader.type == GGML_TYPE_Q5_K || shader.type == GGML_TYPE_IQ4_XS);
@@ -278,24 +290,24 @@ index 7f38fe8..235d2c8 100644
 +                    }
  
                      ggml_vk_create_pipeline(device, device->pipeline_dequant_mul_mat_vec_q8_1_f32[w][shader.type][i],
-                                             shader.name, shader.spv_size, shader.spv_data, "main", mul_mat_vec_num_bindings,
-@@ -3755,6 +3836,105 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
-         ggml_vk_create_pipeline(device, device->pipeline_quantize_q8_1_x4, "quantize_q8_1_x4", quantize_q8_1_x4_len, quantize_q8_1_x4_data, "main", 2, sizeof(vk_quantize_q8_1_push_constants), {32 * device->subgroup_size / 8, 1, 1}, { device->subgroup_size }, 1);
+                                             shader.name, shader.shader_size, shader.shader_data, "main", mul_mat_vec_num_bindings,
+@@ -4185,6 +4266,101 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
+         }
      }
  
 +    // TASlation small-n trial: the small-n integer matmul (tas_mmq_small.comp), BN = 8, 16, 32, 64 columns, BM rows
 +    // as set, lowered where the device's shared memory does not hold the tile (176 bytes a row and a column)
 +    if (device->tas_small_n && device->tas_mmq_small) {
-+        const void * spv_data[2][3][4] = {};
-+        uint64_t spv_len[2][3][4] = {};
++        const char * spv_data[2][3][4] = {};
++        size_t spv_len[2][3][4] = {};
 +        if (device->tas_mmq_nodot) {
-+            const void * tas_nodot_data[2][3][4] = {{{tas_mmq_small_q4_k_bm32_bn8_nodot_data, tas_mmq_small_q4_k_bm32_bn16_nodot_data, tas_mmq_small_q4_k_bm32_bn32_nodot_data, tas_mmq_small_q4_k_bm32_bn64_nodot_data},
++            const char * tas_nodot_data[2][3][4] = {{{tas_mmq_small_q4_k_bm32_bn8_nodot_data, tas_mmq_small_q4_k_bm32_bn16_nodot_data, tas_mmq_small_q4_k_bm32_bn32_nodot_data, tas_mmq_small_q4_k_bm32_bn64_nodot_data},
 +                {tas_mmq_small_q4_k_bm64_bn8_nodot_data, tas_mmq_small_q4_k_bm64_bn16_nodot_data, tas_mmq_small_q4_k_bm64_bn32_nodot_data, tas_mmq_small_q4_k_bm64_bn64_nodot_data},
 +                {tas_mmq_small_q4_k_bm128_bn8_nodot_data, tas_mmq_small_q4_k_bm128_bn16_nodot_data, tas_mmq_small_q4_k_bm128_bn32_nodot_data, tas_mmq_small_q4_k_bm128_bn64_nodot_data}},
 +               {{tas_mmq_small_q6_k_bm32_bn8_nodot_data, tas_mmq_small_q6_k_bm32_bn16_nodot_data, tas_mmq_small_q6_k_bm32_bn32_nodot_data, tas_mmq_small_q6_k_bm32_bn64_nodot_data},
 +                {tas_mmq_small_q6_k_bm64_bn8_nodot_data, tas_mmq_small_q6_k_bm64_bn16_nodot_data, tas_mmq_small_q6_k_bm64_bn32_nodot_data, tas_mmq_small_q6_k_bm64_bn64_nodot_data},
 +                {tas_mmq_small_q6_k_bm128_bn8_nodot_data, tas_mmq_small_q6_k_bm128_bn16_nodot_data, tas_mmq_small_q6_k_bm128_bn32_nodot_data, tas_mmq_small_q6_k_bm128_bn64_nodot_data}}};
-+            const uint64_t tas_nodot_len[2][3][4] = {{{tas_mmq_small_q4_k_bm32_bn8_nodot_len, tas_mmq_small_q4_k_bm32_bn16_nodot_len, tas_mmq_small_q4_k_bm32_bn32_nodot_len, tas_mmq_small_q4_k_bm32_bn64_nodot_len},
++            const size_t tas_nodot_len[2][3][4] = {{{tas_mmq_small_q4_k_bm32_bn8_nodot_len, tas_mmq_small_q4_k_bm32_bn16_nodot_len, tas_mmq_small_q4_k_bm32_bn32_nodot_len, tas_mmq_small_q4_k_bm32_bn64_nodot_len},
 +                {tas_mmq_small_q4_k_bm64_bn8_nodot_len, tas_mmq_small_q4_k_bm64_bn16_nodot_len, tas_mmq_small_q4_k_bm64_bn32_nodot_len, tas_mmq_small_q4_k_bm64_bn64_nodot_len},
 +                {tas_mmq_small_q4_k_bm128_bn8_nodot_len, tas_mmq_small_q4_k_bm128_bn16_nodot_len, tas_mmq_small_q4_k_bm128_bn32_nodot_len, tas_mmq_small_q4_k_bm128_bn64_nodot_len}},
 +               {{tas_mmq_small_q6_k_bm32_bn8_nodot_len, tas_mmq_small_q6_k_bm32_bn16_nodot_len, tas_mmq_small_q6_k_bm32_bn32_nodot_len, tas_mmq_small_q6_k_bm32_bn64_nodot_len},
@@ -304,15 +316,14 @@ index 7f38fe8..235d2c8 100644
 +            memcpy(spv_data, tas_nodot_data, sizeof(spv_data));
 +            memcpy(spv_len, tas_nodot_len, sizeof(spv_len));
 +        }
-+#if defined(GGML_VULKAN_INTEGER_DOT_GLSLC_SUPPORT)
 +        if (!device->tas_mmq_nodot) {
-+            const void * tas_dot_data[2][3][4] = {{{tas_mmq_small_q4_k_bm32_bn8_data, tas_mmq_small_q4_k_bm32_bn16_data, tas_mmq_small_q4_k_bm32_bn32_data, tas_mmq_small_q4_k_bm32_bn64_data},
++            const char * tas_dot_data[2][3][4] = {{{tas_mmq_small_q4_k_bm32_bn8_data, tas_mmq_small_q4_k_bm32_bn16_data, tas_mmq_small_q4_k_bm32_bn32_data, tas_mmq_small_q4_k_bm32_bn64_data},
 +                {tas_mmq_small_q4_k_bm64_bn8_data, tas_mmq_small_q4_k_bm64_bn16_data, tas_mmq_small_q4_k_bm64_bn32_data, tas_mmq_small_q4_k_bm64_bn64_data},
 +                {tas_mmq_small_q4_k_bm128_bn8_data, tas_mmq_small_q4_k_bm128_bn16_data, tas_mmq_small_q4_k_bm128_bn32_data, tas_mmq_small_q4_k_bm128_bn64_data}},
 +               {{tas_mmq_small_q6_k_bm32_bn8_data, tas_mmq_small_q6_k_bm32_bn16_data, tas_mmq_small_q6_k_bm32_bn32_data, tas_mmq_small_q6_k_bm32_bn64_data},
 +                {tas_mmq_small_q6_k_bm64_bn8_data, tas_mmq_small_q6_k_bm64_bn16_data, tas_mmq_small_q6_k_bm64_bn32_data, tas_mmq_small_q6_k_bm64_bn64_data},
 +                {tas_mmq_small_q6_k_bm128_bn8_data, tas_mmq_small_q6_k_bm128_bn16_data, tas_mmq_small_q6_k_bm128_bn32_data, tas_mmq_small_q6_k_bm128_bn64_data}}};
-+            const uint64_t tas_dot_len[2][3][4] = {{{tas_mmq_small_q4_k_bm32_bn8_len, tas_mmq_small_q4_k_bm32_bn16_len, tas_mmq_small_q4_k_bm32_bn32_len, tas_mmq_small_q4_k_bm32_bn64_len},
++            const size_t tas_dot_len[2][3][4] = {{{tas_mmq_small_q4_k_bm32_bn8_len, tas_mmq_small_q4_k_bm32_bn16_len, tas_mmq_small_q4_k_bm32_bn32_len, tas_mmq_small_q4_k_bm32_bn64_len},
 +                {tas_mmq_small_q4_k_bm64_bn8_len, tas_mmq_small_q4_k_bm64_bn16_len, tas_mmq_small_q4_k_bm64_bn32_len, tas_mmq_small_q4_k_bm64_bn64_len},
 +                {tas_mmq_small_q4_k_bm128_bn8_len, tas_mmq_small_q4_k_bm128_bn16_len, tas_mmq_small_q4_k_bm128_bn32_len, tas_mmq_small_q4_k_bm128_bn64_len}},
 +               {{tas_mmq_small_q6_k_bm32_bn8_len, tas_mmq_small_q6_k_bm32_bn16_len, tas_mmq_small_q6_k_bm32_bn32_len, tas_mmq_small_q6_k_bm32_bn64_len},
@@ -321,7 +332,6 @@ index 7f38fe8..235d2c8 100644
 +            memcpy(spv_data, tas_dot_data, sizeof(spv_data));
 +            memcpy(spv_len, tas_dot_len, sizeof(spv_len));
 +        }
-+#endif
 +        for (uint32_t t = 0; t < 2; ++t) {
 +            for (uint32_t i = 0; i < 4; ++i) {
 +                const uint32_t bn = 8u << i;
@@ -343,8 +353,8 @@ index 7f38fe8..235d2c8 100644
 +    // TASlation small-n trial: the q4_K matrix-vector product for one column (tas_mmv_q4k.comp), the rows a workgroup
 +    // as set, a pipeline for each workgroup size (32, 64, 128 invocations), compiled when first used
 +    if (device->tas_small_n && device->tas_mmv_q4k) {
-+        const void * spv_data[4] = { tas_mmv_q4k_r1_data, tas_mmv_q4k_r2_data, tas_mmv_q4k_r4_data, tas_mmv_q4k_r8_data };
-+        const uint64_t spv_len[4] = { tas_mmv_q4k_r1_len, tas_mmv_q4k_r2_len, tas_mmv_q4k_r4_len, tas_mmv_q4k_r8_len };
++        const char * spv_data[4] = { tas_mmv_q4k_r1_data, tas_mmv_q4k_r2_data, tas_mmv_q4k_r4_data, tas_mmv_q4k_r8_data };
++        const size_t spv_len[4] = { tas_mmv_q4k_r1_len, tas_mmv_q4k_r2_len, tas_mmv_q4k_r4_len, tas_mmv_q4k_r8_len };
 +        const uint32_t rows = device->tas_mmv_q4k_rows;
 +        const uint32_t ri = rows == 1 ? 0 : rows == 2 ? 1 : rows == 4 ? 2 : 3;
 +        for (uint32_t w = 0; w < 3; ++w) {
@@ -359,16 +369,14 @@ index 7f38fe8..235d2c8 100644
 +    // 32 x TASLATION_VK_MMVQ_CUDA_WARPS invocations a workgroup, TASLATION_VK_MMVQ_CUDA_ROWS rows, or as many rows as
 +    // warps where k is short (CUDA's small_k); subgroups of 32 where the device lets them be asked for, as CUDA's warps
 +    if (device->tas_small_n && device->tas_mmvq_cuda) {
-+        const void * spv_data[2] = { tas_mmvq_cuda_q4_k_nodot_data, tas_mmvq_cuda_q6_k_nodot_data };
-+        uint64_t spv_len[2] = { tas_mmvq_cuda_q4_k_nodot_len, tas_mmvq_cuda_q6_k_nodot_len };
-+#if defined(GGML_VULKAN_INTEGER_DOT_GLSLC_SUPPORT)
++        const char * spv_data[2] = { tas_mmvq_cuda_q4_k_nodot_data, tas_mmvq_cuda_q6_k_nodot_data };
++        size_t spv_len[2] = { tas_mmvq_cuda_q4_k_nodot_len, tas_mmvq_cuda_q6_k_nodot_len };
 +        if (!device->tas_mmvq_cuda_nodot) {
 +            spv_data[0] = tas_mmvq_cuda_q4_k_data;
 +            spv_data[1] = tas_mmvq_cuda_q6_k_data;
 +            spv_len[0] = tas_mmvq_cuda_q4_k_len;
 +            spv_len[1] = tas_mmvq_cuda_q6_k_len;
 +        }
-+#endif
 +        const uint32_t warps = device->tas_mmvq_cuda_warps;
 +        const uint32_t sgs = device->subgroup_size_control && device->subgroup_min_size <= 32 && 32 <= device->subgroup_max_size ? 32u : 0u;
 +        for (uint32_t t = 0; t < 2; ++t) {
@@ -385,7 +393,7 @@ index 7f38fe8..235d2c8 100644
      for (uint32_t i = 0; i < p021_max_gqa_ratio; ++i) {
          if (device->subgroup_arithmetic && device->subgroup_require_full_support) {
              ggml_vk_create_pipeline2(device, device->pipeline_mul_mat_vec_p021_f16_f32[i], "mul_mat_vec_p021_f16_f32"+std::to_string(i+1), mul_mat_vec_p021_f16_f32_subgroup_add_len, mul_mat_vec_p021_f16_f32_subgroup_add_data, "main", mul_mat_vec_num_bindings, sizeof(vk_mat_vec_p021_push_constants), {1, 1, 1}, {device->subgroup_size, i + 1}, 1, true, true);
-@@ -5593,6 +5773,124 @@ vk_device ggml_vk_get_device(size_t idx) {
+@@ -6135,6 +6311,121 @@ vk_device ggml_vk_get_device(size_t idx) {
          // Queues
          device->compute_queue = ggml_vk_create_queue(device, compute_queue_family_index, 0, { vk::PipelineStageFlagBits::eComputeShader | vk::PipelineStageFlagBits::eTransfer }, false);
  
@@ -419,10 +427,7 @@ index 7f38fe8..235d2c8 100644
 +                }
 +                // the small-n integer matmul (tas_mmq_small.comp) needs signed integer dot products; the build without
 +                // them (TASLATION_VK_MMQ_SMALL_NODOT=1) is for tests and is slower
-+                bool dot_ok = device->integer_dot_product && device->integer_dot_signed;
-+#if !defined(GGML_VULKAN_INTEGER_DOT_GLSLC_SUPPORT)
-+                dot_ok = false;
-+#endif
++                const bool dot_ok = device->integer_dot_product && device->integer_dot_signed;
 +                device->tas_mmq_nodot          = ggml_vk_tas_env_u32("TASLATION_VK_MMQ_SMALL_NODOT", 0, 0, 1) != 0;
 +                device->tas_mmq_small          = ggml_vk_tas_env_u32("TASLATION_VK_MMQ_SMALL", 1, 0, 1) != 0 &&
 +                                                 (dot_ok || device->tas_mmq_nodot);
@@ -467,7 +472,7 @@ index 7f38fe8..235d2c8 100644
 +                    mc_warps &= mc_warps - 1;  // (1, 2 or 4)
 +                }
 +                device->tas_mmvq_cuda_warps    = mc_warps;
-+                uint32_t mc_rows               = ggml_vk_tas_env_u32("TASLATION_VK_MMVQ_CUDA_ROWS", 1, 1, 4);
++                uint32_t mc_rows               = ggml_vk_tas_env_u32("TASLATION_VK_MMVQ_CUDA_ROWS", 4, 1, 4);  // (4: measured on a GTX 1660 Ti, CUDA takes 1)
 +                while ((mc_rows & (mc_rows - 1)) != 0) {
 +                    mc_rows &= mc_rows - 1;  // (1, 2 or 4)
 +                }
@@ -510,7 +515,7 @@ index 7f38fe8..235d2c8 100644
          // Shaders
          // Disable matmul tile sizes early if performance low or not supported
          for (uint32_t i = 0; i < GGML_TYPE_COUNT; ++i) {
-@@ -6653,7 +6951,7 @@ void ggml_vk_ctx_begin(vk_device& device, vk_context& subctx) {
+@@ -7180,7 +7471,7 @@ void ggml_vk_ctx_begin(vk_device& device, vk_context& subctx) {
          ggml_vk_ctx_end(subctx);
      }
  
@@ -519,30 +524,30 @@ index 7f38fe8..235d2c8 100644
      subctx->s = subctx->seqs[subctx->seqs.size() - 1].data();
  
      if (vk_instance.debug_utils_support) {
-@@ -6750,12 +7048,19 @@ static uint32_t ggml_vk_guess_split_k(ggml_backend_vk_context * ctx, uint32_t m,
+@@ -7278,12 +7569,19 @@ static uint32_t ggml_vk_guess_split_k(ggml_backend_vk_context * ctx, uint32_t m,
      }
  
      const bool rdna = ctx->device->architecture == AMD_RDNA3 || ctx->device->architecture == AMD_RDNA4;
 +    // TASlation small-n trial: the same rule with the device's settings, and also without a narrow tile
-+    // (TASLATION_VK_SPLIT_K_MAX=1 splits nothing here)
++    // (TASLATION_VK_SPLIT_K_MAX=1 splits nothing here; upstream's lower limit for its FP8 tiles is kept)
 +    const bool tas = ctx->device->tas_small_n;
-+    const uint32_t sk_max    = tas ? ctx->device->tas_split_k_max : 8u;
++    const uint32_t sk_max    = tas && narrow_max_split_k == 8u ? ctx->device->tas_split_k_max : narrow_max_split_k;
 +    const uint32_t sk_per_cu = tas ? ctx->device->tas_split_k_wg_per_sm : 8u;
 +    const uint32_t sk_min_k  = tas ? ctx->device->tas_split_k_min_k : 2048u;
 +    const uint32_t sk_max_n  = tas ? ctx->device->tas_split_k_max_n : 32u;
-     uint32_t split_k = narrow_n && ctx->device->shader_core_count == 0 ? 8u : 1u;
+     uint32_t split_k = narrow_n && ctx->device->shader_core_count == 0 ? narrow_max_split_k : 1u;
 -    if ((narrow_n || rdna) && ctx->device->shader_core_count != 0 && k >= 2048 && n <= 32) {
 +    if ((narrow_n || rdna || tas) && ctx->device->shader_core_count != 0 && k >= sk_min_k && n <= sk_max_n) {
          // Small n gives too few workgroups to hide latency, aim for 8 per CU.
          const uint32_t tiles = CEIL_DIV(m, pipeline->wg_denoms[0]) * CEIL_DIV(n, pipeline->wg_denoms[1]);
 -        if (tiles < 4 * ctx->device->shader_core_count) {
--            split_k = std::min(8u, CEIL_DIV(8 * ctx->device->shader_core_count, tiles));
+-            split_k = std::min(narrow_max_split_k, CEIL_DIV(8 * ctx->device->shader_core_count, tiles));
 +        if (tiles < sk_per_cu / 2 * ctx->device->shader_core_count) {
 +            split_k = std::min(sk_max, CEIL_DIV(sk_per_cu * ctx->device->shader_core_count, tiles));
          }
      }
  
-@@ -7637,7 +7942,7 @@ static bool ggml_vk_should_use_mmvq(const vk_device& device, uint32_t m, uint32_
+@@ -8386,7 +8684,7 @@ static bool ggml_vk_should_use_mmvq(const vk_device& device, uint32_t m, uint32_
  
      // q6_k only has 2-byte alignment which makes it somewhat problematic,
      // using MMVQ is only a win on Intel.
@@ -551,7 +556,7 @@ index 7f38fe8..235d2c8 100644
      if (src0_type == GGML_TYPE_Q6_K && !mmvq_q6) {
          return false;
      }
-@@ -7654,7 +7959,8 @@ static bool ggml_vk_should_use_mmvq(const vk_device& device, uint32_t m, uint32_
+@@ -8403,7 +8701,8 @@ static bool ggml_vk_should_use_mmvq(const vk_device& device, uint32_t m, uint32_
              return true;
          }
  
@@ -561,18 +566,20 @@ index 7f38fe8..235d2c8 100644
              return false;
          }
  
-@@ -8414,6 +8720,369 @@ void ggml_vk_top_k_mask(ggml_backend_vk_context * ctx, vk_context& subctx, ggml_
-         { (uint32_t)dst->ne[1], (uint32_t)dst->ne[2], (uint32_t)dst->ne[3] });
+@@ -9196,6 +9495,373 @@ static bool ggml_vk_is_top_k_rows(const ggml_tensor * op) {
+     return id != nullptr && strcmp(id, "ggml_internal_top_k_rows") == 0;
  }
  
 +// TASlation small-n trial: whether a matmul goes to the small-n integer matmul (tas_mmq_small.comp): q4_K or q6_K
-+// weights, f32 activations that may be quantized to q8_1, one matrix, everything contiguous, n in the set range.
-+static bool ggml_vk_tas_mmq_small_ok(const ggml_backend_vk_context * ctx, const ggml_tensor * src0, const ggml_tensor * src1, const ggml_tensor * dst) {
++// weights, f32 activations that may be quantized to q8_1, one matrix, everything contiguous, n in the set range, no
++// weight scale and no fused op.
++static bool ggml_vk_tas_mmq_small_ok(const ggml_backend_vk_context * ctx, const ggml_tensor * src0, const ggml_tensor * src1, const ggml_tensor * dst, int n_fused) {
 +    const vk_device & device = ctx->device;
-+    if (!device->tas_small_n || !device->tas_mmq_small || ctx->num_additional_fused_ops != 0) {
++    if (!device->tas_small_n || !device->tas_mmq_small || n_fused != 0) {
 +        return false;
 +    }
-+    if ((src0->type != GGML_TYPE_Q4_K && src0->type != GGML_TYPE_Q6_K) || src1->type != GGML_TYPE_F32 || dst->type != GGML_TYPE_F32) {
++    if ((src0->type != GGML_TYPE_Q4_K && src0->type != GGML_TYPE_Q6_K) || src1->type != GGML_TYPE_F32 || dst->type != GGML_TYPE_F32 ||
++        dst->src[2] != nullptr) {
 +        return false;
 +    }
 +    const int64_t n = dst->ne[1];
@@ -709,13 +716,14 @@ index 7f38fe8..235d2c8 100644
 +
 +// TASlation small-n trial: whether a matmul goes to the q4_K matrix-vector product (tas_mmv_q4k.comp): one column,
 +// q4_K weights, f32 activations, one matrix, everything contiguous and aligned; a fused ADD of a bias (or two) of
-+// the output's shape is added there as upstream's matrix-vector shaders add it.
-+static bool ggml_vk_tas_mmv_q4k_ok(const ggml_backend_vk_context * ctx, const ggml_cgraph * cgraph, int node_idx) {
++// the output's shape is added there as upstream's matrix-vector shaders add it. nodes: the MUL_MAT and the n_fused ADDs
++// fused into it.
++static bool ggml_vk_tas_mmv_q4k_ok(const ggml_backend_vk_context * ctx, const ggml_tensor * const * nodes, int n_fused) {
 +    const vk_device & device = ctx->device;
-+    if (!device->tas_small_n || !device->tas_mmv_q4k || ctx->num_additional_fused_ops > 2) {
++    if (!device->tas_small_n || !device->tas_mmv_q4k || n_fused > 2) {
 +        return false;
 +    }
-+    const ggml_tensor * dst = cgraph->nodes[node_idx];
++    const ggml_tensor * dst = nodes[0];
 +    const ggml_tensor * src0 = dst->src[0];
 +    const ggml_tensor * src1 = dst->src[1];
 +    if (src0->type != GGML_TYPE_Q4_K || src1->type != GGML_TYPE_F32 || dst->type != GGML_TYPE_F32 || dst->src[2] != nullptr) {
@@ -725,14 +733,14 @@ index 7f38fe8..235d2c8 100644
 +        src0->ne[0] % 256 != 0) {
 +        return false;
 +    }
-+    const ggml_tensor * out = cgraph->nodes[node_idx + ctx->num_additional_fused_ops];
++    const ggml_tensor * out = nodes[n_fused];
 +    if (out->type != GGML_TYPE_F32 || ggml_nelements(out) != dst->ne[0]) {
 +        return false;
 +    }
 +    std::vector<const ggml_tensor *> tensors = { src0, src1, out };
-+    for (int f = 1; f <= ctx->num_additional_fused_ops; ++f) {
-+        const ggml_tensor * add = cgraph->nodes[node_idx + f];
-+        const ggml_tensor * prev = cgraph->nodes[node_idx + f - 1];
++    for (int f = 1; f <= n_fused; ++f) {
++        const ggml_tensor * add = nodes[f];
++        const ggml_tensor * prev = nodes[f - 1];
 +        if (add->op != GGML_OP_ADD) {
 +            return false;
 +        }
@@ -804,13 +812,14 @@ index 7f38fe8..235d2c8 100644
 +// (tas_mmvq_cuda.comp): one column, q4_K (or q6_K with TASLATION_VK_MMVQ_CUDA_Q6K) weights, f32 activations that may be
 +// quantized to q8_1, one matrix, everything contiguous and aligned; a fused ADD of a bias (or two) of the output's
 +// shape is added there as upstream's matrix-vector shaders add it. The shader reads the column's q8_1 copy, never the
-+// column itself, so an output written over the column is no hazard here.
-+static bool ggml_vk_tas_mmvq_cuda_ok(const ggml_backend_vk_context * ctx, const ggml_cgraph * cgraph, int node_idx) {
++// column itself, so an output written over the column is no hazard here. nodes: the MUL_MAT and the n_fused ADDs fused
++// into it.
++static bool ggml_vk_tas_mmvq_cuda_ok(const ggml_backend_vk_context * ctx, const ggml_tensor * const * nodes, int n_fused) {
 +    const vk_device & device = ctx->device;
-+    if (!device->tas_small_n || !device->tas_mmvq_cuda || ctx->num_additional_fused_ops > 2) {
++    if (!device->tas_small_n || !device->tas_mmvq_cuda || n_fused > 2) {
 +        return false;
 +    }
-+    const ggml_tensor * dst = cgraph->nodes[node_idx];
++    const ggml_tensor * dst = nodes[0];
 +    const ggml_tensor * src0 = dst->src[0];
 +    const ggml_tensor * src1 = dst->src[1];
 +    if ((src0->type != GGML_TYPE_Q4_K && (src0->type != GGML_TYPE_Q6_K || !device->tas_mmvq_cuda_q6k)) ||
@@ -821,14 +830,14 @@ index 7f38fe8..235d2c8 100644
 +        src0->ne[0] % 256 != 0 || !ggml_vk_src1_prec_allows_q8(dst)) {
 +        return false;
 +    }
-+    const ggml_tensor * out = cgraph->nodes[node_idx + ctx->num_additional_fused_ops];
++    const ggml_tensor * out = nodes[n_fused];
 +    if (out->type != GGML_TYPE_F32 || ggml_nelements(out) != dst->ne[0]) {
 +        return false;
 +    }
 +    std::vector<const ggml_tensor *> tensors = { src0, src1, out };
-+    for (int f = 1; f <= ctx->num_additional_fused_ops; ++f) {
-+        const ggml_tensor * add = cgraph->nodes[node_idx + f];
-+        const ggml_tensor * prev = cgraph->nodes[node_idx + f - 1];
++    for (int f = 1; f <= n_fused; ++f) {
++        const ggml_tensor * add = nodes[f];
++        const ggml_tensor * prev = nodes[f - 1];
 +        if (add->op != GGML_OP_ADD) {
 +            return false;
 +        }
@@ -928,26 +937,81 @@ index 7f38fe8..235d2c8 100644
 +    }
 +}
 +
+ static void ggml_vk_top_k_rows(ggml_backend_vk_context * ctx, vk_context& subctx, ggml_tensor * dst) {
+     const ggml_tensor * top_k  = dst->src[0];
+     const ggml_tensor * score  = dst->src[1];
+@@ -9299,7 +9965,9 @@ static bool ggml_vk_use_mul_mat_vec(const vk_device & device, const ggml_tensor
+              dst->src[0]->type == GGML_TYPE_F8_E4M3 && ggml_vk_get_fp8_quantization(device, dst).pipeline);
+ }
+ 
+-vk_mul_mat_path ggml_vk_mul_mat_path(const ggml_backend_vk_context * ctx, const ggml_tensor * dst) {
++// TASlation small-n trial: upstream's choice of a path, made by upstream's code (ggml_vk_mul_mat_path below adds the
++// trial's own path to it)
++static vk_mul_mat_path ggml_vk_tas_mul_mat_path_upstream(const ggml_backend_vk_context * ctx, const ggml_tensor * dst) {
+     const ggml_tensor * src0 = dst->src[0];
+     const ggml_tensor * src1 = dst->src[1];
+     const vk::PhysicalDeviceLimits & limits = ctx->device->properties.limits;
+@@ -9362,6 +10030,30 @@ vk_mul_mat_path ggml_vk_mul_mat_path(const ggml_backend_vk_context * ctx, const
+     return VK_MUL_MAT_MAT;
+ }
+ 
++// TASlation small-n trial: a MUL_MAT that upstream gives to its matrix-vector or matrix-matrix path and that one of
++// the trial's shaders takes as it stands (one column for the port of the CUDA backend's product or the q4_K product,
++// a few for the small-n integer matmul) is VK_MUL_MAT_TAS. Only VK_MUL_MAT_VEC is the anchor of a generated epilogue
++// (ggml-vulkan-codegen.cpp): the trial's shaders have no store hook, so no epilogue is ever fused into them. The
++// decision depends on the node alone, so the same node gets the same answer when the epilogue is searched and when
++// it is dispatched. A hand-written fusion (MUL_MAT + ADD (+ ADD)) that the trial's shader cannot take goes back to
++// upstream's path in ggml_vk_mul_mat.
++static bool ggml_vk_tas_takes_mul_mat(const ggml_backend_vk_context * ctx, const ggml_tensor * dst) {
++    if (!ctx->device->tas_small_n) {
++        return false;
++    }
++    const ggml_tensor * const nodes[1] = { dst };
++    return ggml_vk_tas_mmvq_cuda_ok(ctx, nodes, 0) || ggml_vk_tas_mmv_q4k_ok(ctx, nodes, 0) ||
++           ggml_vk_tas_mmq_small_ok(ctx, dst->src[0], dst->src[1], dst, 0);
++}
++
++vk_mul_mat_path ggml_vk_mul_mat_path(const ggml_backend_vk_context * ctx, const ggml_tensor * dst) {
++    const vk_mul_mat_path path = ggml_vk_tas_mul_mat_path_upstream(ctx, dst);
++    if ((path == VK_MUL_MAT_VEC || path == VK_MUL_MAT_MAT) && ggml_vk_tas_takes_mul_mat(ctx, dst)) {
++        return VK_MUL_MAT_TAS;
++    }
++    return path;
++}
++
  void ggml_vk_mul_mat(ggml_backend_vk_context * ctx, vk_context& subctx, const struct ggml_cgraph * cgraph, int node_idx) {
      ggml_tensor * dst = cgraph->nodes[node_idx];
      ggml_tensor * src0 = dst->src[0];
-@@ -8480,6 +9149,15 @@ void ggml_vk_mul_mat(ggml_backend_vk_context * ctx, vk_context& subctx, const st
-                ggml_is_contiguous(src0) && ggml_is_contiguous(src1) && ggml_is_contiguous(dst) &&
-                get_misalign_bytes(ctx, src0) == 0 && get_misalign_bytes(ctx, src1) == 0 && get_misalign_bytes(ctx, dst) == 0) {
-         ggml_vk_mul_mat_vec_q_f16(ctx, subctx, cgraph, node_idx, true);
-+    // TASlation small-n trial: one column of q4_K or q6_K goes to the port of the CUDA backend's matrix-vector product,
-+    // or (TASLATION_VK_MMV_Q4K=1) one column of q4_K to the round-4 matrix-vector product
-+    } else if (ggml_vk_tas_mmvq_cuda_ok(ctx, cgraph, node_idx)) {
-+        ggml_vk_tas_mul_mat_vec_cuda(ctx, subctx, cgraph, node_idx);
-+    } else if (ggml_vk_tas_mmv_q4k_ok(ctx, cgraph, node_idx)) {
-+        ggml_vk_tas_mul_mat_vec_q4k(ctx, subctx, cgraph, node_idx);
-+    // TASlation small-n trial: q4_K and q6_K with a few columns go to the small-n integer matmul
-+    } else if (ggml_vk_tas_mmq_small_ok(ctx, src0, src1, dst)) {
-+        ggml_vk_tas_mul_mat_small(ctx, subctx, src0, src1, dst);
-     // mul_mat_vec supports batching ne12*ne13 when ne11==1, or treating ne11 as the batch size (up to four)
-     // when ne12 and ne13 are one.
-     } else if ((dst->ne[1] == 1 || (dst->ne[1] <= ggml_vk_mul_mat_vec_max_cols(ctx->device) && src1->ne[2] * src1->ne[3] == 1)) &&
-@@ -14638,6 +15316,17 @@ void ggml_vk_compute_forward(ggml_backend_vk_context * ctx, ggml_cgraph * cgraph
+@@ -9422,6 +10114,28 @@ void ggml_vk_mul_mat(ggml_backend_vk_context * ctx, vk_context& subctx, const st
+         case VK_MUL_MAT_MAT:
+             folded = ggml_vk_mul_mat_q_f16(ctx, subctx, src0, src1, dst, false);
+             break;
++        case VK_MUL_MAT_TAS: {
++            // TASlation small-n trial: one column of q4_K or q6_K goes to the port of the CUDA backend's matrix-vector
++            // product, or (TASLATION_VK_MMV_Q4K=1) one column of q4_K to the round-4 matrix-vector product, q4_K and
++            // q6_K with a few columns to the small-n integer matmul, each with the ADDs fused into it; what none of
++            // them takes with the fused ops goes to upstream's path (never with a generated epilogue: see
++            // ggml_vk_tas_takes_mul_mat)
++            const ggml_tensor * const * nodes = cgraph->nodes + node_idx;
++            const int n_fused = ctx->num_additional_fused_ops;
++            if (ctx->epilogue == nullptr && ggml_vk_tas_mmvq_cuda_ok(ctx, nodes, n_fused)) {
++                ggml_vk_tas_mul_mat_vec_cuda(ctx, subctx, cgraph, node_idx);
++            } else if (ctx->epilogue == nullptr && ggml_vk_tas_mmv_q4k_ok(ctx, nodes, n_fused)) {
++                ggml_vk_tas_mul_mat_vec_q4k(ctx, subctx, cgraph, node_idx);
++            } else if (ctx->epilogue == nullptr && ggml_vk_tas_mmq_small_ok(ctx, src0, src1, dst, n_fused)) {
++                ggml_vk_tas_mul_mat_small(ctx, subctx, src0, src1, dst);
++            } else if (ggml_vk_tas_mul_mat_path_upstream(ctx, dst) == VK_MUL_MAT_VEC) {
++                ggml_vk_mul_mat_vec_q_f16(ctx, subctx, cgraph, node_idx);
++                folded = ggml_vk_mat_vec_folds_weight_scale(dst->src[2]);
++            } else {
++                folded = ggml_vk_mul_mat_q_f16(ctx, subctx, src0, src1, dst, false);
++            }
++            break;
++        }
+     }
+ 
+     if (dst->src[2] != nullptr && !folded) {
+@@ -15846,6 +16560,17 @@ void ggml_vk_compute_forward(ggml_backend_vk_context * ctx, ggml_cgraph * cgraph
              memset(mset.dst, mset.val, mset.n);
          }
  
@@ -965,7 +1029,7 @@ index 7f38fe8..235d2c8 100644
          if (ctx->device->serialize_submissions) {
              ggml_vk_submit(subctx, ctx->fence);
          } else if (almost_ready && !ctx->almost_ready_fence_pending) {
-@@ -14747,6 +15436,15 @@ void ggml_vk_cleanup(ggml_backend_vk_context * ctx) {
+@@ -15949,6 +16674,15 @@ void ggml_vk_cleanup(ggml_backend_vk_context * ctx) {
      ctx->descriptor_sets.clear();
      ctx->descriptor_set_bindings.clear();
  
@@ -981,7 +1045,7 @@ index 7f38fe8..235d2c8 100644
      ctx->compute_cmd_pool.destroy(ctx->device->device);
      if (ctx->device->async_use_transfer_queue) {
          ctx->device->device.destroySemaphore(ctx->transfer_semaphore.s);
-@@ -15273,6 +15971,13 @@ static bool ggml_backend_vk_cpy_tensor_async(ggml_backend_t backend_src, ggml_ba
+@@ -16481,6 +17215,13 @@ static bool ggml_backend_vk_cpy_tensor_async(ggml_backend_t backend_src, ggml_ba
  void ggml_vk_synchronize(ggml_backend_vk_context * ctx) {
      VK_LOG_DEBUG("ggml_vk_synchronize()");
  
@@ -995,7 +1059,7 @@ index 7f38fe8..235d2c8 100644
      bool do_transfer = !ctx->compute_ctx.expired();
  
      if (ggml_vk_submit_transfer_ctx(ctx)) {
-@@ -15324,7 +16029,11 @@ void ggml_vk_synchronize(ggml_backend_vk_context * ctx) {
+@@ -16532,7 +17273,11 @@ void ggml_vk_synchronize(ggml_backend_vk_context * ctx) {
              ctx->device->compute_queue->handle->submit({}, ctx->fence);
          }
          if (!ctx->device->serialize_submissions) {
@@ -1007,7 +1071,7 @@ index 7f38fe8..235d2c8 100644
          }
          ctx->submit_pending = false;
          if (cmd_buf) {
-@@ -15339,6 +16048,10 @@ void ggml_vk_synchronize(ggml_backend_vk_context * ctx) {
+@@ -16547,6 +17292,10 @@ void ggml_vk_synchronize(ggml_backend_vk_context * ctx) {
          }
          ctx->compute_ctx.reset();
      }
@@ -1018,7 +1082,7 @@ index 7f38fe8..235d2c8 100644
  }
  
  static void ggml_backend_vk_synchronize(ggml_backend_t backend) {
-@@ -15524,6 +16237,11 @@ bool ggml_vk_can_fuse(const ggml_backend_vk_context * ctx, const struct ggml_cgr
+@@ -16751,6 +17500,11 @@ bool ggml_vk_can_fuse(const ggml_backend_vk_context * ctx, const struct ggml_cgr
          if (!mm_add_ok(mul, add)) {
              return false;
          }
@@ -1030,7 +1094,7 @@ index 7f38fe8..235d2c8 100644
          if (ops.size() == 3) {
              if (ops.begin()[2] != GGML_OP_ADD) {
                  return false;
-@@ -16113,6 +16831,220 @@ static int32_t find_first_set(uint32_t x) {
+@@ -17403,6 +18157,220 @@ static int32_t find_first_set(uint32_t x) {
      return ret;
  }
  
@@ -1109,7 +1173,7 @@ index 7f38fe8..235d2c8 100644
 +    ctx->tas_memsets.insert(ctx->tas_memsets.end(), subctx->memsets.begin(), subctx->memsets.end());
 +    for (const auto & seq : subctx->seqs) {
 +        for (const auto & s : seq) {
-+            if (!s.wait_semaphores.empty() || !s.signal_semaphores.empty() || s.ready != nullptr) {
++            if (!s.wait_semaphores.empty() || !s.signal_semaphores.empty()) {
 +                ctx->tas_capture_ok = false;
 +            }
 +            ctx->tas_bufs.push_back(s.buffer->buf);
@@ -1219,7 +1283,7 @@ index 7f38fe8..235d2c8 100644
 +        why = "a part of the graph cannot be repeated (staging copies, semaphores or a wait inside it)";
 +    } else if (!ctx->compute_ctx.expired()) {
 +        why = "commands of the graph were left for a later submit";
-+    } else if (ctx->event_idx != 0 || ctx->semaphore_idx != 0 || ctx->binary_semaphore_idx != 0) {
++    } else if (ctx->event_idx != 0 || ctx->semaphore_idx != 0) {
 +        why = "the graph used events or semaphores";
 +    } else if (ctx->device->buffer_destroy_count.load(std::memory_order_acquire) != ctx->tas_capture_destroys) {
 +        why = "a buffer was freed while the graph was recorded";
@@ -1251,7 +1315,7 @@ index 7f38fe8..235d2c8 100644
  static ggml_status ggml_backend_vk_graph_compute(ggml_backend_t backend, ggml_cgraph * cgraph) {
      VK_LOG_DEBUG("ggml_backend_vk_graph_compute(" << cgraph->n_nodes << " nodes)");
      ggml_backend_vk_context * ctx = (ggml_backend_vk_context *)backend->context;
-@@ -16148,6 +17080,28 @@ static ggml_status ggml_backend_vk_graph_compute(ggml_backend_t backend, ggml_cg
+@@ -17445,6 +18413,28 @@ static ggml_status ggml_backend_vk_graph_compute(ggml_backend_t backend, ggml_cg
  
      ggml_vk_submit_transfer_ctx(ctx);
  
@@ -1280,7 +1344,7 @@ index 7f38fe8..235d2c8 100644
      vk_context compute_ctx;
      if (vk_perf_logger_enabled) {
          // allocate/resize the query pool
-@@ -16620,6 +17574,15 @@ static ggml_status ggml_backend_vk_graph_compute(ggml_backend_t backend, ggml_cg
+@@ -17930,6 +18920,15 @@ static ggml_status ggml_backend_vk_graph_compute(ggml_backend_t backend, ggml_cg
          ctx->perf_logger->print_timings();
      }
  
@@ -2020,12 +2084,12 @@ index 0000000..21d37e9
 +    }
 +}
 diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp b/ggml/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp
-index 8e15600..156debc 100644
+index d54b501..467b3b2 100644
 --- a/ggml/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp
 +++ b/ggml/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp
-@@ -991,6 +991,48 @@ void process_shaders() {
-     string_to_spv("quantize_q8_1_x4", "quantize_q8_1.comp", {{"QBLOCK_X4", "1"}});
-     string_to_spv("quantize_q8_1_x4_subgroup", "quantize_q8_1.comp", {{"QBLOCK_X4", "1"}, {"USE_SUBGROUPS", "1"}});
+@@ -667,6 +667,44 @@ void process_shaders() {
+     string_to_spv("quantize_f8_e4m3_f16", "quantize_f8_e4m3.comp", {{"A_TYPE", "float16_t"}, {"A_TYPEV4", "f16vec4"}, {"DATA_A_F16", "1"}});
+     string_to_spv("quantize_f8_e4m3_bf16", "quantize_f8_e4m3.comp", {{"A_TYPE", "bfloat16_t"}, {"A_TYPEV4", "bf16vec4"}, {"DATA_A_BF16", "1"}});
  
 +    // TASlation small-n trial: the small-n integer matmul for q4_K and q6_K, and the same shader without integer
 +    // dot products, for tests on devices that have none; one module for each tile (BM 32, 64, 128 rows, BN 8, 16, 32,
@@ -2042,9 +2106,7 @@ index 8e15600..156debc 100644
 +                std::map<std::string, std::string> defines = {{"DATA_A_" + to_uppercase(tname), "1"}, {"FLOAT_TYPE", "float"},
 +                    {"FLOAT_TYPEV2", "vec2"}, {"TAS_BM", std::to_string(bm)}, {"TAS_BN", std::to_string(bn)},
 +                    {"TAS_TM", std::to_string(tm)}, {"TAS_TN", std::to_string(per_inv / tm)}};
-+#if defined(GGML_VULKAN_INTEGER_DOT_GLSLC_SUPPORT)
 +                string_to_spv(name, "tas_mmq_small.comp", defines);
-+#endif
 +                defines["TAS_NO_DOT"] = "1";
 +                string_to_spv(name + "_nodot", "tas_mmq_small.comp", defines);
 +            }
@@ -2062,9 +2124,7 @@ index 8e15600..156debc 100644
 +    for (const std::string tname : {"q4_k", "q6_k"}) {
 +        std::map<std::string, std::string> defines = {{"DATA_A_" + to_uppercase(tname), "1"}, {"FLOAT_TYPE", "float"},
 +            {"FLOAT_TYPEV2", "vec2"}};
-+#if defined(GGML_VULKAN_INTEGER_DOT_GLSLC_SUPPORT)
 +        string_to_spv("tas_mmvq_cuda_" + tname, "tas_mmvq_cuda.comp", defines);
-+#endif
 +        defines["TAS_NO_DOT"] = "1";
 +        string_to_spv("tas_mmvq_cuda_" + tname + "_nodot", "tas_mmvq_cuda.comp", defines);
 +    }

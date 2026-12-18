@@ -3,8 +3,11 @@
 # by its id; the commit and its tree checked), the patch checked with `git apply --check` and applied, and ggml-vulkan
 # built as upstream's release.yml at that commit builds its win-vulkan-x64 package: CMake's default generator (Visual
 # Studio), -DGGML_VULKAN=ON -DGGML_NATIVE=OFF -DGGML_CPU=OFF -DGGML_BACKEND_DL=ON, the target ggml-vulkan alone, with
-# the Vulkan SDK install-vulkan-sdk.ps1 put in place. The options that only switch off parts nothing of
-# ggml-vulkan.dll holds (BoringSSL, the web UI, tests, examples) are off, so the configuration fetches nothing.
+# the Vulkan SDK install-vulkan-sdk.ps1 put in place (its headers and loader: the shaders are no longer compiled by
+# the SDK's glslc but at run time by the Shaderc built into ggml-vulkan.dll, whose sources the configuration fetches
+# as ggml/src/ggml-vulkan/cmake/shaderc/sources.json pins them, by URL and SHA-256). The options that only switch off
+# parts nothing of ggml-vulkan.dll holds (BoringSSL, the web UI, tests, examples) are off, so the configuration
+# fetches nothing else.
 # Output in -Work: llama.cpp (the source), build (build\bin\Release\ggml-vulkan.dll), logs (source.log, patch.log,
 # configure.log, build.log, cmake-options.txt, tools.txt).
 #
@@ -73,9 +76,10 @@ Invoke-Native $patchLog { git -C $source diff --stat }
 
 # --- the tools
 $tools = Join-Path $logs 'tools.log'
-Invoke-Native $tools { where.exe cmake glslc }
+Invoke-Native $tools { where.exe cmake }
 Invoke-Native $tools { cmake --version }
-Invoke-Native $tools { glslc --version }
+$shadercPins = Join-Path $source 'ggml\src\ggml-vulkan\cmake\shaderc\sources.json'
+if (-not (Test-Path -LiteralPath $shadercPins)) { throw "no ${shadercPins}: llama.cpp at this commit does not build its own Shaderc" }
 
 $options = @(
     '-DGGML_VULKAN=ON', '-DGGML_NATIVE=OFF', '-DGGML_CPU=OFF', '-DGGML_BACKEND_DL=ON',
@@ -120,7 +124,9 @@ $toolLines = @(
     "CMake generator: $(Get-CacheValue 'CMAKE_GENERATOR') $(Get-CacheValue 'CMAKE_GENERATOR_INSTANCE')",
     "C++ compiler: $(Get-CacheValue 'CMAKE_CXX_COMPILER') $compilerVersion",
     "Vulkan SDK: $env:VULKAN_SDK",
-    "glslc: $(((glslc --version) | Select-Object -First 1))"
+    "Shaderc: built from the sources ggml/src/ggml-vulkan/cmake/shaderc/sources.json pins (" +
+        (((Get-Content -LiteralPath $shadercPins -Raw | ConvertFrom-Json).PSObject.Properties |
+            ForEach-Object { "$($_.Name) $(($_.Value.url -split '/')[-1])" }) -join ', ') + ")"
 )
 $toolLines | Set-Content -LiteralPath (Join-Path $logs 'tools.txt') -Encoding utf8
 $toolLines

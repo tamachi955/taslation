@@ -3,7 +3,9 @@
 # Vulkan trial on one GPU (README.md, "The same ops on CUDA and on Vulkan"): llama.cpp's source at the pinned commit
 # (fetched by its id; the commit and its tree checked), ../engine-tu11x/tu11x.patch (the patch of TASlation's
 # ggml-cuda.dll) and test-cases.patch (the trial's test cases, with the ops of one generated token in the perf mode),
-# each checked with `git apply --check` and applied, and built as ../engine-tu11x/build.ps1 builds ggml-cuda (Visual
+# each checked with `git apply --check` and applied (tu11x.patch must be the one for the same llama.cpp release as
+# the trial's patch: where it does not apply, this job fails with an error line that says so, and the trial's
+# other jobs, which do not use it, still run), and built as ../engine-tu11x/build.ps1 builds ggml-cuda (Visual
 # Studio 2022, Ninja Multi-Config, CMAKE_CUDA_ARCHITECTURES=75, the CUDA parts install-cuda.ps1 put in place) but as
 # shared libraries with the CPU backend linked in (-DGGML_BACKEND_DL=OFF), the targets test-backend-ops and
 # test-tas-decode. Output in -Work: llama.cpp (the source), build (build\bin\Release\test-backend-ops.exe,
@@ -55,7 +57,18 @@ foreach ($patch in (Join-Path $PSScriptRoot '..\engine-tu11x\tu11x.patch'), (Joi
     if ([IO.File]::ReadAllText($patch).Contains("`r")) {
         throw "$(Split-Path -Leaf $patch) holds a carriage return: it would not apply to upstream's files"
     }
-    Invoke-Native $patchLog { git -C $source apply --check --verbose $patch }
+    $ErrorActionPreference = 'Continue'
+    & git -C $source apply --check --verbose $patch 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $patchLog -Append
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    if ($code -ne 0) {
+        $what = "$(Split-Path -Leaf $patch) does not apply to llama.cpp $Commit"
+        if ((Split-Path -Leaf $patch) -eq 'tu11x.patch') {
+            $what += ' (the CUDA patch of engine-tu11x is for another llama.cpp release: it has to be raised with the trial)'
+        }
+        "::error::$what" | Tee-Object -FilePath $patchLog -Append
+        throw $what
+    }
     Invoke-Native $patchLog { git -C $source apply --verbose $patch }
 }
 Invoke-Native $patchLog { git -C $source diff --stat }

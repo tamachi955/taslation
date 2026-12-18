@@ -8,7 +8,8 @@
 # attested or released, no cache is read or written, and no checkout keeps its token. Jobs:
 # * windows: llama.cpp's source at the pinned commit (commit and tree checked), the patch checked with
 #   `git apply --check` and applied, the Vulkan SDK of upstream's release.yml (installer checked by size and SHA-256,
-#   vulkan-sdk.json), ggml-vulkan built as upstream builds win-vulkan-x64; pack.py checks the official package against
+#   vulkan-sdk.json; its headers and loader, as the shaders are compiled by the Shaderc that llama.cpp's build fetches
+#   by URL and SHA-256 and builds into ggml-vulkan.dll), ggml-vulkan built as upstream builds win-vulkan-x64; pack.py checks the official package against
 #   the pin, checks that the DLL stands in for the official one, and writes BUILD-INFO.txt (the patch's SHA-256, the
 #   tag and commit, the toolchain). Artifact taslation-ggml-vulkan-<tag>-small-n, kept 7 days: ggml-vulkan.dll,
 #   llama.cpp's licence text, BUILD-INFO.txt.
@@ -23,15 +24,18 @@
 #   the Vulkan trial on one GPU (README.md, "The same ops on CUDA and on Vulkan"). Artifact
 #   taslation-test-backend-ops-<tag>-cuda-tu11x, kept 7 days: test-backend-ops.exe, test-tas-decode.exe, the DLLs of
 #   that build without the CUDA runtime's (taken from the engine folder), llama.cpp's licence text,
-#   TEST-BUILD-INFO.txt (with the DLLs ggml-cuda.dll imports). About an hour or more to build.
-# * lavapipe (legs): the same patched tree built on Linux with the same SDK's glslc, and test-backend-ops run against
+#   TEST-BUILD-INFO.txt (with the DLLs ggml-cuda.dll imports). About an hour or more to build. tu11x.patch must be
+#   the one for the same llama.cpp release: where it does not apply, this job fails saying so, and the others run.
+# * lavapipe (legs): the same patched tree built on Linux with the same SDK, and test-backend-ops run against
 #   llama.cpp's CPU backend on Mesa's lavapipe (runners have no GPU): MUL_MAT (in two legs by weight type, so that
 #   each ends in its time) and MUL_MAT_ID with the trial's paths forced on (TASLATION_VK_SMALL_N=1, 24 shader cores
 #   as a GTX 1660 Ti has), MUL_MAT with extreme settings, the small-n integer matmul's build without integer dot
 #   products (lavapipe has none), MUL_MAT with FP16 on, and MUL_MAT as the build runs on any device that is not such
 #   a GPU (lavapipe is not one: upstream's code paths); one column of q4_K with fused adds through the trial's q4_K
 #   matrix-vector product; one column of q4_K and q6_K, with fused adds too, through the port of the CUDA backend's
-#   matrix-vector product built without integer dot products; each op within the leg's minutes. Cases lavapipe
+#   matrix-vector product built without integer dot products; upstream's generated epilogues (the ops it fuses into
+#   a matrix-vector product) after matmuls the trial's shaders take, which must run as ops of their own; each op
+#   within the leg's minutes. Cases lavapipe
 #   cannot run, and a run cut by its time, are said in the run's summary and as errors of the job's log, not hidden.
 #   The legs replay and replay-mmvq run llama.cpp's own decode end to end on a small random model of its test
 #   tooling with the graph replay off and on (test-replay.sh): the logits must be the same to the bit.
@@ -51,14 +55,14 @@ concurrency:
 
 env:
   # llama.cpp's release engine-pin.json pins (its tag) and the commit and tree it was made from
-  LLAMA_TAG: b12894
-  LLAMA_COMMIT: ba16f3f8c9ba560657c211d507039c3856d38d05
-  LLAMA_TREE: bfe6e2d9d3d8fafdbfa5670c48b2a77757bda291
+  LLAMA_TAG: b13435
+  LLAMA_COMMIT: 0c93da0d76cbbb62489684e048407cfeff73bd31
+  LLAMA_TREE: 49bda4a7d37993d4bffe4f21f91b8e97023c70ec
 
 jobs:
   windows:
     runs-on: windows-2025
-    timeout-minutes: 60
+    timeout-minutes: 90  # (the build compiles Shaderc too)
     env:
       WORK: C:\vk
     steps:
@@ -137,7 +141,7 @@ jobs:
 
   windows-tests:
     runs-on: windows-2025
-    timeout-minutes: 60
+    timeout-minutes: 90  # (the build compiles Shaderc too)
     env:
       WORK: C:\vkt
     steps:
@@ -338,7 +342,7 @@ jobs:
   lavapipe:
     name: lavapipe (${{ matrix.leg }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 75  # (the build compiles Shaderc too, and the shaders are compiled when first used)
     strategy:
       fail-fast: false
       matrix:
@@ -404,8 +408,8 @@ jobs:
           # out), so that it is compared with the CPU even where lavapipe offers no integer dot product: one column
           # up to 128, the tile width from n with the default rows, and with the smallest and the largest row tile
           # and a fixed tile width (the tiles of each run are named by its "in use" lines); one column goes to the
-          # port of the CUDA backend's matrix-vector product, built without them too (2 warps of 1 row, and 4 warps
-          # of 4 rows), or with it off to the round-4 q4_K matrix-vector product
+          # port of the CUDA backend's matrix-vector product, built without them too (2 warps of 4 rows, its
+          # defaults, and 4 warps of 1 row, as CUDA), or with it off to the round-4 q4_K matrix-vector product
           - leg: forced-nodot
             ops: MUL_MAT
             small_n: '1'
@@ -441,7 +445,7 @@ jobs:
             extra: >-
               TASLATION_VK_MMQ_SMALL_NODOT=1 TASLATION_VK_MMQ_SMALL_MIN_N=1 TASLATION_VK_MMQ_SMALL_MAX_N=128
               TASLATION_VK_MMQ_SMALL_BM=128 TASLATION_VK_MMQ_SMALL_SPLIT_K=3
-              TASLATION_VK_MMVQ_CUDA_NODOT=1 TASLATION_VK_MMVQ_CUDA_WARPS=4 TASLATION_VK_MMVQ_CUDA_ROWS=4
+              TASLATION_VK_MMVQ_CUDA_NODOT=1 TASLATION_VK_MMVQ_CUDA_WARPS=4 TASLATION_VK_MMVQ_CUDA_ROWS=1
             mmq: nodot
             mmv: 'off'
             mmvc: nodot
@@ -522,6 +526,22 @@ jobs:
             mmvc: nodot
             e2e: ''
             minutes: '20'
+          # upstream's generated epilogues (ggml-vulkan-codegen.cpp: the ops after a matrix-vector product that it
+          # fuses into it) with the trial forced on: a matmul of q4_K or q6_K that the port of the CUDA backend's
+          # product (one column) or the small-n integer matmul (5 and more columns) takes, both built without
+          # integer dot products, is never an epilogue's anchor, so the ops after it run as ops of their own; the
+          # other matmuls of these cases keep upstream's epilogues; and the fused adds of the trial's shaders
+          - leg: forced-epilogue
+            ops: MUL_MAT_EPILOGUE EPILOGUE_ALIAS MUL_MAT_ADD MUL_MAT_ADD_ADD
+            small_n: '1'
+            f16_off: '1'
+            params: ''
+            extra: TASLATION_VK_MMVQ_CUDA_NODOT=1 TASLATION_VK_MMQ_SMALL_NODOT=1
+            mmq: nodot
+            mmv: 'off'
+            mmvc: nodot
+            e2e: ''
+            minutes: '10'
           # llama.cpp's own decode end to end (test-replay.sh) on a small random model of its test tooling, F32 and
           # Q4_K_M, the graph replay off and on: the logits the same to the bit, and near the CPU backend's
           - leg: replay
@@ -613,7 +633,7 @@ jobs:
           else
             cmake --build build --target test-backend-ops -j "$(nproc)"
           fi
-          glslc --version | head -n 1
+          grep -o 'codeload.github.com/[^"]*' ggml/src/ggml-vulkan/cmake/shaderc/sources.json  # (the Shaderc built)
 
       - name: test-backend-ops against the CPU backend on lavapipe
         env:
