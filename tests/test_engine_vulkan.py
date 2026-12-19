@@ -186,12 +186,12 @@ def test_the_tests_run_forced_on_and_as_upstream_and_say_what_lavapipe_cannot_ru
     legs = {leg["leg"]: leg for leg in lavapipe["strategy"]["matrix"]["include"]}
     assert set(legs) == {"forced", "forced-other-types", "forced-mul-mat-id", "forced-extremes", "forced-nodot",
                          "forced-nodot-bm32", "forced-nodot-bm128", "forced-nodot-streamk",
-                         "forced-nodot-precompile", "forced-mmq-off",
+                         "forced-nodot-precompile", "forced-fa", "forced-mmq-off",
                          "forced-f16", "forced-add",
                          "forced-add-rows8", "forced-add-mmvq", "forced-mmvq-w1", "forced-epilogue", "replay",
                          "replay-mmvq", "default"}
-    assert all(set(leg) == {"leg", "ops", "small_n", "f16_off", "params", "extra", "mmq", "mmv", "mmvc", "e2e",
-                            "minutes"} for leg in legs.values())
+    assert all(set(leg) == {"leg", "ops", "small_n", "f16_off", "params", "extra", "mmq", "mmv", "mmvc", "fa",
+                            "fa_params", "e2e", "minutes"} for leg in legs.values())
     # the forced legs with the trial's defaults cover all of MUL_MAT (the types in two legs, the second the
     # complement of the first) and all of MUL_MAT_ID
     assert legs["forced"]["ops"] == "MUL_MAT" and legs["forced-other-types"]["ops"] == "MUL_MAT"
@@ -208,7 +208,7 @@ def test_the_tests_run_forced_on_and_as_upstream_and_say_what_lavapipe_cannot_ru
     assert {n: legs[n]["mmq"] for n in legs} == {
         "forced": "dot", "forced-other-types": "dot", "forced-mul-mat-id": "dot", "forced-extremes": "dot",
         "forced-f16": "dot", "forced-nodot": "nodot", "forced-nodot-bm32": "nodot", "forced-nodot-bm128": "nodot",
-        "forced-nodot-streamk": "nodot", "forced-nodot-precompile": "nodot",
+        "forced-nodot-streamk": "nodot", "forced-nodot-precompile": "nodot", "forced-fa": "off",
         "forced-mmq-off": "off", "forced-add": "off", "forced-add-rows8": "off", "forced-add-mmvq": "off",
         "forced-mmvq-w1": "off", "forced-epilogue": "nodot", "replay": "off", "replay-mmvq": "off", "default": "off"}
     # (mmv: whether the round-4 q4_K matrix-vector product must run; off by default, so set where it must)
@@ -361,8 +361,15 @@ def test_the_patch_is_for_the_pinned_release_and_scoped_to_gpus_without_matrix_c
     # (the lines above replace six of upstream's, the n = 1 k limit of NVIDIA a seventh, the begin of a context's
     # command buffer (which a graph to be replayed records without the one-time flag) an eighth, and upstream's
     # choice of a matrix product's path is renamed, a ninth, to be called by the trial's ggml_vk_mul_mat_path;
-    # everything else is added)
-    assert len(removed) == 9
+    # round 10: flash attention's dequantization of the cache from a setting's tokens, a tenth, and its parts along
+    # KV rounded up where the trial splits, an eleventh; everything else is added)
+    assert len(removed) == 11
+    assert ("const bool use_dequant_kv = (dequant_cache || (((k_quant && v_quant) || kv_raw_strided) && neq1 >= dequant_min_n)) &&"
+            in added)
+    assert ("split_kv = ROUNDUP_POW2(std::max(1u, one_wave || tas_fa ? CEIL_DIV(KV, split_k) : KV / split_k), alignment);"
+            in added)
+    assert ("const int64_t dequant_min_n = ctx->device->tas_small_n && ctx->device->tas_fa ? "
+            "(int64_t)ctx->device->tas_fa_dequant_min_n : 64;") in added
     assert ("vk_mul_mat_path ggml_vk_mul_mat_path(const ggml_backend_vk_context * ctx, const ggml_tensor * dst) {"
             in removed)
     assert "if (k <= (device->tas_small_n ? device->tas_mmvq_min_k : 4096u)) {" in added
@@ -660,12 +667,18 @@ def test_stream_k_and_the_workgroup_size_follow_round_7_s_measurements():
 def test_round_9_sizes_the_wide_tiles_apart_and_keeps_round_8_behind_switches():
     text = _patch_text()
     added = [line[1:].strip() for line in text.splitlines() if line.startswith("+") and not line.startswith("+++")]
-    # 128 invocations for tiles of up to 16 columns, 256 for 32 and 64 (measured); 0 lets ..._WG decide (round 8)
+    # 128 invocations for tiles of up to 16 columns, 256 for 64 (measured), 128 for 32 (round 10, measured with round
+    # 8's layout of the scales); 0 lets ..._WG decide for 64 (round 8), and ..._WG_WIDE for 32 (round 9)
     assert 'const uint32_t mwgw            = ggml_vk_tas_env_u32("TASLATION_VK_MMQ_SMALL_WG_WIDE", 256, 0, 256);' in added
-    assert "const uint32_t wg = bn <= 16 || device->tas_mmq_wg_wide == 0 ? wg_rule : device->tas_mmq_wg_wide;" in added
-    # the layout of the scales and the prefetch: settings, given to the same modules as specialization constants
-    assert ('device->tas_mmq_scale_layout   = ggml_vk_tas_env_u32("TASLATION_VK_MMQ_SMALL_SCALE_LAYOUT", 1, 0, 1);'
+    assert 'const uint32_t mwg32           = ggml_vk_tas_env_u32("TASLATION_VK_MMQ_SMALL_WG_32", 128, 0, 256);' in added
+    assert "const uint32_t wg_wide = device->tas_mmq_wg_wide == 0 ? wg_rule : device->tas_mmq_wg_wide;" in added
+    assert ("const uint32_t wg = bn <= 16 ? wg_rule : bn == 32 && device->tas_mmq_wg_32 != 0 ? device->tas_mmq_wg_32 : wg_wide;"
             in added)
+    # the layout of the scales and the prefetch: settings, given to the same modules as specialization constants
+    # (round 10: the layout without bank conflicts measured slower for q4_K everywhere, so round 8's by default)
+    assert ('device->tas_mmq_scale_layout   = ggml_vk_tas_env_u32("TASLATION_VK_MMQ_SMALL_SCALE_LAYOUT", 0, 0, 1);'
+            in added)
+    assert "wg_32=%u wg_wide=%u scale_layout=%u" in text
     assert 'device->tas_mmq_prefetch       = ggml_vk_tas_env_u32("TASLATION_VK_MMQ_SMALL_PREFETCH", 1, 0, 2);' in added
     assert "const bool pf = device->tas_mmq_prefetch == 1 || (device->tas_mmq_prefetch == 2 && bn <= 16);" in added
     assert any("{bm, bn, 1}, {device->tas_mmq_scale_layout, pf ? 1u : 0u}, 1);" in line for line in added)
@@ -688,17 +701,21 @@ def test_round_9_sizes_the_wide_tiles_apart_and_keeps_round_8_behind_switches():
     assert tile.index("barrier();") < tile.index("if (TAS_PREFETCH != 0 && k0 + TAS_KS < end_k) {")
     # the log says what each pipeline runs with
     assert "scale_layout=%u prefetch=%u, first m=%u" in text
-    # lavapipe: round 8's layout, no prefetch, round 8's workgroup for the wide tiles, each in a leg that ran
-    # before (no leg added), and the script holds each leg to what it sets
+    # lavapipe: round 9's layout (now the one set), no prefetch, round 8's workgroup for the wide tiles, each in a
+    # leg that ran before, and the script holds each leg to what it sets
     legs = {leg["leg"]: leg for leg in _load()["jobs"]["lavapipe"]["strategy"]["matrix"]["include"]}
-    assert "TASLATION_VK_MMQ_SMALL_SCALE_LAYOUT=0" in legs["forced-nodot-bm32"]["extra"].split()
+    assert "TASLATION_VK_MMQ_SMALL_SCALE_LAYOUT=1" in legs["forced-nodot-bm32"]["extra"].split()
     assert "TASLATION_VK_MMQ_SMALL_PREFETCH=0" in legs["forced-nodot-bm128"]["extra"].split()
-    assert {"TASLATION_VK_MMQ_SMALL_WG_WIDE=0", "TASLATION_VK_MMQ_SMALL_SCALE_LAYOUT=0",
+    assert {"TASLATION_VK_MMQ_SMALL_WG_WIDE=0", "TASLATION_VK_MMQ_SMALL_WG_32=0", "TASLATION_VK_MMQ_SMALL_SCALE_LAYOUT=1",
             "TASLATION_VK_MMQ_SMALL_PREFETCH=2"} <= set(legs["forced-nodot-streamk"]["extra"].split())
+    # (round 10: the defaults - 128 for 32 columns, 256 for 64, round 8's layout - in forced-nodot; 256 for 32 and 64
+    # in forced-nodot-bm128, where ..._WG=256 and ..._WG_32 is not set: 128 for 32)
+    assert not [v for v in legs["forced-nodot"]["extra"].split() if v.startswith(("TASLATION_VK_MMQ_SMALL_WG",
+                                                                                 "TASLATION_VK_MMQ_SMALL_SCALE"))]
     script = (FOLDER / "test-lavapipe.sh").read_text("utf-8")
-    assert 'wg_wide="${TASLATION_VK_MMQ_SMALL_WG_WIDE:-256}"' in script
-    assert "grep -E ' bn=(32|64) '" in script and "grep -E ' bn=(8|16) '" in script
-    assert 'grep -qv " scale_layout=${TASLATION_VK_MMQ_SMALL_SCALE_LAYOUT:-1} "' in script
+    assert 'wg_wide="${TASLATION_VK_MMQ_SMALL_WG_WIDE:-256}"' in script and 'wg_32="${TASLATION_VK_MMQ_SMALL_WG_32:-128}"' in script
+    assert "grep -E ' bn=64 '" in script and "grep -E ' bn=32 '" in script and "grep -E ' bn=(8|16) '" in script
+    assert 'grep -qv " scale_layout=${TASLATION_VK_MMQ_SMALL_SCALE_LAYOUT:-0} "' in script
     assert '*) pf_narrow=1; pf_wide=0 ;;' in script
     readme = README.read_text("utf-8")
     assert "## What round 9 changes" in readme
@@ -722,6 +739,97 @@ def test_round_9_test_cases_time_flash_attention_of_a_prompt_and_check_the_wide_
     assert ("for (int n : {17, 32, 33, 48, 64}) {\n"
             "+            test_cases.emplace_back(new test_mul_mat(type_a, GGML_TYPE_F32, 200, n, 1024, {1, 1}, {1, 1}));"
             in evals)
+
+
+def test_round_10_tiles_flash_attention_of_a_prompt_only_where_the_trial_is_on():
+    text = _patch_text()
+    added = [line[1:].strip() for line in text.splitlines() if line.startswith("+") and not line.startswith("+++")]
+    # the settings, each with the value that gives round 9 back (TASLATION_VK_FA=0, or 0 for a tile's sizes)
+    for line in ('device->tas_fa                 = ggml_vk_tas_env_u32("TASLATION_VK_FA", 1, 0, 1) != 0;',
+                 'device->tas_fa_min_n           = ggml_vk_tas_env_u32("TASLATION_VK_FA_MIN_N", 9, 2, 4096);',
+                 'device->tas_fa_br              = ggml_vk_tas_env_u32("TASLATION_VK_FA_BR", 32, 0, 64);',
+                 'device->tas_fa_warps           = ggml_vk_tas_env_u32("TASLATION_VK_FA_WARPS", 8, 0, 16);',
+                 'device->tas_fa_gqa             = ggml_vk_tas_env_u32("TASLATION_VK_FA_GQA", 1, 0, 1) != 0;',
+                 'device->tas_fa_wg_per_sm       = ggml_vk_tas_env_u32("TASLATION_VK_FA_WG_PER_SM", 2, 0, 16);',
+                 'device->tas_fa_staging         = ggml_vk_tas_env_u32("TASLATION_VK_FA_STAGING", 0, 0, 1) != 0;'):
+        assert line in added, line
+    # the tiling: only where the trial is on, on the scalar path, for the prompt's token counts, upstream's shader
+    gate = text[text.index("    bool tas_fa = false;"):]
+    gate = gate[:gate.index("const uint32_t q_stride = ")]
+    assert ("if (ctx->device->tas_small_n && ctx->device->tas_fa && !vk_dev->xe_fa_support && !use_sparse &&"
+            in gate)
+    assert "tuning_params.path == FA_SCALAR" in gate and "ctx->device->tas_fa_min_n" in gate
+    assert "ctx->device->tas_fa_max_n" in gate
+    # (a tiling the device's shared memory or subgroups cannot run falls back to upstream's)
+    assert "ggml_vk_flash_attn_scalar_shmem_support(ctx->device, tp, HSK, HSV, f32acc, k_type_eff, v_type_eff)" in gate
+    assert "tp.workgroup_size / tp.row_split == tp.subgroup_size" in gate
+    assert gate.index("ok = false;") < gate.index("tuning_params = tp;")
+    # the heads of a KV head packed with several tokens, as upstream's GQA_TOK rows, only where the ratio divides
+    assert "qk_ratio * nek2 == neq2 && nek2 == nev2 && nem2 <= 1" in gate
+    assert "gqa_tok = tp.block_rows / g;" in gate and "workgroups_x = (uint32_t)CEIL_DIV(neq1, gqa_tok);" in gate
+    # no new shader: the flash attention shaders are upstream's (only the patch's own .comp files are new)
+    new_files = set(re.findall(r"(?m)^\+\+\+ b/(\S+)", text)) - set(re.findall(r"(?m)^--- a/(\S+)", text))
+    assert not [f for f in new_files if "flash_attn" in f]
+    # the split along KV only for the trial's tiling, after upstream's sparse path
+    split = text[text.index("} else if (tas_fa && (ctx->device->tas_fa_split_k != 0 || ctx->device->tas_fa_wg_per_sm != 0)) {"):]
+    split = split[:split.index("} else if (gqa_ratio > 1) {")]
+    assert "split_k = std::max(1u, std::min(split_k, blocks));" in split
+    assert "ggml_vulkan: TASlation flash attention in use (br=%u bc=%u wg=%u rows_per_warp=%u gqa_ratio=%u " in text
+
+
+def test_round_10_lavapipe_legs_run_flash_attention_through_the_trial():
+    legs = {leg["leg"]: leg for leg in _load()["jobs"]["lavapipe"]["strategy"]["matrix"]["include"]}
+    fa = {name for name, leg in legs.items() if "FLASH_ATTN_EXT" in leg["ops"].split()}
+    assert fa == {"forced-fa", "forced-nodot-bm128"}
+    assert {name for name, leg in legs.items() if leg["fa"] == "on"} == fa
+    assert all(leg["fa"] == "" and leg["fa_params"] == "" for name, leg in legs.items() if name not in fa)
+    one = legs["forced-fa"]
+    assert one["ops"] == "FLASH_ATTN_EXT" and one["small_n"] == "1" and one["f16_off"] == ""
+    assert {"TASLATION_VK_FA_STAGING=1", "TASLATION_VK_FA_MIN_N=2"} <= set(one["extra"].split())
+    two = legs["forced-nodot-bm128"]
+    assert two["f16_off"] == "1"
+    assert {"TASLATION_VK_FA_GQA=0", "TASLATION_VK_FA_BR=16", "TASLATION_VK_FA_WARPS=4", "TASLATION_VK_FA_BC=64",
+            "TASLATION_VK_FA_SPLIT_K=3", "TASLATION_VK_FA_MIN_N=2"} <= set(two["extra"].split())
+    # the model's shape of test-cases.patch and upstream's heads of 64, both legs the same cases
+    assert one["fa_params"] == two["fa_params"]
+    params = re.compile(one["fa_params"])
+    assert params.search("hsk=128,hsv=128,nh=4,nr23=[6,1],kv=1000,nb=33,mask=1,")
+    assert params.search("hsk=128,hsv=128,nh=2,nr23=[8,1],kv=256,nb=64,mask=1,")
+    assert params.search("hsk=64,hsv=64,nh=4,nr23=[4,3],kv=512,nb=75,mask=1,sinks=0,max_bias=0.000000,"
+                         "logit_softcap=0.000000,prec=f32,type_K=q8_0,")
+    assert not params.search("hsk=128,hsv=128,nh=4,nr23=[12,1],kv=512,nb=32,")  # (upstream's: f16 at 128, many)
+    wf = _load()
+    env = [step for step in wf["jobs"]["lavapipe"]["steps"] if "env" in step and "FA" in step["env"]][0]["env"]
+    assert env["FA"] == "${{ matrix.fa }}" and env["FA_PARAMS"] == "${{ matrix.fa_params }}"
+    script = (FOLDER / "test-lavapipe.sh").read_text("utf-8")
+    assert 'if [ "$op" = "FLASH_ATTN_EXT" ] && [ -n "${FA_PARAMS:-}" ]; then' in script
+    assert "fa_use='TASlation flash attention in use'" in script
+    assert 'case "${FA:-}" in' in script and 'grep "$fa_use" "$fa_log" | grep -qv " gqa_ratio=1 "' in script
+    assert "grep -qE ' gqa_ratio=[2-9][0-9]* gqa_tok=[2-9]'" in script
+    assert 'grep -qv " staging=1 "' in script and 'grep -q "(br=${TASLATION_VK_FA_BR} "' in script
+    # the correctness cases of test-cases.patch, in the eval list
+    text = TEST_CASES.read_bytes().decode("ascii")
+    body = text[text.index("\ndiff --git "):]
+    evals = body[:body.index("make_test_cases_perf")]
+    assert ("for (ggml_type type_KV : {GGML_TYPE_Q8_0, GGML_TYPE_F16}) {\n"
+            "+        for (int kv : {256, 1000, 2048}) {\n"
+            "+            for (int nb : {2, 7, 16, 33, 64}) {") in evals
+    assert "test_flash_attn_ext(128, 128, 2, {4, 1}, 1000, 33," in evals
+    assert "test_flash_attn_ext(128, 128, 4, {6, 1}, 1000, 33, true, true," in evals  # (sinks)
+    assert "test_flash_attn_ext(128, 128, 4, {6, 1}, 256, 16, true, false, 8.0f," in evals  # (ALiBi)
+    assert "GGML_TYPE_Q8_0, GGML_TYPE_Q8_0, {0, 2, 1, 3}, false));" in evals  # (the cache as one tensor)
+    perf = body[body.index("make_test_cases_perf"):]
+    assert "GGML_TYPE_Q8_0, GGML_TYPE_Q8_0, {0, 2, 1, 3}, false));" in perf
+
+
+def test_round_10_is_in_the_readme():
+    readme = README.read_text("utf-8")
+    section = readme[readme.index("## What round 10 changes"):readme.index("## Settings")]
+    for word in ("| 512 | 64 | 357 | 184 |", "| 2048 | 64 | 985 | 775 |", "8173 against 7433",
+                 "TASLATION_VK_MMQ_SMALL_SCALE_LAYOUT=1 TASLATION_VK_MMQ_SMALL_WG_32=0\nTASLATION_VK_FA=0",
+                 "an estimate, not measured", "`forced-fa`"):
+        assert word in section, word
+    assert "# 14. round 10:" in readme
 
 
 def test_the_graph_replay_falls_back_to_recording_and_says_why():

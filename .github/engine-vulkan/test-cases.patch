@@ -10,9 +10,11 @@ to 64 columns; MUL_MAT_ADD cases of one column of q4_K and q6_K and
 a new MUL_MAT_ADD_ADD case (a bias and a residual) for the one-column products; one column of q4_K and q6_K with
 k = 256 to 1280 and with 65600 rows for the port of the CUDA backend's one-column product; MUL_MAT_EPILOGUE cases
 of q4_K and q6_K with 1, 5 and 8 columns and k = 2560 (the ops upstream's generated epilogues fuse into a
-matrix-vector product, after a matmul the trial's shaders take); perf cases with the ops
+matrix-vector product, after a matmul the trial's shaders take); FLASH_ATTN_EXT cases of a prompt at the
+translation model's shape (2 to 64 tokens on 256, 1000 and 2048 KV rows, q8_0 and f16, other ratios of query heads
+to KV heads, sinks, ALiBi, the cache as one tensor) for the trial's tiling of flash attention; perf cases with the ops
 of one generated token of the translation model (its matrix products with 1, 16, 32 and 64 columns, flash attention,
-also of a prompt of 16, 32 and 64 tokens on 512 to 2048 KV rows, the norms, the rope, SWIGLU, SET_ROWS, ADD); and a new program, test-tas-decode, that decodes a fixed sequence of
+also of a prompt of 16, 32 and 64 tokens on 512 to 2048 KV rows, and with the cache as one tensor, the norms, the rope, SWIGLU, SET_ROWS, ADD); and a new program, test-tas-decode, that decodes a fixed sequence of
 tokens with a model and writes the logits of every step, to compare the graph replay on and off (and a GPU with
 the CPU).
 
@@ -30,7 +32,7 @@ index 2a94822..c993a3b 100644
      llama_build(test-fp8.cpp)
      set(FP8_MODEL_DIR "${CMAKE_CURRENT_BINARY_DIR}/test-models-fp8")
 diff --git a/tests/test-backend-ops.cpp b/tests/test-backend-ops.cpp
-index bf32ccd..fc709ae 100644
+index bf32ccd..6a769f5 100644
 --- a/tests/test-backend-ops.cpp
 +++ b/tests/test-backend-ops.cpp
 @@ -10035,6 +10035,41 @@ struct test_moe_reduce : public test_case {
@@ -75,7 +77,7 @@ index bf32ccd..fc709ae 100644
  // mul_mat with src1 in [0, 1]: a zero-mean src1 hides errors in the zero point or the min of a quantized src0
  struct test_mul_mat_pos : public test_mul_mat {
      using test_mul_mat::test_mul_mat;
-@@ -15623,6 +15658,71 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
+@@ -15623,6 +15658,99 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
      test_cases.emplace_back(new test_mul_mat_pos(GGML_TYPE_Q5_K, GGML_TYPE_F32, 1000, 13, 4608, {1, 1}, {1, 1}));
      test_cases.emplace_back(new test_mul_mat(GGML_TYPE_Q4_K, GGML_TYPE_F32, 6170, 13, 4608, {1, 1}, {1, 1}, {0, 1, 2, 3}, 0, 1, false, 0, 0, 0, true));
      test_cases.emplace_back(new test_mul_mat(GGML_TYPE_Q6_K, GGML_TYPE_F32, 1000, 21, 4608, {1, 1}, {1, 1}, {0, 1, 2, 3}, 0, 1, false, 0, 0, 0, true));
@@ -144,10 +146,38 @@ index bf32ccd..fc709ae 100644
 +            test_cases.emplace_back(new test_mul_mat_epilogue(type_a, 96, n, 2560, {"add", "silu", "mul"}, GGML_TYPE_F32, true));
 +        }
 +    }
++    // TASlation small-n trial, round 10: flash attention of a prompt at the translation model's shape (24 query heads
++    // of 128 on 4 KV heads, a mask, f32 precision, the KV cache permuted as llama.cpp's), for its tiles of 32 rows
++    // with the 6 query heads of a KV head packed into them: 2 to 64 tokens (tiles not full, several tiles), 256, 1000
++    // (not a multiple of the KV step) and 2048 KV rows, q8_0 and f16 K and V
++    for (ggml_type type_KV : {GGML_TYPE_Q8_0, GGML_TYPE_F16}) {
++        for (int kv : {256, 1000, 2048}) {
++            for (int nb : {2, 7, 16, 33, 64}) {
++                test_cases.emplace_back(new test_flash_attn_ext(128, 128, 4, {6, 1}, kv, nb, true, false, 0, 0, GGML_PREC_F32,
++                                                                type_KV, type_KV, {0, 2, 1, 3}));
++            }
++        }
++    }
++    // (other ratios of query heads to KV heads, 4 and 8, and 1 (no packing); sinks; ALiBi; and the cache as one
++    // tensor (no view of a larger one), which from 64 tokens is dequantized to f16 before flash attention)
++    test_cases.emplace_back(new test_flash_attn_ext(128, 128, 2, {4, 1}, 1000, 33, true, false, 0, 0, GGML_PREC_F32,
++                                                    GGML_TYPE_Q8_0, GGML_TYPE_Q8_0, {0, 2, 1, 3}));
++    test_cases.emplace_back(new test_flash_attn_ext(128, 128, 2, {8, 1}, 256, 64, true, false, 0, 0, GGML_PREC_F32,
++                                                    GGML_TYPE_F16, GGML_TYPE_F16, {0, 2, 1, 3}));
++    test_cases.emplace_back(new test_flash_attn_ext(128, 128, 4, {1, 1}, 1000, 33, true, false, 0, 0, GGML_PREC_F32,
++                                                    GGML_TYPE_Q8_0, GGML_TYPE_Q8_0, {0, 2, 1, 3}));
++    test_cases.emplace_back(new test_flash_attn_ext(128, 128, 4, {6, 1}, 1000, 33, true, true, 0, 0, GGML_PREC_F32,
++                                                    GGML_TYPE_Q8_0, GGML_TYPE_Q8_0, {0, 2, 1, 3}));
++    test_cases.emplace_back(new test_flash_attn_ext(128, 128, 4, {6, 1}, 256, 16, true, false, 8.0f, 0, GGML_PREC_F32,
++                                                    GGML_TYPE_F16, GGML_TYPE_F16, {0, 2, 1, 3}));
++    for (int nb : {33, 64}) {
++        test_cases.emplace_back(new test_flash_attn_ext(128, 128, 4, {6, 1}, 2048, nb, true, false, 0, 0, GGML_PREC_F32,
++                                                        GGML_TYPE_Q8_0, GGML_TYPE_Q8_0, {0, 2, 1, 3}, false));
++    }
      // CUDA few-row MMQ for MUL_MAT_ID: strided experts, more than 32 experts
      test_cases.emplace_back(new test_mul_mat_id(GGML_TYPE_Q4_K, GGML_TYPE_F32,  16, 4, true,  72, 13, 2048, 80));
      test_cases.emplace_back(new test_mul_mat_id(GGML_TYPE_Q4_K, GGML_TYPE_F32, 128, 8, false, 72, 16, 2048));
-@@ -18851,6 +18951,39 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_perf() {
+@@ -18851,6 +18979,47 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_perf() {
          test_cases.emplace_back(new test_l2_norm_batch(GGML_TYPE_F32, { n, 16, 16, 1 }, 4, 1e-12f, true));
      }
  
@@ -171,6 +201,14 @@ index bf32ccd..fc709ae 100644
 +        for (int nb : {16, 32, 64}) {
 +            test_cases.emplace_back(new test_flash_attn_ext(128, 128, 4, {6, 1}, kv, nb, true, false, 0, 0, GGML_PREC_F32,
 +                                                            GGML_TYPE_Q8_0, GGML_TYPE_Q8_0, {0, 2, 1, 3}));
++        }
++    }
++    // (round 10: the same with the cache as one tensor, as llama.cpp's KV cache is laid out, where the Vulkan backend
++    // dequantizes it to f16 first from 64 tokens: TASLATION_VK_FA_DEQUANT_MIN_N)
++    for (int kv : {1024, 2048}) {
++        for (int nb : {32, 64}) {
++            test_cases.emplace_back(new test_flash_attn_ext(128, 128, 4, {6, 1}, kv, nb, true, false, 0, 0, GGML_PREC_F32,
++                                                            GGML_TYPE_Q8_0, GGML_TYPE_Q8_0, {0, 2, 1, 3}, false));
 +        }
 +    }
 +    test_cases.emplace_back(new test_rms_norm_mul_add(GGML_TYPE_F32, {2560, 1, 1, 1}, 1e-6f, false, false, false, false, 0,

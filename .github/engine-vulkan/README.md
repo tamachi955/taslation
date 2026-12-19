@@ -456,13 +456,112 @@ the registers limit), the weights in shared memory twice for one barrier a step 
 a multiprocessor), BM 128 for tiles of 32 columns alone (2078 against 2143 summed at 32 columns, within the noise,
 and slower at 64).
 
+## What round 10 changes: the defaults of round 9 by its measurements, and flash attention of a prompt
+
+Measured on the GTX 1660 Ti with round 9 (the minimum of 3 interleaved runs, us a run): the layout of the scales
+without bank conflicts was slower, not faster - q4_K 2560 x 10240 with 16 columns 420 with it against 268 with round
+8's layout, summed over the 18 products of the prompt 8173 against 7433 -, and 256 invocations for the wide tiles,
+with round 8's layout, paid at 64 columns (q4_K 20480 x 2560: 1282 against 1531 with 128) but not at 32 (q6_K
+2560 x 10240: 510 against 455; q4_K 2560 x 10240: 420 against 398). Why the layout is slower is not found; a likely
+cause is the stores, which round 9 spread over a row of a sub-block an item (more store instructions and address
+arithmetic a step) for reads that the dot products hid already.
+
+Flash attention of a prompt at the model's shape (24 heads of 128 on 4 KV heads, a ratio of 6, mask, f32 precision,
+q8_0 K and V, the cache a view as test-backend-ops makes it), us a run:
+
+| KV rows | new tokens | Vulkan (round 9) | CUDA tu11x |
+|---|---|---|---|
+| 512 | 16 | 86 | 72 |
+| 512 | 32 | 158 | 108 |
+| 512 | 64 | 357 | 184 |
+| 1024 | 16 | 160 | 128 |
+| 1024 | 32 | 267 | 196 |
+| 1024 | 64 | 521 | 333 |
+| 2048 | 16 | 287 | 251 |
+| 2048 | 32 | 528 | 456 |
+| 2048 | 64 | 985 | 775 |
+
+Over the 24 layers that is about 4 to 5 ms of a prompt of 64 tokens (most layers have a window of 2048 KV rows; a
+line meets 300 to 2000). Where they differ, at the pinned release, on this GPU (no matrix cores, so upstream's
+scalar shader `flash_attn.comp`, in its integer-dot build where K is q8_0: Q quantized to int8 and K's blocks staged
+as int8, V converted to f16 when staged; the CUDA backend's tile kernel `fattn-tile.cuh`, as TASlation's CUDA build
+takes it for these GPUs, with K and V first converted to f16):
+
+| | CUDA tile kernel | Vulkan scalar shader (upstream's tuning) |
+|---|---|---|
+| a block's queries | 32 columns (16 tokens x 2 query heads of a KV head, ratio 6) from 17 tokens, 16 columns (8 x 2) for 9 to 16 | 16 rows of one query head, 8 where there are fewer than 1024 KV rows; the heads of a KV head share a tile only up to 8 tokens |
+| threads | 256 (8 warps), 2 blocks a multiprocessor | 128 (4 subgroups of 32, 4 rows each) |
+| KV rows a step | 64 (K in steps of 64 of the head) | 32 |
+| split along KV | as many parts as fill the multiprocessors, then a combine | as many parts as make 2 workgroups a multiprocessor, rounded down: none where the tiles are 48 or more |
+| quantized cache | converted to f16 first, always | dequantized to f16 first from 64 tokens where the cache is one tensor; otherwise int8 dot products for K |
+
+The sums are the same kind (f32 for KQ and the softmax). What differs is the tile: Vulkan's is a quarter of CUDA's
+in rows a KV row staged in shared memory serves, so the staging, its barriers and the mask's reads cost each row 2 to
+4 times as much; at 512 KV rows the tile of 8 rows makes it 4 times, which fits the gap of 2 times at 64 tokens.
+
+What round 10 changes (each switchable; `TASLATION_VK_MMQ_SMALL_SCALE_LAYOUT=1 TASLATION_VK_MMQ_SMALL_WG_32=0
+TASLATION_VK_FA=0` gives round 9 back):
+
+1. **Round 8's layout of the scales by default** (`TASLATION_VK_MMQ_SMALL_SCALE_LAYOUT` `0`; `1` keeps round 9's).
+2. **The tiles of 32 columns sized apart** (`TASLATION_VK_MMQ_SMALL_WG_32`, new, `128`; `0`: what
+   `TASLATION_VK_MMQ_SMALL_WG_WIDE` says, round 9), and `TASLATION_VK_MMQ_SMALL_WG_WIDE` now for the tiles of 64
+   columns alone (`256`). From the figures above (measured, with round 8's layout): at 32 columns 128 invocations
+   5 to 11 % less than 256 on the two products measured, at 64 columns 256 invocations 16 % less than 128.
+3. **The trial's tiling of flash attention for a prompt** (`TASLATION_VK_FA`, new, `1`, where the trial is on, on
+   the scalar path, from `TASLATION_VK_FA_MIN_N` (9) to `TASLATION_VK_FA_MAX_N` (128) new tokens): upstream's shader
+   and sums, with other specialization constants and another dispatch, as the CUDA tile kernel lays its tile out:
+   - a tile of `TASLATION_VK_FA_BR` rows (32) in `TASLATION_VK_FA_WARPS` subgroups (8: a workgroup of 256, 4 rows a
+     subgroup, the same registers a lane as upstream's 16 rows in 4), with `TASLATION_VK_FA_BC` KV rows a step (32,
+     upstream's; 64 is CUDA's but doubles the scores a lane holds: a setting to measure). Expected: each KV row
+     staged, each barrier and each mask read serve 2 (4 below 1024 KV rows) times the rows, so 20 to 40 % less at
+     512 KV rows and 10 to 25 % less at 1024 and 2048 (an estimate, not measured);
+   - the query heads of a KV head in one tile with several tokens (`TASLATION_VK_FA_GQA`, `1`: the largest divisor
+     of the ratio that fits the rows, here all 6, times 5 tokens: 30 of 32 rows; upstream's own `GQA_TOK` rows,
+     which upstream takes only up to 8 tokens): without it a tile of 32 rows of one head would be a quarter empty at
+     16 tokens, and the heads of a token share their mask's row. Expected: what keeps the larger tile full; with
+     the tile above, the larger part of the gain;
+   - the split along KV that ends soonest (`TASLATION_VK_FA_WG_PER_SM` 2 workgroups a multiprocessor,
+     `TASLATION_VK_FA_SPLIT_MAX` 8 parts at most; `TASLATION_VK_FA_SPLIT_K` fixes the count; with
+     `TASLATION_VK_FA_WG_PER_SM=0` upstream's rule): the count of parts with the fewest waves x (steps a part + 2),
+     the fewest of equal cost, its parts rounded up so that no part is added. With 64 tokens and 512 KV rows: 52
+     tiles, 2 parts (upstream's tiles of 8 rows: 192, no split). Expected: a few percent, more for 16 tokens (16
+     tiles: 3 parts) where the larger tile would leave multiprocessors idle;
+   - where the device's shared memory does not hold the tile, its rows are halved, then K/V are not staged; where
+     no tiling fits, or the shader's reductions need what the device does not give, upstream's tiling runs.
+   With the three, flash attention of a 64-token prompt is expected to take 1 to 2.5 ms less over the 24 layers
+   (an estimate); the log says `ggml_vulkan: TASlation flash attention in use (br=... bc=... wg=... gqa_ratio=...
+   gqa_tok=... staging=... split_k=...)` once for each tiling that ran.
+4. **From how many tokens a quantized cache is dequantized first** (`TASLATION_VK_FA_DEQUANT_MIN_N`, upstream's 64):
+   the CUDA build on these GPUs always converts K and V to f16 first; whether that pays on Vulkan below 64 tokens,
+   where the int8 dot products for K need Q quantized and K's scales a block, is to be measured (16 and 32). Only
+   where the cache is one tensor, as llama.cpp's is: the round-9 perf cases took a view, so the perf cases add
+   1024 and 2048 KV rows with 32 and 64 tokens on a cache of one tensor.
+5. `TASLATION_VK_FA_STAGING=1` (tests only) stages K and V in shared memory on any device, as upstream does on
+   NVIDIA, so that lavapipe runs the path this GPU takes.
+6. `test-cases.patch`: FLASH_ATTN_EXT cases at the model's shape with 2, 7, 16, 33 and 64 tokens on 256, 1000 and
+   2048 KV rows, q8_0 and f16, mask on, and with ratios of 4 and 8 and 1, sinks, ALiBi, and the cache as one tensor
+   (33 and 64 tokens on 2048 rows of q8_0, dequantized first at 64). A new lavapipe leg, `forced-fa`, runs them and
+   upstream's FLASH_ATTN_EXT cases with heads of 64 and 32 and 75 tokens (masks, sinks, ALiBi, broadcast along the
+   batch) with FP16 on, K/V staged and the trial from 2 tokens; `forced-nodot-bm128` runs the same cases with FP16
+   off, tiles of 16 rows in 4 subgroups and one head, 64 KV rows a step and 3 parts along KV. The legs
+   `forced-nodot-bm32` and `forced-nodot-streamk` keep round 9's layout of the scales covered, and
+   `forced-nodot-streamk` the tiles of 32 columns sized by `TASLATION_VK_MMQ_SMALL_WG_WIDE`.
+
+No shader is added: the new tilings are specialization constants of upstream's flash attention modules, which the
+precompile already compiles to SPIR-V ahead; their pipelines, made from a graph's settings as upstream's are, are
+compiled when a graph first asks for them. Not done: the K step of 64 of the head (CUDA's `nbatch_K`; the shader
+stages a KV row whole), VKQ in f16 as CUDA keeps it (halves the registers of the output; changes the sums), and
+the tile of up to 8 tokens (upstream already packs the heads there; `TASLATION_VK_FA_MIN_N=2` takes the trial's
+tiling from 2 tokens, to be measured).
+
 ## Settings
 
 Read once when the Vulkan device is made (at the program's start). A value that is not a number is ignored (the
 default is used); a value outside its range is clamped; both are said in the log. When the trial is on, the log
 has the lines `ggml_vulkan: TASlation small-n on: ...`, `ggml_vulkan: TASlation small-n matmul on: ...`,
 `ggml_vulkan: TASlation precompile on: ...`, `ggml_vulkan: TASlation q4_K mat-vec on: ...`,
-`ggml_vulkan: TASlation n=1 MMVQ on: ...` and `ggml_vulkan: TASlation graph replay on` with every value in use.
+`ggml_vulkan: TASlation n=1 MMVQ on: ...`, `ggml_vulkan: TASlation flash attention on: ...` and
+`ggml_vulkan: TASlation graph replay on` with every value in use.
 
 | Variable | Default | Range | What it does |
 |---|---|---|---|
@@ -485,8 +584,9 @@ has the lines `ggml_vulkan: TASlation small-n on: ...`, `ggml_vulkan: TASlation 
 | `TASLATION_VK_MMQ_SMALL_SPLIT_K` | `0` | 0..16 | `0`: stream-k, or (with `TASLATION_VK_MMQ_SMALL_STREAM_K=0`) split k where the tiles are fewer than the workgroups held at once; otherwise k is split into this many parts (fewer where k is short) and stream-k is not used. |
 | `TASLATION_VK_MMQ_SMALL_WG_PER_SM` | `0` | 0..64 | Workgroups of the small-n integer matmul a multiprocessor holds at once, for its stream-k and split-k rules; `0`: from the tile (512 invocations, and what 64 KiB of shared memory hold; 4 for the round-5 tile, 2 for 256 invocations). |
 | `TASLATION_VK_MMQ_SMALL_WG` | `128` | 0..256 | Invocations a workgroup of the small-n integer matmul for tiles of up to 16 columns (round 9; before, for every width): below 256 (the default): 128 (measured faster than 256 at 16 columns too, round 7); 256: 256 (CUDA's layout: lane = row, warp = column); `0`: round 6's rule, 256 for these tiles and, where `TASLATION_VK_MMQ_SMALL_WG_WIDE` is 0, 128 for the wider ones. |
-| `TASLATION_VK_MMQ_SMALL_WG_WIDE` | `256` | 0..256 | Invocations a workgroup for tiles of 32 and 64 columns (round 9): 256 (the default; measured faster than 128 on most of the model's products at 32 and 64 columns), below 256: 128; `0`: what `TASLATION_VK_MMQ_SMALL_WG` says for them (round 8: 128 with its default). |
-| `TASLATION_VK_MMQ_SMALL_SCALE_LAYOUT` | `1` | 0..1 | `1`: the scales of the weights in shared memory one row after the other for each sub-block (q6_K: each 16 values), read by a warp's consecutive rows without bank conflicts (round 9); `0`: a row's scales side by side (round 8; 4-way conflicts on q4_K's reads, 8-way on q6_K's). The same sums either way. |
+| `TASLATION_VK_MMQ_SMALL_WG_32` | `128` | 0..256 | Invocations a workgroup for tiles of 32 columns (round 10): below 256 (the default): 128 (measured faster than 256 at 32 columns with round 8's layout of the scales); 256: 256; `0`: what `TASLATION_VK_MMQ_SMALL_WG_WIDE` says for them (round 9). |
+| `TASLATION_VK_MMQ_SMALL_WG_WIDE` | `256` | 0..256 | Invocations a workgroup for tiles of 64 columns, and of 32 where `TASLATION_VK_MMQ_SMALL_WG_32` is 0 (round 9: 32 and 64): 256 (the default; measured faster than 128 at 64 columns), below 256: 128; `0`: what `TASLATION_VK_MMQ_SMALL_WG` says for them (round 8: 128 with its default). |
+| `TASLATION_VK_MMQ_SMALL_SCALE_LAYOUT` | `0` | 0..1 | `0`: a row's scales of the weights side by side in shared memory (round 8; 4-way conflicts on q4_K's reads, 8-way on q6_K's; measured faster, round 10); `1`: one row after the other for each sub-block (q6_K: each 16 values), read by a warp's consecutive rows without bank conflicts (round 9). The same sums either way. |
 | `TASLATION_VK_MMQ_SMALL_PREFETCH` | `1` | 0..2 | `1`: the global loads of the next 128 values issued into registers before the current ones are computed, every tile (round 8); `2`: only for tiles of up to 16 columns; `0`: never, each step loaded just before it is stored, as CUDA's MMQ (fewer registers). The same sums either way. |
 | `TASLATION_VK_MMQ_SMALL_Q4K_PACKED` | `1` | 0..1 | `1`: q4_K's nibbles kept packed in shared memory, as CUDA keeps them, split at the dot (measured faster at 16 columns); `0`: unpacked to int8 when stored, as before round 6. |
 | `TASLATION_VK_MMQ_SMALL_STREAM_K` | `1` | 0..1 | `1`: stream-k where the tiles fill less than 90 % of the last wave and k >= 512, within the two limits below; `0`: the split-k rule of round 5 everywhere. |
@@ -505,6 +605,18 @@ has the lines `ggml_vulkan: TASlation small-n on: ...`, `ggml_vulkan: TASlation 
 | `TASLATION_VK_PRECOMPILE` | `1` | 0..1 | Where the trial is on: `1` compiles its pipelines and upstream's of a dense model's ops ahead on worker threads (round 7) while graphs run (round 8); `0`: each pipeline when a graph first asks for it, as upstream. |
 | `TASLATION_VK_PRECOMPILE_THREADS` | `0` | 0..64 | Threads of the precompile; `0`: the processor's threads, 1 to 8 (round 7: half of them). On Windows they run below normal priority. |
 | `TASLATION_VK_PRECOMPILE_WAIT` | `0` | 0..1 | `0`: no graph waits for the precompile; a graph compiles a pipeline it needs that is not yet compiled, or waits for the worker compiling it (round 8). `1`: the first graph waits until every worker is done (round 7; the lavapipe leg `forced-nodot-precompile` and run 12 below use it). The backend's end waits either way. |
+| `TASLATION_VK_FA` | `1` | 0..1 | Where the trial is on: `1` takes the trial's tiling of flash attention (round 10) for a prompt on the scalar path (no matrix cores); `0`: upstream's tiling and split, as round 9. |
+| `TASLATION_VK_FA_MIN_N` | `9` | 2..4096 | Fewest new tokens (query rows of a head) that take it; below, upstream's (which packs the heads of a KV head up to 8 tokens). |
+| `TASLATION_VK_FA_MAX_N` | `128` | 2..4096 | Most new tokens that take it. |
+| `TASLATION_VK_FA_BR` | `32` | 0..64 | Query rows of a tile, rounded down to a multiple of the subgroups (halved where shared memory does not hold it); `0`: upstream's (8 below 1024 KV rows, else 16). |
+| `TASLATION_VK_FA_WARPS` | `8` | 0..16 | Subgroups a workgroup, each a group of the rows; `0`: upstream's (4 on NVIDIA). |
+| `TASLATION_VK_FA_BC` | `32` | 0..64 | KV rows a step, rounded down to a power of two, at least 16; `0`: upstream's (32). |
+| `TASLATION_VK_FA_GQA` | `1` | 0..1 | `1`: the query heads of a KV head in one tile's rows, with as many tokens as fill it (the largest divisor of the ratio that fits the rows); `0`: one head a tile. |
+| `TASLATION_VK_FA_WG_PER_SM` | `2` | 0..16 | Workgroups a multiprocessor holds, for the split along KV that ends soonest; `0`: upstream's split rule. |
+| `TASLATION_VK_FA_SPLIT_MAX` | `8` | 1..16 | Most parts along KV that rule takes. |
+| `TASLATION_VK_FA_SPLIT_K` | `0` | 0..16 | `0`: the rule; otherwise this many parts along KV (fewer where KV is short). |
+| `TASLATION_VK_FA_DEQUANT_MIN_N` | `64` | 1..16777216 | Where the trial is on: from how many new tokens a quantized cache of one tensor is dequantized to f16 before flash attention (upstream: 64). |
+| `TASLATION_VK_FA_STAGING` | `0` | 0..1 | For tests only: `1` stages K and V of the trial's tiling in shared memory on any device (upstream does on NVIDIA). |
 | `TASLATION_VK_MMQ_SMALL_NODOT` | `0` | 0..1 | For tests only: `1` takes the build of the small-n integer matmul without integer dot products, also where the device has them. |
 | `TASLATION_VK_MMVQ_CUDA_NODOT` | `0` | 0..1 | For tests only: `1` takes the build of item 10 without integer dot products, also where the device has them (and where it has none). |
 | `TASLATION_VK_SHADER_CORES` | `0` | 0..1024 | For tests only: the multiprocessor count the schedules assume where the device does not say it (lavapipe); `0` keeps the device's own. |
@@ -521,12 +633,16 @@ at a time from the defaults: `TASLATION_VK_MMQ_SMALL` 0, 1; `TASLATION_VK_MMQ_SM
 likely at n = 17..64); `TASLATION_VK_MMQ_SMALL_MAX_N` 64, 128 (n = 65..128); `TASLATION_VK_MMQ_SMALL_WG_PER_SM` 0,
 2, 3, 4, 8; `TASLATION_VK_MMQ_SMALL_SPLIT_K` 0, 1, 2, 4; `TASLATION_VK_MMQ_SMALL_STREAM_K` 0, 1 (with
 `TASLATION_VK_MMQ_SMALL_STREAM_K_MAX_N` 16, 32, 128 and `TASLATION_VK_MMQ_SMALL_STREAM_K_MAX_M` 0, 4096);
-`TASLATION_VK_MMQ_SMALL_WG` 0, 128, 256; `TASLATION_VK_MMQ_SMALL_WG_WIDE` 0, 128, 256;
+`TASLATION_VK_MMQ_SMALL_WG` 0, 128, 256; `TASLATION_VK_MMQ_SMALL_WG_32` 0, 128, 256;
+`TASLATION_VK_MMQ_SMALL_WG_WIDE` 0, 128, 256;
 `TASLATION_VK_MMQ_SMALL_SCALE_LAYOUT` 0, 1; `TASLATION_VK_MMQ_SMALL_PREFETCH` 0, 1, 2; `TASLATION_VK_MMQ_SMALL_Q4K_PACKED` 0, 1; `TASLATION_VK_MMVQ_MIN_K` 4096, 0 (generation; unlike
 `GGML_VK_FORCE_MMVQ=1` it leaves q6_K, among them the 107520 x 2560 output matrix, on the float path);
 `TASLATION_VK_MMV_MAX_COLS` 2, 4, 8; `TASLATION_VK_MMVQ_ROWS` 0, 2, 4, 8; `TASLATION_VK_MMVQ_Q6K` 0, 1;
 `TASLATION_VK_NARROW_BM` 32, 64, 128; `TASLATION_VK_NARROW_N` 0, 32, 64; `TASLATION_VK_SPLIT_K_MAX` 1, 4, 8, 16;
-`TASLATION_VK_SPLIT_K_WG_PER_SM` 4, 8, 16; for generation `TASLATION_VK_MMVQ_CUDA` 0, 1, `TASLATION_VK_MMVQ_CUDA_Q6K`
+`TASLATION_VK_SPLIT_K_WG_PER_SM` 4, 8, 16; for flash attention of a prompt `TASLATION_VK_FA` 0, 1,
+`TASLATION_VK_FA_BR` 16, 32, 64, `TASLATION_VK_FA_WARPS` 4, 8, `TASLATION_VK_FA_BC` 32, 64, `TASLATION_VK_FA_GQA`
+0, 1, `TASLATION_VK_FA_WG_PER_SM` 0, 2, 3, `TASLATION_VK_FA_SPLIT_MAX` 1, 4, 8, `TASLATION_VK_FA_MIN_N` 2, 9,
+`TASLATION_VK_FA_DEQUANT_MIN_N` 16, 32, 64 (the cache as one tensor); for generation `TASLATION_VK_MMVQ_CUDA` 0, 1, `TASLATION_VK_MMVQ_CUDA_Q6K`
 0, 1, `TASLATION_VK_MMVQ_CUDA_WARPS` 1, 2, 4, `TASLATION_VK_MMVQ_CUDA_ROWS` 1, 2, 4, `TASLATION_VK_MMV_Q4K` 0, 1 (with
 `TASLATION_VK_MMVQ_CUDA=0`), `TASLATION_VK_MMV_Q4K_ROWS` 1, 2, 4, 8, `TASLATION_VK_MMV_Q4K_WG` 32, 64, 128 and
 `TASLATION_VK_GRAPH_REPLAY` 0, 1 (with
@@ -619,7 +735,31 @@ foreach ($sl in 0, 1) { foreach ($pf in 0, 1, 2) { foreach ($ww in 128, 256) {
   $env:TASLATION_VK_MMQ_SMALL_SCALE_LAYOUT = "$sl"; $env:TASLATION_VK_MMQ_SMALL_PREFETCH = "$pf"; $env:TASLATION_VK_MMQ_SMALL_WG_WIDE = "$ww"
   .\test-backend-ops.exe test -o MUL_MAT -b Vulkan0 -p $p 2>&1 | Tee-Object "r9-sl$sl-pf$pf-ww$ww.log"
 } } }
+# 14. round 10: the tiles of 32 columns with each workgroup size, and flash attention of a prompt with the trial's
+#     tiling (defaults, from 2 tokens, one head a tile, the smaller tile, 64 KV rows a step, a fixed split, the cache
+#     dequantized first from 16 tokens) and with it off
+foreach ($w32 in 0, 128, 256) {
+  Clear-TasVk; $env:TASLATION_VK_MMQ_SMALL_WG_32 = "$w32"
+  .\test-backend-ops.exe test -o MUL_MAT -b Vulkan0 -p $p 2>&1 | Tee-Object "r10-wg32-$w32.log"
+}
+$fa = 'hsk=(64|128),hsv=(64|128),'
+$faRuns = [ordered]@{
+  'default'   = @{}
+  'min-n-2'   = @{ TASLATION_VK_FA_MIN_N = '2' }
+  'gqa-0'     = @{ TASLATION_VK_FA_GQA = '0' }
+  'br-16'     = @{ TASLATION_VK_FA_BR = '16'; TASLATION_VK_FA_WARPS = '4' }
+  'bc-64'     = @{ TASLATION_VK_FA_BC = '64' }
+  'split-3'   = @{ TASLATION_VK_FA_SPLIT_K = '3' }
+  'dequant-16' = @{ TASLATION_VK_FA_DEQUANT_MIN_N = '16' }
+  'off'       = @{ TASLATION_VK_FA = '0' }
+}
+foreach ($name in $faRuns.Keys) {
+  Clear-TasVk
+  foreach ($kv in $faRuns[$name].GetEnumerator()) { Set-Item "Env:$($kv.Key)" $kv.Value }
+  .\test-backend-ops.exe test -o FLASH_ATTN_EXT -b Vulkan0 -p $fa 2>&1 | Tee-Object "r10-fa-$name.log"
+}
 Clear-TasVk
+Select-String -Path r10-fa-*.log -Pattern 'TASlation flash attention in use' | Select-Object -First 40
 ```
 
 A run passes when every case line ends in `OK` (a `FAIL` line names the case and its error against the CPU; cases
@@ -629,10 +769,15 @@ is in the log's first lines: `ggml_vulkan: TASlation small-n on: ...` and `ggml_
 on: ...` with the values in use, and from runs 2 to 5, 10 and 11 one `ggml_vulkan: TASlation small-n matmul in use (...)`
 line for each type and tile width that ran (in run 3 only the width set; in run 4 with `bm=32` or `bm=128`; in run 5
 with `split_k=1` or `split_k=3` where k allows and `stream_k=0`; in run 10 with `wg=128` or `wg=256` for the tiles
-of up to 16 columns and `wg=256` for the wider ones, `packed` for q4_K where set; in run 13 with `scale_layout=` as
+of up to 16 columns, `wg=128` for those of 32 and `wg=256` for those of 64, `packed` for q4_K where set; in run 13 with `scale_layout=` as
 set, `wg=` as set for the tiles of 32 and 64 columns, and `prefetch=1` for every tile with 1, for the tiles of up to
-16 columns alone with 2, for none with 0); runs 2 to 4, 10 with stream-k on and 11 have a `ggml_vulkan: TASlation small-n matmul stream-k in
-use (...)` line for q4_K and q6_K, runs 5 and 10 with stream-k off none. Run 1 with `TASLATION_VK_SMALL_N=0` has neither line. Run 7 has
+16 columns alone with 2, for none with 0; in run 14 `wg=` as set for the tiles of 32 columns, the tiles of 64
+with 256 where it is not 0, and every tile with `scale_layout=0`); runs 2 to 4, 10 with stream-k on and 11 have a `ggml_vulkan: TASlation small-n matmul stream-k in
+use (...)` line for q4_K and q6_K, runs 5 and 10 with stream-k off none. Run 1 with `TASLATION_VK_SMALL_N=0` has neither line. Run 14's flash attention runs have
+`ggml_vulkan: TASlation flash attention in use (br=... gqa_ratio=... gqa_tok=..., first n=... kv=... split_k=...)`
+lines for the cases of 9 to 128 tokens (2 to 128 with `min-n-2`; `gqa_ratio=6 gqa_tok=5` for the model's shape by
+default, `gqa_ratio=1` with `gqa-0`, `br=16` with `br-16`, `bc=64` with `bc-64`, `split_k=3` where KV allows with
+`split-3`), the run `off` none, and every case `OK`. Run 7 has
 one `ggml_vulkan: TASlation q4_K mat-vec in use (rows=R wg=W, ...)` line with the values set; runs 1 and 8 have
 `ggml_vulkan: TASlation n=1 MMVQ in use (q4_K warps=W rows=R, ...)` lines for q4_K and q6_K (in run 8 with the
 warps set, and the rows set or, where k is short, as many rows as warps); run 9 has them too (with 5 and 8 columns
@@ -705,7 +850,8 @@ model (PLaMo 3, Q4_K_M; KV cache q8_0): the matrix products q4_K 20480 x 2560 (F
 down), 2560 x 3072 (attention output), 4096 x 2560 (QKV), q6_K 2560 x 10240 and 4096 x 2560 (the layers that keep
 q6_K) and 107520 x 2560 (output), each with 1 column, and the first six with 16, 32 and 64 columns too; flash attention
 with one query, 24 heads of 128 on 4 KV heads, 768 KV rows of q8_0, and (round 9) with 16, 32 and 64 queries (a
-prompt) on 512, 1024 and 2048 KV rows; RMS_NORM with its MUL (and with an ADD after);
+prompt) on 512, 1024 and 2048 KV rows, and (round 10) with 32 and 64 queries on 1024 and 2048 KV rows of a cache of
+one tensor, as llama.cpp's is (`kv_view=0`: the cache dequantized to f16 first from 64 queries); RMS_NORM with its MUL (and with an ADD after);
 the NEOX rope of q (128 x 24) and k (128 x 4), alone and fused with the norm before it (RMS_NORM_MUL_ROPE, as the
 model's graph has it); SWIGLU of 2 x 10240; SET_ROWS of a q8_0 cache row; ADD of 2560. The model's graph fuses no ADD
 into a matrix product (a norm stands between the attention output or the FFN and the residual add), so there is no
@@ -854,18 +1000,25 @@ Runners have no GPU: the workflow's lavapipe jobs build the same patched tree on
 against llama.cpp's CPU backend on Mesa's lavapipe, with `TASLATION_VK_SMALL_N=1` and `TASLATION_VK_SHADER_CORES=24`
 (MUL_MAT in two legs by weight type and MUL_MAT_ID in a third, as all of it does not end in 20 minutes on
 lavapipe; MUL_MAT at the ends of the ranges; MUL_MAT with FP16; q4_K and q6_K with the small-n integer matmul built
-without integer dot products, n up to 128: with its defaults (128 invocations for tiles of up to 16 columns and 256
-for wider ones, q4_K packed, stream-k up to 32 columns), with BM 32, q4_K unpacked, round 8's layout of the scales
-and its split-k rule, with BM 128, 256 invocations, no prefetch and a fixed split-k, and with stream-k for every n
-and m on one shader core holding 3 workgroups, so that ranges run over several tiles (there with round 8's 128
-invocations and layout of the scales for every tile and the prefetch for the narrow tiles alone);
+without integer dot products, n up to 128: with its defaults (128 invocations for tiles of up to 32 columns and 256
+for those of 64, round 8's layout of the scales, q4_K packed, stream-k up to 32 columns), with BM 32, q4_K unpacked,
+round 9's layout of the scales and its split-k rule, with BM 128, 256 invocations, no prefetch and a fixed split-k,
+and with stream-k for every n and m on one shader core holding 3 workgroups, so that ranges run over several tiles
+(there with round 8's 128 invocations for every tile, round 9's layout of the scales and the prefetch for the
+narrow tiles alone);
 and with it off) and without any setting (upstream's paths). There `test-cases.patch` adds MUL_MAT cases with the
 small-n integer matmul's shapes (q4_K and q6_K, n = 1..129 with odd n, m = 70, 100, 257, k = 2560, 3072, 10240,
 m = 2560 and 6170 with 2 to 64 columns, and m = 200, k = 1024 with 17 to 64 columns) to `test-backend-ops`; it is
 never applied to the DLL's build. Each leg checks from the log whether the small-n integer matmul ran where it should
 and not elsewhere, whether its stream-k ran where it is on (and not where it is off) and with the workgroup sizes,
 the layout of the scales and the prefetch set, and repeats its `in use` lines in the
-job's log. The precompile is off in these legs (`test-lavapipe.sh` sets `TASLATION_VK_PRECOMPILE=0` where the leg
+job's log. Flash attention of a prompt through the trial's tiling (round 10) runs in the leg `forced-fa`, with FP16
+on, K and V staged in shared memory (`TASLATION_VK_FA_STAGING=1`, as on NVIDIA) and from 2 tokens, and as a second op
+of `forced-nodot-bm128`, with FP16 off, one head a tile of 16 rows in 4 subgroups, 64 KV rows a step and 3 parts
+along KV: the FLASH_ATTN_EXT cases of `test-cases.patch` at the model's shape (2 to 64 tokens on 256, 1000 and 2048
+KV rows, q8_0 and f16, other ratios of the heads, sinks, ALiBi, the cache as one tensor) and upstream's with heads of
+64 and 32 and 75 tokens; each checks that the tiling ran (its `flash attention in use` lines), with the rows, KV step
+and staging set, the heads of several tokens packed into a tile in `forced-fa` and never in `forced-nodot-bm128`. The precompile is off in these legs (`test-lavapipe.sh` sets `TASLATION_VK_PRECOMPILE=0` where the leg
 does not set it: lavapipe compiles slowly, and each run of test-backend-ops would compile the whole list) and then
 must not run; the leg `forced-nodot-precompile` runs it, with 2 threads, the trial's defaults and its builds
 without dot products, on the MUL_MAT cases of `test-cases.patch` the trial takes (q4_K and q6_K, m = 70, 100, 257,

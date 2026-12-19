@@ -34,7 +34,8 @@
 #   a GPU (lavapipe is not one: upstream's code paths); one column of q4_K with fused adds through the trial's q4_K
 #   matrix-vector product; one column of q4_K and q6_K, with fused adds too, through the port of the CUDA backend's
 #   matrix-vector product built without integer dot products; upstream's generated epilogues (the ops it fuses into
-#   a matrix-vector product) after matmuls the trial's shaders take, which must run as ops of their own; each op
+#   a matrix-vector product) after matmuls the trial's shaders take, which must run as ops of their own; flash
+#   attention of a prompt through the trial's tiling (round 10) with FP16 on and with it off; each op
 #   within the leg's minutes. Cases lavapipe
 #   cannot run, and a run cut by its time, are said in the run's summary and as errors of the job's log, not hidden.
 #   The legs replay and replay-mmvq run llama.cpp's own decode end to end on a small random model of its test
@@ -361,6 +362,8 @@ jobs:
             mmq: dot
             mmv: 'off'
             mmvc: dot
+            fa: ''
+            fa_params: ''
             e2e: ''
             minutes: '40'
           - leg: forced-other-types
@@ -372,6 +375,8 @@ jobs:
             mmq: dot
             mmv: 'off'
             mmvc: 'off'
+            fa: ''
+            fa_params: ''
             e2e: ''
             minutes: '40'
           - leg: forced-mul-mat-id
@@ -383,6 +388,8 @@ jobs:
             mmq: dot
             mmv: 'off'
             mmvc: 'off'
+            fa: ''
+            fa_params: ''
             e2e: ''
             minutes: '40'
           # forced on with settings at the ends of their ranges: the smallest tiles, the most rows and splits, the
@@ -402,16 +409,18 @@ jobs:
             mmq: dot
             mmv: 'on'
             mmvc: 'off'
+            fa: ''
+            fa_params: ''
             e2e: ''
             minutes: '20'
           # the small-n integer matmul built without integer dot products (the same shader, the dot product written
           # out), so that it is compared with the CPU even where lavapipe offers no integer dot product: one column
           # up to 128, the tile width from n with the default rows, workgroups, layout of the scales, prefetch and
-          # stream-k; with the smallest row tile, a fixed tile width, 128 invocations, q4_K unpacked, round 8's layout
-          # of the scales and split-k by its own rule (stream-k off); with the largest row tile, 256 invocations, no
-          # prefetch and a fixed split-k; and with stream-k for every n and m on one shader core holding 3 workgroups,
-          # so that ranges run over several tiles, with round 8's 128 invocations and layout for the wide tiles and the
-          # prefetch for the narrow ones alone (the tiles of each run are named by its "in use" lines); one column goes to the port of the CUDA backend's matrix-vector product, built without them too (2
+          # stream-k (round 10: round 8's layout of the scales); with the smallest row tile, a fixed tile width, 128
+          # invocations, q4_K unpacked, round 9's layout of the scales and split-k by its own rule (stream-k off); with
+          # the largest row tile, 256 invocations, no prefetch and a fixed split-k; and with stream-k for every n and m
+          # on one shader core holding 3 workgroups, so that ranges run over several tiles, with round 8's 128
+          # invocations for the wide tiles, round 9's layout and the prefetch for the narrow ones alone (the tiles of each run are named by its "in use" lines); one column goes to the port of the CUDA backend's matrix-vector product, built without them too (2
           # warps of 4 rows, its defaults, and 4 warps of 1 row, as CUDA), or with it off to the round-4 q4_K
           # matrix-vector product
           - leg: forced-nodot
@@ -425,6 +434,8 @@ jobs:
             mmq: nodot
             mmv: 'off'
             mmvc: nodot
+            fa: ''
+            fa_params: ''
             e2e: ''
             minutes: '20'
           - leg: forced-nodot-bm32
@@ -435,15 +446,17 @@ jobs:
             extra: >-
               TASLATION_VK_MMQ_SMALL_NODOT=1 TASLATION_VK_MMQ_SMALL_MIN_N=1 TASLATION_VK_MMQ_SMALL_MAX_N=128
               TASLATION_VK_MMQ_SMALL_BM=32 TASLATION_VK_MMQ_SMALL_BN=16 TASLATION_VK_MMQ_SMALL_STREAM_K=0
-              TASLATION_VK_MMQ_SMALL_WG=128 TASLATION_VK_MMQ_SMALL_Q4K_PACKED=0 TASLATION_VK_MMQ_SMALL_SCALE_LAYOUT=0
+              TASLATION_VK_MMQ_SMALL_WG=128 TASLATION_VK_MMQ_SMALL_Q4K_PACKED=0 TASLATION_VK_MMQ_SMALL_SCALE_LAYOUT=1
               TASLATION_VK_MMVQ_CUDA=0 TASLATION_VK_MMV_Q4K=1 TASLATION_VK_MMV_Q4K_ROWS=1 TASLATION_VK_MMV_Q4K_WG=32
             mmq: nodot
             mmv: 'on'
             mmvc: 'off'
+            fa: ''
+            fa_params: ''
             e2e: ''
             minutes: '20'
           - leg: forced-nodot-bm128
-            ops: MUL_MAT
+            ops: MUL_MAT FLASH_ATTN_EXT
             small_n: '1'
             f16_off: '1'
             params: 'type_a=(q4_K|q6_K),'
@@ -452,9 +465,13 @@ jobs:
               TASLATION_VK_MMQ_SMALL_BM=128 TASLATION_VK_MMQ_SMALL_SPLIT_K=3 TASLATION_VK_MMQ_SMALL_WG=256
               TASLATION_VK_MMQ_SMALL_PREFETCH=0
               TASLATION_VK_MMVQ_CUDA_NODOT=1 TASLATION_VK_MMVQ_CUDA_WARPS=4 TASLATION_VK_MMVQ_CUDA_ROWS=1
+              TASLATION_VK_FA_MIN_N=2 TASLATION_VK_FA_GQA=0 TASLATION_VK_FA_BR=16 TASLATION_VK_FA_WARPS=4
+              TASLATION_VK_FA_BC=64 TASLATION_VK_FA_SPLIT_K=3
             mmq: nodot
             mmv: 'off'
             mmvc: nodot
+            fa: 'on'
+            fa_params: '(hsk=128,hsv=128,nh=[124],nr23=\[[1468],1\],kv=(256|1000|2048),nb=(2|7|16|33|64),|hsk=64,hsv=64,nh=4,nr23=\[[14],[13]\],kv=(113|512),nb=(32|75),.*type_K=(f16|q8_0),)'
             e2e: ''
             minutes: '20'
           - leg: forced-nodot-streamk
@@ -466,11 +483,14 @@ jobs:
               TASLATION_VK_MMQ_SMALL_NODOT=1 TASLATION_VK_MMQ_SMALL_MIN_N=1 TASLATION_VK_MMQ_SMALL_MAX_N=128
               TASLATION_VK_MMQ_SMALL_WG=128 TASLATION_VK_MMQ_SMALL_WG_PER_SM=3 TASLATION_VK_SHADER_CORES=1
               TASLATION_VK_MMQ_SMALL_STREAM_K_MAX_N=128 TASLATION_VK_MMQ_SMALL_STREAM_K_MAX_M=0
-              TASLATION_VK_MMQ_SMALL_WG_WIDE=0 TASLATION_VK_MMQ_SMALL_SCALE_LAYOUT=0 TASLATION_VK_MMQ_SMALL_PREFETCH=2
+              TASLATION_VK_MMQ_SMALL_WG_WIDE=0 TASLATION_VK_MMQ_SMALL_WG_32=0 TASLATION_VK_MMQ_SMALL_SCALE_LAYOUT=1
+              TASLATION_VK_MMQ_SMALL_PREFETCH=2
               TASLATION_VK_MMVQ_CUDA_NODOT=1
             mmq: nodot
             mmv: 'off'
             mmvc: nodot
+            fa: ''
+            fa_params: ''
             e2e: ''
             minutes: '20'
           # the precompile (off in the other legs of test-backend-ops) with the trial's defaults and its builds without
@@ -489,6 +509,27 @@ jobs:
             mmq: nodot
             mmv: 'off'
             mmvc: nodot
+            fa: ''
+            fa_params: ''
+            e2e: ''
+            minutes: '20'
+          # round 10: flash attention of a prompt through the trial's tiling, FP16 on (as the GTX 1660 Ti's shaders), K/V
+          # staged in shared memory as on NVIDIA (lavapipe's own choice stages nothing), from 2 tokens: the model's shape
+          # with 2 to 64 tokens on 256, 1000 and 2048 KV rows, q8_0 and f16, other ratios of query heads, sinks, ALiBi and
+          # the cache as one tensor (test-cases.patch), and upstream's cases of heads of 64 with 32 and 75 tokens (masks,
+          # sinks, ALiBi, broadcasts along the batch); forced-nodot-bm128 runs the same cases with FP16 off, one head a
+          # tile of 16 rows in 4 subgroups, a KV step of 64 and 3 parts along KV
+          - leg: forced-fa
+            ops: FLASH_ATTN_EXT
+            small_n: '1'
+            f16_off: ''
+            params: ''
+            extra: TASLATION_VK_FA_STAGING=1 TASLATION_VK_FA_MIN_N=2
+            mmq: 'off'
+            mmv: 'off'
+            mmvc: 'off'
+            fa: 'on'
+            fa_params: '(hsk=128,hsv=128,nh=[124],nr23=\[[1468],1\],kv=(256|1000|2048),nb=(2|7|16|33|64),|hsk=64,hsv=64,nh=4,nr23=\[[14],[13]\],kv=(113|512),nb=(32|75),.*type_K=(f16|q8_0),)'
             e2e: ''
             minutes: '20'
           # the small-n integer matmul and both one-column products switched off: q4_K and q6_K through the round-1
@@ -502,6 +543,8 @@ jobs:
             mmq: 'off'
             mmv: 'off'
             mmvc: 'off'
+            fa: ''
+            fa_params: ''
             e2e: ''
             minutes: '20'
           # forced on with FP16 (the GTX 1660 Ti's shaders are the FP16 ones)
@@ -514,6 +557,8 @@ jobs:
             mmq: dot
             mmv: 'off'
             mmvc: dot
+            fa: ''
+            fa_params: ''
             e2e: ''
             minutes: '20'
           # one column of q4_K with a residual (and a bias) added in the matmul, through the round-4 q4_K
@@ -528,6 +573,8 @@ jobs:
             mmq: 'off'
             mmv: 'on'
             mmvc: 'off'
+            fa: ''
+            fa_params: ''
             e2e: ''
             minutes: '15'
           - leg: forced-add-rows8
@@ -540,6 +587,8 @@ jobs:
             mmq: 'off'
             mmv: 'on'
             mmvc: 'off'
+            fa: ''
+            fa_params: ''
             e2e: ''
             minutes: '15'
           # one column of q4_K and q6_K through the port of the CUDA backend's matrix-vector product, built without
@@ -553,6 +602,8 @@ jobs:
             mmq: 'off'
             mmv: 'off'
             mmvc: nodot
+            fa: ''
+            fa_params: ''
             e2e: ''
             minutes: '15'
           - leg: forced-mmvq-w1
@@ -564,6 +615,8 @@ jobs:
             mmq: 'off'
             mmv: 'off'
             mmvc: nodot
+            fa: ''
+            fa_params: ''
             e2e: ''
             minutes: '20'
           # upstream's generated epilogues (ggml-vulkan-codegen.cpp: the ops after a matrix-vector product that it
@@ -580,6 +633,8 @@ jobs:
             mmq: nodot
             mmv: 'off'
             mmvc: nodot
+            fa: ''
+            fa_params: ''
             e2e: ''
             minutes: '10'
           # llama.cpp's own decode end to end (test-replay.sh) on a small random model of its test tooling, F32 and
@@ -593,6 +648,8 @@ jobs:
             mmq: 'off'
             mmv: 'on'
             mmvc: 'off'
+            fa: ''
+            fa_params: ''
             e2e: '1'
             minutes: '20'
           # the same with the port of the CUDA backend's matrix-vector product (without integer dot products) in
@@ -606,6 +663,8 @@ jobs:
             mmq: 'off'
             mmv: 'off'
             mmvc: nodot
+            fa: ''
+            fa_params: ''
             e2e: '1'
             minutes: '20'
           # nothing set: lavapipe is not an NVIDIA GPU, so upstream's code paths
@@ -618,6 +677,8 @@ jobs:
             mmq: 'off'
             mmv: 'off'
             mmvc: 'off'
+            fa: ''
+            fa_params: ''
             e2e: ''
             minutes: '20'
     steps:
@@ -688,6 +749,8 @@ jobs:
           MMQ: ${{ matrix.mmq }}
           MMV: ${{ matrix.mmv }}
           MMVC: ${{ matrix.mmvc }}
+          FA: ${{ matrix.fa }}
+          FA_PARAMS: ${{ matrix.fa_params }}
           E2E: ${{ matrix.e2e }}
           OP_MINUTES: ${{ matrix.minutes }}
         run: |

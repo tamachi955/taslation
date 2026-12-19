@@ -3,14 +3,17 @@
 # llama.cpp's CPU backend (.github/workflows/engine-vulkan.yml): test-backend-ops in its "test" mode for each op named,
 # with the leg's environment (TASLATION_VK_* and GGML_VK_* as the workflow sets them). Each op's log goes to
 # logs/<leg>-<op>.log; the leg's table goes to the run's summary. PARAMS, where set, keeps the cases whose parameters
-# match it (test-backend-ops -p); OP_MINUTES bounds each op's run (20 by default). It fails when an op fails, when the run names no
+# match it (test-backend-ops -p), FA_PARAMS, where set, those of FLASH_ATTN_EXT instead; OP_MINUTES bounds each op's run (20 by default). It fails when an op fails, when the run names no
 # Vulkan device, or when a leg that forces the trial's paths on (TASLATION_VK_SMALL_N=1) does not say so. MMQ=dot or
 # MMQ=nodot expects the small-n integer matmul (tas_mmq_small.comp) to run, with or without integer dot products; any
 # other MMQ expects it not to run; where lavapipe has no signed integer dot product, MMQ=dot only warns. Where it
 # runs, its stream-k decomposition must run too unless TASLATION_VK_MMQ_SMALL_STREAM_K=0 or a fixed
 # TASLATION_VK_MMQ_SMALL_SPLIT_K turns it off (then it must not), and its pipelines must have the workgroup size of
-# TASLATION_VK_MMQ_SMALL_WG where that is 128 or 256 (tiles of up to 16 columns) and of TASLATION_VK_MMQ_SMALL_WG_WIDE
-# (tiles of 32 and 64), and the layout of the scales and the prefetch the leg sets. MMV=on or
+# TASLATION_VK_MMQ_SMALL_WG where that is 128 or 256 (tiles of up to 16 columns), of TASLATION_VK_MMQ_SMALL_WG_32
+# (tiles of 32) and of TASLATION_VK_MMQ_SMALL_WG_WIDE (tiles of 64), and the layout of the scales and the prefetch the
+# leg sets. FA=on expects the trial's tiling of flash attention (round 10) to run in the log of FLASH_ATTN_EXT, with
+# the rows, KV step and staging the leg sets, its query heads packed into a tile's rows unless TASLATION_VK_FA_GQA=0 (and
+# never with it); FA=off expects it not to run there. MMV=on or
 # MMV=off expects the q4_K matrix-vector product (tas_mmv_q4k.comp) to run or not, with the rows and workgroup of
 # TASLATION_VK_MMV_Q4K_ROWS and _WG where they are set. MMVC=dot or MMVC=nodot expects the port of the CUDA backend's
 # one-column matrix-vector product (tas_mmvq_cuda.comp) to run, with or without integer dot products, with the warps
@@ -43,7 +46,7 @@ fail() {  # a reason the leg fails: in the summary and in the job's log
   echo
   echo "Environment: \`$(env | grep -E '^(TASLATION_VK|GGML_VK)_' | sort | tr '\n' ' ')\`"
   echo
-  echo "Cases: ${PARAMS:+those whose parameters match \`$PARAMS\`}${PARAMS:-all of each op}; at most ${OP_MINUTES:-20} min an op"
+  echo "Cases: ${PARAMS:+those whose parameters match \`$PARAMS\`}${PARAMS:-all of each op}${FA_PARAMS:+ (FLASH_ATTN_EXT: \`$FA_PARAMS\`)}; at most ${OP_MINUTES:-20} min an op"
   echo
   echo "| op | result | passed | not supported by lavapipe | failed | minutes |"
   echo "|---|---|---:|---:|---:|---:|"
@@ -52,8 +55,12 @@ fail() {  # a reason the leg fails: in the summary and in the job's log
 for op in "$@"; do
   log="logs/${leg}-${op}.log"
   start=$(date +%s)
-  if [ -n "${PARAMS:-}" ]; then
-    timeout "${OP_MINUTES:-20}m" "$bin" test -b Vulkan0 -o "$op" -p "$PARAMS" > "$log" 2>&1
+  params="${PARAMS:-}"
+  if [ "$op" = "FLASH_ATTN_EXT" ] && [ -n "${FA_PARAMS:-}" ]; then
+    params="$FA_PARAMS"
+  fi
+  if [ -n "$params" ]; then
+    timeout "${OP_MINUTES:-20}m" "$bin" test -b Vulkan0 -o "$op" -p "$params" > "$log" 2>&1
   else
     timeout "${OP_MINUTES:-20}m" "$bin" test -b Vulkan0 -o "$op" > "$log" 2>&1
   fi
@@ -136,20 +143,34 @@ case "${MMQ:-}" in
           fi
           ;;
       esac
+      # (round 10: tiles of 64 columns TASLATION_VK_MMQ_SMALL_WG_WIDE, 256 where unset, and where it is 0 what
+      # TASLATION_VK_MMQ_SMALL_WG says for them; tiles of 32 TASLATION_VK_MMQ_SMALL_WG_32, 128 where unset, and where
+      # it is 0 what the tiles of 64 take)
       wg_wide="${TASLATION_VK_MMQ_SMALL_WG_WIDE:-256}"
       if [ "$wg_wide" = "0" ]; then
         wg_wide="${TASLATION_VK_MMQ_SMALL_WG:-}"
       fi
+      wg_32="${TASLATION_VK_MMQ_SMALL_WG_32:-128}"
+      if [ "$wg_32" = "0" ]; then
+        wg_32="$wg_wide"
+      fi
       case "$wg_wide" in
         128|256)
-          if grep "$in_use" "$first" | grep -E ' bn=(32|64) ' | grep -qv " wg=${wg_wide}[ ,]"; then
-            fail "the small-n integer matmul ran tiles of 32 or 64 columns with another workgroup size than ${wg_wide} (TASLATION_VK_MMQ_SMALL_WG_WIDE)"
+          if grep "$in_use" "$first" | grep -E ' bn=64 ' | grep -qv " wg=${wg_wide}[ ,]"; then
+            fail "the small-n integer matmul ran tiles of 64 columns with another workgroup size than ${wg_wide} (TASLATION_VK_MMQ_SMALL_WG_WIDE)"
+          fi
+          ;;
+      esac
+      case "$wg_32" in
+        128|256)
+          if grep "$in_use" "$first" | grep -E ' bn=32 ' | grep -qv " wg=${wg_32}[ ,]"; then
+            fail "the small-n integer matmul ran tiles of 32 columns with another workgroup size than ${wg_32} (TASLATION_VK_MMQ_SMALL_WG_32)"
           fi
           ;;
       esac
       # (the layout of the scales and the prefetch as the leg sets them; the prefetch 2 is for tiles of up to 16 columns)
-      if grep "$in_use" "$first" | grep -qv " scale_layout=${TASLATION_VK_MMQ_SMALL_SCALE_LAYOUT:-1} "; then
-        fail "the small-n integer matmul ran with another layout of its scales than TASLATION_VK_MMQ_SMALL_SCALE_LAYOUT=${TASLATION_VK_MMQ_SMALL_SCALE_LAYOUT:-1}"
+      if grep "$in_use" "$first" | grep -qv " scale_layout=${TASLATION_VK_MMQ_SMALL_SCALE_LAYOUT:-0} "; then
+        fail "the small-n integer matmul ran with another layout of its scales than TASLATION_VK_MMQ_SMALL_SCALE_LAYOUT=${TASLATION_VK_MMQ_SMALL_SCALE_LAYOUT:-0}"
       fi
       case "${TASLATION_VK_MMQ_SMALL_PREFETCH:-1}" in
         0|1) pf_narrow="${TASLATION_VK_MMQ_SMALL_PREFETCH:-1}"; pf_wide="$pf_narrow" ;;
@@ -213,6 +234,44 @@ if [ "${TASLATION_VK_SMALL_N:-}" = "1" ] && [ "$TASLATION_VK_PRECOMPILE" != "0" 
 elif grep -qE "$pc_line|$pc_late" "logs/${leg}-$1.log"; then
   fail "the precompile ran although TASLATION_VK_PRECOMPILE=${TASLATION_VK_PRECOMPILE} or the trial is off"
 fi
+fa_use='TASlation flash attention in use'
+fa_log="logs/${leg}-FLASH_ATTN_EXT.log"
+case "${FA:-}" in
+  on)
+    if [ ! -f "$fa_log" ]; then
+      fail "the leg expects the trial's flash attention (FA=on) but does not run FLASH_ATTN_EXT"
+    elif grep -q "$fa_use" "$fa_log"; then
+      echo "* the trial's tiling of flash attention ran ($(grep -c "$fa_use" "$fa_log") of its tilings; the first use of each):" >> "$summary"
+      echo '```' >> "$summary"
+      grep "$fa_use" "$fa_log" | head -n 40 >> "$summary"
+      echo '```' >> "$summary"
+      grep "$fa_use" "$fa_log" | head -n 20 | while read -r line; do echo "::notice::${leg}: ${line#ggml_vulkan: }"; done
+      if [ -n "${TASLATION_VK_FA_BR:-}" ] && ! grep "$fa_use" "$fa_log" | grep -q "(br=${TASLATION_VK_FA_BR} "; then
+        fail "the trial's flash attention never ran with the rows of TASLATION_VK_FA_BR=${TASLATION_VK_FA_BR}"
+      fi
+      if [ -n "${TASLATION_VK_FA_BC:-}" ] && grep "$fa_use" "$fa_log" | grep -qv " bc=${TASLATION_VK_FA_BC} "; then
+        fail "the trial's flash attention ran with another KV step than TASLATION_VK_FA_BC=${TASLATION_VK_FA_BC}"
+      fi
+      if [ "${TASLATION_VK_FA_STAGING:-0}" = "1" ] && grep "$fa_use" "$fa_log" | grep -qv " staging=1 "; then
+        fail "the trial's flash attention ran without its K/V in shared memory although TASLATION_VK_FA_STAGING=1"
+      fi
+      if [ "${TASLATION_VK_FA_GQA:-1}" = "0" ]; then
+        if grep "$fa_use" "$fa_log" | grep -qv " gqa_ratio=1 "; then
+          fail "the trial's flash attention packed query heads into a tile although TASLATION_VK_FA_GQA=0"
+        fi
+      elif ! grep "$fa_use" "$fa_log" | grep -qE ' gqa_ratio=[2-9][0-9]* gqa_tok=[2-9]'; then
+        fail "the trial's flash attention never packed the query heads of several tokens into a tile (TASLATION_VK_FA_GQA)"
+      fi
+    else
+      fail "the trial's flash attention did not run although this leg expects it (FA=on)"
+    fi
+    ;;
+  off)
+    if [ -f "$fa_log" ] && grep -q "$fa_use" "$fa_log"; then
+      fail "the trial's flash attention ran in a leg that expects it not to"
+    fi
+    ;;
+esac
 mmv_use='TASlation q4_K mat-vec in use'
 case "${MMV:-}" in
   on)
