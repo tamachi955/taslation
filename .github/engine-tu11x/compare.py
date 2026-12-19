@@ -1,6 +1,6 @@
 """The two builds of one run of .github/workflows/engine-tu11x.yml against each other, and against llama.cpp's
-official ggml-cuda.dll of the release engine-pin.json pins (its CUDA package, downloaded and checked against the
-pin's size and SHA-256 by the job):
+official ggml-cuda.dll of the release engine-pin.json pins (its CUDA package, named in official-cuda.json beside this
+file since 2.13.0, downloaded and checked against its size and SHA-256 by the job):
 
 * the same bytes? The ZIPs, the DLLs, and where the DLLs differ: each section's size and SHA-256 and how many of its
   bytes differ, the header's time stamp and linker version;

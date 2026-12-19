@@ -76,7 +76,7 @@ Perbarui dengan Bantuan → "Periksa pembaruan..." atau dengan `./update.sh`. Pe
 | Driver grafis | Untuk GPU NVIDIA, driver NVIDIA terbaru (diperiksa dengan 621.47 dari Desember 2026). Dengan driver yang lebih lama, terjemahan berjalan di prosesor sampai driver diperbarui |
 | Layar | Disarankan 1920×1080 atau lebih besar. Layar yang lebih kecil atau layar 16:10 juga bisa dipakai; di tempat yang ruangnya sempit di samping halaman, panel menjadi lebih ramping |
 | RAM | Disarankan 16 GB |
-| Ruang disk kosong | Sekitar 4,6 GB (termasuk model terjemahan sekitar 1,8 GB). Pada komputer dengan GPU NVIDIA, tambahan sekitar 4,5 GB |
+| Ruang disk kosong | Sekitar 4,6 GB (termasuk model terjemahan sekitar 1,8 GB). Pada komputer dengan GPU NVIDIA, tambahan sekitar 3,7 GB |
 | Jaringan | Hanya dipakai saat instalasi dan pembaruan |
 | Penampil | Aplikasi atau peramban yang menampilkan buku |
 

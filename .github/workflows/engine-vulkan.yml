@@ -1,8 +1,10 @@
-# A TRIAL build of llama.cpp's Vulkan backend, ggml-vulkan.dll, with .github/engine-vulkan/vulkan-small-n.patch: other
-# schedules for few new tokens (n = 2..64) on NVIDIA GPUs without matrix cores (Turing GTX 16xx), each adjustable at
-# run time by TASLATION_VK_* environment variables (.github/engine-vulkan/README.md). Nothing of it is installed by
-# TASlation: the artifact is for measuring by hand on a real GPU, dropped over a copy of llama.cpp's official
-# win-vulkan-x64 package of the release engine-pin.json pins.
+# TASlation's build of llama.cpp's Vulkan backend, ggml-vulkan.dll, with .github/engine-vulkan/vulkan-small-n.patch:
+# other schedules for few new tokens (n = 2..64) on NVIDIA GPUs without matrix cores (Turing GTX 16xx), each
+# adjustable at run time by TASLATION_VK_* environment variables (.github/engine-vulkan/README.md). Since 2.13.0 it is
+# the one translation program of every Windows computer with a GPU: install.ps1 puts its ggml-vulkan.dll over llama.cpp's
+# official win-vulkan-x64 package of the release engine-pin.json pins (engine-pin.json's gpu_builds.vulkan, the ZIP
+# this workflow's artifact holds, attached by hand to TASlation's release); on every GPU but those it is for, the DLL
+# runs llama.cpp's code paths.
 #
 # It runs for a push to a ci/vk- branch (ci/vk-1, ci/vk-2, ...) and when started by hand; nothing is published,
 # attested or released, no cache is read or written, and no checkout keeps its token. Jobs:
@@ -10,9 +12,10 @@
 #   `git apply --check` and applied, the Vulkan SDK of upstream's release.yml (installer checked by size and SHA-256,
 #   vulkan-sdk.json; its headers and loader, as the shaders are compiled by the Shaderc that llama.cpp's build fetches
 #   by URL and SHA-256 and builds into ggml-vulkan.dll), ggml-vulkan built as upstream builds win-vulkan-x64; pack.py checks the official package against
-#   the pin, checks that the DLL stands in for the official one, and writes BUILD-INFO.txt (the patch's SHA-256, the
-#   tag and commit, the toolchain). Artifact taslation-ggml-vulkan-<tag>-small-n, kept 7 days: ggml-vulkan.dll,
-#   llama.cpp's licence text, BUILD-INFO.txt.
+#   the pin, checks that the DLL stands in for the official one, and writes taslation-ggml-vulkan-<tag>-small-n.zip
+#   (ggml-vulkan.dll, llama.cpp's licence text and TASLATION-BUILD.txt, the notice; the file installers download) and
+#   BUILD-INFO.txt (the ZIP's size and SHA-256 and the DLL's for engine-pin.json, the patch's SHA-256, the tag and
+#   commit, the toolchain). Artifact taslation-ggml-vulkan-<tag>-small-n, kept 7 days: the ZIP and BUILD-INFO.txt.
 # * windows-tests: the same patched tree with test-cases.patch, built as shared libraries with the CPU backend, the
 #   targets test-backend-ops and test-tas-decode, to check the trial's paths against the CPU and the graph replay
 #   with llama.cpp's own decode on a real GPU by hand (README.md, "Checking on a real GPU"). Artifact
@@ -97,7 +100,7 @@ jobs:
           $item = $pin.variants.vulkan[0]
           Invoke-WebRequest -Uri ($pin.base_url + $item.file) -OutFile "$env:WORK\official.zip" -UseBasicParsing
 
-      - name: The DLLs to drop over the official package, and BUILD-INFO.txt
+      - name: The ZIP installers put over the official package, and BUILD-INFO.txt
         id: pack
         shell: pwsh
         run: >-
@@ -465,7 +468,8 @@ jobs:
               TASLATION_VK_MMQ_SMALL_BM=128 TASLATION_VK_MMQ_SMALL_SPLIT_K=3 TASLATION_VK_MMQ_SMALL_WG=256
               TASLATION_VK_MMQ_SMALL_PREFETCH=0
               TASLATION_VK_MMVQ_CUDA_NODOT=1 TASLATION_VK_MMVQ_CUDA_WARPS=4 TASLATION_VK_MMVQ_CUDA_ROWS=1
-              TASLATION_VK_FA_MIN_N=2 TASLATION_VK_FA_GQA=0 TASLATION_VK_FA_BR=16 TASLATION_VK_FA_WARPS=4
+              TASLATION_VK_FA=1 TASLATION_VK_FA_MIN_N=2 TASLATION_VK_FA_GQA=0 TASLATION_VK_FA_BR=16
+              TASLATION_VK_FA_WARPS=4
               TASLATION_VK_FA_BC=64 TASLATION_VK_FA_SPLIT_K=3
             mmq: nodot
             mmv: 'off'
@@ -513,7 +517,8 @@ jobs:
             fa_params: ''
             e2e: ''
             minutes: '20'
-          # round 10: flash attention of a prompt through the trial's tiling, FP16 on (as the GTX 1660 Ti's shaders), K/V
+          # round 10: flash attention of a prompt through the trial's tiling (off by default since 2.13.0, so
+          # TASLATION_VK_FA=1 here and in forced-nodot-bm128), FP16 on (as the GTX 1660 Ti's shaders), K/V
           # staged in shared memory as on NVIDIA (lavapipe's own choice stages nothing), from 2 tokens: the model's shape
           # with 2 to 64 tokens on 256, 1000 and 2048 KV rows, q8_0 and f16, other ratios of query heads, sinks, ALiBi and
           # the cache as one tensor (test-cases.patch), and upstream's cases of heads of 64 with 32 and 75 tokens (masks,
@@ -524,7 +529,7 @@ jobs:
             small_n: '1'
             f16_off: ''
             params: ''
-            extra: TASLATION_VK_FA_STAGING=1 TASLATION_VK_FA_MIN_N=2
+            extra: TASLATION_VK_FA=1 TASLATION_VK_FA_STAGING=1 TASLATION_VK_FA_MIN_N=2
             mmq: 'off'
             mmv: 'off'
             mmvc: 'off'

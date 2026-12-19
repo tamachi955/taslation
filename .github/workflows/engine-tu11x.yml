@@ -1,8 +1,11 @@
 # TASlation's build of llama.cpp's CUDA backend, ggml-cuda.dll, for Turing GPUs without tensor cores (GeForce GTX 16xx,
-# MX450, MX550, T400, T600, T1000): the one file of the translation program install.ps1 takes from TASlation's own
-# release in place of llama.cpp's official one on such a computer (engine-pin.json, gpu_builds.tu11x;
-# docs/DEVELOPMENT.md, "The translation program's pin"). Every other file, and every other computer's engine, stays
-# llama.cpp's official release.
+# MX450, MX550, T400, T600, T1000). NOTHING INSTALLS IT since 2.13.0: Windows' translation program is the Vulkan build
+# on every GPU (engine-pin.json's gpu_builds.vulkan, .github/workflows/engine-vulkan.yml), and engine-pin.json names
+# neither Windows' CUDA build nor this file. The workflow and .github/engine-tu11x/ stay in the repository (they cost
+# nothing, engine-vulkan.yml's windows-cuda-tests job applies tu11x.patch to time the same ops on CUDA, and its pack.py
+# and compare.py serve the Vulkan build too); the official CUDA package it compares against is named in
+# .github/engine-tu11x/official-cuda.json. Until 2.12.x install.ps1 took this file from TASlation's own release in
+# place of llama.cpp's official one on such a computer.
 #
 # It runs when started by hand, and for a push to a ci/ branch whose head commit's message ENDS with the marker
 # "[tu11x]" among the bracketed words it ends with ("... [wayland] [tu11x]"): a message that names a marker in
@@ -183,14 +186,15 @@ jobs:
           name: engine-tu11x-b
           path: legs/b
 
-      - name: llama.cpp's official CUDA package, as engine-pin.json pins it
+      - name: llama.cpp's official CUDA package of the pinned release, as official-cuda.json names it
         run: |
           python - <<'EOF'
           import hashlib, json, os, urllib.request
           pin = json.load(open("engine-pin.json", encoding="utf-8"))
           assert pin["tag"] == os.environ["LLAMA_TAG"], (pin["tag"], os.environ["LLAMA_TAG"])
-          item = pin["variants"]["cuda"][0]
-          urllib.request.urlretrieve(pin["base_url"] + item["file"], "official.zip")
+          item = json.load(open(".github/engine-tu11x/official-cuda.json", encoding="utf-8"))
+          assert item["tag"] == pin["tag"], ("official-cuda.json names", item["tag"], "the pin", pin["tag"])
+          urllib.request.urlretrieve(item["base_url"] + item["file"], "official.zip")
           data = open("official.zip", "rb").read()
           assert len(data) == item["bytes"] and hashlib.sha256(data).hexdigest() == item["sha256"], "not as pinned"
           print(item["file"], len(data), "bytes, SHA-256 as pinned")

@@ -110,12 +110,14 @@ release the installer wrote into the engine folder (`installed_release`, setup_m
 the one this version of TASlation names (`pinned_release`, ``engine-pin.json`` in the app's folder), and the CUDA
 major version its backend was built for, as the names of the CUDA libraries beside it say (`backend_cuda`).
 
-TASlation's own build of one file (`BUILDS_KEY`): on a Windows computer whose NVIDIA GPUs are all Turing GPUs without
-tensor cores (GeForce GTX 16xx, MX450, MX550, T400, T600, T1000), install.ps1 puts TASlation's build of
-``ggml-cuda.dll`` (`BUILD_TU11X`, .github/workflows/engine-tu11x.yml) in the place of the release's; every other file
-is the release's, and every other computer's engine is the release as it is. The pin names the build
-(`pinned_builds`: its file, address, size and SHA-256, and the GPUs it is for, `build_fits`), the stamp records it
-(`installed_build`), and doctor says which ggml-cuda.dll is there (`backend_build`).
+TASlation's own build of one file (`BUILDS_KEY`): since 2.13.0 every Windows computer with a GPU (NVIDIA, AMD, Intel,
+...) gets the Vulkan build, and install.ps1 puts TASlation's build of ``ggml-vulkan.dll`` (`BUILD_VULKAN`,
+.github/engine-vulkan/vulkan-small-n.patch, .github/workflows/engine-vulkan.yml) in the place of the release's; every
+other file is the release's. Its changes run on NVIDIA GPUs without matrix cores alone (GeForce GTX 16xx and older);
+every other GPU runs llama.cpp's code paths. The pin names the build (`pinned_builds`: its file, address, size and
+SHA-256, and the GPUs it is for, `build_fits`: ``gpus`` "all"), the stamp records it (`installed_build`), and doctor
+says which backend file is there (`backend_build`). (TASlation's ``ggml-cuda.dll`` for Turing GPUs without tensor
+cores, `BUILD_TU11X`, went with Windows' CUDA build: nothing installs it any more.)
 
 Its log (`LOG_FILE`, ``engine.log`` in the state folder, made anew at each start: the server's standard output and
 error, nothing else). llama-server's verbosity levels, as its help lists them: 0 generic output, 1 error, 2 warning,
@@ -344,7 +346,10 @@ PIN_FILE = "engine-pin.json"  # in the app's folder: the release this version of
 # ... and under this key TASlation's own builds of one file of that release, for some GPUs (name -> its entry, as
 # setup_models.read_engine_pin checks it); in the stamp, "build" names the one installed
 BUILDS_KEY = "gpu_builds"
-BUILD_TU11X = "tu11x"  # ggml-cuda.dll for Turing GPUs without tensor cores (.github/engine-tu11x/tu11x.patch)
+BUILD_TU11X = "tu11x"  # ggml-cuda.dll for Turing GPUs without tensor cores (.github/engine-tu11x/tu11x.patch; no longer
+# installed: Windows has no CUDA build since 2.13.0)
+BUILD_VULKAN = "vulkan"  # ggml-vulkan.dll for every Windows GPU (.github/engine-vulkan/vulkan-small-n.patch)
+BUILD_ALL_GPUS = "all"  # a build's ``gpus`` for every computer that gets its variant (`build_fits`)
 # the CUDA libraries a CUDA build of llama.cpp comes with, named after CUDA's major version (``cudart64_13.dll``,
 # ``cublas64_13.dll``; CUDA 11's ``cudart64_110.dll`` has three digits and is not taken: `backend_cuda`); on Linux
 # ``libcudart.so.13`` and ``libcublas.so.13`` - the names the release's CUDA runtime archive for Linux holds, beside
@@ -482,7 +487,7 @@ def _stamp(exe: Path | str | None, app_dir: Path | str | None) -> dict:
 
 def installed_release(exe: Path | str | None, app_dir: Path | str | None = None) -> tuple[str, str]:
     """(release, variant) the installer wrote into the engine folder (`STAMP_FILE`, setup_models.py's: ``tag``, the
-    release's name, ``variant`` "cpu" or "cuda") of the program *exe*: the stamp beside it, else in
+    release's name, ``variant`` "cpu", "cuda" or "vulkan") of the program *exe*: the stamp beside it, else in
     ``<app_dir>\\engine`` when the program lies in that folder; ("", "") where there is none, or it cannot be read (an
     engine unpacked by hand)."""
     data = _stamp(exe, app_dir)
@@ -514,14 +519,29 @@ def pinned_builds(app_dir: Path | str | None) -> dict[str, dict]:
             if isinstance(entry, dict) and entry.get("tag") == data.get("tag")}
 
 
+def stamped_backend(exe: Path | str | None, variant: str) -> Path | None:
+    """The GPU backend of the program *exe* for the stamp's *variant*: the CUDA build's ``ggml-cuda.dll``
+    (`find_backend`), the Vulkan build's ``ggml-vulkan.dll`` beside the program (`VULKAN_DLL`); None for another
+    variant, or where the file is not there."""
+    if exe is None:
+        return None
+    if variant == KIND_CUDA:
+        return find_backend(exe)
+    if variant == KIND_VULKAN:
+        path = Path(exe).parent / VULKAN_DLL
+        return path if path.is_file() else None
+    return None
+
+
 def backend_build(exe: Path | str | None, app_dir: Path | str | None = None) -> tuple[str, str]:
-    """Which ``ggml-cuda.dll`` the engine of *exe* holds (doctor's line), from its stamp and, where the stamp names
-    TASlation's build of it (`installed_build`), the file's SHA-256: ("release", tag) for the release's own; (the
-    build's name, tag) for TASlation's build, as installed; ("changed", the build's name) for a file that is not the
-    one the installer put there; ("", "") without a CUDA backend or without a stamp."""
-    backend = find_backend(exe) if exe is not None else None
+    """Which GPU backend file (``ggml-cuda.dll`` of the CUDA build, ``ggml-vulkan.dll`` of the Vulkan build:
+    `stamped_backend`) the engine of *exe* holds (doctor's line), from its stamp and, where the stamp names TASlation's
+    build of it (`installed_build`), the file's SHA-256: ("release", tag) for the release's own; (the build's name, tag)
+    for TASlation's build, as installed; ("changed", the build's name) for a file that is not the one the installer put
+    there; ("", "") without such a backend or without a stamp."""
     tag, variant = installed_release(exe, app_dir)
-    if backend is None or not tag or variant != KIND_CUDA:
+    backend = stamped_backend(exe, variant)
+    if backend is None or not tag:
         return "", ""
     build = installed_build(exe, app_dir)
     if not build:
@@ -542,8 +562,11 @@ def build_fits(entry: dict, gpus: list[tuple[str, str]]) -> bool:
     """Whether every NVIDIA GPU of *gpus* - (name, compute capability), as nvidia-smi gives them ("NVIDIA GeForce GTX
     1660 Ti", "7.5") - is one the build *entry* (`pinned_builds`) is for: its ``compute_cap``, and a name one of its
     ``names`` matches (regular expressions, each from the name's start). False without a GPU, for a GPU whose compute
-    capability is not given, and for an entry without either: in doubt the release's own file. install.ps1's
+    capability is not given, and for an entry without either: in doubt the release's own file. An entry whose ``gpus``
+    is `BUILD_ALL_GPUS` is for every computer that gets its variant, whatever GPUs *gpus* lists. install.ps1's
     Test-EngineBuildFits keeps the same rule (tests/test_engine_build.py runs both on one table)."""
+    if entry.get("gpus") == BUILD_ALL_GPUS:
+        return True
     cap = entry.get("compute_cap")
     if not gpus or not isinstance(cap, str) or not cap:
         return False
@@ -551,7 +574,10 @@ def build_fits(entry: dict, gpus: list[tuple[str, str]]) -> bool:
 
 
 def build_name_fits(entry: dict, name: str) -> bool:
-    """Whether one of the build *entry*'s ``names`` matches the GPU's name *name* (`build_fits`' look at the name)."""
+    """Whether one of the build *entry*'s ``names`` matches the GPU's name *name* (`build_fits`' look at the name);
+    True for a build for every GPU (``gpus`` `BUILD_ALL_GPUS`)."""
+    if entry.get("gpus") == BUILD_ALL_GPUS:
+        return True
     names = entry.get("names")
     if not isinstance(names, list) or not (name or "").strip():
         return False

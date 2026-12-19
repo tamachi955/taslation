@@ -28,8 +28,9 @@ script you run once, by hand. It fetches:
   fixed revision, checked against its size and SHA-256 and put at ``<models>\\translators\\<folder>\\<file>``
   (`taslation.translate.models`), where TASlation's translation program reads it;
 * with ``--engine cpu|cuda|vulkan``, the translation program: llama.cpp's server from the release ``engine-pin.json``
-  names (llama.cpp's own GitHub releases) in that build (CUDA's for an NVIDIA GPU, Vulkan's for another maker's, else
-  the CPU build: install.ps1 chooses, install.sh on Linux and macOS), the variant's files checked against their size and
+  names (llama.cpp's own GitHub releases) in that build (on Windows Vulkan's for a GPU of any maker, with TASlation's
+  ggml-vulkan.dll in place of the release's, else the CPU build; on Linux CUDA's for an NVIDIA GPU, Vulkan's for another
+  maker's, else the CPU build: install.ps1 chooses, install.sh on Linux and macOS), the variant's files checked against their size and
   SHA-256, unpacked into a folder of its own and put in place as ``<app folder>\\engine`` only when complete, without
   the programs TASlation never runs (`install_engine`); on Linux and macOS the build the pin names for that system
   (its ``systems``: the CPU build everywhere, the Vulkan build on Linux, the CUDA build on Linux x64).
@@ -744,11 +745,11 @@ ENGINE_OLD = ".engine-old"  # ... the engine it replaces, there until deleted
 # disk_bytes (`engine_disk_bytes`; an estimate above the 2.75 times the Vulkan build's zip unpacked to before the
 # pruning; measured on 2026-12-02: CUDA's 1.2 times after it, the CPU build's 2.5 times before it)
 ENGINE_UNPACKED_FACTOR = 3.0
-# The builds: "cuda" for an NVIDIA GPU, "vulkan" for a GPU of another maker (AMD, Intel, ...), "cpu" without either
-# (install.ps1 chooses on Windows, install.sh on Linux, alike). Each GPU build carries the CPU backends too, and
-# TASlation runs it on the processor where its
-# start's judgement says so ("-dev none"): an engine of a GPU build serves where the CPU build is wanted, never where
-# the other GPU build is (`engine_serves`).
+# The builds: on Windows "vulkan" for a GPU of any maker (NVIDIA, AMD, Intel, ...; since 2.13.0 its pin has no "cuda"),
+# "cpu" without one (install.ps1 chooses); on Linux "cuda" for an NVIDIA GPU, "vulkan" for a GPU of another maker,
+# "cpu" without either (install.sh chooses). Each GPU build carries the CPU backends too, and TASlation runs it on the
+# processor where its start's judgement says so ("-dev none"): an engine of a GPU build the pin still names serves
+# where the CPU build is wanted, never where the other GPU build is (`engine_serves`).
 ENGINE_VARIANTS = ("cpu", "cuda", "vulkan")
 # the backend a GPU build must hold (looked for at the top of the unpacked files, or below it as llama_server finds it)
 ENGINE_BACKENDS = {"cuda": llama_server.BACKEND_DLL, "vulkan": llama_server.VULKAN_DLL}
@@ -786,17 +787,37 @@ def _refuse_intel_mac(before: str, stream: Any) -> int:
 # alone: read alike on every system, never taken on another, `pin_for_system`): name -> its entry, ``variant`` (the
 # Windows build whose file it replaces), ``tag`` (the release it is made from: the pin's own, else it is never
 # installed), ``file``, ``url`` (TASlation's release on GitHub), ``bytes`` and ``sha256`` (the ZIP's), ``dll`` (the one
-# file of the release it replaces, `ENGINE_BUILD_DLLS`) and ``dll_sha256``, and the GPUs it is for, ``compute_cap`` and
-# ``names`` (`llama_server.build_fits`: install.ps1 chooses). One build now:
-# `llama_server.BUILD_TU11X`, ggml-cuda.dll for Turing GPUs without tensor cores (.github/workflows/engine-tu11x.yml).
-# Its ZIP holds the DLL, llama.cpp's licence text and TASlation's notice (`ENGINE_BUILD_FILES`), which go beside the
-# release's files; a build that does not come whole, or fails its checks, leaves the release's own file in place
-# (`install_engine`: one line says so, and the installation goes on).
+# file of the release it replaces, `ENGINE_BUILD_DLLS`) and ``dll_sha256``, and the GPUs it is for: ``gpus`` "all"
+# (every computer that gets its variant, `llama_server.BUILD_ALL_GPUS`), or ``compute_cap`` and ``names`` (NVIDIA
+# GPUs, `llama_server.build_fits`); install.ps1 chooses. One build since 2.13.0: `llama_server.BUILD_VULKAN`,
+# ggml-vulkan.dll with .github/engine-vulkan/vulkan-small-n.patch (.github/workflows/engine-vulkan.yml), for every
+# Windows computer with a GPU. (TASlation's ggml-cuda.dll for Turing GPUs without tensor cores, tu11x, went with
+# Windows' CUDA build: .github/workflows/engine-tu11x.yml still builds it, nothing installs it.) Its ZIP holds the DLL,
+# llama.cpp's licence text and TASlation's notice (`build_files`), which go beside the release's files; a build that
+# does not come whole, or fails its checks, leaves the release's own file in place (`install_engine`: one line says so,
+# and the installation goes on). A build whose values are still placeholders (`build_placeholder`) is never installed.
 ENGINE_BUILD_HOST = "https://github.com/tamachi955/taslation/releases/download/"
-ENGINE_BUILD_FILES = ("ggml-cuda.dll", "LICENSE-llama.cpp.txt", "TASLATION-BUILD.txt")
+ENGINE_BUILD_TEXTS = ("LICENSE-llama.cpp.txt", "TASLATION-BUILD.txt")  # (beside the DLL in a build's ZIP)
+# a SHA-256 that stands for one not yet known (engine-pin.json's placeholder before the build's run is read)
+PLACEHOLDER_SHA256 = "0" * 64
 # the file of Windows' GPU build a build of TASlation's may replace (`ENGINE_BACKENDS` as Windows names them, whatever
 # system reads the pin)
 ENGINE_BUILD_DLLS = {"cuda": "ggml-cuda.dll", "vulkan": "ggml-vulkan.dll"}
+
+
+def build_files(dll: str) -> tuple[str, ...]:
+    """The entries of a build's ZIP whose DLL is *dll*: the DLL, llama.cpp's licence text and TASlation's notice."""
+    return (dll, *ENGINE_BUILD_TEXTS)
+
+
+def build_placeholder(entry: Any) -> bool:
+    """Whether the pin's build *entry* still holds placeholders where the build's values go (a ``placeholder`` field,
+    or a SHA-256 of zeros, `PLACEHOLDER_SHA256`): such a build is never installed (`engine_build`; install.ps1's
+    Select-EngineBuild alike), and tests/test_engine_build.py and tools/version_check.py fail on it."""
+    if not isinstance(entry, dict):
+        return False
+    return ("placeholder" in entry or entry.get("sha256") == PLACEHOLDER_SHA256
+            or entry.get("dll_sha256") == PLACEHOLDER_SHA256)
 
 
 def _say_first(text: str) -> str:
@@ -867,10 +888,14 @@ def _check_build(name: str, build: str, entry: Any, variants: dict) -> None:
           and text("file") and "/" not in entry["file"] and "\\" not in entry["file"]
           and text("url") and entry["url"].startswith(ENGINE_BUILD_HOST) and entry["url"].endswith("/" + entry["file"])
           and isinstance(entry.get("bytes"), int) and not isinstance(entry["bytes"], bool) and entry["bytes"] > 0
-          and digest("sha256") and digest("dll_sha256")
-          and text("compute_cap") and re.fullmatch(r"\d+\.\d+", entry["compute_cap"]) is not None
-          and isinstance(entry.get("names"), list) and bool(entry["names"]))
-    if ok:
+          and digest("sha256") and digest("dll_sha256"))
+    every = ok and entry.get("gpus") == llama_server.BUILD_ALL_GPUS
+    if every:  # (for every computer of its variant: no list of GPUs beside it)
+        ok = "compute_cap" not in entry and "names" not in entry
+    elif ok:
+        ok = ("gpus" not in entry and text("compute_cap") and re.fullmatch(r"\d+\.\d+", entry["compute_cap"]) is not None
+              and isinstance(entry.get("names"), list) and bool(entry["names"]))
+    if ok and not every:
         for pattern in entry["names"]:
             try:
                 ok = ok and isinstance(pattern, str) and pattern.startswith("^") and re.compile(pattern) is not None
@@ -878,7 +903,8 @@ def _check_build(name: str, build: str, entry: Any, variants: dict) -> None:
                 ok = False
     if not ok:
         raise ValueError(f"{name}: {llama_server.BUILDS_KEY} has {build!r} without its variant, tag, file, address "
-                         "(TASlation's releases), bytes, sha256, dll, dll_sha256, compute_cap or names")
+                         "(TASlation's releases), bytes, sha256, dll, dll_sha256, or its GPUs (gpus \"all\", or "
+                         "compute_cap and names)")
 
 
 def engine_system(platform: str | None = None, machine: str | None = None) -> str:
@@ -927,12 +953,15 @@ def engine_stamp(engine_dir: Path) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
-def engine_serves(installed: Any, wanted: str) -> bool:
+def engine_serves(installed: Any, wanted: str, variants: Any = None) -> bool:
     """Whether an engine of the build *installed* (its stamp's variant) serves where *wanted* is: the same build, or a
-    GPU build (`ENGINE_VARIANTS`) where the CPU build is wanted - it runs on the processor too. A GPU build never stands
-    in for the other one: CUDA's runs on NVIDIA's GPUs alone, Vulkan's is what another maker's GPU needs. (install.ps1's
-    Get-EngineState keeps the same rule.)"""
-    return installed == wanted or (wanted == "cpu" and installed in ENGINE_VARIANTS)
+    GPU build (`ENGINE_VARIANTS`; where *variants* is given, the pin's variants for this system, one of them - Windows'
+    CUDA build, which its pin no longer names since 2.13.0, is replaced) where the CPU build is wanted - it runs on the
+    processor too. A GPU build never stands in for the other one: CUDA's runs on NVIDIA's GPUs alone, Vulkan's is what
+    another maker's GPU needs. (install.ps1's Get-EngineState keeps the same rule.)"""
+    if installed == wanted:
+        return True
+    return wanted == "cpu" and installed in ENGINE_VARIANTS and (variants is None or installed in variants)
 
 
 def engine_current(engine_dir: Path, pin: dict[str, Any], variant: str, build: dict[str, Any] | None = None) -> bool:
@@ -942,7 +971,7 @@ def engine_current(engine_dir: Path, pin: dict[str, Any], variant: str, build: d
     where none is (the release's own file). A GPU build kept where the CPU build is wanted is current whatever file
     it holds."""
     stamp = engine_stamp(engine_dir) or {}
-    if not (stamp.get("tag") == pin["tag"] and engine_serves(stamp.get("variant"), variant)
+    if not (stamp.get("tag") == pin["tag"] and engine_serves(stamp.get("variant"), variant, pin["variants"])
             and (Path(engine_dir) / llama_server.EXE_NAME).is_file()):
         return False
     return stamp.get("variant") != variant or build_installed(stamp) == _build_key(build)
@@ -951,9 +980,11 @@ def engine_current(engine_dir: Path, pin: dict[str, Any], variant: str, build: d
 def engine_build(pin: dict[str, Any], name: str, variant: str) -> dict[str, Any] | None:
     """The pin's build *name* of TASlation's own (`llama_server.BUILDS_KEY`) for *variant*, with its name as
     ``name``; None where the pin has none, or one of another release or variant (never installed: the release's own
-    file stays)."""
+    file stays), and one whose values are still placeholders (`build_placeholder`)."""
     entry = (pin.get(llama_server.BUILDS_KEY) or {}).get(name) if name else None
     if not isinstance(entry, dict) or entry.get("tag") != pin["tag"] or entry.get("variant") != variant:
+        return None
+    if build_placeholder(entry):
         return None
     return {**entry, "name": name}
 
@@ -1193,7 +1224,7 @@ def _apply_build(folder: Path, build: dict[str, Any], variant: str, app_dir: Pat
                  cancel: threading.Event) -> dict[str, Any] | None:
     """TASlation's build *build* (`engine_build`) of one file put into the engine files in *folder*: its ZIP
     downloaded into `ENGINE_DOWNLOADS` (deleted again after) and checked against the pin's size and SHA-256, its
-    entries checked (`ENGINE_BUILD_FILES`, no other) and its DLL against ``dll_sha256``, the notice and licence text
+    entries checked (`build_files`, no other) and its DLL against ``dll_sha256``, the notice and licence text
     written beside the release's DLL (each a file of its own: one there may be a hard link of the engine it replaces)
     and the DLL put in its place last, in one move. What the stamp records of it; None, with the line
     `BUILD_NOT_INSTALLED`, when anything of it fails - the release's own file is then the one in *folder*.
@@ -1224,8 +1255,8 @@ def _apply_build(folder: Path, build: dict[str, Any], variant: str, app_dir: Pat
             _download_checked(build["url"], archive, build["bytes"], build["sha256"], cancel, 10)
         with zipfile.ZipFile(archive) as zf:
             names = sorted(zf.namelist())
-            if names != sorted(ENGINE_BUILD_FILES):
-                raise OSError(f"{build['file']} holds {', '.join(names)}, not {', '.join(ENGINE_BUILD_FILES)}")
+            if names != sorted(build_files(dll_name)):
+                raise OSError(f"{build['file']} holds {', '.join(names)}, not {', '.join(build_files(dll_name))}")
             data = {name: zf.read(name) for name in names}
         if hashlib.sha256(data[dll_name]).hexdigest() != build["dll_sha256"]:
             raise OSError(f"{dll_name} in {build['file']} is not the one the pin names")
@@ -1333,8 +1364,10 @@ def install_engine(variant: str, app_dir: Path = APP_DIR, pin_path: Path | None 
     what = _t("the translation program (llama.cpp {0}, {1})", pin["tag"], variant)
     wanted = engine_build(pin, build, variant) if build else None
     if build and wanted is None:
-        print(_t(BUILD_NOT_INSTALLED, ENGINE_BACKENDS.get(variant) or build,
-                 f"{pin_file.name} names no build {build!r} of llama.cpp {pin['tag']} ({variant})"))
+        entry = (pin.get(llama_server.BUILDS_KEY) or {}).get(build)
+        why = (f"{pin_file.name} holds placeholders for the build {build!r}" if build_placeholder(entry) else
+               f"{pin_file.name} names no build {build!r} of llama.cpp {pin['tag']} ({variant})")
+        print(_t(BUILD_NOT_INSTALLED, ENGINE_BACKENDS.get(variant) or build, why))
     cancel = cancel or threading.Event()
     stamp = engine_stamp(engine_dir) or {}
     if (wanted is not None and stamp.get("tag") == pin["tag"] and stamp.get("variant") == variant
@@ -1474,12 +1507,12 @@ def main(argv: list[str] | None = None) -> int:
                          "Qwen3.5 4B")
     ap.add_argument("--engine", choices=ENGINE_VARIANTS,
                     help="only install the translation program (llama.cpp's server, the release engine-pin.json "
-                         "names) in this variant: cuda for an NVIDIA GPU, vulkan for a GPU of another maker (AMD, "
-                         "Intel, ...), else cpu")
+                         "names) in this variant: on Windows vulkan for a GPU of any maker, else cpu; on Linux cuda "
+                         "for an NVIDIA GPU, vulkan for a GPU of another maker (AMD, Intel, ...), else cpu")
     ap.add_argument("--app-dir", type=Path, default=APP_DIR, help=argparse.SUPPRESS)  # (the tests: another folder)
     ap.add_argument("--engine-build", metavar="NAME", default="",
                     help="with --engine: TASlation's build NAME of one of its files, as engine-pin.json's gpu_builds "
-                         "names it (install.ps1 chooses it for the GPU: tu11x for Turing GPUs without tensor cores)")
+                         "names it (install.ps1 chooses it: vulkan, TASlation's ggml-vulkan.dll, for every GPU)")
     # update.ps1's run of install.ps1: the engine replaced goes there (update.cmd -Back puts it back)
     ap.add_argument("--engine-keep", type=Path, default=None, help=argparse.SUPPRESS)
     ap.add_argument("--plamo-agreed", metavar="WHERE", nargs="?", const="install",

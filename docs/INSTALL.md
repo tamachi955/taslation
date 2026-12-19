@@ -12,9 +12,9 @@ Everything from "Requirements" to "Uninstalling" is for Windows, the system TASl
 * A screen of 1920×1080 or larger recommended. A smaller screen, or a 16:10 one, works too: where the room beside the page is short, the panes get narrower (docs/MANUAL.md, "The side panes").
   Where even that leaves no room (a two-page spread at full screen on a 16:10 screen at 200 % display scale, for example), "Open the menu" opens the menu: its key is shown in Tools > "Shortcut keys..." (Ctrl+F2 unless you changed it)
 * About 4.6 GB of free disk space (about 5.5 GB when you translate into Portuguese (Brazil) or Turkish). Of it, the translation model takes about 1.8 GB (PLaMo 3 Translate 2B) or, for Portuguese (Brazil) and Turkish, about 2.7 GB (Qwen3.5 4B); only one of the two is installed, whichever your target language needs. The translation program takes about 0.1 GB.
-  On a computer with an NVIDIA GPU, PyTorch's GPU build needs about 3.7 GB more and the translation program's CUDA build about 0.7 GB more (and, during the installation only, up to about 3.3 GB more again for their downloads)
+  On a computer with an NVIDIA GPU, PyTorch's GPU build needs about 3.7 GB more (and, during the installation only, up to about 2.7 GB more again for its download)
 * 16 GB of RAM recommended (measured with TASlation 2.1.0 on 2026-12-05, reading a little over 20 screens of the sample pages: with a GPU TASlation itself used up to about 2.9 GB and the translation program up to about 2.4 GB; without one, TASlation itself up to about 2.0 GB and the translation program up to about 3.6 GB. When you close TASlation, the translation program stops too, and that RAM is free again. It has not been tried on a computer with 8 GB)
-* An NVIDIA GPU (6 GB of memory) recommended, with the current NVIDIA graphics driver (confirmed with 621.47 of December 2026; with an older one, translation runs on the processor until the driver is updated). Measured: the translation model used about 1.9 GB and the model that erases lettering on the art about 0.5 GB, besides what Windows and your other programs use. On a 4 GB GPU everything goes on the GPU but the third OCR reader, without asking. On a GPU with less memory not everything fits: TASlation says so as it starts, and runs what does not fit on the processor (the models that read the text first, the translation model last), which is slower. It also runs without a GPU (a screen of two pages then takes about 3.5 times as long).
+* An NVIDIA GPU (6 GB of memory) recommended, with the current NVIDIA graphics driver (confirmed with 621.47 of December 2026). Translation uses the GPU through Vulkan, which the graphics driver provides: with a driver too old for it, translation runs on the processor until the driver is updated. Measured: the translation model used about 1.9 GB and the model that erases lettering on the art about 0.5 GB, besides what Windows and your other programs use. On a 4 GB GPU everything goes on the GPU but the third OCR reader, without asking. On a GPU with less memory not everything fits: TASlation says so as it starts, and runs what does not fit on the processor (the models that read the text first, the translation model last), which is slower. It also runs without a GPU (a screen of two pages then takes about 3.5 times as long).
   With a GPU of another maker than NVIDIA, translation runs on that GPU through Vulkan, with the maker's current driver, and reading the page (the OCR and the erasing) runs on the processor (on an Intel Arc GPU, and on some AMD GPUs, it can run on that GPU, as an experimental option: "Installation", below). The project has not measured this on such hardware. With `translator_device = "cpu"` in the settings file (Tools > "Open settings file"), translation stays on the processor
 * A viewer that shows the book (an app or a browser)
 
@@ -79,23 +79,23 @@ and a model that fails on it goes on on the processor for the rest of the sessio
 
 The translation program is llama.cpp's server (`llama-server.exe`, MIT licence). The installer downloads it without a question from the llama.cpp release that `engine-pin.json` in this folder names,
 checks every file against the size and SHA-256 written there before anything is unpacked, and puts it into the folder `engine`.
-It comes in one of three builds, chosen by what the computer has; the installer says in one line which, and why:
+It comes in one of two builds, chosen by what the computer has; the installer says in one line which, and why:
 
 | Build | For | Download | On disk |
 |---|---|---|---|
-| CUDA (with NVIDIA's CUDA runtime) | a computer with an NVIDIA GPU (as `nvidia-smi` says; also beside a GPU of another maker) | about 0.66 GB | about 0.8 GB |
-| Vulkan | a computer with a GPU of another maker (AMD, Intel, ...), with that maker's driver | about 0.03 GB | about 0.08 GB |
+| Vulkan | a computer with a GPU of any maker: an NVIDIA GPU (as `nvidia-smi` says), or a GPU of another maker (AMD, Intel, ...) with that maker's driver | about 0.03 GB, and TASlation's `ggml-vulkan.dll` | about 0.08 GB |
 | CPU | any other computer | about 0.03 GB | about 0.07 GB |
 
 The downloads are deleted once unpacked. Of the programs the release comes with, only `llama-server.exe` is kept, with the libraries it needs and the release's licence files.
 Which build is installed, and whether it is the release this version of TASlation expects, is shown under "Translation program" in Tools > "System..." (docs/MANUAL.md, "Settings").
 A computer whose GPU changes gets the build for it when install.cmd runs again.
 
-On a computer whose NVIDIA GPUs are all Turing GPUs without tensor cores (GeForce GTX 16 series, MX450, MX550, T400, T600, T1000; as `nvidia-smi` says, by compute capability 7.5 and the GPU's name), one file of the CUDA build, `ggml-cuda.dll`, is TASlation's build of it from the same release's source.
+One file of the Vulkan build, `ggml-vulkan.dll`, is TASlation's build of it from the same release's source.
 That file is not llama.cpp's official one: it comes from a release of TASlation's own repository, checked against the address, size and SHA-256 written in `engine-pin.json`. Every other file is llama.cpp's release as it is.
-What is changed is only how such a GPU (compute capability 7.5 with at most 24 multiprocessors) computes: in place of instructions for tensor cores it runs llama.cpp's existing kernels that need none (the dp4a kernels written for Pascal for the quantized matrix multiplication, the tile kernel for FlashAttention), and the matrix-vector kernel serves at most 6 columns (llama.cpp: 8).
-Every other GPU runs llama.cpp's code as it is. The change (`.github/engine-tu11x/tu11x.patch` in TASlation's repository on GitHub), how the file is built (`.github/workflows/engine-tu11x.yml` there) and its licence (MIT) are written in `TASLATION-BUILD.txt`, which comes with it.
+What is changed is only how an NVIDIA GPU without matrix cores (the GeForce GTX 16 series and older) computes a prompt of a few new tokens and the answer one token after another: it is scheduled more like llama.cpp's CUDA build does it, and the programs the GPU needs for it are prepared while the translation model loads.
+Every other GPU runs llama.cpp's code as it is. The change (`.github/engine-vulkan/vulkan-small-n.patch` in TASlation's repository on GitHub), how the file is built (`.github/workflows/engine-vulkan.yml` there) and its licence (MIT) are written in `TASLATION-BUILD.txt`, which comes with it.
 When the file cannot be downloaded, or does not pass its checks, the installer says so in one line and goes on with llama.cpp's own file. `taslation doctor` says which of the two is there.
+Up to TASlation 2.12, a computer with an NVIDIA GPU got the CUDA build (with NVIDIA's CUDA runtime, about 0.66 GB to download and 0.8 GB on disk). `update.cmd` replaces it with the Vulkan build and deletes its files; they are not kept for `update.cmd -Back`.
 
 TASlation starts the translation program itself and stops it when it ends, and also after 5 minutes without a translation (`translator_keep_alive` in `taslation.toml`); the next page starts it again.
 It listens only on this computer (127.0.0.1), on a port chosen anew at each start, and answers only TASlation, which gives it a key made anew at each start. It is started offline, so that it fetches nothing.
@@ -118,7 +118,7 @@ or to see the project's issues page. What a stop means is under "If the installa
 When the installation gets to its end but TASlation cannot translate yet (the final check found something missing, or the translation program did not start),
 its last line says so, and what to do. Any warnings are listed before it.
 The final check starts the translation program once and stops it again. When the program could not use the GPU, the installation says so, with the reason:
-TASlation then translates on the processor, which is slower, and a graphics driver too old for the build is the usual cause (NVIDIA's for the CUDA build, the GPU maker's for the Vulkan build).
+TASlation then translates on the processor, which is slower, and a graphics driver too old for the build is the usual cause (the GPU maker's).
 Update that driver, then run install.cmd again to check.
 
 The network is used during the installation: Python and the translation model are downloaded with your agreement if they are missing, and the translation program, the Python packages and the models that read the page are downloaded as the installation needs them.

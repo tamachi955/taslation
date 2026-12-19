@@ -31,7 +31,9 @@ the folder .previous, with a note of their version and of the files the update
 adds: one earlier version only, which the next update replaces. When the
 installation that follows replaces the translation program (the new version
 names another release of llama.cpp in engine-pin.json), the one it replaces is
-kept there too, as .previous\engine. update.cmd -Back puts it all back. What is
+kept there too, as .previous\engine - not a build the new version no longer
+installs (the CUDA build of TASlation 2.12 and before, which 2.13.0 replaces
+with the Vulkan build): its files are deleted. update.cmd -Back puts it all back. What is
 yours stays: taslation.toml, the folders .venv, models and engine and the
 files install.ps1 leaves here are never copied over, and your
 data folder (~/.taslation, or TASLATION_STATE_DIR) is not touched. The program

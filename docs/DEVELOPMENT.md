@@ -2828,26 +2828,38 @@ keeps CRLF for `*.cmd` and `*.ps1` in the ZIP, and leaves `docs/media` and `.git
 ## The translation program's pin, and TASlation's build of one of its files
 
 `engine-pin.json` names the llama.cpp release TASlation installs, and every file of it by name, size and SHA-256 as
-GitHub lists them (its `_about` says how). Beside them it may name, under `gpu_builds`, TASlation's own build of one
-file of that release for some GPUs; there is one, `tu11x`: `ggml-cuda.dll` for Turing GPUs without tensor cores
-(TU116, TU117: GeForce GTX 16xx, MX450, MX550, T400, T600, T1000), on which llama.cpp's own build runs its quantized
-matrix multiplication and FlashAttention with tensor-core instructions these GPUs do not have. Its entry holds
-`variant` (`cuda`), `tag` (the release it is made from: the pin's own, else it is never installed), `file`, `url`
-(a release of this repository), `bytes` and `sha256` of the ZIP, `dll` and `dll_sha256`, and the GPUs it is for:
-`compute_cap` ("7.5") and `names`, regular expressions on the names `nvidia-smi` gives. install.ps1 takes it where
-every NVIDIA GPU `nvidia-smi` lists has that compute capability and a name of the list (`Select-EngineBuild`,
-`Test-EngineBuildFits`; `llama_server.build_fits` is the same rule, tests/test_engine_build.py runs both on one table),
-and passes `--engine-build tu11x` to setup_models.py, which puts the DLL into a new engine, or into the release there
-as a new engine folder of hard links with the one file replaced, swapped in whole (`_apply_build`, `_switch_build`;
-update.ps1's run keeps the engine it replaces in `.previous\engine` as always). Anything of it that fails - the
-download, a size or SHA-256, an entry of the ZIP, the room - leaves the release's own file, says so in one line and the
-installation goes on; an engine with the build where none is wanted (another GPU, a second GPU of another kind, an
-entry gone from the pin) is installed anew from the release. In doubt the release's own file: a name the list does not
-know, a compute capability `nvidia-smi` does not give, a user's own `engine_path` (never touched). `taslation doctor`
-says which `ggml-cuda.dll` is there (`llama_server.backend_build`: the stamp, and the DLL's SHA-256 where the stamp
-names the build) and, where the first GPU's name is not on the list, that install.cmd puts the release's file back.
+GitHub lists them (its `_about` says how). Windows' variants are `vulkan` and `cpu` since 2.13.0 (one translation
+program for every GPU, NVIDIA's included; no `cuda`), Linux's keep `cuda` (`systems`). Beside them the pin names,
+under `gpu_builds`, TASlation's own build of one file of that release; there is one, `vulkan`: `ggml-vulkan.dll` with
+`.github/engine-vulkan/vulkan-small-n.patch` (its README: the rounds measured, the settings and "Release defaults
+(2.13.0)"), whose changes run on NVIDIA GPUs without matrix cores alone (the GeForce GTX 16 series and older) and
+leave every other GPU on llama.cpp's code paths. Its entry holds `variant` (`vulkan`), `tag` (the release it is made
+from: the pin's own, else it is never installed), `file`, `url` (a release of this repository), `bytes` and `sha256`
+of the ZIP, `dll` and `dll_sha256`, and the GPUs it is for: `gpus` "all" (every computer that gets its variant), or -
+the other kind, which the TU11x build had - `compute_cap` and `names`, regular expressions on the names `nvidia-smi`
+gives. Its values come from `BUILD-INFO.txt` of engine-vulkan.yml's run; written before that run, the entry holds
+placeholders (a `placeholder` field, `bytes` 1, SHA-256 of zeros), which no installation takes (setup_models.py's
+`build_placeholder`, install.ps1's `Test-EngineBuildPlaceholder`) and on which `tools/version_check.py` and
+`test_the_pinned_builds_hold_no_placeholder` in tests/test_engine_build.py fail. install.ps1 takes a build where it
+fits (`Select-EngineBuild`, `Test-EngineBuildFits`; `llama_server.build_fits` is the same rule, tests/test_engine_build.py
+runs both on one table), and passes `--engine-build vulkan` to setup_models.py, which puts the DLL into a new engine,
+or into the release there as a new engine folder of hard links with the one file replaced, swapped in whole
+(`_apply_build`, `_switch_build`; update.ps1's run keeps the engine it replaces in `.previous\engine` as always -
+not an engine of a build the pin no longer names, Windows' CUDA build, which is deleted: `$engineDropped`). Anything
+of it that fails - the download, a size or SHA-256, an entry of the ZIP, the room - leaves the release's own file,
+says so in one line and the installation goes on; an engine with the build where none is wanted is installed anew
+from the release. A user's own `engine_path` is never touched. `taslation doctor` says which backend file is there
+(`llama_server.backend_build`: the stamp, and the DLL's SHA-256 where the stamp names the build).
 
-The DLL holds the rule itself as well, by the device's properties alone: compute capability 7.5 and at most 24
+Until 2.12.x the pin's one build was `tu11x`: `ggml-cuda.dll` for Turing GPUs without tensor cores (TU116, TU117:
+GeForce GTX 16xx, MX450, MX550, T400, T600, T1000), on which llama.cpp's own CUDA build runs its quantized matrix
+multiplication and FlashAttention with tensor-core instructions these GPUs do not have, taken where every NVIDIA GPU
+`nvidia-smi` lists has compute capability 7.5 and a name of its list. Nothing installs it since 2.13.0; its workflow
+and folder stay (below: engine-vulkan.yml's windows-cuda-tests job applies `tu11x.patch` to time the same ops on CUDA,
+and the Vulkan build's `pack.py` uses its `pack.py`, `pe.py` and `compare.py`), and the official CUDA package it is
+compared against is named in `.github/engine-tu11x/official-cuda.json`, as the pin no longer names it.
+
+The TU11x DLL holds the rule itself as well, by the device's properties alone: compute capability 7.5 and at most 24
 multiprocessors (`.github/engine-tu11x/tu11x.patch`, `ggml_cuda_tu11x`; a TU116 has 24 at most, every Turing GPU with
 tensor cores 30 or more); only such a device runs the dp4a MMQ, MMVQ up to 6 columns and the tile FlashAttention,
 every other device llama.cpp's code. A Turing GPU with tensor cores that meets this DLL (a card changed after the
@@ -2856,7 +2868,7 @@ through the PTX for compute_75, which the driver compiles at its first start (ab
 cache) and which uses none of that generation's own instructions: slower than the release's file until install.cmd or
 update.cmd puts that back. The names list grows only by a GPU known to be a TU116 or TU117.
 
-The build: `.github/workflows/engine-tu11x.yml`, by hand, or for a push to a `ci/` branch whose head commit's message
+The TU11x build: `.github/workflows/engine-tu11x.yml`, by hand, or for a push to a `ci/` branch whose head commit's message
 ends with the marker `[tu11x]` in the run of bracketed words it ends with (`... [wayland] [tu11x]`): a marker named in
 the text of a message counts for nothing (`.github/engine-tu11x/gate.py`, its first job, which
 tests/test_engine_build.py runs on such messages). Two legs build the same inputs on two runners as upstream's release
@@ -2877,44 +2889,43 @@ released is attested. A person can then check a file with `gh attestation verify
 --signer-workflow tamachi955/taslation/.github/workflows/engine-tu11x.yml`: it came from that workflow, at that commit
 of this repository.
 
-Moving the pin to another release, step by step (a pin moved without the build's sources, steps 2 to 4, fails
+Moving the pin to another release, step by step (a pin moved without the builds' sources, steps 2 to 4, fails
 `test_the_build_moves_with_the_engine_pin` in tests/test_engine_build.py):
 
 1. `engine-pin.json`: the release's tag, files, sizes, SHA-256 and `disk_bytes`, as before (Windows' `disk_bytes`
    can be had from each ZIP's own list of its files, read by HTTP range requests: a few kilobytes, the sizes as
-   unpacking gives them). `gpu_builds.tu11x` keeps naming the build of the release before until step 7: an entry whose
-   `tag` is not the pin's is never taken (setup_models.py's `engine_build`, install.ps1's `Select-EngineBuild`,
-   `llama_server.pinned_builds`), so every computer gets the release's own `ggml-cuda.dll` meanwhile.
-2. `engine-tu11x.yml`: `LLAMA_TAG`, and `LLAMA_COMMIT` and `LLAMA_TREE` of the release's commit
-   (`gh api repos/ggml-org/llama.cpp/git/ref/tags/<tag> --jq .object.sha`, then
-   `gh api repos/ggml-org/llama.cpp/git/commits/<commit> --jq .tree.sha`).
-3. `tu11x.patch`: applied to the new commit (`git apply --3way`), mended where upstream moved, written again with
-   `git diff` (LF; its header names the tag and commit); a quantization type upstream added to
-   `template-instances/mmq-instance-*.cu` needs its `mmq-dp4a-instance-*.cu` twin.
+   unpacking gives them). `gpu_builds.vulkan` keeps naming the build of the release before until step 7: an entry
+   whose `tag` is not the pin's is never taken (setup_models.py's `engine_build`, install.ps1's `Select-EngineBuild`,
+   `llama_server.pinned_builds`), so every computer gets the release's own `ggml-vulkan.dll` meanwhile.
+2. `engine-vulkan.yml` and `engine-tu11x.yml`: `LLAMA_TAG`, and `LLAMA_COMMIT` and `LLAMA_TREE` of the release's
+   commit (`gh api repos/ggml-org/llama.cpp/git/ref/tags/<tag> --jq .object.sha`, then
+   `gh api repos/ggml-org/llama.cpp/git/commits/<commit> --jq .tree.sha`); `.github/engine-tu11x/official-cuda.json`:
+   the release's Windows CUDA package (file, bytes, sha256 as GitHub lists them).
+3. `vulkan-small-n.patch` and `test-cases.patch` (and `tu11x.patch`): applied to the new commit (`git apply --3way`;
+   for the Vulkan patch the touched upstream files fetched with `gh api ... -H "Accept: application/vnd.github.raw"`
+   into a scratch folder), mended where upstream moved, written again with `git diff` (LF; the header names the tag
+   and commit), and checked with `git apply --check` on a fresh copy.
 4. Where the release's CUDA moved: `cuda-windows-x86_64.json` from NVIDIA's `redistrib_<version>.json` (the parts
    upstream's release installs, and `cuda_cuobjdump`; the list's own SHA-256 in its comment).
-5. A push to a `ci/` branch whose message ends with `[tu11x] [attest]` where its ZIP is to be released (else
-   `[tu11x]`): both legs green, the comparison read (same bytes, or what differs; the
-   same imports and exports as the release's DLL).
-6. On a computer with such a GPU, the build against the release's file (the developer's GTX 1660 Ti, the release's
-   package in a scratch folder with this DLL in place, nothing of the program folder touched): `test-backend-ops` for
-   MUL_MAT, MUL_MAT_ID and FLASH_ATTN_EXT against the processor; the pass table of 1 to 512 tokens; the sample set
-   at temperature 0.2 with three seeds and at 0 ("Comparing two settings fairly" above); the first start with an
-   empty CUDA cache and the second; the memory taken.
-7. The release: the build of step 5, attested in its own run (an attestation names the run's artifact: a build
-   attested later is another build), its leg a's ZIP attached to the GitHub release of the
-   version that pins it (`gh release upload vX.Y.Z <zip>`, right after the release is made: until then that
-   version's installation takes the release's own file, with its one line), and `gpu_builds.tu11x` filled from
-   `BUILD-INFO.txt` (its `tag` the pin's again) with `url`
-   `https://github.com/tamachi955/taslation/releases/download/vX.Y.Z/<file>`. A later
-   version that keeps the pin keeps the entry as it is. Where the patch cannot follow a release, the entry goes
-   from the pin: every computer then gets the release's own files.
+5. A push to a `ci/vk-*` branch: the windows job green (its ZIP and `BUILD-INFO.txt`; the DLL stands in for the
+   official one), the lavapipe legs green, and the windows-tests artifact for step 6.
+6. On a computer with an NVIDIA GPU without matrix cores (the developer's GTX 1660 Ti, the release's package in a
+   scratch folder with this DLL in place, nothing of the program folder touched): `test-backend-ops` against the
+   processor (the README's "Checking on a real GPU"), the sample set at temperature 0.2 with three seeds and at 0
+   ("Comparing two settings fairly" above), the time a line and the start, the memory taken.
+7. The release: the ZIP of step 5's run attached to the GitHub release of the version that pins it
+   (`gh release upload vX.Y.Z <zip>`, right after the release is made: until then that version's installation takes
+   the release's own file, with its one line), and `gpu_builds.vulkan` filled from `BUILD-INFO.txt` (`bytes`,
+   `sha256`, `dll_sha256`; its `tag` the pin's again, the `placeholder` line deleted) with `url`
+   `https://github.com/tamachi955/taslation/releases/download/vX.Y.Z/<file>`. A later version that keeps the pin
+   keeps the entry as it is. Where the patch cannot follow a release, the entry goes from the pin: every computer then
+   gets the release's own files. (engine-vulkan.yml has no attestation job, as engine-tu11x.yml has.)
 
-Linux is not built: it would take a third leg building `libggml-cuda.so` from the same patch as upstream's Ubuntu
-CUDA package is built, an entry under the pin's `systems.linux-x64`, and install.sh choosing by `nvidia-smi` as
-install.ps1 does.
+Linux and macOS are not built: they keep llama.cpp's own builds (Linux its CUDA build for an NVIDIA GPU, its Vulkan
+build for another maker's, macOS its Metal build); TASlation's DLL is Windows' alone (`pin_for_system` offers no
+`gpu_builds` elsewhere).
 
-A trial, not installed by anything: `.github/workflows/engine-vulkan.yml` (a push to a `ci/vk-*` branch, or by hand)
+The Vulkan build (installed since 2.13.0, a trial before): `.github/workflows/engine-vulkan.yml` (a push to a `ci/vk-*` branch, or by hand)
 builds the pinned release's `ggml-vulkan.dll` with `.github/engine-vulkan/vulkan-small-n.patch` (other schedules for
 few new tokens on NVIDIA GPUs without matrix cores, a small-n integer matmul shader of its own for q4_K and q6_K, a
 q4_K matrix-vector shader for one column and the replay of a repeated graph's command buffers, each a

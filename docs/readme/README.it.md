@@ -76,7 +76,7 @@ Aggiorna con Aiuto → "Cerca aggiornamenti..." o con `./update.sh`. Le altre di
 | Driver grafico | Con una GPU NVIDIA, il driver NVIDIA più recente (verificato con il 621.47 di dicembre 2026). Con un driver più vecchio la traduzione gira sul processore finché il driver non viene aggiornato |
 | Schermo | Consigliato 1920×1080 o superiore. Va bene anche uno schermo più piccolo o in 16:10; dove accanto alla pagina c'è poco spazio, i pannelli si restringono |
 | RAM | Consigliati 16 GB |
-| Spazio libero su disco | Circa 4,6 GB (compreso il modello di traduzione, di circa 1,8 GB). Su un computer con GPU NVIDIA, circa 4,5 GB in più |
+| Spazio libero su disco | Circa 4,6 GB (compreso il modello di traduzione, di circa 1,8 GB). Su un computer con GPU NVIDIA, circa 3,7 GB in più |
 | Rete | Usata solo per l'installazione e gli aggiornamenti |
 | Visualizzatore | Un'app o un browser che mostri il libro |
 

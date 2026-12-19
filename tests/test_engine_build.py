@@ -1,7 +1,9 @@
-"""TASlation's build of one file of the translation program, ggml-cuda.dll for Turing GPUs without tensor cores
-(engine-pin.json's ``gpu_builds``, .github/workflows/engine-tu11x.yml): chosen by one rule in install.ps1 and in the
-app (`llama_server.build_fits`, Test-EngineBuildFits) for a computer whose NVIDIA GPUs are all such GPUs, and for no
-other; installed by setup_models.py into a new engine or into the release there (`_apply_build`, `_switch_build`),
+"""TASlation's build of one file of the translation program (engine-pin.json's ``gpu_builds``): since 2.13.0
+ggml-vulkan.dll for every Windows computer with a GPU (``gpus`` "all", .github/workflows/engine-vulkan.yml), until
+2.12.x ggml-cuda.dll for Turing GPUs without tensor cores (.github/workflows/engine-tu11x.yml, which still builds it,
+and whose rule by compute capability and name stays the mechanism's other kind, tested here on fake pins): chosen by
+one rule in install.ps1 and in the app (`llama_server.build_fits`, Test-EngineBuildFits) for a computer whose NVIDIA
+GPUs are all such GPUs, and for no other; installed by setup_models.py into a new engine or into the release there (`_apply_build`, `_switch_build`),
 checked against its size and SHA-256 and its DLL's, never half; where anything of it fails the release's own file
 stays, with one line, and the installation goes on; an engine with it where it is not wanted is installed anew from
 the release; doctor says which file is there. And the build moves with the pin: a pin moved to another release, or
@@ -132,7 +134,8 @@ def test_install_ps1_chooses_the_build_by_the_same_rule(tmp_path):
     (tmp_path / "stale.json").write_text(json.dumps(stale), "utf-8")
     (tmp_path / "rule.json").write_text(json.dumps(rule), "utf-8")
     cases = [((name, cap),) for name, cap in GPUS] + list(TWO)
-    command = _functions("ConvertTo-NvidiaGpu", "Test-EngineBuildFits", "Select-EngineBuild", "Get-JsonField") + (
+    command = _functions("ConvertTo-NvidiaGpu", "Test-EngineBuildFits", "Select-EngineBuild", "Test-EngineBuildPlaceholder",
+                         "Get-JsonField") + (
         f"$rule = Get-Content -LiteralPath '{tmp_path / 'rule.json'}' -Raw | ConvertFrom-Json; "
         f"$pin = Get-Content -LiteralPath '{tmp_path / 'pin.json'}' -Raw | ConvertFrom-Json; "
         f"$stale = Get-Content -LiteralPath '{tmp_path / 'stale.json'}' -Raw | ConvertFrom-Json; ")
@@ -158,7 +161,9 @@ def test_install_ps1_s_engine_state_knows_the_build(tmp_path):
     release is there with another file or the release's own; with none wanted, an engine with a build is not current
     (installed anew) - and where the CPU build is wanted a CUDA engine with a build serves as before."""
     tag = _pin()["tag"]
-    pin = {**_pin(), llama_server.BUILDS_KEY: {"tu11x": {**RULE, "variant": "cuda", "tag": tag, "sha256": "a" * 64}}}
+    cuda = [{"file": "llama-bin-win-cuda-x64.zip", "bytes": 1, "sha256": "c" * 64}]  # (a pin with a CUDA build, as Linux's)
+    pin = {**_pin(), "variants": {**_pin()["variants"], "cuda": cuda},
+           llama_server.BUILDS_KEY: {"tu11x": {**RULE, "variant": "cuda", "tag": tag, "sha256": "a" * 64}}}
     (tmp_path / "pin.json").write_text(json.dumps(pin), "utf-8")
     stamps = {"release": {"tag": tag, "variant": "cuda"},
               "build": {"tag": tag, "variant": "cuda", "build": {"name": "tu11x", "sha256": "a" * 64}},
@@ -297,7 +302,7 @@ def test_a_build_that_fails_leaves_the_release_s_own_file_and_the_installation_g
     elif fault == "extra entry":
         entry = _with_build(release, {**BUILD_FILES, "llama.dll": b"not ours to give"})
     elif fault == "dll":
-        entry["dll_sha256"] = "0" * 64
+        entry["dll_sha256"] = "1" * 64
     elif fault == "no room":
         def room(_gb, *_folders):  # (room for the release, none for the build)
             return "0.0 GB free on X:, about 1.0 GB needed" if sys._getframe(1).f_code.co_name == "_apply_build" else None
@@ -386,7 +391,7 @@ def test_a_pin_with_the_build_reads_alike_on_every_system_and_no_other_system_ta
     data = b"zip"
     entry = {"variant": "cuda", "tag": "b1", "file": "taslation-ggml-cuda-b1-tu11x.zip",
              "url": setup_models.ENGINE_BUILD_HOST + "v9.9.9/taslation-ggml-cuda-b1-tu11x.zip", "bytes": len(data),
-             "sha256": hashlib.sha256(data).hexdigest(), "dll": "ggml-cuda.dll", "dll_sha256": "0" * 64, **RULE}
+             "sha256": hashlib.sha256(data).hexdigest(), "dll": "ggml-cuda.dll", "dll_sha256": "1" * 64, **RULE}
     item = {"file": "a.zip", "bytes": 1, "sha256": "0" * 64}
     pin = {"tag": "b1", "base_url": BASE, "variants": {"cpu": [item], "cuda": [item]},
            "systems": {"linux-x64": {"variants": {"cpu": [item], "cuda": [item]}},
@@ -447,22 +452,40 @@ def _workflow_env() -> dict[str, str]:
     return dict(re.findall(r"(?m)^  (LLAMA_[A-Z]+): (\S+)$", WORKFLOW.read_text("utf-8")))
 
 
+OFFICIAL_CUDA = BUILD_DIR / "official-cuda.json"  # (the official CUDA package the TU11x build is compared against)
+VULKAN_DIR = ROOT / ".github" / "engine-vulkan"
+VULKAN_WORKFLOW = ROOT / ".github" / "workflows" / "engine-vulkan.yml"
+# each build's ZIP by its name, as its pack.py names it
+BUILD_ZIPS = {"tu11x": "taslation-ggml-cuda-{tag}-tu11x.zip", "vulkan": "taslation-ggml-vulkan-{tag}-small-n.zip"}
+
+
 def test_the_build_moves_with_the_engine_pin():
-    """A pin moved to another release, or to another CUDA, without the build's sources (its workflow's commit, its
-    patch, its CUDA parts) fails here: they move with the pin (docs/DEVELOPMENT.md, "The translation program's pin").
-    The pin's entry of the build may still name the build of the release before until the new one is made and
-    released: it is then never taken (`test_the_checkout_s_build_of_another_release_is_never_taken`)."""
+    """A pin moved to another release, or to another CUDA, without the builds' sources (their workflows' commit, their
+    patches, the TU11x build's CUDA parts and the official CUDA package it is compared against) fails here: they move
+    with the pin (docs/DEVELOPMENT.md, "The translation program's pin"). The pin's entry of a build may still name the
+    build of the release before until the new one is made and released: it is then never taken
+    (`test_the_checkout_s_build_of_another_release_is_never_taken`)."""
     pin = setup_models.read_engine_pin(PIN)
     env = _workflow_env()
     assert set(env) == {"LLAMA_TAG", "LLAMA_COMMIT", "LLAMA_TREE"}
     assert env["LLAMA_TAG"] == pin["tag"], "engine-pin.json names another release than the build's workflow"
     assert re.fullmatch(r"[0-9a-f]{40}", env["LLAMA_COMMIT"]) and re.fullmatch(r"[0-9a-f]{40}", env["LLAMA_TREE"])
+    vulkan_env = dict(re.findall(r"(?m)^  (LLAMA_[A-Z]+): (\S+)$", VULKAN_WORKFLOW.read_text("utf-8")))
+    assert {k: vulkan_env.get(k) for k in env} == env, "the Vulkan build's workflow names another release"
     head = (BUILD_DIR / "tu11x.patch").read_text("utf-8").split("\ndiff --git ")[0]
     assert f"llama.cpp {pin['tag']}" in head and env["LLAMA_COMMIT"] in head
+    head = (VULKAN_DIR / "vulkan-small-n.patch").read_text("utf-8").split("\ndiff --git ")[0]
+    assert pin["tag"] in head and env["LLAMA_COMMIT"] in head
+    official = json.loads(OFFICIAL_CUDA.read_text("utf-8"))
+    assert official["tag"] == pin["tag"] and official["base_url"] == pin["base_url"]
+    assert official["file"].startswith(f"llama-{pin['tag']}-bin-win-cuda-") and official["file"].endswith("-x64.zip")
+    assert isinstance(official["bytes"], int) and re.fullmatch(r"[0-9a-f]{64}", official["sha256"])
     cuda = json.loads((BUILD_DIR / "cuda-windows-x86_64.json").read_text("utf-8"))
-    pinned_cuda = re.search(r"cuda-(\d+\.\d+)", pin["variants"]["cuda"][0]["file"]).group(1)
+    pinned_cuda = re.search(r"cuda-(\d+\.\d+)", official["file"]).group(1)
     assert cuda["toolkit"] == pinned_cuda, "the official package's CUDA and the build's differ"
     assert f"\\CUDA\\v{pinned_cuda}\n" in WORKFLOW.read_text("utf-8")
+    # (Linux's CUDA build of the same release is of the same CUDA)
+    assert f"cuda-{pinned_cuda}-x64" in pin["systems"]["linux-x64"]["variants"]["cuda"][0]["file"]
     # (no other release or CUDA named in the build's files; a __pycache__ the tests leave there is none of them)
     for path in [WORKFLOW, *(p for p in BUILD_DIR.iterdir() if p.is_file())]:
         text = path.read_text("utf-8")
@@ -470,33 +493,78 @@ def test_the_build_moves_with_the_engine_pin():
         assert set(re.findall(r"\bb(\d{4,6})\b", text)) <= {pin["tag"][1:]}, path.name
     for name, entry in pin.get(llama_server.BUILDS_KEY, {}).items():
         assert re.fullmatch(r"b\d+", entry["tag"]) and int(entry["tag"][1:]) <= int(pin["tag"][1:]), name
-        assert entry["file"] == f"taslation-ggml-cuda-{entry['tag']}-{name}.zip"
+        assert entry["file"] == BUILD_ZIPS[name].format(tag=entry["tag"])
         assert re.fullmatch(re.escape(setup_models.ENGINE_BUILD_HOST) + r"v\d+\.\d+\.\d+/" + re.escape(entry["file"]),
                             entry["url"])
-    assert set(pin.get(llama_server.BUILDS_KEY, {})) <= {llama_server.BUILD_TU11X}
+    # since 2.13.0 the one build installed is the Vulkan build's DLL, for every computer that gets the Vulkan build
+    assert set(pin.get(llama_server.BUILDS_KEY, {})) == {llama_server.BUILD_VULKAN}
+
+
+def _vulkan_pack(monkeypatch):
+    """The Vulkan build's pack.py, loaded without writing bytecode beside it (tests/test_engine_vulkan.py holds that
+    folder to its own files)."""
+    import importlib.util
+
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)
+    spec = importlib.util.spec_from_file_location("vulkan_pack", VULKAN_DIR / "pack.py")
+    pack = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(pack)
+    return pack
+
+
+def test_the_pinned_vulkan_build_is_for_every_gpu_and_names_its_own_release_s_zip(monkeypatch):
+    """engine-pin.json's gpu_builds.vulkan: ggml-vulkan.dll over the Vulkan build, for every computer that gets it
+    (``gpus`` "all", no list of GPUs), its ZIP as the Vulkan build's pack.py names it, at the release of the version
+    that pins it (pyproject.toml's)."""
+    pin = setup_models.read_engine_pin(PIN)
+    entry = pin[llama_server.BUILDS_KEY][llama_server.BUILD_VULKAN]
+    assert (entry["variant"], entry["dll"], entry["gpus"]) == ("vulkan", "ggml-vulkan.dll", llama_server.BUILD_ALL_GPUS)
+    assert "compute_cap" not in entry and "names" not in entry
+    assert entry["tag"] == pin["tag"]
+    pack = _vulkan_pack(monkeypatch)
+    assert entry["file"] == pack.zip_name(pin["tag"]) and pack.PATCHED == entry["dll"]
+    version = re.search(r'(?m)^version = "([^"]+)"$', (ROOT / "pyproject.toml").read_text("utf-8")).group(1)
+    assert entry["url"] == f"{setup_models.ENGINE_BUILD_HOST}v{version}/{entry['file']}"
+    assert llama_server.build_fits(entry, []) and llama_server.build_fits(entry, [("NVIDIA GeForce RTX 4060", "8.9")])
+    assert llama_server.build_name_fits(entry, "AMD Radeon RX 7600")
+
+
+def test_the_pinned_builds_hold_no_placeholder():
+    """FAILS ON PURPOSE while engine-pin.json's gpu_builds.vulkan holds the placeholders written before the build's run
+    (a ``placeholder`` field, ``bytes`` 1, SHA-256 of zeros): fill ``bytes``, ``sha256`` and ``dll_sha256`` from
+    BUILD-INFO.txt of engine-vulkan.yml's run and delete the ``placeholder`` line. (Until then no installation takes the
+    build - `setup_models.engine_build`, Select-EngineBuild - and tools/version_check.py fails too.)"""
+    pin = setup_models.read_engine_pin(PIN)
+    held = [name for name, entry in pin.get(llama_server.BUILDS_KEY, {}).items() if setup_models.build_placeholder(entry)]
+    assert held == [], f"engine-pin.json's gpu_builds still hold placeholders: {held}"
+    for name, entry in pin.get(llama_server.BUILDS_KEY, {}).items():
+        assert entry["bytes"] > 1_000_000, name  # (a DLL of megabytes: not a placeholder's 1)
 
 
 def test_the_checkout_s_build_of_another_release_is_never_taken(monkeypatch):
     """A build the pin names for another release than its own (the build of the release before, kept in the pin until
-    the build of the new one is made and released) is never taken, on a computer it is for: not by setup_models.py
-    (`engine_build`: the release's own file stays), not by the app's look at the pin (`pinned_builds`), not by
-    install.ps1 (Select-EngineBuild). With the pin's build of its own release, all three take it."""
+    the build of the new one is made and released), or one that still holds placeholders, is never taken, on a
+    computer it is for: not by setup_models.py (`engine_build`: the release's own file stays), not by install.ps1
+    (Select-EngineBuild); nor by the app's look at the pin (`pinned_builds`) where its release is another. With the
+    pin's build of its own release, all of them take it."""
     pin = setup_models.read_engine_pin(PIN)
     gtx = [("NVIDIA GeForce GTX 1660 Ti", "7.5")]
     monkeypatch.setattr(llama_server.osys, "family", lambda: llama_server.osys.WINDOWS)
     for name, entry in pin.get(llama_server.BUILDS_KEY, {}).items():
         current = entry["tag"] == pin["tag"]
+        taken = current and not setup_models.build_placeholder(entry)
         assert llama_server.build_fits(entry, gtx)
-        assert (setup_models.engine_build(pin, name, entry["variant"]) is not None) == current, name
+        assert (setup_models.engine_build(pin, name, entry["variant"]) is not None) == taken, name
         assert (name in llama_server.pinned_builds(ROOT)) == current, name
         if SHELLS:
-            command = _functions("ConvertTo-NvidiaGpu", "Test-EngineBuildFits", "Select-EngineBuild", "Get-JsonField") + (
+            command = _functions("ConvertTo-NvidiaGpu", "Test-EngineBuildFits", "Select-EngineBuild",
+                                 "Test-EngineBuildPlaceholder", "Get-JsonField") + (
                 f"$pin = Get-Content -LiteralPath '{PIN}' -Raw | ConvertFrom-Json; "
                 f"$g = @(ConvertTo-NvidiaGpu '{_line(*gtx[0])}'); "
                 f"Write-Output ('chosen|' + (Select-EngineBuild $pin '{entry['variant']}' $g));")
             r = _ps(command)
             assert r.returncode == 0, r.stderr
-            assert f"chosen|{name if current else ''}" in r.stdout.splitlines(), r.stdout
+            assert f"chosen|{name if taken else ''}" in r.stdout.splitlines(), r.stdout
 
 
 def test_the_patch_changes_ggml_cuda_alone_reads_no_environment_and_stays_lf():
@@ -639,5 +707,130 @@ def test_the_zip_is_the_same_bytes_for_the_same_files(tmp_path):
     pack.write_zip(tmp_path / "b.zip", entries)
     assert (tmp_path / "a.zip").read_bytes() == (tmp_path / "b.zip").read_bytes()
     assert sorted(__import__("zipfile").ZipFile(tmp_path / "a.zip").namelist()) == sorted(
-        setup_models.ENGINE_BUILD_FILES)
+        setup_models.build_files("ggml-cuda.dll"))
     assert pack.zip_name("b1") == "taslation-ggml-cuda-b1-tu11x.zip"
+
+
+# ---- since 2.13.0: the Vulkan build's ggml-vulkan.dll, for every computer that gets the Vulkan build
+
+
+VULKAN_DLL = b"MZ small-n vulkan"
+VULKAN_BUILD_FILES = {"ggml-vulkan.dll": VULKAN_DLL, "LICENSE-llama.cpp.txt": b"MIT", "TASLATION-BUILD.txt": b"notice"}
+
+
+def _with_vulkan_build(release, **change) -> dict:
+    """The fake release's pin with TASlation's ggml-vulkan.dll for every GPU (``gpus`` "all")."""
+    name = "taslation-ggml-vulkan-b1-small-n.zip"
+    data = _zip(release.app.parent / "release" / name, VULKAN_BUILD_FILES)
+    url = setup_models.ENGINE_BUILD_HOST + "v9.9.9/" + name
+    release.served[url] = data
+    entry = {"variant": "vulkan", "tag": release.pin["tag"], "file": name, "url": url, "bytes": len(data),
+             "sha256": hashlib.sha256(data).hexdigest(), "dll": "ggml-vulkan.dll",
+             "dll_sha256": hashlib.sha256(VULKAN_DLL).hexdigest(), "gpus": llama_server.BUILD_ALL_GPUS, **change}
+    release.pin[llama_server.BUILDS_KEY] = {"vulkan": entry}
+    release.write_pin()
+    return entry
+
+
+@pytest.mark.skipif(not SHELLS, reason="neither powershell nor pwsh is installed")
+def test_install_ps1_takes_a_build_for_every_gpu_on_any_computer_of_its_variant_and_never_a_placeholder(tmp_path):
+    """Select-EngineBuild with a build whose gpus is "all": taken for the Vulkan build whatever NVIDIA GPUs nvidia-smi
+    lists (none: an AMD or Intel GPU), never for another variant, and never while it holds a placeholder; and
+    Select-EngineVariant gives the Vulkan build to an NVIDIA GPU too (one translation program for every GPU)."""
+    entry = {"variant": "vulkan", "tag": "b1", "gpus": "all", "sha256": "a" * 64, "dll_sha256": "b" * 64}
+    pins = {"pin": {"tag": "b1", "variants": {"vulkan": [], "cpu": []}, llama_server.BUILDS_KEY: {"vulkan": entry}},
+            "zeros": {"tag": "b1", "variants": {"vulkan": [], "cpu": []},
+                      llama_server.BUILDS_KEY: {"vulkan": {**entry, "sha256": "0" * 64}}},
+            "marked": {"tag": "b1", "variants": {"vulkan": [], "cpu": []},
+                       llama_server.BUILDS_KEY: {"vulkan": {**entry, "placeholder": "fill me"}}}}
+    command = _functions("ConvertTo-NvidiaGpu", "Test-EngineBuildFits", "Select-EngineBuild",
+                         "Test-EngineBuildPlaceholder", "Get-JsonField", "Select-EngineVariant")
+    for key, pin in pins.items():
+        (tmp_path / f"{key}.json").write_text(json.dumps(pin), "utf-8")
+        command += f"${key} = Get-Content -LiteralPath '{tmp_path / (key + '.json')}' -Raw | ConvertFrom-Json; "
+    command += (f"$g = @(ConvertTo-NvidiaGpu '{_line('NVIDIA GeForce RTX 3060', '8.6')}'); "
+                "Write-Output ('nvidia|' + (Select-EngineBuild $pin 'vulkan' $g) + '|' + (Select-EngineBuild $pin 'cpu' $g)"
+                " + '|' + (Select-EngineBuild $zeros 'vulkan' $g) + '|' + (Select-EngineBuild $marked 'vulkan' $g)); "
+                "Write-Output ('none|' + (Select-EngineBuild $pin 'vulkan' @())); "
+                "$n = Select-EngineVariant ([pscustomobject]@{ Name = 'NVIDIA GeForce GTX 1660 Ti' }) $null; "
+                "$a = Select-EngineVariant $null ([pscustomobject]@{ Maker = 'AMD'; Name = 'AMD Radeon RX 7600' }); "
+                "$c = Select-EngineVariant $null $null; "
+                "Write-Output ('variants|' + $n.Variant + '|' + $n.Maker + '|' + $a.Variant + '|' + $c.Variant);")
+    r = _ps(command)
+    assert r.returncode == 0, r.stderr
+    got = {line.split("|")[0]: line.split("|")[1:] for line in r.stdout.splitlines() if "|" in line}
+    assert got["nvidia"] == ["vulkan", "", "", ""]
+    assert got["none"] == ["vulkan"]
+    assert got["variants"] == ["vulkan", "NVIDIA", "vulkan", "cpu"]
+
+
+def test_install_ps1_offers_no_cuda_build_of_the_translation_program():
+    text = (ROOT / "install.ps1").read_text("ascii")
+    assert "Variant = 'cuda'" not in text
+    assert "if ($NvidiaGpu) { return [pscustomobject]@{ Variant = 'vulkan'; Maker = 'NVIDIA'; Gpu = $NvidiaGpu.Name } }" in text
+    # an engine of a build the pin no longer names is not kept for update.cmd -Back: its files go
+    assert "$engineDropped = $engine.Exe -and $engine.Variant -and (@(Get-EngineFiles $pin $engine.Variant).Count -eq 0)" in text
+    assert "-not $engineDropped) {\r\n    $engineArgs += @('--engine-keep', $PreviousEngine)" in text.replace("\r\n", "\n").replace("\n", "\r\n")
+
+
+@WINDOWS_BUILDS
+def test_the_vulkan_build_s_dll_is_put_over_the_release_for_any_gpu(release, capsys):
+    entry = _with_vulkan_build(release)
+    assert setup_models.install_engine("vulkan", release.app, build="vulkan") == 0
+    assert release.asked == [BASE + "llama-b1-bin-win-vulkan-x64.zip", entry["url"]]
+    assert (release.engine / "ggml-vulkan.dll").read_bytes() == VULKAN_DLL
+    assert (release.engine / "TASLATION-BUILD.txt").read_bytes() == b"notice"
+    assert setup_models.engine_stamp(release.engine)["build"]["name"] == "vulkan"
+    assert "ggml-vulkan.dll is TASlation's build for this GPU now; the other files are llama.cpp's release b1." in \
+        capsys.readouterr().out
+    exe = llama_server.find_engine(release.app)
+    assert llama_server.backend_build(exe, release.app) == ("vulkan", "b1")
+    assert cli.backend_lines(exe, release.app, gpu="AMD Radeon RX 7600") == [
+        f"  ggml-vulkan.dll: TASlation's build for {cli.BUILD_GPUS['vulkan']} (llama.cpp b1 with TASlation's "
+        "vulkan-small-n.patch); every other file is llama.cpp's official release"]
+    (release.engine / "ggml-vulkan.dll").write_bytes(b"MZ something else")
+    assert cli.backend_lines(exe, release.app, gpu=None or "NVIDIA GeForce GTX 1660 Ti") == [
+        f"  ggml-vulkan.dll: not the file the installer put there (not TASlation's build vulkan) -> run "
+        f"{cli.installer()} again"]
+
+
+@WINDOWS_BUILDS
+def test_doctor_names_the_vulkan_release_s_own_file(release):
+    assert setup_models.install_engine("vulkan", release.app) == 0
+    exe = llama_server.find_engine(release.app)
+    assert cli.backend_lines(exe, release.app, gpu="NVIDIA GeForce GTX 1660 Ti") == [
+        "  ggml-vulkan.dll: llama.cpp's official build (release b1)"]
+
+
+@WINDOWS_BUILDS
+def test_a_build_with_placeholders_is_never_installed(release, capsys):
+    entry = _with_vulkan_build(release, placeholder="fill bytes, sha256 and dll_sha256", sha256="0" * 64)
+    assert setup_models.install_engine("vulkan", release.app, build="vulkan") == 0
+    assert entry["url"] not in release.asked
+    assert (release.engine / "ggml-vulkan.dll").read_bytes() == b"vulkan"  # (the release's own)
+    assert "build" not in setup_models.engine_stamp(release.engine)
+    out = capsys.readouterr().out
+    assert ("TASlation's build of ggml-vulkan.dll for this GPU was not installed (engine-pin.json holds placeholders "
+            "for the build 'vulkan')") in out
+
+
+@pytest.mark.parametrize("change", [{"names": NAMES}, {"compute_cap": "7.5"}, {"gpus": "some"}, {"gpus": True}])
+def test_a_build_for_every_gpu_holds_no_list_of_gpus(release, change):
+    entry = _with_vulkan_build(release)
+    entry.update(change)
+    release.write_pin()
+    with pytest.raises(ValueError, match="gpu_builds"):
+        setup_models.read_engine_pin(release.app / setup_models.ENGINE_PIN)
+
+
+def test_the_vulkan_build_s_zip_is_the_same_bytes_for_the_same_files_and_named_for_its_release(tmp_path, monkeypatch):
+    import zipfile
+
+    pack = _vulkan_pack(monkeypatch)
+    entries = list(VULKAN_BUILD_FILES.items())
+    pack.write_zip(tmp_path / "a.zip", entries)
+    pack.write_zip(tmp_path / "b.zip", entries)
+    assert (tmp_path / "a.zip").read_bytes() == (tmp_path / "b.zip").read_bytes()
+    assert sorted(zipfile.ZipFile(tmp_path / "a.zip").namelist()) == sorted(setup_models.build_files("ggml-vulkan.dll"))
+    assert pack.zip_name("b1") == "taslation-ggml-vulkan-b1-small-n.zip"
+    assert (pack.PATCHED, pack.LICENCE, pack.NOTICE) == setup_models.build_files("ggml-vulkan.dll")

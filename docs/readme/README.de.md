@@ -76,7 +76,7 @@ Aktualisieren Sie mit Hilfe → „Nach Updates suchen...“ oder `./update.sh`.
 | Grafiktreiber | Mit einer NVIDIA-GPU der aktuelle NVIDIA-Treiber (geprüft mit 621.47 vom Dezember 2026). Mit einem älteren Treiber läuft die Übersetzung auf dem Prozessor, bis der Treiber aktualisiert ist |
 | Bildschirm | 1920×1080 oder größer empfohlen. Ein kleinerer Bildschirm oder einer im Format 16:10 geht auch; wo neben der Seite wenig Platz ist, werden die Bereiche schmaler |
 | RAM | 16 GB empfohlen |
-| Freier Speicherplatz | Etwa 4,6 GB (einschließlich des Übersetzungsmodells mit etwa 1,8 GB). Auf einem Computer mit NVIDIA-GPU etwa 4,5 GB mehr |
+| Freier Speicherplatz | Etwa 4,6 GB (einschließlich des Übersetzungsmodells mit etwa 1,8 GB). Auf einem Computer mit NVIDIA-GPU etwa 3,7 GB mehr |
 | Netzwerk | Nur beim Installieren und Aktualisieren verwendet |
 | Viewer | Eine App oder ein Browser zum Anzeigen des Buchs |
 

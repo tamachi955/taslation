@@ -3,10 +3,13 @@
     python tools/version_check.py
 
 Compares the working tree with the newest version tag (``vX.Y.Z``) and fails (exit 1) when a file a person installs
-differs from it while the version is the tag's, when the version is lower than the tag's, or when CHANGELOG.md has no
-entry for the version at its top. Reads git and the files only; changes nothing and uses no network."""
+differs from it while the version is the tag's, when the version is lower than the tag's, when CHANGELOG.md has no
+entry for the version at its top, or when engine-pin.json still holds a placeholder for one of TASlation's builds of
+one file (`pin_placeholders`: its values not yet filled from the build's run). Reads git and the files only; changes
+nothing and uses no network."""
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import sys
@@ -64,6 +67,22 @@ def verdict(version: str, tagged: str | None, changed: list[str], changelog: str
     return problems
 
 
+PLACEHOLDER_SHA256 = "0" * 64  # (setup_models.PLACEHOLDER_SHA256)
+
+
+def pin_placeholders(pin_text: str) -> list[str]:
+    """What is wrong with engine-pin.json's text *pin_text*, in words: each of its gpu_builds that still holds a
+    placeholder (a ``placeholder`` field, or a SHA-256 of zeros) where the build's values go."""
+    try:
+        builds = json.loads(pin_text).get("gpu_builds") or {}
+    except (ValueError, AttributeError):
+        return ["engine-pin.json cannot be read"]
+    return [f"engine-pin.json's gpu_builds.{name} still holds placeholders (bytes, sha256, dll_sha256): fill them "
+            "from BUILD-INFO.txt of the build's run" for name, entry in builds.items()
+            if isinstance(entry, dict) and ("placeholder" in entry or PLACEHOLDER_SHA256 in
+                                             (entry.get("sha256"), entry.get("dll_sha256")))]
+
+
 def _git(*args: str) -> str:
     return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", check=True).stdout
 
@@ -81,6 +100,7 @@ def main() -> int:
     changed += _git("ls-files", "--others", "--exclude-standard").split("\n") if tagged else []
     problems = verdict(version, tagged, [path for path in changed if path],
                        (ROOT / "CHANGELOG.md").read_text("utf-8"))
+    problems += pin_placeholders((ROOT / "engine-pin.json").read_text("utf-8"))
     for problem in problems:
         print(f"version check: {problem}")
     if not problems:

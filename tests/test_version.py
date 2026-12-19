@@ -56,3 +56,17 @@ def test_the_check_wants_a_higher_version_only_when_an_installed_file_changed():
     assert tool.verdict("0.2.1", "0.2.0", ["taslation/pipeline.py"], log.replace("0.2.1", "0.2.2")) != []  # no entry
     assert tool.verdict("0.1.9", "0.2.0", [], log) != []  # never back
     assert tool.verdict("0.2.0", None, ["taslation/pipeline.py"], log.replace("## 0.2.1 - 2026-11-19\n\n* x\n\n", "")) == []
+
+
+def test_the_check_fails_while_the_pin_holds_a_placeholder_for_a_build():
+    """engine-pin.json's gpu_builds entry written before the build's run (a ``placeholder`` field, or a SHA-256 of
+    zeros) fails the check before a push; a filled one passes."""
+    import json
+
+    tool = _tool()
+    filled = {"variant": "vulkan", "sha256": "a" * 64, "dll_sha256": "b" * 64, "bytes": 5_000_000}
+    assert tool.pin_placeholders(json.dumps({"gpu_builds": {"vulkan": filled}})) == []
+    assert tool.pin_placeholders(json.dumps({"tag": "b1"})) == []
+    for held in ({**filled, "placeholder": "fill me"}, {**filled, "sha256": "0" * 64}, {**filled, "dll_sha256": "0" * 64}):
+        problems = tool.pin_placeholders(json.dumps({"gpu_builds": {"vulkan": held}}))
+        assert len(problems) == 1 and "gpu_builds.vulkan still holds placeholders" in problems[0]

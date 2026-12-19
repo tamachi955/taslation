@@ -76,7 +76,7 @@ Bijwerken gaat met Help → "Controleren op updates..." of met `./update.sh`. Wa
 | Grafisch stuurprogramma | Met een NVIDIA-GPU het nieuwste NVIDIA-stuurprogramma (gecontroleerd met 621.47 van december 2026). Met een ouder stuurprogramma draait de vertaling op de processor tot het is bijgewerkt |
 | Scherm | 1920×1080 of groter aanbevolen. Een kleiner scherm of een 16:10-scherm werkt ook; waar naast de pagina weinig ruimte is, worden de panelen smaller |
 | RAM | 16 GB aanbevolen |
-| Vrije schijfruimte | Ongeveer 4,6 GB (inclusief het vertaalmodel van ongeveer 1,8 GB). Op een computer met een NVIDIA-GPU ongeveer 4,5 GB meer |
+| Vrije schijfruimte | Ongeveer 4,6 GB (inclusief het vertaalmodel van ongeveer 1,8 GB). Op een computer met een NVIDIA-GPU ongeveer 3,7 GB meer |
 | Netwerk | Alleen gebruikt bij installeren en bijwerken |
 | Viewer | Een app of een browser die het boek toont |
 

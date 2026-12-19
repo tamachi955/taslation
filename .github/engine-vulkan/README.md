@@ -1,6 +1,9 @@
-# Trial: llama.cpp's Vulkan backend for few new tokens on NVIDIA GPUs without matrix cores
+# llama.cpp's Vulkan backend for few new tokens on NVIDIA GPUs without matrix cores
 
-A trial, not part of what TASlation installs. `vulkan-small-n.patch` changes llama.cpp's Vulkan backend (release
+Since TASlation 2.13.0 this is what TASlation installs on every Windows computer with a GPU (engine-pin.json's
+`gpu_builds.vulkan`: the ZIP of the windows job's artifact, attached to TASlation's release, put over llama.cpp's
+official package by install.ps1; "Release defaults (2.13.0)" below); it began as a trial, measured in the rounds
+below. `vulkan-small-n.patch` changes llama.cpp's Vulkan backend (release
 b13435, the one `engine-pin.json` pins) so that a prompt of a few new tokens (n = 2..64) on an NVIDIA GPU without
 matrix cores (Turing GTX 16xx and older; no VK_KHR_cooperative_matrix, no VK_NV_cooperative_matrix2) is scheduled
 more like llama.cpp's CUDA backend does it, and so that the generation of one token after another (n = 1) runs a
@@ -9,9 +12,11 @@ repeated graph, as the CUDA backend replays its CUDA graphs. Every choice can be
 measured with several settings on the real GPU without building again.
 
 Built by `.github/workflows/engine-vulkan.yml` for a push to a `ci/vk-*` branch (or by hand). The artifact
-`taslation-ggml-vulkan-b13435-small-n` (kept 7 days) holds `ggml-vulkan.dll`, llama.cpp's licence text and
-`BUILD-INFO.txt`; drop `ggml-vulkan.dll` over a copy of the official `llama-b13435-bin-win-vulkan-x64.zip` (every other
-file of that package stays the official one; the patch touches nothing but `ggml/src/ggml-vulkan/`). A second
+`taslation-ggml-vulkan-b13435-small-n` (kept 7 days) holds `taslation-ggml-vulkan-b13435-small-n.zip` (`ggml-vulkan.dll`,
+llama.cpp's licence text and `TASLATION-BUILD.txt`, the notice; `pack.py`) and `BUILD-INFO.txt` (the ZIP's size and
+SHA-256 and the DLL's, which engine-pin.json takes); the DLL goes over a copy of the official
+`llama-b13435-bin-win-vulkan-x64.zip` (every other file of that package stays the official one; the patch touches
+nothing but `ggml/src/ggml-vulkan/`). A second
 artifact, `taslation-test-backend-ops-b13435-small-n`, holds `test-backend-ops.exe` and `test-tas-decode.exe` of the
 same patched tree with the DLLs they were built with, for checking on a real GPU (below); none of its files goes into
 an engine folder. A third, `taslation-test-backend-ops-b13435-cuda-tu11x`, holds the same programs built with
@@ -554,6 +559,20 @@ stages a KV row whole), VKQ in f16 as CUDA keeps it (halves the registers of the
 the tile of up to 8 tokens (upstream already packs the heads there; `TASLATION_VK_FA_MIN_N=2` takes the trial's
 tiling from 2 tokens, to be measured).
 
+## Release defaults (2.13.0)
+
+From 2.13.0 on the patch is TASlation's translation program on Windows (one Vulkan build for every GPU; the CUDA
+build is no longer installed there), with the defaults of the table below and no variable set by TASlation:
+`TASLATION_VK_FA` 0 (round 10's tiling of flash attention measured correct, and slower: summed 6330 us with it
+against 6284 us without, and no gain on the sample set), `TASLATION_VK_MMQ_SMALL_SCALE_LAYOUT`
+0, `TASLATION_VK_MMQ_SMALL_WG` 128, `TASLATION_VK_MMQ_SMALL_WG_32` 128, `TASLATION_VK_MMQ_SMALL_WG_WIDE` 256, and the
+precompile on (`TASLATION_VK_PRECOMPILE` 1) with no graph waiting for it (`TASLATION_VK_PRECOMPILE_WAIT` 0, round 8).
+
+Measured on the GeForce GTX 1660 Ti with the public sample pages: 52.7 + 71.8 ms a line with this build, against
+38.9 + 69.0 with TASlation's CUDA build of 2.12.0 (`../engine-tu11x/`), and with the GPU's clocks held low 72 + 83
+against 56 + 96; the same translation quality; the translation program's start about 4.7 s. Where the trial is off
+(every GPU but an NVIDIA GPU without matrix cores) the DLL runs upstream's code paths, as the official one does.
+
 ## Settings
 
 Read once when the Vulkan device is made (at the program's start). A value that is not a number is ignored (the
@@ -605,7 +624,7 @@ has the lines `ggml_vulkan: TASlation small-n on: ...`, `ggml_vulkan: TASlation 
 | `TASLATION_VK_PRECOMPILE` | `1` | 0..1 | Where the trial is on: `1` compiles its pipelines and upstream's of a dense model's ops ahead on worker threads (round 7) while graphs run (round 8); `0`: each pipeline when a graph first asks for it, as upstream. |
 | `TASLATION_VK_PRECOMPILE_THREADS` | `0` | 0..64 | Threads of the precompile; `0`: the processor's threads, 1 to 8 (round 7: half of them). On Windows they run below normal priority. |
 | `TASLATION_VK_PRECOMPILE_WAIT` | `0` | 0..1 | `0`: no graph waits for the precompile; a graph compiles a pipeline it needs that is not yet compiled, or waits for the worker compiling it (round 8). `1`: the first graph waits until every worker is done (round 7; the lavapipe leg `forced-nodot-precompile` and run 12 below use it). The backend's end waits either way. |
-| `TASLATION_VK_FA` | `1` | 0..1 | Where the trial is on: `1` takes the trial's tiling of flash attention (round 10) for a prompt on the scalar path (no matrix cores); `0`: upstream's tiling and split, as round 9. |
+| `TASLATION_VK_FA` | `0` | 0..1 | Where the trial is on: `1` takes the trial's tiling of flash attention (round 10) for a prompt on the scalar path (no matrix cores; measured correct but slower, "Release defaults (2.13.0)"); `0` (the default since 2.13.0): upstream's tiling and split, as round 9. |
 | `TASLATION_VK_FA_MIN_N` | `9` | 2..4096 | Fewest new tokens (query rows of a head) that take it; below, upstream's (which packs the heads of a KV head up to 8 tokens). |
 | `TASLATION_VK_FA_MAX_N` | `128` | 2..4096 | Most new tokens that take it. |
 | `TASLATION_VK_FA_BR` | `32` | 0..64 | Query rows of a tile, rounded down to a multiple of the subgroups (halved where shared memory does not hold it); `0`: upstream's (8 below 1024 KV rows, else 16). |

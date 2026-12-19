@@ -78,7 +78,7 @@ Update with Help → "Check for updates..." or `./update.sh`. What else differs,
 | Graphics driver | With an NVIDIA GPU, the current NVIDIA driver (confirmed with 621.47 of December 2026). With an older one, translation runs on the processor until the driver is updated |
 | Screen | 1920×1080 or larger recommended. A smaller screen, or a 16:10 one, works too: the panes beside the page get narrower where there is little room |
 | RAM | 16 GB recommended |
-| Free disk space | About 4.6 GB (the translation model, about 1.8 GB, included). On a computer with an NVIDIA GPU, about 4.5 GB more |
+| Free disk space | About 4.6 GB (the translation model, about 1.8 GB, included). On a computer with an NVIDIA GPU, about 3.7 GB more |
 | Network | Used only when installing and updating |
 | Viewer | An app or a browser that shows the book |
 

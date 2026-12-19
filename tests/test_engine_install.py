@@ -119,14 +119,16 @@ def _names(folder: Path) -> list[str]:
 
 def test_the_pin_file_of_the_checkout_is_read_and_names_every_variant():
     pin = setup_models.read_engine_pin(ROOT / "engine-pin.json")
-    assert set(pin["variants"]) == set(setup_models.ENGINE_VARIANTS) == {"cpu", "cuda", "vulkan"}
+    assert set(setup_models.ENGINE_VARIANTS) == {"cpu", "cuda", "vulkan"}
+    # Windows' builds since 2.13.0: the Vulkan build for every GPU, else the CPU build (no CUDA build: Linux keeps its)
+    assert set(pin["variants"]) == set(pin["disk_bytes"]) == {"cpu", "vulkan"}
+    assert "cuda" in pin["systems"]["linux-x64"]["variants"]
     assert pin["base_url"] == f"https://github.com/ggml-org/llama.cpp/releases/download/{pin['tag']}/"
     for files in pin["variants"].values():
         for item in files:
             assert item["file"].endswith(".zip") and item["bytes"] > 1_000_000
             assert re.fullmatch(r"[0-9a-f]{64}", item["sha256"])
-            assert pin["tag"] in item["file"] or item["file"].startswith("cudart-")
-    assert [i["file"].startswith("cudart-") for i in pin["variants"]["cuda"]] == [False, True]
+            assert pin["tag"] in item["file"]
     # the Vulkan build is one archive of the same release (its DLLs, the CPU backends among them, and the server)
     assert [i["file"] for i in pin["variants"]["vulkan"]] == [f"llama-{pin['tag']}-bin-win-vulkan-x64.zip"]
 
@@ -136,10 +138,11 @@ def test_the_pin_file_is_ascii_with_lf_line_ends():
     assert data.isascii() and b"\r" not in data and data.endswith(b"\n")
 
 
-# TASlation's build of one file of the release (.github/workflows/engine-tu11x.yml and its folder) names the release
-# and its CUDA as it was built from them: moving the pin means building it again, which tests/test_engine_build.py
-# holds to (test_the_build_moves_with_the_engine_pin); so does the trial build of the Vulkan backend
-# (.github/workflows/engine-vulkan.yml and its folder; tests/test_engine_vulkan.py)
+# TASlation's build of one file of the release (.github/workflows/engine-vulkan.yml and its folder, installed since
+# 2.13.0; tests/test_engine_vulkan.py) names the release as it was built from it: moving the pin means building it
+# again; so does the CUDA build for Turing GPUs (.github/workflows/engine-tu11x.yml and its folder, installed no
+# more, with the official CUDA package it is compared against), which tests/test_engine_build.py holds to
+# (test_the_build_moves_with_the_engine_pin)
 BUILT_FROM_THE_RELEASE = (".github/engine-tu11x/", ".github/workflows/engine-tu11x.yml", ".github/engine-vulkan/",
                           ".github/workflows/engine-vulkan.yml")
 
@@ -149,7 +152,7 @@ def test_the_release_and_the_cuda_version_are_written_nowhere_else():
     release (`BUILT_FROM_THE_RELEASE`) -: no other tracked file names the tag or the CUDA version of the archives
     (tests compare against the file, docs say "the release engine-pin.json names")."""
     pin = setup_models.read_engine_pin(ROOT / "engine-pin.json")
-    cuda = re.search(r"cuda-(\d+\.\d+)", pin["variants"]["cuda"][0]["file"]).group(1)
+    cuda = re.search(r"cuda-(\d+\.\d+)", pin["systems"]["linux-x64"]["variants"]["cuda"][0]["file"]).group(1)
     named = re.compile(rf"cuda[ _-]?v?{re.escape(cuda)}", re.IGNORECASE)
     tracked = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split()
     found = []
@@ -234,6 +237,24 @@ def test_a_gpu_build_serves_where_the_cpu_build_is_wanted_and_never_for_the_othe
     if kept:
         assert (f"The translation program (llama.cpp b1, {there}) is already installed; it runs on the processor too."
                 in capsys.readouterr().out)
+
+
+@pytest.mark.parametrize("wanted", ["vulkan", "cpu"])
+def test_an_engine_of_a_build_the_pin_no_longer_names_is_replaced_and_deleted(release, capsys, wanted):
+    """Windows' CUDA build, which the pin names no more since 2.13.0: an engine of it serves nowhere - not even where
+    the CPU build is wanted - and is replaced; without a way back asked for (install.ps1 asks none for it, also in
+    update.ps1's run) its files are deleted, nothing of it left beside the new engine."""
+    assert setup_models.install_engine("cuda", release.app) == 0
+    release.pin["variants"].pop("cuda")
+    release.write_pin()
+    release.asked.clear()
+    assert setup_models.install_engine(wanted, release.app) == 0
+    assert release.asked == [BASE + f"llama-b1-bin-win-{wanted}-x64.zip"]
+    assert setup_models.engine_stamp(release.engine)["variant"] == wanted
+    assert not {"ggml-cuda.dll", "cudart64_13.dll", "cublas64_13.dll"} & set(_names(release.engine))
+    assert _names(release.app) == sorted([setup_models.ENGINE_PIN, llama_server.ENGINE_FOLDER])
+    assert not setup_models.engine_serves("cuda", "cpu", release.pin["variants"])
+    assert setup_models.engine_serves("vulkan", "cpu", release.pin["variants"])
 
 
 def test_the_window_reads_the_stamp_and_the_pin_the_installer_wrote(release):

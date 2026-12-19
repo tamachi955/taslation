@@ -3,18 +3,27 @@
 What changed for someone who uses TASlation, newest first. The version is under Help → "About TASlation", and
 `update.cmd` shows it before it updates.
 
-## 2.13.0 - 2026-12-18
+## 2.13.0 - 2026-12-19
 
-- The translation program is now the newest release of llama.cpp (December 17, 2026), with the fixes made since. Measured on
-  the public sample pages with a GeForce GTX 1660 Ti, the translations are the same, word for word, and so is the
-  speed, with llama.cpp's own CUDA build and with TASlation's build for the GeForce GTX 16 series, which is made again
-  from the new release and is again an asset of this version's release.
+- One translation program for every GPU on Windows: NVIDIA's, AMD's and Intel's GPUs all get TASlation's Vulkan build
+  of llama.cpp, the newest release of llama.cpp (December 17, 2026) with one file, `ggml-vulkan.dll`, built by
+  TASlation from llama.cpp's source with a change for few new tokens on NVIDIA GPUs without matrix cores (the GeForce
+  GTX 16 series and older); every other GPU runs llama.cpp's own code in it. A computer without a GPU keeps the CPU
+  build. The download is much smaller: NVIDIA's CUDA runtime is no longer downloaded, and the translation program takes
+  about 0.08 GB on disk where the CUDA build took about 0.8 GB. The graphics card needs a Vulkan driver, which a
+  current driver from its maker has.
+- On the GeForce GTX 16 series, measured on the public sample pages with a GeForce GTX 1660 Ti: 52.7 + 71.8 ms a line
+  with the Vulkan build, against 38.9 + 69.0 with the CUDA build of 2.12.0 (with the GPU's clocks held low, 72 + 83
+  against 56 + 96), with the same translation quality; the translation program starts in about 4.7 s.
+- `update.cmd` replaces the CUDA build of an earlier version with the Vulkan build and deletes the CUDA build's files
+  (about 0.8 GB), so `update.cmd -Back` does not bring them back. `taslation doctor` says which `ggml-vulkan.dll` is
+  there: TASlation's build, or llama.cpp's own when TASlation's could not be had.
 - Intel Macs are no longer supported, because llama.cpp no longer builds its translation program for them.
   `install.sh`, `update.sh` and `taslation doctor` say so on an Intel Mac and stop before anything is downloaded. Macs
-  with Apple silicon are as before.
-- The Vulkan build of the translation program is smaller: about 0.03 GB to download and 0.08 GB on disk.
+  with Apple silicon are as before. Linux keeps llama.cpp's own builds, the CUDA build among them.
 - The translation program's new options that keep data on the disk or take commands from outside are never passed.
-- docs/THIRD_PARTY.md names Shaderc and SPIRV-Tools (in the Vulkan build) and Wuffs (in every build).
+- docs/THIRD_PARTY.md names Shaderc and SPIRV-Tools (in the Vulkan build) and Wuffs (in every build), and TASlation's
+  build of `ggml-vulkan.dll`.
 
 ## 2.12.0 - 2026-12-17
 

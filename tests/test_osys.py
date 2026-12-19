@@ -821,7 +821,9 @@ def test_the_checkouts_pin_names_the_builds_of_linux_and_macos_of_its_release():
             [vulkan] = pinned["variants"]["vulkan"]
             assert vulkan["file"] == f"llama-{tag}-bin-{name.replace('ubuntu-', 'ubuntu-vulkan-')}.tar.gz"
     build, runtime = setup_models.pin_for_system(real, "linux-x64")["variants"]["cuda"]
-    windows_cuda = re.search(r"-cuda-(\d+\.\d+)-", real["variants"]["cuda"][0]["file"]).group(1)
+    # (Windows' CUDA package, no longer pinned since 2.13.0, as the TU11x build's workflow still names it)
+    official = json.loads((ROOT / ".github" / "engine-tu11x" / "official-cuda.json").read_text("utf-8"))
+    windows_cuda = re.search(r"-cuda-(\d+\.\d+)-", official["file"]).group(1)
     linux_cuda = re.fullmatch(rf"llama-{tag}-bin-ubuntu-cuda-(\d+\.\d+)-x64\.tar\.gz", build["file"]).group(1)
     assert linux_cuda == windows_cuda  # (the newest CUDA the release has, on both systems)
     assert runtime["file"] == "cudart-" + build["file"]  # (the release's name for the build's CUDA runtime)

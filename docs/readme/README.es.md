@@ -76,7 +76,7 @@ Actualiza con Ayuda → «Buscar actualizaciones...» o con `./update.sh`. Lo de
 | Controlador gráfico | Con una GPU NVIDIA, el controlador NVIDIA más reciente (comprobado con el 621.47, de diciembre de 2026). Con un controlador más antiguo, la traducción se ejecuta en el procesador hasta que se actualice |
 | Pantalla | Se recomienda 1920×1080 o más. También sirve una pantalla más pequeña o de 16:10; donde hay poco espacio junto a la página, los paneles se estrechan |
 | RAM | Se recomiendan 16 GB |
-| Espacio libre en disco | Unos 4,6 GB (incluido el modelo de traducción, de unos 1,8 GB). En un ordenador con GPU NVIDIA, unos 4,5 GB más |
+| Espacio libre en disco | Unos 4,6 GB (incluido el modelo de traducción, de unos 1,8 GB). En un ordenador con GPU NVIDIA, unos 3,7 GB más |
 | Red | Solo se usa al instalar y al actualizar |
 | Visor | Una aplicación o un navegador que muestre el libro |
 

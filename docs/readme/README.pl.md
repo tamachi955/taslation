@@ -76,7 +76,7 @@ Aktualizuj przez Pomoc → „Sprawdź aktualizacje...” albo poleceniem `./upd
 | Sterownik graficzny | Przy GPU NVIDIA najnowszy sterownik NVIDIA (sprawdzono z 621.47 z grudnia 2026). Ze starszym sterownikiem tłumaczenie działa na procesorze, dopóki sterownik nie zostanie zaktualizowany |
 | Ekran | Zalecane 1920×1080 lub więcej. Mniejszy ekran albo ekran 16:10 też się nadaje; tam, gdzie obok strony jest mało miejsca, panele są węższe |
 | RAM | Zalecane 16 GB |
-| Wolne miejsce na dysku | Około 4,6 GB (w tym model tłumaczenia, około 1,8 GB). Na komputerze z GPU NVIDIA dodatkowo około 4,5 GB |
+| Wolne miejsce na dysku | Około 4,6 GB (w tym model tłumaczenia, około 1,8 GB). Na komputerze z GPU NVIDIA dodatkowo około 3,7 GB |
 | Sieć | Używana tylko podczas instalacji i aktualizacji |
 | Czytnik | Aplikacja lub przeglądarka, która wyświetla książkę |
 

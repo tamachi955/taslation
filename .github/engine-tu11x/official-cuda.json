@@ -1,0 +1,7 @@
+{
+ "_about": "llama.cpp's official Windows CUDA package of the release engine-pin.json pins, which engine-tu11x.yml compares the TU11x build's ggml-cuda.dll against (compare.py). engine-pin.json named it under variants.cuda until 2.13.0, when Windows' translation program became the Vulkan build alone; it is kept here for this workflow, which nothing installs any more. Raise it with the pin's tag (the file, bytes and sha256 as GitHub lists the release's assets), or the comparison step fails saying so.",
+ "tag": "b13435",
+ "base_url": "https://github.com/ggml-org/llama.cpp/releases/download/b13435/",
+ "file": "llama-b13435-bin-win-cuda-13.5-x64.zip", "bytes": 230106910,
+ "sha256": "87fbc108d57e6aad439463efa6d1753702eae45fecbca133616247e5b6737dde"
+}

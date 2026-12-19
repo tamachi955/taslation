@@ -76,7 +76,7 @@ Mettez à jour avec Aide → « Rechercher des mises à jour... » ou avec `./up
 | Pilote graphique | Avec un GPU NVIDIA, le pilote NVIDIA le plus récent (vérifié avec le 621.47 de décembre 2026). Avec un pilote plus ancien, la traduction tourne sur le processeur jusqu'à la mise à jour du pilote |
 | Écran | 1920×1080 ou plus recommandé. Un écran plus petit ou en 16:10 convient aussi ; là où il y a peu de place à côté de la page, les volets se rétrécissent |
 | RAM | 16 Go recommandés |
-| Espace disque libre | Environ 4,6 Go (modèle de traduction d'environ 1,8 Go compris). Sur un ordinateur doté d'un GPU NVIDIA, environ 4,5 Go de plus |
+| Espace disque libre | Environ 4,6 Go (modèle de traduction d'environ 1,8 Go compris). Sur un ordinateur doté d'un GPU NVIDIA, environ 3,7 Go de plus |
 | Réseau | Utilisé uniquement pour l'installation et les mises à jour |
 | Visionneuse | Une application ou un navigateur qui affiche le livre |
 

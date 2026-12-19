@@ -44,9 +44,9 @@ Windows needs a restart to finish it, the run says so and stops, and the next
 run goes on. Where it is there and new enough, nothing is said.
 
 The translation program is llama.cpp's server (llama-server.exe, MIT licence),
-from the release that engine-pin.json in this folder names: its CUDA build on
-a computer with an NVIDIA GPU, its Vulkan build on one with a GPU of another
-maker (AMD, Intel, ...), else its CPU build. Its files are checked
+from the release that engine-pin.json in this folder names: its Vulkan build
+on a computer with a GPU of any maker (NVIDIA, AMD, Intel, ...), with
+TASlation's build of its ggml-vulkan.dll, else its CPU build. Its files are checked
 against the sizes and SHA-256 in engine-pin.json before anything is unpacked,
 unpacked into a folder of their own and put in place as the folder engine only
 when complete, without the other programs the release comes with (their
@@ -100,10 +100,11 @@ What it downloads, and from where:
     preview, from AMD's own server (repo.amd.com; about 2.1 GB at the most,
     tried on that GPU the same way), put in over the CPU build;
   * the translation program from llama.cpp's releases on GitHub
-    (github.com/ggml-org/llama.cpp): the CUDA build with NVIDIA's CUDA runtime
-    on a computer with an NVIDIA GPU, the Vulkan build on one with a GPU of
-    another maker, else the CPU build (the sizes are in engine-pin.json, and
-    the disk step says them);
+    (github.com/ggml-org/llama.cpp): the Vulkan build on a computer with a
+    GPU of any maker, else the CPU build (the sizes are in engine-pin.json,
+    and the disk step says them); with the Vulkan build, TASlation's build of
+    its ggml-vulkan.dll from TASlation's releases on GitHub
+    (github.com/tamachi955/taslation);
   * the three OCR models from Hugging Face, about 700 MB, once you have agreed
     to their licence, and the OFL fonts from the google/fonts repository on GitHub (by setup_models.py);
   * the layout and inpainting models from Hugging Face (about 170 and 200 MB),
@@ -139,7 +140,9 @@ it; a GPU of another maker is a display adapter Windows lists with its maker's
 own driver (on the PCI bus, not a virtual machine's or a remote or virtual
 display's adapter, not Windows' Basic Display Adapter). Nothing is fetched to
 find them, and there is no question about them. A computer with an NVIDIA GPU
-and another one gets the CUDA build. PyTorch's GPU build runs only on NVIDIA's
+gets the Vulkan build as well (an engine of the CUDA build that an earlier
+version installed is replaced, and its files are deleted, not kept for
+update.cmd -Back). PyTorch's GPU build runs only on NVIDIA's
 GPUs: on others the program files are its CPU build. A CUDA build of PyTorch
 already installed is kept; a CPU build on a computer with an NVIDIA GPU is
 replaced by the GPU build, except in the run after update.cmd, which keeps it
@@ -161,8 +164,7 @@ comes: the Intel one beside an AMD processor's graphics, else the AMD one.
 When the final check finds that the
 translation program could not use the GPU, the run says so: TASlation then
 translates on the processor, and a graphics driver too old for the build is
-the usual cause (NVIDIA's for the CUDA build, the GPU maker's for the Vulkan
-build).
+the usual cause (the GPU maker's).
 
 Automated checks of the installation (a run with -Yes that nobody watches) are
 the one case where a licence can be agreed to without its question: whoever
@@ -249,7 +251,9 @@ $PythonUserExe = Join-Path $env:LOCALAPPDATA 'Programs\Python\Python313\python.e
 # Microsoft's rule is that the runtime be at least as new as the newest toolset that built any part of a program
 # (learn.microsoft.com, "Latest supported Visual C++ Redistributable downloads"): torch 2.14.1's own DLLs carry 14.42
 # in their PE headers (the linker's version: Visual Studio 2022 17.12; read on 2026-12-17 in the cu126 wheel), the
-# pinned translation program's ggml-cuda.dll 14.44 (2022 17.14; read the same day), the newer of the two. A
+# pinned translation program's ggml-cuda.dll 14.44 (2022 17.14; read the same day; the CUDA build, which 2.13.0 no
+# longer installs: TASlation's ggml-vulkan.dll is linked on GitHub's windows-2025 runner, its linker's version is in
+# BUILD-INFO.txt of its run), the newer of the two. A
 # PyTorch in .venv linked by a newer toolset raises it to that toolset (Get-VcRuntimeNeed). The registry is not asked:
 # what counts is the files the loader finds.
 $VcRuntimeDlls = @('msvcp140.dll', 'msvcp140_atomic_wait.dll', 'vcruntime140.dll', 'vcruntime140_1.dll',
@@ -288,9 +292,9 @@ $EngineWork = @('.engine-download', '.engine-new', '.engine-old')
 # what a build takes on disk unpacked, as a multiple of its downloads, for a pin without its disk_bytes
 # (setup_models.ENGINE_UNPACKED_FACTOR, Get-EngineDiskGB; an estimate)
 $EngineUnpackedFactor = 3.0
-# The display adapters that are no GPU for the translation program's Vulkan build, by their PCI vendor: NVIDIA's (10DE:
-# an NVIDIA GPU gets the CUDA build, which nvidia-smi decides; one nvidia-smi does not answer for has no working
-# driver), and the adapters virtual machines make up - Microsoft's Hyper-V (1414), VMware (15AD), VirtualBox (80EE),
+# The display adapters that are no GPU for the translation program's Vulkan build by this look, by their PCI vendor:
+# NVIDIA's (10DE: an NVIDIA GPU is found by nvidia-smi, Get-NvidiaGpu, and gets the Vulkan build through
+# Select-EngineVariant; one nvidia-smi does not answer for has no working driver), and the adapters virtual machines make up - Microsoft's Hyper-V (1414), VMware (15AD), VirtualBox (80EE),
 # QEMU's standard VGA (1234), Red Hat's QXL and virtio (1B36, 1AF4) and Parallels (1AB8). Every other PCI vendor counts
 # (AMD 1002, Intel 8086 and any other), with its maker's own driver (Get-VulkanGpu).
 $NotVulkanVendors = @('10DE', '1414', '15AD', '80EE', '1234', '1B36', '1AF4', '1AB8')
@@ -1372,28 +1376,31 @@ function Select-ExperimentalBuild($Amd, $Arc) {
     return ''
 }
 
-# The build of the translation program for this computer: Variant 'cuda' with an NVIDIA GPU (*NvidiaGpu*,
-# Get-NvidiaGpu; also beside a GPU of another maker), 'vulkan' with a GPU of another maker (*VulkanGpu*, Get-VulkanGpu),
-# else 'cpu'; Maker, whose graphics driver the final check names when the build could not use the GPU ('' for 'cpu'),
-# and Gpu, the GPU's name.
+# The build of the translation program for this computer: Variant 'vulkan' with a GPU of any maker - an NVIDIA GPU
+# (*NvidiaGpu*, Get-NvidiaGpu; also beside a GPU of another maker) or a GPU of another maker (*VulkanGpu*,
+# Get-VulkanGpu) -, else 'cpu' (since 2.13.0 Windows has no CUDA build of it: one translation program for every GPU);
+# Maker, whose graphics driver the final check names when the build could not use the GPU ('' for 'cpu'), and Gpu, the
+# GPU's name.
 function Select-EngineVariant($NvidiaGpu, $VulkanGpu) {
-    if ($NvidiaGpu) { return [pscustomobject]@{ Variant = 'cuda'; Maker = 'NVIDIA'; Gpu = $NvidiaGpu.Name } }
+    if ($NvidiaGpu) { return [pscustomobject]@{ Variant = 'vulkan'; Maker = 'NVIDIA'; Gpu = $NvidiaGpu.Name } }
     if ($VulkanGpu) { return [pscustomobject]@{ Variant = 'vulkan'; Maker = $VulkanGpu.Maker; Gpu = $VulkanGpu.Name } }
     return [pscustomobject]@{ Variant = 'cpu'; Maker = ''; Gpu = '' }
 }
 
 # TASlation's build of one file of the translation program for this computer's GPUs (engine-pin.json's gpu_builds,
-# setup_models.py --engine-build): the name of the first one of *Variant* whose release is the pin's own and whose GPUs
-# every NVIDIA GPU of *Gpus* (Get-NvidiaGpus) is (Test-EngineBuildFits); '' for none - the release's own files, as on
-# every computer it is not for. Nothing is asked: in doubt (a GPU nvidia-smi gives no compute capability for, a name
-# the build's list does not know, two GPUs of which one is not such a GPU) the release's own file.
+# setup_models.py --engine-build): the name of the first one of *Variant* whose release is the pin's own, whose values
+# are no placeholders (Test-EngineBuildPlaceholder) and that is for every computer of its variant (gpus "all": the
+# Vulkan build's ggml-vulkan.dll) or for GPUs every NVIDIA GPU of *Gpus* (Get-NvidiaGpus) is (Test-EngineBuildFits);
+# '' for none - the release's own files, as on every computer it is not for. Nothing is asked: in doubt (a GPU
+# nvidia-smi gives no compute capability for, a name the build's list does not know, two GPUs of which one is not such
+# a GPU) the release's own file.
 function Select-EngineBuild($Pin, [string]$Variant, $Gpus) {
     $builds = Get-JsonField $Pin 'gpu_builds'
     if (-not $builds) { return '' }
     foreach ($p in $builds.PSObject.Properties) {
         $b = $p.Value
         if ([string](Get-JsonField $b 'variant') -eq $Variant -and [string](Get-JsonField $b 'tag') -eq [string]$Pin.tag -and
-            (Test-EngineBuildFits $b $Gpus)) {
+            -not (Test-EngineBuildPlaceholder $b) -and (Test-EngineBuildFits $b $Gpus)) {
             return $p.Name
         }
     }
@@ -1409,10 +1416,20 @@ function Get-JsonField($Object, [string]$Name) {
     return $null
 }
 
+# Whether the pin's build *Build* still holds placeholders where the build's values go (a field placeholder, or a
+# SHA-256 of zeros): never installed then (setup_models.py's build_placeholder keeps the same rule).
+function Test-EngineBuildPlaceholder($Build) {
+    if ($null -ne (Get-JsonField $Build 'placeholder')) { return $true }
+    $zeros = '0' * 64
+    return ([string](Get-JsonField $Build 'sha256') -eq $zeros) -or ([string](Get-JsonField $Build 'dll_sha256') -eq $zeros)
+}
+
 # Whether every GPU of *Gpus* (ConvertTo-NvidiaGpu: Name, Compute) is one the build *Build* is for: its compute_cap,
 # and a name one of its names matches (regular expressions, case as written); $false without a GPU or for a GPU
-# without its compute capability (taslation/llama_server.py's build_fits keeps the same rule).
+# without its compute capability. A build whose gpus is "all" is for every computer that gets its variant, whatever
+# *Gpus* holds (taslation/llama_server.py's build_fits keeps the same rule).
 function Test-EngineBuildFits($Build, $Gpus) {
+    if ([string](Get-JsonField $Build 'gpus') -ceq 'all') { return $true }
     $all = @($Gpus | Where-Object { $_ })
     $names = @(Get-JsonField $Build 'names' | Where-Object { $_ })
     $cap = [string](Get-JsonField $Build 'compute_cap')
@@ -1428,9 +1445,7 @@ function Test-EngineBuildFits($Build, $Gpus) {
 
 # The one line that says which build of the translation program this computer gets, and why.
 function Show-EngineChoice($Choice) {
-    if ($Choice.Variant -eq 'cuda') {
-        Write-Info (T 'This computer has an NVIDIA GPU, so the translation program comes in its CUDA build.')
-    } elseif ($Choice.Variant -eq 'vulkan') {
+    if ($Choice.Variant -eq 'vulkan') {
         Write-Info ((T 'This computer has a GPU of {0} ({1}), so the translation program comes in its Vulkan build.') -f $Choice.Maker, $Choice.Gpu)
     } else {
         Write-Info (T 'This computer has no GPU the translation program can use, so it comes in its CPU build.')
@@ -1762,7 +1777,8 @@ function Get-EngineDiskGB($Pin, [string]$Variant, [double]$DownloadGB) {
 # empty for the release's own files) and Current: the pinned release in *Variant*, or in a GPU build (another variant
 # the pin names) where the CPU build is wanted - a GPU build runs on the processor too, and is kept, as setup_models.py's
 # engine_serves rules; a GPU build never stands in for another GPU's build (CUDA's for Vulkan's, or Vulkan's for
-# CUDA's) -, in *Variant* itself with TASlation's build *Build* (Select-EngineBuild) where one is wanted and with none
+# CUDA's), and only where the pin still names the GPU build there (Windows' CUDA build, which the pin no longer names
+# since 2.13.0, is replaced) -, in *Variant* itself with TASlation's build *Build* (Select-EngineBuild) where one is wanted and with none
 # where none is (setup_models.py's engine_current). Switch: the release is there as Current asks, only its one file is
 # not the one wanted (setup_models.py replaces that file alone, or installs the release anew for its own file).
 function Get-EngineState($Pin, [string]$Variant, [string]$Build = '') {
@@ -2647,8 +2663,8 @@ if ($gpu) {
 $torch = Get-TorchBuild
 $torchPlan = Get-TorchPlan $torch $gpu $FromUpdate
 Show-TorchPlan $torchPlan $gpu
-# ... and the translation program's build for it: CUDA's with an NVIDIA GPU, Vulkan's with another maker's (Windows'
-# list of display adapters, asked only without an NVIDIA GPU), else the CPU build
+# ... and the translation program's build for it: Vulkan's with an NVIDIA GPU or another maker's (Windows' list of
+# display adapters, asked only without an NVIDIA GPU), else the CPU build
 $vulkanGpu = $null
 $adapters = @()
 if (-not $gpu) { $adapters = @(Get-DisplayAdapters); $vulkanGpu = Get-VulkanGpu $adapters }
@@ -2778,7 +2794,7 @@ $engine = Get-EngineState $pin $engineVariant $engineBuild
 $engineShown = "llama.cpp $($pin.tag), $engineVariant"  # (names: the release and the build)
 if ($engine.Switch) { $engineDownloadGB = $engineBuildGB }  # (the release is there: its one file alone comes)
 if ($engineBuild -and -not $engine.Current) {
-    Write-Info ((T 'This NVIDIA GPU has no tensor cores ({0}): one file of the translation program, {1}, comes from TASlation''s own build of llama.cpp {2} for such GPUs, from TASlation''s releases on GitHub (about {3:N2} GB); every other file is llama.cpp''s.') -f $gpu.Name, $engineBuildDll, $pin.tag, $engineBuildGB)
+    Write-Info ((T 'One file of the translation program, {0}, comes from TASlation''s own build of llama.cpp {1}, from TASlation''s releases on GitHub (about {2:N2} GB); every other file is llama.cpp''s.') -f $engineBuildDll, $pin.tag, $engineBuildGB)
 }
 if ($engine.Current) {
     Write-Ok ((T 'translation program found (llama.cpp {0}, {1})') -f $engine.Tag, $engine.Variant)
@@ -3209,11 +3225,17 @@ Write-Step (T 'The translation program and the translation model')
 # is unpacked, put in place as the engine folder only when complete; with --keep-partial its downloads stay after a
 # failure (not after a refusal), and the next attempt, or the next run, goes on from there. In the run after
 # update.cmd, the translation program it replaces goes to .previous\engine (update.cmd -Back puts it back), when the
-# update kept the earlier version's files there.
+# update kept the earlier version's files there - not an engine of a build the pin no longer names (Windows' CUDA
+# build, since 2.13.0: about 0.8 GB), which is deleted once the new one is in place, as outside an update.
 $engineArgs = @('-u', $setup, '--engine', $engineVariant, '--brief', '--keep-partial')
 if ($engineBuild) { $engineArgs += @('--engine-build', $engineBuild) }
-if ($FromUpdate -and (Test-Path -LiteralPath $PreviousNote) -and -not (Test-Path -LiteralPath $PreviousEngine)) {
+$engineDropped = $engine.Exe -and $engine.Variant -and (@(Get-EngineFiles $pin $engine.Variant).Count -eq 0)
+if ($FromUpdate -and (Test-Path -LiteralPath $PreviousNote) -and -not (Test-Path -LiteralPath $PreviousEngine) -and
+    -not $engineDropped) {
     $engineArgs += @('--engine-keep', $PreviousEngine)
+}
+if ($engineDropped -and -not $engine.Current) {
+    Write-Info ((T 'The translation program there ({0} build) is deleted once the new one is in place, and not kept for update.cmd -Back: this version no longer installs that build.') -f $engine.Variant)
 }
 $engineArgs += $setupLanguageArgs
 if ($engine.Current) {
@@ -3310,8 +3332,8 @@ if ($DryRun) {
     }
     # the GPU build that could not use the GPU (doctor: "the GPU could not be used: <the error line>"): TASlation
     # translates on the processor meanwhile; said once, with what helps - the graphics driver of the GPU's maker for
-    # the build in the engine folder (NVIDIA's for the CUDA build, also one kept where the CPU build is wanted; AMD's,
-    # Intel's or another's for the Vulkan build; "the GPU graphics driver" when the maker is not known)
+    # the build in the engine folder (NVIDIA's for a CUDA build there, which this version replaces; the maker of the
+    # GPU the Vulkan build was chosen for; "the GPU graphics driver" when the maker is not known)
     $gpuLine = @($r.Out | Where-Object { $_ -cmatch '^\s*the GPU could not be used:' }) | Select-Object -First 1
     if ($gpuLine) {
         $builtVariant = $engineVariant

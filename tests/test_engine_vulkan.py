@@ -744,8 +744,9 @@ def test_round_9_test_cases_time_flash_attention_of_a_prompt_and_check_the_wide_
 def test_round_10_tiles_flash_attention_of_a_prompt_only_where_the_trial_is_on():
     text = _patch_text()
     added = [line[1:].strip() for line in text.splitlines() if line.startswith("+") and not line.startswith("+++")]
-    # the settings, each with the value that gives round 9 back (TASLATION_VK_FA=0, or 0 for a tile's sizes)
-    for line in ('device->tas_fa                 = ggml_vk_tas_env_u32("TASLATION_VK_FA", 1, 0, 1) != 0;',
+    # the settings, each with the value that gives round 9 back (TASLATION_VK_FA=0, the default since 2.13.0: measured
+    # correct but slower; or 0 for a tile's sizes)
+    for line in ('device->tas_fa                 = ggml_vk_tas_env_u32("TASLATION_VK_FA", 0, 0, 1) != 0;',
                  'device->tas_fa_min_n           = ggml_vk_tas_env_u32("TASLATION_VK_FA_MIN_N", 9, 2, 4096);',
                  'device->tas_fa_br              = ggml_vk_tas_env_u32("TASLATION_VK_FA_BR", 32, 0, 64);',
                  'device->tas_fa_warps           = ggml_vk_tas_env_u32("TASLATION_VK_FA_WARPS", 8, 0, 16);',
@@ -785,10 +786,12 @@ def test_round_10_lavapipe_legs_run_flash_attention_through_the_trial():
     assert all(leg["fa"] == "" and leg["fa_params"] == "" for name, leg in legs.items() if name not in fa)
     one = legs["forced-fa"]
     assert one["ops"] == "FLASH_ATTN_EXT" and one["small_n"] == "1" and one["f16_off"] == ""
-    assert {"TASLATION_VK_FA_STAGING=1", "TASLATION_VK_FA_MIN_N=2"} <= set(one["extra"].split())
+    # (the tiling is off by default since 2.13.0: the legs that test it turn it on, and no other leg does)
+    assert {"TASLATION_VK_FA=1", "TASLATION_VK_FA_STAGING=1", "TASLATION_VK_FA_MIN_N=2"} <= set(one["extra"].split())
+    assert all(("TASLATION_VK_FA=1" in leg["extra"].split()) == (name in fa) for name, leg in legs.items())
     two = legs["forced-nodot-bm128"]
     assert two["f16_off"] == "1"
-    assert {"TASLATION_VK_FA_GQA=0", "TASLATION_VK_FA_BR=16", "TASLATION_VK_FA_WARPS=4", "TASLATION_VK_FA_BC=64",
+    assert {"TASLATION_VK_FA=1", "TASLATION_VK_FA_GQA=0", "TASLATION_VK_FA_BR=16", "TASLATION_VK_FA_WARPS=4", "TASLATION_VK_FA_BC=64",
             "TASLATION_VK_FA_SPLIT_K=3", "TASLATION_VK_FA_MIN_N=2"} <= set(two["extra"].split())
     # the model's shape of test-cases.patch and upstream's heads of 64, both legs the same cases
     assert one["fa_params"] == two["fa_params"]

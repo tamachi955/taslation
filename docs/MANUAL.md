@@ -982,8 +982,8 @@ For erasing, the paper fill runs on the CPU, and when the inpainting is used, La
 and it neither loads a model nor starts the translation program to find out. "Look again" refreshes it. When the start was short of GPU memory, or a part failed on the GPU, a note under the list says so and what runs on the processor.
 
 Under the list, the group "Translation program" says, read from its files and nothing started for it:
-"Program" ("Installed", or "Missing": run `install.cmd` again); "Release", the release of llama.cpp installed with its build, against the one this version of TASlation expects ("installed bNNNNN (CUDA), expected bNNNNN", say; a grey line under it when they differ);
-"Graphics card" (the NVIDIA GPU's name and memory, or "No NVIDIA GPU found"); "Graphics driver" (the NVIDIA driver's version); "GPU support" ("Present (CUDA 13)", say, "Present (Vulkan)" for the Vulkan build, or "Not installed" for the CPU build);
+"Program" ("Installed", or "Missing": run `install.cmd` again); "Release", the release of llama.cpp installed with its build, against the one this version of TASlation expects ("installed bNNNNN (Vulkan), expected bNNNNN", say; a grey line under it when they differ);
+"Graphics card" (the NVIDIA GPU's name and memory, or "No NVIDIA GPU found"); "Graphics driver" (the NVIDIA driver's version); "GPU support" ("Present (Vulkan)" for the Vulkan build, "Present (CUDA 13)", say, for the CUDA build on Linux, or "Not installed" for the CPU build);
 and "This session": "On the GPU" ("As set in translator_device" under it where the settings file puts it there), "On the processor" with why (no NVIDIA GPU, as set in `translator_device`, the GPU's memory too small, or "The graphics card could not be used:" with the translation program's reason and, where the driver is the matter, the advice to update it), or "Not started yet".
 With the Vulkan build, a line under the list says that the translation program uses the GPU through Vulkan, which is not limited to NVIDIA.
 Where the translation program translates is the check at the start's ("What runs on the GPU", below), unless the settings file's `translator_device` says (below); no dialog chooses it.
@@ -1223,9 +1223,9 @@ after the viewer is chosen and the book's name given: "The graphics card could n
 "Continue on the processor" (Enter, Esc, or closing the dialog) goes on with translation on the processor; "Quit" closes TASlation. Once the driver is updated, start TASlation again: the GPU is tried anew at every start.
 `taslation doctor` says the same in its lines ("Reporting a problem").
 
-The translation program comes in one of three builds, which the installer chooses for the computer (docs/INSTALL.md, "Installation"): the CUDA build with an NVIDIA GPU, the Vulkan build with a GPU of another maker, else the CPU build.
+The translation program comes in one of two builds on Windows, which the installer chooses for the computer (docs/INSTALL.md, "Installation"): the Vulkan build with a GPU of any maker (NVIDIA, AMD, Intel, ...), with TASlation's build of its `ggml-vulkan.dll`, else the CPU build. On Linux it is one of three: the CUDA build with an NVIDIA GPU, the Vulkan build with a GPU of another maker, else the CPU build.
 "System" says which under "Release" and "GPU support" (the translation program's group, "Settings"), and so does `python setup_models.py --check`.
-With the Vulkan build, translation runs on that GPU with no check of its memory, and the OCR, LaMa and the layout model run on the processor (PyTorch's GPU build needs an NVIDIA GPU). The project has not measured TASlation on such hardware.
+With a GPU of another maker than NVIDIA, translation runs on it through the Vulkan build with no check of its memory, and the OCR, LaMa and the layout model run on the processor (PyTorch's GPU build needs an NVIDIA GPU). The project has not measured TASlation on such hardware.
 With `translator_device = "cpu"` in the settings file, translation stays on the processor: for a GPU that translates more slowly than the processor, as a GPU built into the processor may.
 
 ### The translation program: checking, updating and uninstalling

@@ -76,7 +76,7 @@ Yardım → "Güncellemeleri denetle..." ile ya da `./update.sh` ile güncelleyi
 | Grafik sürücüsü | NVIDIA GPU kullanılıyorsa en güncel NVIDIA sürücüsü (Aralık 2026 tarihli 621.47 ile doğrulandı). Daha eski bir sürücüde, sürücü güncellenene kadar çeviri işlemcide çalışır |
 | Ekran | 1920×1080 veya üstü önerilir. Daha küçük ya da 16:10 bir ekranda da kullanılabilir; sayfanın yanında az yer olan yerlerde bölmeler daralır |
 | RAM | 16 GB önerilir |
-| Boş disk alanı | Yaklaşık 4,6 GB (yaklaşık 1,8 GB'lık çeviri modeli dahil). NVIDIA GPU'lu bir bilgisayarda yaklaşık 4,5 GB daha |
+| Boş disk alanı | Yaklaşık 4,6 GB (yaklaşık 1,8 GB'lık çeviri modeli dahil). NVIDIA GPU'lu bir bilgisayarda yaklaşık 3,7 GB daha |
 | Ağ | Yalnızca kurulum ve güncelleme sırasında kullanılır |
 | Görüntüleyici | Kitabı gösteren bir uygulama veya tarayıcı |
 

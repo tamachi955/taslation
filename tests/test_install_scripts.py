@@ -236,9 +236,9 @@ def _pin_tag() -> str:
     return json.loads((ROOT / PIN).read_text("utf-8"))["tag"]
 
 
-def _engine_there(co: Path, variant: str = "cuda", tag: str | None = None) -> Path:
+def _engine_there(co: Path, variant: str = "vulkan", tag: str | None = None) -> Path:
     """The translation program in the checkout as setup_models.py leaves it: llama-server.exe and its stamp (the
-    release engine-pin.json names, else *tag*; the CUDA build counts as there on a computer with or without a GPU)."""
+    release engine-pin.json names, else *tag*; the Vulkan build counts as there on a computer with or without a GPU)."""
     engine = co / "engine"
     engine.mkdir(exist_ok=True)
     (engine / "llama-server.exe").write_bytes(b"not a real server")
@@ -662,7 +662,7 @@ def test_install_dry_run_changes_nothing(tmp_path):
     assert "download.pytorch.org/whl/cpu" in out
     assert "[backup]" in out
     assert "(dry run: would ask; counted as y)" in out  # the licence: a dry run goes on to show the rest
-    assert re.search(r"would: python -u \S*setup_models\.py --engine (cpu|cuda) --brief --keep-partial", out)
+    assert re.search(r"would: python -u \S*setup_models\.py --engine (cpu|vulkan) --brief --keep-partial", out)
     assert "--translator-for English --brief --keep-partial --plamo-agreed install" in out
 
 
@@ -2271,20 +2271,25 @@ DRIVER_ADVICE = ["The translation program could not use the GPU:",
 
 @needs_venv
 @pytest.mark.parametrize("culture", ["", "ja-JP"])
-@pytest.mark.parametrize("build", ["cuda", "vulkan"], ids=["the CUDA build there", "the Vulkan build for an AMD GPU"])
+@pytest.mark.parametrize("build", ["nvidia", "amd"], ids=["the Vulkan build for an NVIDIA GPU",
+                                                          "the Vulkan build for an AMD GPU"])
 def test_a_translation_program_that_could_not_use_the_gpu_is_said_once_with_the_driver(tmp_path, culture, build):
-    """The graphics driver named is that of the GPU the build is for: NVIDIA's for the CUDA build (here one kept on
-    a computer without nvidia-smi, where the CPU build is wanted), the GPU maker's for the Vulkan build."""
+    """The graphics driver named is that of the GPU maker the Vulkan build was chosen for: NVIDIA's where nvidia-smi
+    answers (one translation program for every GPU since 2.13.0), else the maker of the GPU Windows lists."""
     co = _fake_checkout(tmp_path)
     env = _whole_install(co, tmp_path, doctor=GPU_UNUSABLE)
     env["FAKE_UI_CULTURE"] = culture
     _translation_there(co)
-    if build == "vulkan":
+    if build == "nvidia":  # (with PyTorch's GPU build there, which an NVIDIA GPU gets)
+        (tmp_path / "bin" / "nvidia-smi.cmd").write_text(f"@echo off\necho {GPU}\n")
+        (tmp_path / "fake_modules" / "torch.py").write_text(
+            '__version__ = "2.14.1+cu126"\nclass version:\n    cuda = "12.6"\n')
+    else:
         _adapters(tmp_path, INTEL, AMD)
     r = _run(co / "install.ps1", env=env)
     assert r.returncode == 0, r.stdout + r.stderr
     out = r.stdout
-    maker = "NVIDIA" if build == "cuda" else "AMD"
+    maker = "NVIDIA" if build == "nvidia" else "AMD"
     said = [_texts()[line]["ja"] if culture else line for line in DRIVER_ADVICE]
     said = [line.replace("{0}", maker) for line in said]
     lines = _lines(out)
@@ -3926,22 +3931,23 @@ def _processes(tmp: Path, *lines: tuple[int, Path | str, int]) -> None:
     (tmp / "processes.txt").write_text("".join(f"{p}\t{exe}\t{s}\n" for p, exe, s in lines), "utf-8")
 
 
-CUDA_CHOSEN = "This computer has an NVIDIA GPU, so the translation program comes in its CUDA build."
+NVIDIA_CHOSEN = ("This computer has a GPU of NVIDIA (Fake GPU), so the translation program comes in its Vulkan "
+                 "build.")
 CPU_CHOSEN = "This computer has no GPU the translation program can use, so it comes in its CPU build."
 
 
 @pytest.mark.parametrize("gpu, adapters, variant, said", [
     (None, (), "cpu", CPU_CHOSEN),
     (None, (BASIC,), "cpu", CPU_CHOSEN),
-    (GPU, (), "cuda", CUDA_CHOSEN),
-    (GPU, (INTEL, NVIDIA), "cuda", CUDA_CHOSEN),
+    (GPU, (), "vulkan", NVIDIA_CHOSEN),
+    (GPU, (INTEL, NVIDIA), "vulkan", NVIDIA_CHOSEN),
     (None, (AMD,), "vulkan",
      "This computer has a GPU of AMD (AMD Radeon RX 7600), so the translation program comes in its Vulkan build."),
 ], ids=["no GPU", "Windows' basic display adapter alone", "an NVIDIA GPU", "an NVIDIA GPU beside Intel's",
         "an AMD GPU"])
 def test_the_translation_program_comes_in_the_build_for_this_computer(tmp_path, gpu, adapters, variant, said):
-    """The CUDA build with an NVIDIA GPU (whatever its driver: doctor says when it cannot use the GPU; also beside an
-    integrated GPU of another maker), the Vulkan build with another maker's GPU, else the CPU build, said in one line
+    """The Vulkan build with an NVIDIA GPU (whatever its driver: doctor says when it cannot use the GPU; also beside an
+    integrated GPU of another maker) and with another maker's GPU, else the CPU build, said in one line
     with why, with its download's size from engine-pin.json, in the disk step's list too."""
     co = _fake_checkout(tmp_path)
     shutil.rmtree(co / ".venv")  # (its python does not run: a dry run plans a new one)
@@ -3983,8 +3989,9 @@ def test_the_translation_program_takes_the_pin_s_figure_and_needs_its_downloads_
 
 
 @needs_venv
-@pytest.mark.parametrize("stamp, replaced", [(("cuda", None), False), (("cpu", "b1"), True)],
-                         ids=["the release named, in the CUDA build", "an older release"])
+@pytest.mark.parametrize("stamp, replaced", [(("vulkan", None), False), (("cpu", "b1"), True), (("cuda", None), True)],
+                         ids=["the release named, in the Vulkan build", "an older release",
+                              "the release named, in the CUDA build this version no longer installs"])
 def test_a_translation_program_there_is_kept_or_replaced_by_the_release_named(tmp_path, stamp, replaced):
     co = _fake_checkout(tmp_path)
     env = _whole_install(co, tmp_path)
@@ -4041,7 +4048,7 @@ def test_a_translation_program_left_running_is_stopped_before_it_is_replaced(tmp
 def test_the_pin_names_the_files_of_every_build_and_nothing_else_names_the_release():
     pin = json.loads((ROOT / PIN).read_text("utf-8"))
     tag = pin["tag"]
-    assert set(pin["variants"]) == {"cpu", "cuda", "vulkan"} and pin["base_url"].endswith(f"/download/{tag}/")
+    assert set(pin["variants"]) == {"cpu", "vulkan"} and pin["base_url"].endswith(f"/download/{tag}/")
     for name in ("install.ps1", "update.ps1", "uninstall.ps1"):
         assert tag not in (ROOT / name).read_text(encoding="ascii"), name
     assert "$EnginePin = Join-Path $Root 'engine-pin.json'" in (ROOT / "install.ps1").read_text(encoding="ascii")
@@ -4056,8 +4063,8 @@ VARIANT_CASES = {
     "an AMD card": (None, [AMD], ("vulkan", "AMD", "AMD Radeon RX 7600")),
     "Intel's integrated GPU": (None, [INTEL], ("vulkan", "Intel", "Intel(R) UHD Graphics 770")),
     "Intel's integrated GPU beside an AMD card": (None, [INTEL, AMD], ("vulkan", "AMD", "AMD Radeon RX 7600")),
-    "an NVIDIA GPU beside Intel's": ("NVIDIA GeForce RTX 4060", [INTEL, NVIDIA], ("cuda", "NVIDIA",
-                                                                                  "NVIDIA GeForce RTX 4060")),
+    "an NVIDIA GPU beside Intel's": ("NVIDIA GeForce RTX 4060", [INTEL, NVIDIA], ("vulkan", "NVIDIA",
+                                                                                    "NVIDIA GeForce RTX 4060")),
     "an NVIDIA adapter nvidia-smi does not answer for": (None, [NVIDIA], ("cpu", "", "")),
     "virtual machines' adapters": (None, [
         _adapter("Microsoft Hyper-V Video", "Microsoft Corporation", "VMBUS\\{da0a7802-e377-4aac-8e77-0558eb1073f8}"),
@@ -4083,8 +4090,8 @@ VARIANT_CASES = {
 
 
 def test_the_build_of_the_translation_program_follows_the_gpu_windows_and_nvidia_smi_find(tmp_path):
-    """install.ps1's rule (Get-VulkanGpu, Select-EngineVariant), on made-up computers: the CUDA build where nvidia-smi
-    answers, also beside another GPU; the Vulkan build for a GPU of another maker on the PCI bus with its maker's own
+    """install.ps1's rule (Get-VulkanGpu, Select-EngineVariant), on made-up computers: the Vulkan build where
+    nvidia-smi answers, also beside another GPU (no CUDA build since 2.13.0), and for a GPU of another maker on the PCI bus with its maker's own
     driver, working - a card before Intel's integrated GPU; else the CPU build: Windows' basic display adapter, an
     NVIDIA adapter nvidia-smi does not answer for, a virtual machine's adapter, a remote, virtual or USB display."""
     text = (ROOT / "install.ps1").read_text(encoding="ascii")
@@ -4107,14 +4114,15 @@ def test_the_build_of_the_translation_program_follows_the_gpu_windows_and_nvidia
 
 def test_a_gpu_build_there_serves_where_the_cpu_build_is_wanted_and_never_for_the_other_gpu(tmp_path):
     """install.ps1's Get-EngineState and setup_models.py's engine_serves keep one rule: the build wanted, or a GPU build
-    (one the pin names) where the CPU build is wanted - it runs on the processor too -, never CUDA's for Vulkan's or
-    Vulkan's for CUDA's, nor a build the pin does not name."""
+    (one the pin names) where the CPU build is wanted - it runs on the processor too -, never one GPU build for
+    another, nor a build the pin does not name: since 2.13.0 Windows' CUDA build, which is replaced wherever it is."""
     import importlib.util
 
     spec = importlib.util.spec_from_file_location("setup_models_rule", ROOT / "setup_models.py")
     setup_models = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(setup_models)
     tag = _pin_tag()
+    pin = json.loads((ROOT / PIN).read_text("utf-8"))
     builds = ("cpu", "cuda", "vulkan", "metal")
     command = _functions("Get-EngineState", "Get-EngineFiles", "Get-JsonField") + (
         f"$Pin = Get-Content -LiteralPath '{ROOT / PIN}' -Raw -Encoding UTF8 | ConvertFrom-Json; "
@@ -4130,13 +4138,13 @@ def test_a_gpu_build_there_serves_where_the_cpu_build_is_wanted_and_never_for_th
     r = _ps(RUN_SHELL, command)
     assert r.returncode == 0, r.stderr
     got = {tuple(line.split("|")[:2]): line.split("|")[2] == "True" for line in r.stdout.splitlines() if "|" in line}
-    want = {("cpu", "cpu"): True, ("cuda", "cpu"): True, ("vulkan", "cpu"): True, ("cuda", "cuda"): True,
-            ("vulkan", "vulkan"): True}
+    want = {("cpu", "cpu"): True, ("vulkan", "cpu"): True, ("vulkan", "vulkan"): True,
+            ("cuda", "cuda"): True}  # (the same build; nothing wants the CUDA build on Windows since 2.13.0)
     for there in builds:
         for wanted in builds[:3]:
             expected = want.get((there, wanted), False)
             assert got[(there, wanted)] == expected, (there, wanted)
-            assert setup_models.engine_serves(there, wanted) == expected, (there, wanted)
+            assert setup_models.engine_serves(there, wanted, pin["variants"]) == expected, (there, wanted)
 
 
 # ---- what the uninstall does of the translation program and of what 1.x left

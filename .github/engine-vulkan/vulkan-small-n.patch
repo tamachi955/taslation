@@ -45,7 +45,7 @@ read once from TASLATION_VK_* environment variables when the device is made:
 * TASLATION_VK_HOST_TIMING=1 logs, for every graph on any device, the host's time to record and submit it and
   to wait for it;
 * flash attention of a prompt of TASLATION_VK_FA_MIN_N to TASLATION_VK_FA_MAX_N tokens on the scalar path
-  (TASLATION_VK_FA=0 leaves it to upstream's choices): tiles of TASLATION_VK_FA_BR rows in TASLATION_VK_FA_WARPS
+  (TASLATION_VK_FA=1; off by default, which leaves it to upstream's choices): tiles of TASLATION_VK_FA_BR rows in TASLATION_VK_FA_WARPS
   subgroups and TASLATION_VK_FA_BC KV rows a step, the query heads of a KV head packed into a tile's rows with
   several tokens (TASLATION_VK_FA_GQA, upstream's GQA_TOK rows, which upstream takes only up to 8 tokens), and a
   split along KV that fills the multiprocessors (TASLATION_VK_FA_WG_PER_SM, TASLATION_VK_FA_SPLIT_MAX,
@@ -183,7 +183,7 @@ index 2c04a27..4732d42 100644
 +    bool tas_mmvq_cuda_logged[2][2] {}; // (the first use of each of its pipelines is logged once)
 +    bool tas_graph_replay {};           // TASLATION_VK_GRAPH_REPLAY (unset: with tas_small_n)
 +    // TASlation small-n trial, round 10: flash attention of a prompt on the scalar path (TASLATION_VK_FA)
-+    bool tas_fa {};                     // TASLATION_VK_FA (0: upstream's choices, round 9)
++    bool tas_fa {};                     // TASLATION_VK_FA (0, the default: upstream's choices)
 +    uint32_t tas_fa_min_n {};           // TASLATION_VK_FA_MIN_N
 +    uint32_t tas_fa_max_n {};           // TASLATION_VK_FA_MAX_N
 +    uint32_t tas_fa_br {};              // TASLATION_VK_FA_BR (rows of a tile; 0: upstream's)
@@ -1060,7 +1060,7 @@ index 494a125..709872e 100644
 +                // round 10: flash attention of a prompt on the scalar path (no matrix cores): larger tiles of rows with
 +                // a workgroup of several subgroups, one row group each, the query heads of a KV head packed into a
 +                // tile's rows, and a split along KV that fills the multiprocessors; 0: upstream's choices (round 9)
-+                device->tas_fa                 = ggml_vk_tas_env_u32("TASLATION_VK_FA", 1, 0, 1) != 0;
++                device->tas_fa                 = ggml_vk_tas_env_u32("TASLATION_VK_FA", 0, 0, 1) != 0;
 +                device->tas_fa_min_n           = ggml_vk_tas_env_u32("TASLATION_VK_FA_MIN_N", 9, 2, 4096);
 +                device->tas_fa_max_n           = ggml_vk_tas_env_u32("TASLATION_VK_FA_MAX_N", 128, 2, 4096);
 +                device->tas_fa_br              = ggml_vk_tas_env_u32("TASLATION_VK_FA_BR", 32, 0, 64);

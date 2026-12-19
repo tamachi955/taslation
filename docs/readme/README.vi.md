@@ -76,7 +76,7 @@ Cập nhật bằng Trợ giúp → "Kiểm tra bản cập nhật..." hoặc b�
 | Trình điều khiển đồ họa | Nếu dùng GPU NVIDIA, trình điều khiển NVIDIA mới nhất (đã kiểm tra với 621.47 của tháng 12 năm 2026). Với trình điều khiển cũ hơn, việc dịch chạy trên bộ xử lý cho đến khi cập nhật |
 | Màn hình | Khuyến nghị 1920×1080 trở lên. Màn hình nhỏ hơn hoặc tỷ lệ 16:10 cũng dùng được; ở nơi có ít chỗ bên cạnh trang, các khung sẽ hẹp lại |
 | RAM | Khuyến nghị 16 GB |
-| Dung lượng đĩa trống | Khoảng 4,6 GB (gồm mô hình dịch khoảng 1,8 GB). Trên máy có GPU NVIDIA, thêm khoảng 4,5 GB |
+| Dung lượng đĩa trống | Khoảng 4,6 GB (gồm mô hình dịch khoảng 1,8 GB). Trên máy có GPU NVIDIA, thêm khoảng 3,7 GB |
 | Mạng | Chỉ dùng khi cài đặt và cập nhật |
 | Trình xem | Ứng dụng hoặc trình duyệt hiển thị sách |
 
