@@ -117,3 +117,15 @@ TEMPLATES_MAC_WORDS: dict[str, str] = {
     "ollama.http_error": "Program tłumaczący odmówił ({status}). Naciśnij Przetłumacz, aby spróbować ponownie; jeśli to się powtórzy, uruchom ponownie Maca.",
     "health.ollama_no_answer": "Program tłumaczący się nie uruchomił. Uruchom ponownie Maca, a potem znów otwórz TASlation. Strony już przetłumaczone można nadal czytać.",
 }
+
+# in an installed package (`taslation.messages.TEMPLATES_PACKAGED`): no install.cmd there
+TEMPLATES_PACKAGED: dict[str, str] = {
+    "ollama.model_missing": "Model tłumaczenia {model} nie jest zainstalowany. Zamknij TASlation i uruchom go ponownie: wtedy zaproponuje jego pobranie.",
+    "translator.model_missing": "Model tłumaczenia dla tego języka, {name}, nie jest zainstalowany. Plik > Pobierz model go instaluje.",
+    "translator.other_model": "Model tłumaczenia dla tego języka, {name}, nie jest zainstalowany; na razie tłumaczenie odbywa się modelem {used}. Plik > Pobierz model instaluje {name}.",
+    "ocr.model_missing": "Brakuje części czytającej japoński. Zamknij TASlation i uruchom go ponownie: wtedy zaproponuje jej pobranie. Strony już przetłumaczone nadal się wyświetlają.",
+    "ocr.one_reader": "Odczyt japońskiego działa w wersji podstawowej. Zamknij TASlation i uruchom go ponownie: wtedy zaproponuje pobranie tego, czego brakuje.",
+    "layout.classical": "Tekst na rysunku jest wyszukiwany w sposób podstawowy.",
+    "health.ollama_not_installed": "W plikach TASlation brakuje programu tłumaczącego. Napraw TASlation w Ustawienia > Aplikacje albo zainstaluj go ponownie.",
+    "health.ocr_missing": "Brakuje części czytającej japoński. Zamknij TASlation i uruchom go ponownie: wtedy zaproponuje jej pobranie. Strony już przetłumaczone nadal się wyświetlają.",
+}

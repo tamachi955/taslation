@@ -40,8 +40,9 @@ def test_every_ci_push_is_checked_on_windows_linux_and_macos():
     for name in ("tests.yml", "linux-core.yml", "macos-core.yml"):
         wf = _load(name)
         on = _on(wf)
-        # (ci/see-..., ci/linux-..., any other ci/ branch but ci/promo-...: promo-record.yml's alone)
-        assert on["push"] == {"branches": ["ci/**", "!ci/promo-**"]}, name
+        # (ci/see-..., ci/linux-..., any other ci/ branch but ci/promo-..., ci/store-... and ci/torch-...: each a
+        # workflow of its own)
+        assert on["push"] == {"branches": ["ci/**", "!ci/promo-**", "!ci/store-**", "!ci/torch-**"]}, name
         assert "workflow_dispatch" in on and "pull_request" not in on, name
         # a newer push to the same branch replaces the run still going (never another branch's)
         assert "${{ github.ref }}" in wf["concurrency"]["group"] and wf["concurrency"]["cancel-in-progress"] is True
@@ -50,7 +51,11 @@ def test_every_ci_push_is_checked_on_windows_linux_and_macos():
     assert runners == {"ubuntu-latest", "macos-latest"}
     # gpu-checks.yml on every ci/ push as well, and on main for its caches; the others only when a marker or a person
     # asks (their jobs check it themselves)
-    assert _on(_load("gpu-checks.yml"))["push"] == {"branches": ["ci/**", "!ci/promo-**", "main"]}
+    assert _on(_load("gpu-checks.yml"))["push"] == {"branches": ["ci/**", "!ci/promo-**", "!ci/store-**",
+                                                                 "!ci/torch-**", "main"]}
+    # the lean torch's: a ci/torch-... push or by hand (its jobs build for hours: no other ci/ push starts them)
+    assert _on(_load("lean-torch.yml")) == {"push": {"branches": ["ci/torch-**"]}, "workflow_dispatch": None}
+    assert sorted(_on(_load("lean-torch-build.yml"))) == ["workflow_call"]
     assert sorted(_on(_load("install-check.yml"))) == ["schedule", "workflow_dispatch"]
     # the C++ runtime check also on a push to a ci/install- branch (with the workflows above, as on any ci/ branch)
     assert _on(_load("vc-runtime-check.yml"))["push"] == {"branches": ["ci/install-**"]}
@@ -74,7 +79,22 @@ def _cache_saves(wf: dict) -> dict[str, list[dict]]:
 
 def test_only_gpu_checks_prepare_and_port_speeds_bridge_write_caches_each_only_when_asked():
     writers = {(name, job): steps for name, wf in _all().items() for job, steps in _cache_saves(wf).items()}
+    lean = {key: writers.pop(key) for key in [k for k in writers if k[0].startswith("lean-torch")
+                                                  or k == ("store-package.yml", "lean_wheel")]}
     assert set(writers) == {("gpu-checks.yml", "prepare"), ("port-speed.yml", "bridge")}
+    # the lean torch's (a ci/torch-... branch's run alone): OpenBLAS's build by the configure job; the wheel and the
+    # compiler cache by the build jobs, which delete the compiler cache they went on from - keys of their own prefix;
+    # and the wheel tools/lean-torch-lock.json names, once downloaded and checked, for the store package's job (a run
+    # with torch: lean alone)
+    assert set(lean) == {("lean-torch.yml", "configure"), ("lean-torch-build.yml", "build"),
+                         ("store-package.yml", "lean_wheel")}
+    locked = lean[("store-package.yml", "lean_wheel")]
+    assert [s["if"] for s in locked] == ["steps.fetch.outcome == 'success'"]
+    assert locked[0]["with"]["key"] == "lean-torch-locked-${{ steps.key.outputs.lock_sha256 }}"
+    for steps in lean.values():
+        for step in steps:
+            assert step["uses"].startswith("actions/cache/save@"), step.get("name")
+            assert step["with"]["key"].startswith("lean-torch-"), step.get("name")
     for steps in writers.values():
         for step in steps:
             assert step["uses"].startswith("actions/cache/save@"), step.get("name")  # (never one that saves itself)

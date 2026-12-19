@@ -114,3 +114,15 @@ TEMPLATES_MAC_WORDS: dict[str, str] = {
     "ollama.http_error": "Program penerjemah menolak ({status}). Tekan Terjemahkan untuk mencoba lagi; jika terulang, mulai ulang Mac Anda.",
     "health.ollama_no_answer": "Program penerjemah tidak berjalan. Mulai ulang Mac Anda, lalu buka TASlation lagi. Halaman yang sudah diterjemahkan tetap dapat dibaca.",
 }
+
+# in an installed package (`taslation.messages.TEMPLATES_PACKAGED`): no install.cmd there
+TEMPLATES_PACKAGED: dict[str, str] = {
+    "ollama.model_missing": "Model terjemahan {model} belum terpasang. Tutup TASlation lalu buka lagi: TASlation kemudian menawarkan untuk mengunduhnya.",
+    "translator.model_missing": "Model terjemahan untuk bahasa ini, {name}, belum terpasang. Berkas > Unduh model memasangnya.",
+    "translator.other_model": "Model terjemahan untuk bahasa ini, {name}, belum terpasang; untuk sementara menerjemahkan dengan {used}. Berkas > Unduh model memasang {name}.",
+    "ocr.model_missing": "Bagian yang membaca teks Jepang tidak ada. Tutup TASlation lalu buka lagi: TASlation kemudian menawarkan untuk mengunduhnya. Halaman yang sudah diterjemahkan tetap tampil.",
+    "ocr.one_reader": "Pembacaan teks Jepang berjalan dalam bentuk dasar. Tutup TASlation lalu buka lagi: TASlation kemudian menawarkan untuk mengunduh yang kurang.",
+    "layout.classical": "Teks di atas gambar dicari dengan cara dasar.",
+    "health.ollama_not_installed": "Program penerjemah tidak ada di antara berkas TASlation. Perbaiki TASlation di Pengaturan > Aplikasi, atau pasang ulang.",
+    "health.ocr_missing": "Bagian yang membaca teks Jepang tidak ada. Tutup TASlation lalu buka lagi: TASlation kemudian menawarkan untuk mengunduhnya. Halaman yang sudah diterjemahkan tetap tampil.",
+}

@@ -26,7 +26,8 @@ a cascade of the menu TASlation's taskbar button opens while the left pane has n
   its entry).
 * Tools: System... (the Settings dialog's System page), Shortcut keys... (`dialogs.shortcut_keys`), Open settings
   file, and in a source checkout alone the cascade Developer measuring (`measure.menu_entries`).
-* Help: How to use..., Legal notice..., Check for updates..., About TASlation.
+* Help: How to use..., Legal notice..., Check for updates... (not in an installed package, TRIAL:
+  `packaged.packaged`), About TASlation.
 
 The entries of the actions on the page name their keys beside them (`keyed`: Show translation F2, Add a place to
 translate Insert - unless the settings file keeps it the viewer's, ``add_area_key = false`` -, Drop the chosen
@@ -349,12 +350,14 @@ def tools_entries(app: Any, menu: Any, facts: Facts) -> None:
 
 
 def help_entries(app: Any, menu: Any, facts: Facts) -> None:
+    from ..packaged import packaged
     from . import updates
 
     menu.add_command(label=_("How to use..."), command=asking(app, lambda: app.open_help()))
     menu.add_command(label=_("Legal notice..."), command=asking(app, lambda: app.open_notice()))
     menu.add_separator()
-    menu.add_command(label=updates.menu_label(app), command=asking(app, lambda: app.open_updates()))
+    if not packaged():  # (an installed package, TRIAL: its updates come with the package)
+        menu.add_command(label=updates.menu_label(app), command=asking(app, lambda: app.open_updates()))
     menu.add_command(label=_("About TASlation"), command=asking(app, lambda: app.open_about()))
 
 

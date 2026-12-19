@@ -1,0 +1,5 @@
+# What tools/build_msix.py needs beyond the standard library, installed into the runner's Python by the store package
+# workflow with --require-hashes and never put into the package (the build copies that Python without its
+# site-packages): zstandard reads the zstd-compressed archives inside conda-forge's .conda packages (--torch conda).
+# The hash is that of the CPython 3.13 Windows x64 wheel on PyPI.
+zstandard==0.26.0 --hash=sha256:48e60b83d172f2f47223d906937d8a82e59c03cee79edea749e2cd90cb679f9d

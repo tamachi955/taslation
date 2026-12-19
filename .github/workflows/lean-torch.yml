@@ -1,0 +1,236 @@
+# A TRIAL (docs/DEVELOPMENT.md, "The lean torch"): torch built from its official source release for the trial MSIX
+# package - Windows x64, CPython 3.13, the processor only, without Intel's oneMKL and Intel's OpenMP runtime, OpenBLAS
+# and LLVM's OpenMP in their place, what TASlation does not run left out (tools/lean-torch-recipe.json says each switch
+# and why; tools/lean_torch.py does each step) - and the package built with it and compared with PyPI's torch.
+#
+# configure: the recipe's MSVC toolset, the sources checked against the recipe and patched, OpenBLAS built (kept in
+#   the cache by its own key), torch configured by CMake alone: its summary, every switch's final value and the
+#   licence list printed and kept; a value the recipe does not want stops the run here, before hours of building;
+#   then the probe: torch's patched files compiled as the build will, and the recipe's FFT kernel (pocketfft's
+#   vector path) built for each CPU capability and compared bit for bit with pocketfft's scalar path.
+# build-1 .. build-3 (lean-torch-build.yml, one after another): the wheel built with sccache as the compilers' cache,
+#   stopped in good time before the job's 6 hours and its compiler cache saved, so that the next job goes on from it;
+#   once built, completed (OpenBLAS's and LLVM's DLLs, their licences, torch's NOTICE), checked (its DLLs' imports,
+#   no oneMKL, one OpenMP runtime, each linker's version, the Visual C++ runtime's DLLs; torch run once) and kept in
+#   this branch's cache under the recipe's key - never uploaded as an artifact.
+# deliver: the wheel of this branch's cache into its recipe's release of this repository (lean-torch-<recipe key>),
+#   when a person made that release (a draft; this run never makes one and never replaces an asset), and the lock that
+#   names it - size, SHA-256, recipe, this run - in the job's summary, to be committed as tools/lean-torch-lock.json;
+#   from then on any branch's package is built with that wheel, downloaded and checked (store-package.yml).
+# package: store-package.yml with torch: lean - the package built with that wheel, every check of the trial, the
+#   PyPI layout beside it, both packed, and compared (results, translation counts, speed, LaMa, memory, sizes).
+#
+# A wheel of the recipe already in this branch's cache, or named by tools/lean-torch-lock.json with its address: no
+# build, the package job at once. All three build jobs cut
+# short: the run says so, and a following run on this branch (a new commit pushed to it, or the run re-run) goes on
+# from the last compiler cache. GitHub's caches are seen by their branch alone (and the default branch's): a new
+# ci/torch-... branch starts from nothing. Started by a push to a ci/torch-... branch or by hand; uploads only the
+# logs and the facts (sizes, checks).
+name: Lean torch (trial)
+
+on:
+  push:
+    branches: ['ci/torch-**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lean-torch-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  configure:
+    name: Configure (CMake's summary, the switches, the licences)
+    runs-on: windows-2025
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: pwsh
+    outputs:
+      wheel: ${{ steps.wheel.outputs.cache-hit }}
+      locked: ${{ steps.key.outputs.lock }}
+      build: ${{ steps.need.outputs.build }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: 'Set up: Python 3.13 (torch is built for it)'
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: 'Set up: what the build needs, hashed (.github/lean-torch/build-requirements.txt)'
+        timeout-minutes: 10
+        run: python -m pip install --disable-pip-version-check --no-input --require-hashes --only-binary ':all:' -r .github/lean-torch/build-requirements.txt
+
+      - name: The recipe's keys
+        id: key
+        timeout-minutes: 5
+        run: python tools/lean_torch.py key | Tee-Object -Append -FilePath $env:GITHUB_OUTPUT
+
+      - name: A wheel of this recipe in this branch's cache already?
+        id: wheel
+        uses: actions/cache/restore@v5
+        with:
+          key: lean-torch-wheel-${{ hashFiles('tools/lean-torch-recipe.json', '.github/lean-torch/build-requirements.txt') }}
+          path: C:\lt\dist\final
+          lookup-only: true
+
+      # (no build when this branch's cache has the recipe's wheel, nor when tools/lean-torch-lock.json names this
+      # recipe's wheel with its address: the package job downloads that one)
+      - name: A build needed?
+        id: need
+        timeout-minutes: 5
+        env:
+          CACHED: ${{ steps.wheel.outputs.cache-hit }}
+          LOCK: ${{ steps.key.outputs.lock }}
+        run: |
+          $build = $env:CACHED -ne 'true' -and $env:LOCK -ne 'ready'
+          "build=$($build.ToString().ToLower())" >> $env:GITHUB_OUTPUT
+          Write-Host "this branch's cache: $(if ($env:CACHED -eq 'true') { 'the wheel' } else { 'none' }); tools/lean-torch-lock.json: $env:LOCK; a build: $build"
+
+      - name: The recipe's MSVC toolset (Visual Studio's own installer, when the image lacks it)
+        if: steps.need.outputs.build == 'true'
+        timeout-minutes: 50
+        run: python -u tools/lean_torch.py toolset
+
+      - name: The sources, checked against the recipe, unpacked and patched
+        if: steps.need.outputs.build == 'true'
+        timeout-minutes: 40
+        run: python -u tools/lean_torch.py prepare --work C:\lt --logs (Join-Path $env:RUNNER_TEMP 'lean-torch')
+
+      - name: OpenBLAS from this branch's cache
+        id: openblas
+        if: steps.need.outputs.build == 'true'
+        uses: actions/cache/restore@v5
+        with:
+          key: lean-torch-openblas-${{ steps.key.outputs.openblas }}
+          path: C:\lt\ob
+
+      - name: OpenBLAS built (clang-cl, LLVM's OpenMP, no LAPACK, no Fortran)
+        id: build_openblas
+        if: steps.need.outputs.build == 'true'
+        timeout-minutes: 60
+        run: python -u tools/lean_torch.py openblas --work C:\lt --logs (Join-Path $env:RUNNER_TEMP 'lean-torch')
+
+      - name: Keep OpenBLAS in this branch's cache
+        if: steps.openblas.outputs.cache-hit != 'true' && steps.build_openblas.outcome == 'success'
+        uses: actions/cache/save@v5
+        with:
+          key: lean-torch-openblas-${{ steps.key.outputs.openblas }}
+          path: C:\lt\ob
+
+      - name: torch configured alone (stops on a value the recipe does not want)
+        id: configure
+        if: steps.need.outputs.build == 'true'
+        timeout-minutes: 60
+        run: python -u tools/lean_torch.py configure --work C:\lt --logs (Join-Path $env:RUNNER_TEMP 'lean-torch')
+
+      # (before hours of building: torch's patched files compiled as the build will, and pocketfft's vector path
+      # against its scalar path bit for bit, by this MSVC with the configuration's flags; stops on any bit apart)
+      - name: The probe (the recipe's FFT kernel compiled and compared with pocketfft's scalar path)
+        id: probe
+        if: steps.need.outputs.build == 'true'
+        timeout-minutes: 60
+        run: python -u tools/lean_torch.py probe --work C:\lt --logs (Join-Path $env:RUNNER_TEMP 'lean-torch')
+
+      - name: Job summary
+        if: always()
+        timeout-minutes: 5
+        run: |
+          python tools/lean_torch.py summary --work C:\lt --logs (Join-Path $env:RUNNER_TEMP 'lean-torch') --title 'Lean torch, configure'
+
+      - name: Keep the logs and facts
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: lean-torch-configure
+          path: ${{ runner.temp }}/lean-torch/
+          retention-days: 14
+          if-no-files-found: warn
+
+  build-1:
+    needs: configure
+    if: needs.configure.outputs.build == 'true'
+    permissions:
+      contents: read
+      actions: write
+    uses: ./.github/workflows/lean-torch-build.yml
+    with:
+      n: 1
+
+  build-2:
+    needs: build-1
+    if: needs.build-1.outputs.state == 'cut'
+    permissions:
+      contents: read
+      actions: write
+    uses: ./.github/workflows/lean-torch-build.yml
+    with:
+      n: 2
+
+  build-3:
+    needs: build-2
+    if: needs.build-2.outputs.state == 'cut'
+    permissions:
+      contents: read
+      actions: write
+    uses: ./.github/workflows/lean-torch-build.yml
+    with:
+      n: 3
+
+  # the wheel of this branch's cache into its recipe's release (lean-torch-<recipe key>), once a person made that
+  # release (a draft; this run never makes one, nor replaces an asset), and the lock that names it in the job's summary,
+  # to be committed as tools/lean-torch-lock.json; nothing when the lock names this recipe's wheel with its address
+  # already, or the release is not there (the summary says the command that makes it)
+  deliver:
+    needs: [configure, build-1, build-2, build-3]
+    if: always() && needs.configure.outputs.locked != 'ready' && (needs.configure.outputs.wheel == 'true' || needs.build-1.outputs.wheel == 'true' || needs.build-2.outputs.wheel == 'true' || needs.build-3.outputs.wheel == 'true')
+    name: Deliver the wheel to its recipe's release (when a person made it)
+    runs-on: windows-2025
+    timeout-minutes: 30
+    # (a draft release and its assets are seen and written with push access alone; this job runs the checkout's
+    # tools/lean_torch.py and nothing else, and no checkout keeps the token)
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: 'Set up: Python 3.13'
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: The checked wheel from this branch's cache
+        uses: actions/cache/restore@v5
+        with:
+          key: lean-torch-wheel-${{ hashFiles('tools/lean-torch-recipe.json', '.github/lean-torch/build-requirements.txt') }}
+          path: C:\lt\dist\final
+          fail-on-cache-miss: true
+
+      - name: Into the release, and the lock that names it (the job's summary)
+        timeout-minutes: 20
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -u tools/lean_torch.py deliver --wheel-dir C:\lt\dist\final --out (Join-Path $env:RUNNER_TEMP 'lean-torch-lock.json')
+
+  package:
+    needs: [configure, build-1, build-2, build-3]
+    if: always() && (needs.configure.outputs.wheel == 'true' || needs.configure.outputs.locked == 'ready' || needs.build-1.outputs.wheel == 'true' || needs.build-2.outputs.wheel == 'true' || needs.build-3.outputs.wheel == 'true')
+    # (contents: write for store-package.yml's lean_wheel job alone, which downloads the lock's wheel; its other job
+    # reads the repository)
+    permissions:
+      contents: write
+    uses: ./.github/workflows/store-package.yml
+    with:
+      torch: lean

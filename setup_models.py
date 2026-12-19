@@ -305,29 +305,32 @@ def agreed_to_page_models(default_yes: bool | None = None) -> bool:
     return answer in YES or (default_yes and not answer)
 
 
-def _ocr_sums(model: OcrModel, folder: Path) -> dict[str, str]:
+def _ocr_sums(model: OcrModel, folder: Path, cancel: threading.Event | None = None,
+              tally: "_Tally | None" = None) -> dict[str, str]:
     """File name -> sha256 from the model's SHA256SUMS, fetched into *folder* and itself checked; for a repository
     that keeps none, the files' own sums pinned with the model (`OcrModel.sums`), and nothing fetched."""
     if model.sums:
         return dict(model.sums)
     path = folder / "SHA256SUMS"
-    _fetch(_base(model) + "SHA256SUMS", path)
+    _fetch_for(_base(model) + "SHA256SUMS", path, cancel, tally)
     if sha256_of(path) != model.sums_sha256:
         raise SystemExit(_t("The SHA256SUMS of {0} is not the expected one; it was not installed.", model.dirname))
     return {name.lstrip("*"): digest for digest, name in (line.split() for line in path.read_text("utf-8").splitlines() if line.strip())}
 
 
-def download_ocr(model: OcrModel, models_dir: Path) -> Path:
+def download_ocr(model: OcrModel, models_dir: Path, cancel: threading.Event | None = None,
+                 tally: "_Tally | None" = None) -> Path:
     """*model* into a folder of its own, moved into place once every file has its checksum: a stopped download
-    leaves no model that looks installed, and what is left is picked up by the next run."""
+    leaves no model that looks installed, and what is left is picked up by the next run. *cancel* and *tally*: the
+    package's setup window's run (`setup_package`)."""
     target = models_dir / model.dirname
     part = models_dir / (model.dirname + ".part")
     part.mkdir(parents=True, exist_ok=True)
     _say(f"Downloading {model.repo} at {model.revision[:10]} (weights CC BY-NC-SA 4.0) from Hugging Face ...")
-    sums = _ocr_sums(model, part)
+    sums = _ocr_sums(model, part, cancel, tally)
     for name in (*model.required, *model.notices):
         path = part / name
-        _fetch(_base(model) + name, path)
+        _fetch_for(_base(model) + name, path, cancel, tally)
         if sha256_of(path) != sums[name]:
             path.unlink()
             raise SystemExit(_t("{0} of {1} failed its checksum and was removed; please run this again.", name,
@@ -486,39 +489,71 @@ def _download(url: str, part: Path, progress: Callable[[int, int | None], None],
         time.sleep(RETRY_WAIT_S * tries)
 
 
-def _fetch(url: str, dest: Path) -> None:
+def _fetch(url: str, dest: Path, cancel: threading.Event | None = None, tally: "_Tally | None" = None) -> None:
     """*url* into *dest*, in place only once it is whole: a connection that drops mid-file ends a read like the end of
     the file does, and a short file left in place would count as present on every later run. It comes as
     ``<name>.part`` first, with its percent and MB as it comes (`_Shown`), taken up from where it stopped
-    (`_download`); the callers then check its SHA256 (a file taken up included) and remove it when it is wrong."""
+    (`_download`); the callers then check its SHA256 (a file taken up included) and remove it when it is wrong.
+    *cancel* stops it between two pieces (`Cancelled`: the part stays); *tally* hears how far it is and its size once
+    it is whole (the package's setup window's run, `setup_package`)."""
     if dest.is_file() and dest.stat().st_size > 0:
         _say(f"already present: {dest.name}")
+        if tally is not None:
+            tally.ended(dest.stat().st_size)
         return
     print(_t("Downloading {0} ...", dest.name), flush=True)
     tmp = dest.with_suffix(dest.suffix + ".part")
     shown = _Shown()
+
+    def progress(done: int, total: int | None) -> None:
+        shown.update(done, total)
+        if tally is not None:
+            tally.coming(done)
+
     try:
-        _download(url, tmp, shown.update)
+        _download(url, tmp, progress, cancel)
     finally:
         shown.end()
     tmp.replace(dest)
+    if tally is not None:
+        tally.ended(dest.stat().st_size)
+
+
+def _fetch_for(url: str, dest: Path, cancel: threading.Event | None = None, tally: "_Tally | None" = None) -> None:
+    """`_fetch`, given the package's setup window's *cancel* and *tally* only where there are some (as before
+    otherwise)."""
+    if cancel is None and tally is None:
+        _fetch(url, dest)
+    else:
+        _fetch(url, dest, cancel, tally)
+
+
+def comic_downloads(models_dir: Path) -> list[tuple[str, Path]]:
+    """Comic Neue Bold and Bold Italic and their licence text: (address, file in the models folder's ``fonts``)."""
+    fonts_dir = models_dir / "fonts"
+    return [(FONT_BASE + name, fonts_dir / name) for name in FONT_FILES]
+
+
+def noto_downloads(models_dir: Path) -> list[tuple[str, Path]]:
+    """Noto Sans for every script and its licence text, as `comic_downloads`."""
+    fonts_dir = models_dir / "fonts"
+    return [(GOOGLE_FONTS + directory + "/" + urllib.parse.quote(name), fonts_dir / name)
+            for directory, name in NOTO_FONTS.items()] + [(GOOGLE_FONTS + "notosans/OFL.txt",
+                                                            fonts_dir / "OFL-NotoSans.txt")]
 
 
 def download_font(models_dir: Path) -> None:
-    fonts_dir = models_dir / "fonts"
-    fonts_dir.mkdir(parents=True, exist_ok=True)
-    for name in FONT_FILES:
-        _fetch(FONT_BASE + name, fonts_dir / name)
+    (models_dir / "fonts").mkdir(parents=True, exist_ok=True)
+    for url, path in comic_downloads(models_dir):
+        _fetch(url, path)
     _say("Fonts installed (Comic Neue Bold and Bold Italic, SIL Open Font License 1.1; license text saved alongside).")
 
 
 def download_noto_fonts(models_dir: Path) -> None:
     """Noto Sans for every script TASlation can render (about 55 MB in total)."""
-    fonts_dir = models_dir / "fonts"
-    fonts_dir.mkdir(parents=True, exist_ok=True)
-    for directory, name in NOTO_FONTS.items():
-        _fetch(GOOGLE_FONTS + directory + "/" + urllib.parse.quote(name), fonts_dir / name)
-    _fetch(GOOGLE_FONTS + "notosans/OFL.txt", fonts_dir / "OFL-NotoSans.txt")
+    (models_dir / "fonts").mkdir(parents=True, exist_ok=True)
+    for url, path in noto_downloads(models_dir):
+        _fetch(url, path)
     _say("Noto Sans fonts installed (SIL Open Font License 1.1; license text saved alongside).")
 
 
@@ -535,6 +570,31 @@ class Cancelled(Exception):
 def _report(phase: str, done: float = 0, total: float = 0, **extra) -> None:
     if _progress:
         print(tinstall.progress_line(phase, done, total, **extra), flush=True)
+
+
+class _Tally:
+    """How far the package's setup window's run is over all its files together (`setup_package`): the bytes of the
+    files that are whole (`ended`) and of the one coming (`coming`), of *total* (an estimate: no line says more than
+    it), said as "download" progress lines (`_report`) about every thousandth of the whole."""
+
+    def __init__(self, total: int):
+        self.total = max(1, int(total))
+        self.finished = 0
+        self._said = -1
+
+    def coming(self, done: int) -> None:
+        self._say(self.finished + int(done))
+
+    def ended(self, size: int) -> None:
+        self.finished += int(size)
+        self._say(self.finished)
+
+    def _say(self, done: int, always: bool = False) -> None:
+        done = max(0, min(int(done), self.total))
+        step = done * 1000 // self.total
+        if always or step != self._said:
+            self._said = step
+            _report("download", done, self.total)
 
 
 def _watch_for_cancel() -> threading.Event:
@@ -598,11 +658,13 @@ def _download_checked(url: str, target: Path, size: int, sha: str, cancel: threa
     part.replace(target)
 
 
-def download_model(model: TranslatorModel, models_dir: Path, cancel: threading.Event | None = None) -> Path:
+def download_model(model: TranslatorModel, models_dir: Path, cancel: threading.Event | None = None,
+                   tally: _Tally | None = None) -> Path:
     """*model*'s GGUF into its folder, ``<models>\\translators\\<folder>\\<file>`` (`translate.models.model_path`),
     checked against its pinned size and SHA-256 (`_download_checked`); for PLaMo its licence texts beside it first,
     each checked against its SHA-256. A stop or a failure leaves the ``.part`` file; the caller removes it (or keeps it
-    for its next try: `install_translator`'s *keep_partial*)."""
+    for its next try: `install_translator`'s *keep_partial*, `setup_package`). With *tally* (`setup_package`) the
+    progress lines count it with the other files."""
     target = model_path(model, models_dir)
     folder = target.parent
     folder.mkdir(parents=True, exist_ok=True)
@@ -611,12 +673,14 @@ def download_model(model: TranslatorModel, models_dir: Path, cancel: threading.E
             licence = folder / name
             if not licence.is_file() or sha256_of(licence) != sha:
                 licence.unlink(missing_ok=True)
-                _fetch(tinstall.plamo_url(path), licence)
+                _fetch_for(tinstall.plamo_url(path), licence, cancel)
                 _check(licence, sha, name)
     print(_t("Downloading {0} ({1:.1f} GB) from {2} at {3} ...", model.file, model.size_bytes / 1e9, model.repo,
              model.revision[:10]), flush=True)
     _download_checked(tinstall.model_url(model), target, model.size_bytes, model.sha256, cancel, 5,
-                      lambda done: _report("download", done, model.size_bytes))
+                      tally.coming if tally is not None else lambda done: _report("download", done, model.size_bytes))
+    if tally is not None:
+        tally.ended(model.size_bytes)
     return target
 
 
@@ -731,6 +795,106 @@ def _settings_for_translator() -> tuple[Path, Any, str]:
         return Path(settings.state_dir), settings.translator_model, settings.target_language
     except (ConfigError, OSError, ValueError):
         return default_state_dir(), AUTO, Settings.target_language
+
+
+# ---------------------------------------------------------------- the package's setup window
+
+
+def setup_package(language: str, models_dir: Path, state_dir: Path, ocr_agreed: bool = False,
+                  plamo_agreed: str | None = None, cancel: threading.Event | None = None, setting: Any = AUTO) -> int:
+    """--package-setup LANGUAGE, the run of an installed package's setup window (`taslation.package_setup`): what
+    TASlation cannot read and letter pages without, in one run with one progress over it all (`_Tally`) - the OCR
+    models that are missing (only with *ocr_agreed*: the person ticked their licence in the window), the lettering
+    fonts that are missing (`taslation.package_setup.FONT_FILES`: what --font --fonts fetch), and the translation model
+    translating into *language* needs (`model_needed`) when its file is not there: PLaMo only when the person agreed to
+    its licence, in the window now (*plamo_agreed*: "window", recorded here as `install_translator` records it) or
+    before (`translator_install.has_agreed`). Nothing is asked at a console, and nothing is downloaded before both
+    agreements that are needed. Each file is checked as by install.cmd's run (the OCR models' sums, the translation
+    model's pinned size and SHA-256); a file the server refused (`refused_code`) ends the run, the translation model's
+    part of what it was downloading removed with it. What a stop or another failure leaves stays - the ``.part`` files and folders, every
+    file already checked - and the next run goes on from there. The exit code: 0 ready, 1 failed or not agreed,
+    CANCELLED, NO_ROOM, REFUSED."""
+    from taslation import package_setup
+
+    cancel = cancel or threading.Event()
+    models_dir = Path(models_dir)
+    ocr = [model for model in OCR_MODELS if model.missing(models_dir)]
+    fonts = [(url, path) for url, path in comic_downloads(models_dir) + noto_downloads(models_dir)
+             if not path.is_file()]
+    needed = model_needed(language, setting)
+    translator = needed if model_file(needed, models_dir) is None else None
+    if ocr and not ocr_agreed:
+        _say("Not agreed: nothing was downloaded. TASlation cannot read pages without the OCR models.")
+        _report("error", text="The licence of the OCR models was not agreed to.")
+        return 1
+    if translator is not None and translator.id == PLAMO.id:
+        if plamo_agreed:
+            tinstall.record_agreement(state_dir, plamo_agreed)
+        elif not tinstall.has_agreed(state_dir):
+            _say("Not agreed: PLaMo was not downloaded. TASlation cannot translate without a translation model.")
+            _report("error", text="The licence of PLaMo was not agreed to.")
+            return 1
+    switch = tinstall.Switch(language, translator) if translator is not None else None
+    names = tuple(path.name for _url, path in fonts)
+    total = (sum(model.mb * 1_000_000 for model in ocr) + sum(package_setup.FONT_SIZES.get(n, 0) for n in names)
+             + (translator.size_bytes if translator is not None else 0))
+    if not total:
+        _say("Everything TASlation needs is installed already.")
+        _report("done", already=True)
+        return 0
+    have = package_setup.part_bytes(models_dir, tuple(ocr), names, switch)
+    short = _room(max(0, total - have) / 1e9 + tinstall.ROOM_SPARE_GB, models_dir)
+    if short:
+        _say(f"Too little disk space: {short}. Nothing was downloaded.")
+        _report("error", text=short)
+        return tinstall.NO_ROOM
+    tally = _Tally(total)
+    tally._say(0, always=True)
+    stage = ""
+    try:
+        for model in ocr:
+            stage = model.dirname
+            download_ocr(model, models_dir, cancel, tally)
+            if not report_dir(model, models_dir):
+                raise OSError(f"{model.dirname} is incomplete")
+        if fonts:
+            stage = "fonts"
+            (models_dir / "fonts").mkdir(parents=True, exist_ok=True)
+            for url, path in fonts:
+                _fetch(url, path, cancel, tally)
+        if translator is not None:
+            stage = "translator"
+            download_model(translator, models_dir, cancel, tally)
+    except (Cancelled, KeyboardInterrupt) as e:
+        _say("Stopped. What was downloaded is kept, and the next try goes on from there.")
+        if isinstance(e, Cancelled):
+            _report("cancelled")
+        return tinstall.CANCELLED
+    except SystemExit as e:  # (an OCR model's file or sums that failed its checksum: removed, said in its words)
+        text = str(e.code) if e.code is not None else "failed"
+        _say(text)
+        _report("error", text=text)
+        return 1
+    except (OSError, http.client.HTTPException) as e:
+        refused = refused_code(e)
+        if refused is not None:  # the file this version names is gone: a newer TASlation names the current one
+            if stage == "translator" and translator is not None:  # (a refused file does not come on a next try:
+                tinstall.remove_leftovers(models_dir, translator)  # what it began goes, as install.cmd's run does)
+            elif stage in {model.dirname for model in ocr}:
+                shutil.rmtree(models_dir / (stage + ".part"), ignore_errors=True)
+            elif stage == "fonts":
+                for _url, path in fonts:
+                    path.with_suffix(path.suffix + ".part").unlink(missing_ok=True)
+            _say(refused_text(stage or "TASlation", refused))
+            _report("error", text=f"HTTP {refused}", refused=refused)
+            return tinstall.REFUSED
+        _say(f"{stage or 'TASlation'} was not installed: {e}. What was downloaded is kept, and the next try goes on "
+             "from there; check the network and the disk space.")
+        _report("error", text=str(e))
+        return 1
+    _say("Everything TASlation needs is installed.")
+    _report("done")
+    return 0
 
 
 # ---------------------------------------------------------------- the translation program (llama.cpp's server)
@@ -1518,6 +1682,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--plamo-agreed", metavar="WHERE", nargs="?", const="install",
                     help=argparse.SUPPRESS)  # install.ps1 or the window: the person agreed to PLaMo's licence there
     ap.add_argument("--progress", action="store_true", help=argparse.SUPPRESS)  # the window: progress lines, cancel
+    # an installed package's setup window (taslation.package_setup): the OCR models (with --agreed), the fonts and the
+    # translation model LANGUAGE needs (PLaMo with --plamo-agreed, or agreed to before), in one run
+    ap.add_argument("--package-setup", metavar="LANGUAGE", help=argparse.SUPPRESS)
     # install.ps1, which tries a failed download again: what was downloaded so far stays for that try
     ap.add_argument("--keep-partial", action="store_true", help=argparse.SUPPRESS)
     # install.ps1 in a language other than English: its installer-texts.json and the language (`_t`)
@@ -1541,6 +1708,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.engine:
         return install_engine(args.engine, args.app_dir, keep_previous=args.engine_keep, keep_partial=args.keep_partial,
                               build=args.engine_build)
+
+    if args.package_setup:
+        state_dir, setting, _language = _settings_for_translator()
+        return setup_package(args.package_setup, models_dir, state_dir, args.agreed, args.plamo_agreed,
+                             _watch_for_cancel(), setting)
 
     if args.translator_for:
         state_dir, setting, _language = _settings_for_translator()

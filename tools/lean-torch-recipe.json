@@ -1,0 +1,226 @@
+{
+ "about": "The recipe of the lean torch (tools/lean_torch.py, .github/workflows/lean-torch.yml; docs/DEVELOPMENT.md, 'The lean torch'): PyTorch built from its official source release for Windows x64, CPython 3.13, the processor only, without Intel's oneMKL and Intel's OpenMP runtime, for the trial MSIX package. The SHA-256 of this file and of .github/lean-torch/build-requirements.txt (line ends as LF) is the key the built wheel is kept under in the branch's GitHub Actions cache; a change of how tools/lean_torch.py builds is a change of the recipe: raise 'revision'.",
+ "revision": 5,
+ "python": "3.13",
+ "torch": {
+  "version": "2.15.0",
+  "wheel_version": "2.15.0+lean",
+  "file": "pytorch-v2.15.0.tar.gz",
+  "url": "https://github.com/pytorch/pytorch/releases/download/v2.15.0/pytorch-v2.15.0.tar.gz",
+  "sha256": "d0688c9feb1139c6304675c41f4c5fbb8e5b084f19a83d9f95ddcb10ced9e3e7",
+  "size": 801431561,
+  "licence": "BSD-3-Clause, with its third-party parts' licences (the wheel's dist-info/licenses, pyproject.toml's license-files)",
+  "gives": "PyTorch's source release with its submodules (the release's own asset, 2026-10-28)"
+ },
+ "openblas": {
+  "version": "0.3.34",
+  "file": "OpenBLAS-0.3.34.tar.gz",
+  "url": "https://github.com/OpenMathLib/OpenBLAS/releases/download/v0.3.34/OpenBLAS-0.3.34.tar.gz",
+  "sha256": "cd7e129868320cc2d033afa920e31202dfe0b8066a5b66661900ccc0f197dfed",
+  "size": 25326686,
+  "licence": "BSD-3-Clause",
+  "gives": "OpenBLAS's source release: torch's BLAS (float32 matrix products: the readers' linear layers and attention), in place of oneMKL",
+  "cmake": {
+   "CMAKE_BUILD_TYPE": ["Release", "an optimised build"],
+   "BUILD_SHARED_LIBS": ["ON", "one DLL, openblas.dll, in torch\\lib beside torch's own"],
+   "BUILD_STATIC_LIBS": ["OFF", "nothing links it statically"],
+   "NOFORTRAN": ["1", "no Fortran compiler and so no Fortran runtime (libgfortran and libquadmath are GPL with an exception and LGPL): BLAS in C and assembly alone"],
+   "BUILD_WITHOUT_LAPACK": ["ON", "nothing TASlation runs calls LAPACK (no torch.linalg, no inverse, svd, qr or eig in the program, its readers' models or transformers' RT-DETR v2): torch is then built without LAPACK"],
+   "BUILD_WITHOUT_LAPACKE": ["ON", "no LAPACK, no C interface to it"],
+   "BUILD_TESTING": ["OFF", "OpenBLAS's own tests are not built"],
+   "DYNAMIC_ARCH": ["ON", "the kernels of every x86-64 processor family in one DLL, chosen at run time"],
+   "TARGET": ["GENERIC", "the code outside the kernels for any x86-64 processor, as OpenBLAS's own Windows releases build it (not the runner's processor)"],
+   "NO_AVX512": ["1", "as conda-forge's Windows build with clang-cl: processors with AVX-512 take the AVX2 kernels"],
+   "NUM_THREADS": ["128", "the most threads it may use (the build machine's count otherwise)"],
+   "BUFFERSIZE": ["20", "each thread's work buffer 32 MiB (32 << 20) in place of x86-64's 128 MiB (32 << 22), as numpy's own OpenBLAS is built: at its load OpenBLAS's OpenMP server commits one buffer per processor thread and the first matrix product one more for the calling thread (VirtualAlloc, MEM_COMMIT), 640 MiB of commit charge on 4 threads and 2.1 GiB on 16, never touched; the buffer bounds only the columns a matrix product's block takes (over 20,000 at 32 MiB), far more than any product here"],
+   "GEMM_GEMV_FORWARD": ["ON", "a matrix product with one row or one column (the readers' decoding: one token at a time through each linear layer, [1, 768] x [768, 768] and the like) goes to OpenBLAS's matrix-vector kernel, as oneMKL does it, in place of its general product, which packs the whole weight matrix for each call: OpenBLAS turns this on for ARM64, POWER and RISC-V alone (cmake/system.cmake), and its x86-64 matrix-vector kernels are its own tuned ones (interface/gemm.c: have_tuned_gemv). The CPT reader's 2314 one-row products of [768, 768] took 489 ms against oneMKL's 260 (run 49996652305)"],
+   "USE_OPENMP": ["1", "its threads from LLVM's OpenMP runtime, the one torch uses: one pool of threads, and the program's thread limit (omp_set_num_threads) reaches it too"]
+  },
+  "patches": [
+   {
+    "file": "kernel/setparam-ref.c",
+    "old": "    if ((ebx == 0x68747541) && (l3_kb > 0) && (l3_kb % 32768 == 0) && (l2_kb == 1024)) {",
+    "new": "    if (0 && (ebx == 0x68747541) && (l3_kb > 0) && (l3_kb % 32768 == 0) && (l2_kb == 1024)) {",
+    "why": "0.3.34 gives AMD's Zen 4 and Zen 5 processors block sizes made for its AVX-512 kernels, also where the AVX2 kernels run, whose buffer on Windows' stack is far smaller: a double-precision product then overwrites the stack and the process dies without a word (OpenBLAS issue 6013). OpenBLAS's own mend, after 0.3.34, leaves this block out of a build with NO_AVX512, as this one is: the same here"
+   }
+  ]
+ },
+ "openmp": {
+  "package": "llvm-openmp",
+  "lock": "tools/msix-conda-lock.json",
+  "gives": "LLVM's OpenMP runtime (Apache-2.0 WITH LLVM-exception) from conda-forge's llvm-openmp, as the lock pins it: libomp.lib and omp.h to build against, libomp.dll and LLVM's libiomp5md.dll (which forwards every function to libomp.dll) into torch\\lib"
+ },
+ "sccache": {
+  "version": "0.20.1",
+  "file": "sccache-v0.20.1-x86_64-pc-windows-msvc.zip",
+  "url": "https://github.com/mozilla/sccache/releases/download/v0.20.1/sccache-v0.20.1-x86_64-pc-windows-msvc.zip",
+  "sha256": "ca500a01139e9af8d5f5a5e69b6a0dd941ed79ed3399a91cc35bba484fe732fa",
+  "size": 10629117,
+  "licence": "Apache-2.0",
+  "gives": "the compiler cache a job saves when it stops, so that the next job goes on from it (a build tool: nothing of it is in the wheel)",
+  "cache_size": "6G"
+ },
+ "msvc_toolset": {
+  "version": "14.40",
+  "component": "Microsoft.VisualStudio.Component.VC.14.40.17.10.x86.x64",
+  "why": "Microsoft asks that the Visual C++ runtime a program runs with be at least as new as the newest build tools of any of its parts: the Store's framework package Microsoft.VCLibs.140.00.UWPDesktop holds 14.40's runtime, the runner's Visual Studio 2022 builds with 14.44 unless told; the 14.40 tools are installed by Visual Studio's own installer and chosen with vcvars64.bat -vcvars_ver. Empty: the image's newest."
+ },
+ "switches": {
+  "CMAKE_BUILD_TYPE": ["Release", "an optimised build"],
+  "BLAS": ["OpenBLAS", "OpenBLAS's BLAS (built above) in place of oneMKL: without a BLAS torch's float32 matrix products fall back to its unoptimised loops"],
+  "MKLDNN_CPU_RUNTIME": ["OMP", "oneDNN (Apache-2.0) threads with OpenMP, LLVM's here"],
+  "ATEN_THREADING": ["OMP", "torch's own parallel loops with OpenMP, LLVM's here"],
+  "USE_OPENMP": ["1", "torch's parallel loops (cmake/Modules/FindOpenMP.cmake gives MSVC -openmp:llvm: the patch below)"],
+  "USE_MKLDNN": ["1", "oneDNN: the convolutions of the text detector, LaMa and RT-DETR v2's backbone, and the channels-last layout the detector asks for"],
+  "USE_NUMPY": ["1", "pages come to torch as numpy arrays (torch.from_numpy)"],
+  "USE_MIMALLOC": ["1", "torch's processor allocator on Windows, as in PyPI's wheel"],
+  "USE_CUDA": ["0", "the package reads on the processor: no GPU library"],
+  "USE_ROCM": ["0", "no GPU library"],
+  "USE_XPU": ["0", "no GPU library (Intel's GPUs; on by default)"],
+  "USE_DISTRIBUTED": ["0", "nothing calls torch.distributed (transformers asks is_available() first): no gloo, no libuv (uv.dll)"],
+  "USE_GLOO": ["0", "a part of torch.distributed"],
+  "USE_MPI": ["0", "a part of torch.distributed"],
+  "USE_TENSORPIPE": ["0", "a part of torch.distributed (off on Windows anyway)"],
+  "BUILD_TEST": ["0", "torch's C++ tests: never in a wheel"],
+  "USE_KINETO": ["0", "torch.profiler's library: the program profiles nothing"],
+  "USE_ITT": ["0", "Intel VTune's instrumentation: profiling only"],
+  "USE_FBGEMM": ["0", "int8 (quantized) and fp16-weight kernels: every model here computes in float32, none is quantized"],
+  "USE_FBGEMM_GENAI": ["0", "FBGEMM's GPU kernels"],
+  "USE_NNPACK": ["0", "convolutions for processors without oneDNN: oneDNN takes them here"],
+  "USE_PYTORCH_QNNPACK": ["0", "quantized kernels for phones: nothing is quantized"],
+  "USE_XNNPACK": ["0", "kernels for phones and ARM (off by default)"],
+  "USE_KLEIDIAI": ["0", "ARM's kernels"],
+  "USE_MSLK": ["0", "GPU kernels"],
+  "USE_FLASH_ATTENTION": ["0", "GPU attention kernels"],
+  "USE_MEM_EFF_ATTENTION": ["0", "GPU attention kernels"],
+  "USE_MAGMA": ["0", "LAPACK on the GPU"],
+  "USE_NUMA": ["0", "Linux's NUMA library"]
+ },
+ "expect": {
+  "about": "the values torch's configure summary must print (cmake/Summary.cmake), and CMakeCache.txt's: the configure job stops on any other",
+  "summary": {
+   "USE_BLAS": "1",
+   "BLAS": "open",
+   "USE_LAPACK": "0",
+   "USE_MKL": "OFF",
+   "USE_EIGEN_FOR_BLAS": "OFF",
+   "USE_MKLDNN": "ON",
+   "USE_OPENMP": "ON",
+   "USE_NUMPY": "ON",
+   "BUILD_PYTHON": "ON",
+   "USE_MIMALLOC": "ON",
+   "USE_CUDA": "OFF",
+   "USE_XPU": "OFF",
+   "USE_DISTRIBUTED": "OFF",
+   "USE_KINETO": "OFF",
+   "USE_ITT": "OFF",
+   "USE_FBGEMM": "OFF",
+   "USE_NNPACK": "OFF",
+   "USE_PYTORCH_QNNPACK": "OFF",
+   "USE_XNNPACK": "OFF",
+   "BUILD_TEST": "OFF"
+  },
+  "cache_contains": {
+   "OpenMP_CXX_FLAGS": "-openmp:llvm",
+   "MKLDNN_CPU_RUNTIME": "OMP",
+   "OpenBLAS_LIB": "openblas.lib"
+  }
+ },
+ "patches": [
+  {
+   "file": "cmake/Modules/FindOpenMP.cmake",
+   "old": "      set(OMP_FLAG_MSVC \"-openmp:experimental -I${__header_dir}\" \"-openmp -I${__header_dir}\")",
+   "new": "      set(OMP_FLAG_MSVC \"-openmp:llvm -I${__header_dir}\")",
+   "why": "MSVC builds against LLVM's OpenMP runtime (its __kmpc_ calls, linked with LLVM's libomp.lib, found first on LIB) instead of Microsoft's vcomp140.dll, as conda-forge's feedstock does (its patch 0013), and with no way back to vcomp: oneDNN, torch and OpenBLAS share one runtime. This line is the one taken when omp.h is not Visual Studio's (CMAKE_INCLUDE_PATH names LLVM's)"
+  },
+  {
+   "file": "cmake/Modules/FindOpenMP.cmake",
+   "old": "      set(OMP_FLAG_MSVC \"-openmp:experimental\" \"-openmp\")",
+   "new": "      set(OMP_FLAG_MSVC \"-openmp:llvm\")",
+   "why": "the same for the line taken with Visual Studio's omp.h, so that no build of this recipe ever takes vcomp"
+  },
+  {
+   "file": "aten/src/ATen/native/mkl/SpectralOps.cpp",
+   "old": "#include <pocketfft_hdronly.h>\n\nnamespace at::native {\n",
+   "new": "#include <pocketfft_hdronly.h>\n#include <ATen/native/cpu/LeanFFT.h>\n\n#include <algorithm>\n#include <type_traits>\n\nnamespace at::native {\n",
+   "why": "SpectralOps.cpp reads the dispatch of one pocketfft transform (ATen/native/cpu/LeanFFT.h, a file of the recipe's)"
+  },
+  {
+   "file": "aten/src/ATen/native/mkl/SpectralOps.cpp",
+   "old": "  return compute_fct<T>(n, normalization);\n}\n\n} // anonymous namespace\n",
+   "new": "  return compute_fct<T>(n, normalization);\n}\n\n// TASlation's lean build (tools/lean-torch-recipe.json): a transform split over the longest dimension it leaves\n// alone, one pocketfft call a part, on ATen's own threads, each call through lean_pocketfft_stub (pocketfft built for\n// each CPU capability with its vector path: ATen/native/cpu/LeanFFTKernel.cpp). Every line is still transformed alone\n// by the same plan with the same operations, so the result is bit-identical to one call over the whole tensor, which\n// is made as before with one thread, inside a parallel region, with no such dimension or with too few values for two\n// parts. *shape* is the transform's (the output's for complex to real), so a part never reaches past it.\nconstexpr int64_t lean_fft_part_values = 4096;  // the fewest values a part holds\n\ntemplate <typename In, typename Out, typename Call>\nvoid lean_fft_parts(const Tensor& in, const Tensor& out, IntArrayRef dim, const shape_t& shape,\n                    In* in_data, Out* out_data, const Call& call) {\n  int64_t split = -1;\n  int64_t length = 0;\n  int64_t values = 1;\n  for (const auto d : c10::irange(static_cast<int64_t>(shape.size()))) {\n    const auto n = static_cast<int64_t>(shape[static_cast<size_t>(d)]);\n    values *= n;\n    if (n > 1 && std::find(dim.begin(), dim.end(), d) == dim.end() && n > length) {\n      split = d;\n      length = n;\n    }\n  }\n  int64_t grain = 1;\n  if (split >= 0) {\n    const int64_t per_index = std::max<int64_t>(1, values / length);\n    grain = std::max<int64_t>(1, (lean_fft_part_values + per_index - 1) / per_index);\n  }\n  if (split < 0 || length <= grain || at::get_num_threads() < 2 || at::in_parallel_region()) {\n    call(shape, in_data, out_data);\n    return;\n  }\n  const int64_t in_step = in.stride(split);\n  const int64_t out_step = out.stride(split);\n  at::parallel_for(0, length, grain, [&](int64_t begin, int64_t end) {\n    shape_t part(shape);\n    part[static_cast<size_t>(split)] = static_cast<size_t>(end - begin);\n    call(part, in_data + begin * in_step, out_data + begin * out_step);\n  });\n}\n\n// one pocketfft transform (of a part) through ATen's dispatch: the processor's build of LeanFFTKernel.cpp\ntemplate <typename T>\nvoid lean_pocketfft(int kind, const shape_t& shape, const stride_t& stride_in, const stride_t& stride_out,\n                    const shape_t& axes, bool forward, const void* in, void* out, T fct) {\n  lean_pocketfft_stub(c10::DeviceType::CPU, kind, std::is_same_v<T, double>, shape, stride_in, stride_out, axes,\n                      forward, in, out, static_cast<double>(fct));\n}\n\ntemplate <typename T>\nvoid lean_r2c(const Tensor& self, const Tensor& out, IntArrayRef dim, T fct) {\n  const shape_t axes(dim.begin(), dim.end());\n  const auto in_stride = stride_from_tensor(self);\n  const auto out_stride = stride_from_tensor(out);\n  lean_fft_parts(self, out, dim, shape_from_tensor(self), self.const_data_ptr<T>(),\n                 reinterpret_cast<std::complex<T>*>(out.data_ptr<c10::complex<T>>()),\n                 [&](const shape_t& shape, const T* in, std::complex<T>* res) {\n                   lean_pocketfft(lean_fft_r2c, shape, in_stride, out_stride, axes, true, in, res, fct);\n                 });\n}\n\ntemplate <typename T>\nvoid lean_c2c(const Tensor& self, const Tensor& out, IntArrayRef dim, bool forward, T fct) {\n  const shape_t axes(dim.begin(), dim.end());\n  const auto in_stride = stride_from_tensor(self);\n  const auto out_stride = stride_from_tensor(out);\n  lean_fft_parts(self, out, dim, shape_from_tensor(self), tensor_cdata<T>(self),\n                 reinterpret_cast<std::complex<T>*>(out.data_ptr<c10::complex<T>>()),\n                 [&](const shape_t& shape, const std::complex<T>* in, std::complex<T>* res) {\n                   lean_pocketfft(lean_fft_c2c, shape, in_stride, out_stride, axes, forward, in, res, fct);\n                 });\n}\n\ntemplate <typename T>\nvoid lean_c2r(const Tensor& self, const Tensor& out, IntArrayRef dim, T fct) {\n  const shape_t axes(dim.begin(), dim.end());\n  const auto out_stride = stride_from_tensor(out);\n  T* const res = out.data_ptr<T>();\n  if (axes.size() == 1) {\n    const auto in_stride = stride_from_tensor(self);\n    lean_fft_parts(self, out, dim, shape_from_tensor(out), tensor_cdata<T>(self), res,\n                   [&](const shape_t& shape, const std::complex<T>* in, T* part) {\n                     lean_pocketfft(lean_fft_c2r, shape, in_stride, out_stride, axes, false, in, part, fct);\n                   });\n    return;\n  }\n  // over several axes as pocketfft::c2r does it, its temporary from ATen's allocator, which keeps its blocks, in\n  // place of malloc's (a large block: fresh pages each call): complex to complex over every axis but the last into it\n  // (contiguous, the output's shape with half its last length and one), then complex to real over the last axis\n  const int64_t last = dim.back();\n  DimVector half_sizes(out.sizes().begin(), out.sizes().end());\n  half_sizes[last] = out.size(last) / 2 + 1;\n  const Tensor between = at::empty(half_sizes, self.options());\n  const auto in_stride = stride_from_tensor(self);\n  const auto between_stride = stride_from_tensor(between);\n  const shape_t first(axes.begin(), axes.end() - 1);\n  const shape_t only_last{axes.back()};\n  std::complex<T>* const between_data = reinterpret_cast<std::complex<T>*>(between.data_ptr<c10::complex<T>>());\n  lean_fft_parts(self, between, dim.slice(0, dim.size() - 1), shape_from_tensor(between), tensor_cdata<T>(self),\n                 between_data, [&](const shape_t& shape, const std::complex<T>* in, std::complex<T>* part) {\n                   lean_pocketfft(lean_fft_c2c, shape, in_stride, between_stride, first, false, in, part, T(1));\n                 });\n  const std::complex<T>* const between_in = between_data;\n  lean_fft_parts(between, out, dim.slice(dim.size() - 1), shape_from_tensor(out), between_in, res,\n                 [&](const shape_t& shape, const std::complex<T>* in, T* part) {\n                   lean_pocketfft(lean_fft_c2r, shape, between_stride, out_stride, only_last, false, in, part, fct);\n                 });\n}\n\n} // anonymous namespace\n\nDEFINE_DISPATCH(lean_pocketfft_stub);\n",
+   "why": "with no oneMKL torch takes pocketfft, and torch 2.15.0 calls it with one thread and, under MSVC, without pocketfft's vector path: every FFT ran on one core, a value at a time - LaMa's 36 rfftn/irfftn pairs a run among them, two and a half times oneMKL's time (run 49996652305). lean_fft_parts splits a transform over the longest dimension it leaves alone (the 192 channels of LaMa's (1, 192, 32, 33)) into one pocketfft call a part with at::parallel_for, on torch's own OpenMP threads (pocketfft's own thread pool would meet LLVM's OpenMP threads still spinning), so torch.set_num_threads holds; each call goes through lean_pocketfft_stub to LeanFFTKernel.cpp's build for the processor, with pocketfft's vector path. pocketfft transforms every line alone with a plan made from its length alone, and its vector path does on each lane the very operations its scalar path does on one line: each part gives the very bits the whole call gives without vectors (revision 4's). With one thread, inside a parallel region (at::in_parallel_region), with no such dimension or with fewer than two parts of 4096 values the call is one. Complex to real over several axes is made as pocketfft::c2r makes it, its temporary from ATen's allocator, which keeps its blocks for the next call (pocketfft's own came from malloc: 1.7 MB a part on tiled LaMa's shape with two threads, a block large enough for Windows' heap to give fresh pages each call). The probe (tools/lean_torch.py probe) compares the vector path with revision 4's scalar one bit for bit before the build, the wheel's check 1 thread with all and the SSE2 build with the processor's"
+  },
+  {
+   "file": "aten/src/ATen/native/mkl/SpectralOps.cpp",
+   "old": "  pocketfft::shape_t axes(dim.begin(), dim.end());\n  if (self.scalar_type() == kComplexFloat) {\n    pocketfft::c2r(shape_from_tensor(out), stride_from_tensor(self), stride_from_tensor(out), axes, false,\n                   tensor_cdata<float>(self),\n                   out.data_ptr<float>(), compute_fct<float>(out, dim, normalization));\n  } else {\n    pocketfft::c2r(shape_from_tensor(out), stride_from_tensor(self), stride_from_tensor(out), axes, false,\n                   tensor_cdata<double>(self),\n                   out.data_ptr<double>(), compute_fct<double>(out, dim, normalization));\n    }\n  return out;\n",
+   "new": "  if (self.scalar_type() == kComplexFloat) {\n    lean_c2r<float>(self, out, dim, compute_fct<float>(out, dim, normalization));\n  } else {\n    lean_c2r<double>(self, out, dim, compute_fct<double>(out, dim, normalization));\n  }\n  return out;\n",
+   "why": "the complex-to-real transform (irfftn's) through lean_c2r"
+  },
+  {
+   "file": "aten/src/ATen/native/mkl/SpectralOps.cpp",
+   "old": "  pocketfft::shape_t axes(dim.begin(), dim.end());\n  if (self.scalar_type() == kFloat) {\n    pocketfft::r2c(shape_from_tensor(self), stride_from_tensor(self), stride_from_tensor(out), axes, true,\n                   self.const_data_ptr<float>(),\n                   tensor_cdata<float>(out), compute_fct<float>(self, dim, normalization));\n  } else if (self.scalar_type() == kDouble) {\n    pocketfft::r2c(shape_from_tensor(self), stride_from_tensor(self), stride_from_tensor(out), axes, true,\n                   self.const_data_ptr<double>(),\n                   tensor_cdata<double>(out), compute_fct<double>(self, dim, normalization));\n  } else {\n",
+   "new": "  if (self.scalar_type() == kFloat) {\n    lean_r2c<float>(self, out, dim, compute_fct<float>(self, dim, normalization));\n  } else if (self.scalar_type() == kDouble) {\n    lean_r2c<double>(self, out, dim, compute_fct<double>(self, dim, normalization));\n  } else {\n",
+   "why": "the real-to-complex transform (rfftn's) through lean_r2c"
+  },
+  {
+   "file": "aten/src/ATen/native/mkl/SpectralOps.cpp",
+   "old": "  pocketfft::shape_t axes(dim.begin(), dim.end());\n  if (self.scalar_type() == kComplexFloat) {\n    pocketfft::c2c(shape_from_tensor(self), stride_from_tensor(self), stride_from_tensor(out), axes, forward,\n                   tensor_cdata<float>(self),\n                   tensor_cdata<float>(out), compute_fct<float>(self, dim, normalization));\n  } else {\n    pocketfft::c2c(shape_from_tensor(self), stride_from_tensor(self), stride_from_tensor(out), axes, forward,\n                   tensor_cdata<double>(self),\n                   tensor_cdata<double>(out), compute_fct<double>(self, dim, normalization));\n  }\n",
+   "new": "  if (self.scalar_type() == kComplexFloat) {\n    lean_c2c<float>(self, out, dim, forward, compute_fct<float>(self, dim, normalization));\n  } else {\n    lean_c2c<double>(self, out, dim, forward, compute_fct<double>(self, dim, normalization));\n  }\n",
+   "why": "the complex-to-complex transform (fftn's and ifftn's) through lean_c2c"
+  },
+  {
+   "file": "third_party/pocketfft/pocketfft_hdronly.h",
+   "old": "#include <algorithm>\n#include <limits>\n#if POCKETFFT_CACHE_SIZE!=0\n",
+   "new": "#include <algorithm>\n#include <limits>\n// TASlation's lean build (tools/lean-torch-recipe.json): MSVC's vector path, where the includer asks for it\n#if defined(POCKETFFT_LEAN_MSVC_VECTORS) && defined(_MSC_VER) && !defined(__clang__) && defined(_M_X64)\n#define POCKETFFT_LEAN_MSVC\n#include <immintrin.h>\n#endif\n#if POCKETFFT_CACHE_SIZE!=0\n",
+   "why": "pocketfft (BSD-3-Clause) turns its vector path on for gcc and clang alone (their vector_size types): under MSVC, which builds torch here, every transform ran a value at a time. Where the includer asks for it (POCKETFFT_LEAN_MSVC_VECTORS: the recipe's LeanPocketfft.h alone, never SpectralOps.cpp's own include) MSVC takes it too, with its intrinsics"
+  },
+  {
+   "file": "third_party/pocketfft/pocketfft_hdronly.h",
+   "old": "#else\n#define POCKETFFT_NO_VECTORS\n#endif\n#endif\n\n// std::aligned_alloc is a bit cursed",
+   "new": "#else\n#define POCKETFFT_NO_VECTORS\n#endif\n#endif\n\n// TASlation's lean build: MSVC takes the vector path too (the vector types are VTYPE's below), with the registers the\n// file is built for: 8 floats or 4 doubles with AVX, 4 floats or 2 doubles else (SSE2, every x86-64 processor)\n#if defined(POCKETFFT_LEAN_MSVC)\n#undef POCKETFFT_NO_VECTORS\n#if defined(__AVX__)\ntemplate<> struct VLEN<float> { static constexpr size_t val=8; };\ntemplate<> struct VLEN<double> { static constexpr size_t val=4; };\n#else\ntemplate<> struct VLEN<float> { static constexpr size_t val=4; };\ntemplate<> struct VLEN<double> { static constexpr size_t val=2; };\n#endif\n#endif\n\n// std::aligned_alloc is a bit cursed",
+   "why": "the lanes of MSVC's vector path: 8 floats or 4 doubles where the file is built with AVX (ATen's AVX2 and AVX512 builds), 4 floats or 2 doubles with SSE2 (its DEFAULT build: every x86-64 processor)"
+  },
+  {
+   "file": "third_party/pocketfft/pocketfft_hdronly.h",
+   "old": "#ifndef POCKETFFT_NO_VECTORS\ntemplate<> struct VTYPE<float>\n  {\n  using type = float __attribute__ ((vector_size (VLEN<float>::val*sizeof(float))));\n  };\n",
+   "new": "#if defined(POCKETFFT_LEAN_MSVC)\n// TASlation's lean build: MSVC has no vector_size. A vector is one register of the build's (__m256 or __m256d with\n// AVX, __m128 or __m128d else) with the operations pocketfft takes of one, each a single instruction on every lane as\n// the scalar path's on one line; a negation flips the sign bit, as MSVC's scalar negation does\n#define POCKETFFT_LEAN_VEC(name, T, R, set1, add, sub, mul, flip) \\\nstruct name \\\n  { \\\n  R v; \\\n  name() = default; \\\n  name(T s) : v(set1(s)) {} \\\n  explicit name(R r) : v(r) {} \\\n  T &operator[](size_t k) { return reinterpret_cast<T *>(&v)[k]; } \\\n  const T &operator[](size_t k) const { return reinterpret_cast<const T *>(&v)[k]; } \\\n  name operator-() const { return name(flip(v, set1(T(-0.0)))); } \\\n  name &operator+=(const name &o) { v = add(v, o.v); return *this; } \\\n  name &operator-=(const name &o) { v = sub(v, o.v); return *this; } \\\n  name &operator*=(const name &o) { v = mul(v, o.v); return *this; } \\\n  friend name operator+(const name &a, const name &b) { return name(add(a.v, b.v)); } \\\n  friend name operator-(const name &a, const name &b) { return name(sub(a.v, b.v)); } \\\n  friend name operator*(const name &a, const name &b) { return name(mul(a.v, b.v)); } \\\n  };\n#if defined(__AVX__)\nPOCKETFFT_LEAN_VEC(lean_vfloat, float, __m256, _mm256_set1_ps, _mm256_add_ps, _mm256_sub_ps, _mm256_mul_ps,\n                   _mm256_xor_ps)\nPOCKETFFT_LEAN_VEC(lean_vdouble, double, __m256d, _mm256_set1_pd, _mm256_add_pd, _mm256_sub_pd, _mm256_mul_pd,\n                   _mm256_xor_pd)\n#else\nPOCKETFFT_LEAN_VEC(lean_vfloat, float, __m128, _mm_set1_ps, _mm_add_ps, _mm_sub_ps, _mm_mul_ps, _mm_xor_ps)\nPOCKETFFT_LEAN_VEC(lean_vdouble, double, __m128d, _mm_set1_pd, _mm_add_pd, _mm_sub_pd, _mm_mul_pd, _mm_xor_pd)\n#endif\n#undef POCKETFFT_LEAN_VEC\ntemplate<> struct VTYPE<float> { using type = lean_vfloat; };\ntemplate<> struct VTYPE<double> { using type = lean_vdouble; };\nstatic_assert(sizeof(lean_vfloat) == VLEN<float>::val*sizeof(float), \"one register a vector\");\nstatic_assert(sizeof(lean_vdouble) == VLEN<double>::val*sizeof(double), \"one register a vector\");\n#elif !defined(POCKETFFT_NO_VECTORS)\ntemplate<> struct VTYPE<float>\n  {\n  using type = float __attribute__ ((vector_size (VLEN<float>::val*sizeof(float))));\n  };\n",
+   "why": "MSVC's vector types: one __m256/__m256d or __m128/__m128d register with pocketfft's operations, each one instruction on every lane (add, subtract, multiply, broadcast, a negation by the sign bit), so that a lane gets the bits the scalar path gets for its line; no fused multiply-add (none is written, and MSVC fuses none under /fp:strict and /fp:precise)"
+  },
+  {
+   "file": "caffe2/CMakeLists.txt",
+   "old": "# Pass path to PocketFFT\nif(AT_POCKETFFT_ENABLED)\n  set_source_files_properties(\n      \"${PROJECT_SOURCE_DIR}/aten/src/ATen/native/mkl/SpectralOps.cpp\"\n      PROPERTIES INCLUDE_DIRECTORIES \"${POCKETFFT_INCLUDE_DIR}\")\nendif()\n",
+   "new": "# Pass path to PocketFFT\nif(AT_POCKETFFT_ENABLED)\n  set_source_files_properties(\n      \"${PROJECT_SOURCE_DIR}/aten/src/ATen/native/mkl/SpectralOps.cpp\"\n      PROPERTIES INCLUDE_DIRECTORIES \"${POCKETFFT_INCLUDE_DIR}\")\n  # TASlation's lean build (tools/lean-torch-recipe.json): and to pocketfft's kernel for ATen's dispatch, each of its\n  # copies for a CPU capability (cmake/Codegen.cmake)\n  foreach(_lean_capability DEFAULT AVX2 AVX512)\n    set_source_files_properties(\n        \"${CMAKE_BINARY_DIR}/aten/src/ATen/native/cpu/LeanFFTKernel.cpp.${_lean_capability}.cpp\"\n        PROPERTIES INCLUDE_DIRECTORIES \"${POCKETFFT_INCLUDE_DIR}\")\n  endforeach()\nendif()\n",
+   "why": "torch gives pocketfft's folder to SpectralOps.cpp alone: the recipe's kernel (each copy ATen's codegen makes of LeanFFTKernel.cpp for a CPU capability) reads pocketfft_hdronly.h too. The probe finds the folder among each copy's include folders in build.ninja before the build"
+  }
+ ],
+ "files": [
+  {
+   "file": "aten/src/ATen/native/cpu/LeanFFT.h",
+   "text": "#pragma once\n\n// TASlation's lean build (tools/lean-torch-recipe.json): one pocketfft transform through ATen's dispatch, so that\n// pocketfft runs with its vector path for the processor. ATen/native/cpu/LeanFFTKernel.cpp registers the kernel, built\n// once for each CPU capability; ATen/native/mkl/SpectralOps.cpp calls it for each part of a transform.\n\n#include <ATen/native/DispatchStub.h>\n\n#include <cstddef>\n#include <vector>\n\nnamespace at::native {\n\nenum LeanFFTKind : int { lean_fft_r2c = 0, lean_fft_c2r = 1, lean_fft_c2c = 2 };\n\n// kind: a LeanFFTKind; is_double: double, else float; shape, strides (in bytes) and axes as pocketfft takes them; in\n// and out: the first value of each; fct: the factor (a float's exactly, as a double)\nusing lean_pocketfft_fn = void (*)(int kind, bool is_double, const std::vector<std::size_t>& shape,\n                                   const std::vector<std::ptrdiff_t>& stride_in,\n                                   const std::vector<std::ptrdiff_t>& stride_out,\n                                   const std::vector<std::size_t>& axes, bool forward, const void* in, void* out,\n                                   double fct);\nDECLARE_DISPATCH(lean_pocketfft_fn, lean_pocketfft_stub)\n\n} // namespace at::native\n",
+   "why": "the declaration of lean_pocketfft_stub, ATen's dispatch of one pocketfft transform (its kind, float or double, shape, strides, axes, direction, data and factor), which SpectralOps.cpp calls for each part of a transform and LeanFFTKernel.cpp registers"
+  },
+  {
+   "file": "aten/src/ATen/native/cpu/LeanPocketfft.h",
+   "text": "#pragma once\n\n// TASlation's lean build (tools/lean-torch-recipe.json): pocketfft's transforms for one CPU capability, read by\n// ATen/native/cpu/LeanFFTKernel.cpp, which ATen builds once for each capability (cmake/Codegen.cmake: DEFAULT, AVX2,\n// AVX512, each with /fp:strict), and by the lean build's probe (tools/lean_torch.py). pocketfft goes into a namespace\n// of the capability's own (lean_pocketfft_DEFAULT, lean_pocketfft_AVX2, ...), so that no function built with AVX2 can\n// stand in for one built without, and its vector path is on (POCKETFFT_LEAN_MSVC_VECTORS, the recipe's patch of\n// pocketfft_hdronly.h): 8 floats or 4 doubles a step where the file is built with AVX, 4 floats or 2 doubles else\n// (SSE2). Each line is transformed by the same plan with the same operations in the same order, in every lane, as\n// pocketfft's scalar path does it, and MSVC fuses no multiplication and addition (/fp:strict, /fp:precise): the bits\n// are the scalar path's. LEAN_POCKETFFT_SCALAR leaves the vector path off.\n\n#include <complex>\n#include <cstddef>\n#include <vector>\n\n#ifndef LEAN_POCKETFFT_SCALAR\n#define POCKETFFT_LEAN_MSVC_VECTORS\n#endif\n#ifndef POCKETFFT_CACHE_SIZE\n#define POCKETFFT_CACHE_SIZE 16  // the plans of the last 16 lengths kept: each made once, not once a call\n#endif\n#define LEAN_POCKETFFT_CAT2(a, b) a##b\n#define LEAN_POCKETFFT_CAT(a, b) LEAN_POCKETFFT_CAT2(a, b)\n#define pocketfft LEAN_POCKETFFT_CAT(lean_pocketfft_, CPU_CAPABILITY)\n#include <pocketfft_hdronly.h>\n\nnamespace {\n\n// the lanes of pocketfft's vector path here (1: none)\nconstexpr std::size_t lean_pocketfft_float_lanes = pocketfft::detail::VLEN<float>::val;\nconstexpr std::size_t lean_pocketfft_double_lanes = pocketfft::detail::VLEN<double>::val;\n\ntemplate <typename T>\nvoid lean_pocketfft_typed(int kind, const std::vector<std::size_t>& shape,\n                          const std::vector<std::ptrdiff_t>& stride_in,\n                          const std::vector<std::ptrdiff_t>& stride_out, const std::vector<std::size_t>& axes,\n                          bool forward, const void* in, void* out, T fct) {\n  if (kind == 0) {  // real to complex (at::native::lean_fft_r2c)\n    pocketfft::r2c(shape, stride_in, stride_out, axes, forward, static_cast<const T*>(in),\n                   static_cast<std::complex<T>*>(out), fct);\n  } else if (kind == 1) {  // complex to real (lean_fft_c2r)\n    pocketfft::c2r(shape, stride_in, stride_out, axes, forward, static_cast<const std::complex<T>*>(in),\n                   static_cast<T*>(out), fct);\n  } else {  // complex to complex (lean_fft_c2c)\n    pocketfft::c2c(shape, stride_in, stride_out, axes, forward, static_cast<const std::complex<T>*>(in),\n                   static_cast<std::complex<T>*>(out), fct);\n  }\n}\n\nvoid lean_pocketfft_kernel(int kind, bool is_double, const std::vector<std::size_t>& shape,\n                           const std::vector<std::ptrdiff_t>& stride_in,\n                           const std::vector<std::ptrdiff_t>& stride_out, const std::vector<std::size_t>& axes,\n                           bool forward, const void* in, void* out, double fct) {\n  if (is_double) {\n    lean_pocketfft_typed<double>(kind, shape, stride_in, stride_out, axes, forward, in, out, fct);\n  } else {\n    lean_pocketfft_typed<float>(kind, shape, stride_in, stride_out, axes, forward, in, out, static_cast<float>(fct));\n  }\n}\n\n} // namespace\n\n#undef pocketfft\n",
+   "why": "pocketfft's three transforms for one CPU capability: pocketfft_hdronly.h read into a namespace of the capability's own (so that no function built with AVX2 stands in for one built without when the linker keeps one copy of each), its vector path on (the patches of pocketfft_hdronly.h below) and its plans of the last 16 lengths kept (POCKETFFT_CACHE_SIZE: the same plan, made once). The lean build's probe (tools/lean_torch.py probe) compiles this very header with the runner's MSVC and each capability's flags before the build and compares its results bit for bit with pocketfft's scalar path"
+  },
+  {
+   "file": "aten/src/ATen/native/cpu/LeanFFTKernel.cpp",
+   "text": "// TASlation's lean build (tools/lean-torch-recipe.json): pocketfft's transforms for ATen's dispatch, built once for\n// each CPU capability with pocketfft's vector path (ATen/native/cpu/LeanPocketfft.h). REGISTER_DISPATCH leaves the\n// AVX512 build's slot empty, as for ATen's other kernels: a processor with AVX-512 takes the AVX2 build's.\n#include <ATen/Config.h>\n\n#if AT_POCKETFFT_ENABLED()\n#include <ATen/native/cpu/LeanFFT.h>\n#include <ATen/native/cpu/LeanPocketfft.h>\n\nnamespace at::native {\n\nREGISTER_DISPATCH(lean_pocketfft_stub, &lean_pocketfft_kernel)\n\n} // namespace at::native\n#endif\n",
+   "why": "the kernel registered for ATen's dispatch: cmake/Codegen.cmake builds every .cpp file of aten/src/ATen/native/cpu once for each CPU capability (DEFAULT with SSE2, AVX2 with /arch:AVX2, AVX512 with /arch:AVX512, each with /fp:strict), and ATen chooses the processor's at run time. REGISTER_DISPATCH leaves AVX512's slot empty, as for ATen's own kernels: a processor with AVX-512 runs the AVX2 build's, 8 floats a step; one without AVX2 the DEFAULT build's, 4 floats a step"
+  }
+ ],
+ "wheel": {
+  "drop": ["torch/include/*", "torch/share/*", "torch/bin/*", "torch/lib/*.lib", "*.pdb"],
+  "drop_why": "headers, CMake files, protoc and the import libraries are for building against torch; the package builds nothing (tools/build_msix.py prunes torch/include and torch/share as well)",
+  "add_from_openmp": ["Library/bin/libomp.dll", "Library/bin/libiomp5md.dll"],
+  "notice": "NOTICE"
+ },
+ "build": {
+  "work": "C:/lt",
+  "memory_per_job_gb": 3.5,
+  "stop_before_job_end_minutes": 35,
+  "why": "a short folder (paths of the source stay under Windows' 260 characters, and every job compiles in the same place, which the compiler cache needs); a compile job per 3.5 GB of memory (oneDNN's and ATen's largest files take about 3 GB with MSVC); the build stopped 35 minutes before the job's end so that the cache is saved"
+ }
+}

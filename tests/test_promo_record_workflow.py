@@ -76,7 +76,7 @@ def test_a_ci_promo_branch_starts_this_workflow_alone_and_every_other_ci_branch_
     tests = _on(_load(WORKFLOWS / "tests.yml"))["push"]["branches"]
     gpu = _on(_load(WORKFLOWS / "gpu-checks.yml"))["push"]["branches"]
     assert promo == {"push": {"branches": ["ci/promo-**"]}}  # (no start by hand: it is not on the default branch)
-    assert tests == ["ci/**", "!ci/promo-**"] and gpu == ["ci/**", "!ci/promo-**", "main"]
+    assert tests == ["ci/**", "!ci/promo-**", "!ci/store-**", "!ci/torch-**"] and gpu == ["ci/**", "!ci/promo-**", "!ci/store-**", "!ci/torch-**", "main"]
     for branch in ("ci/see-80", "ci/see-81", "ci/linux-55", "ci/mm-layers/2", "ci/promo", "ci/promotion-1"):
         assert runs_for(tests, branch) and runs_for(gpu, branch), branch
         assert not runs_for(promo["push"]["branches"], branch), branch

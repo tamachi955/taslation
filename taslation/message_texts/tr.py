@@ -115,3 +115,15 @@ TEMPLATES_MAC_WORDS: dict[str, str] = {
     "ollama.http_error": "Çeviri programı reddetti ({status}). Yeniden denemek için Çevir'e basın; tekrarlarsa Mac'inizi yeniden başlatın.",
     "health.ollama_no_answer": "Çeviri programı başlamadı. Mac'inizi yeniden başlatın, sonra TASlation'ı yeniden açın. Çevrilmiş sayfalar yine okunabilir.",
 }
+
+# in an installed package (`taslation.messages.TEMPLATES_PACKAGED`): no install.cmd there
+TEMPLATES_PACKAGED: dict[str, str] = {
+    "ollama.model_missing": "{model} çeviri modeli kurulu değil. TASlation'ı kapatıp yeniden açın: o zaman indirmeyi önerir.",
+    "translator.model_missing": "Bu dilin çeviri modeli {name} kurulu değil. Dosya > Modeli indir onu kurar.",
+    "translator.other_model": "Bu dilin çeviri modeli {name} kurulu değil; şimdilik {used} modeliyle çevriliyor. Dosya > Modeli indir {name} modelini kurar.",
+    "ocr.model_missing": "Japonca okuyan bölüm eksik. TASlation'ı kapatıp yeniden açın: o zaman indirmeyi önerir. Çevrilmiş sayfalar gösterilmeye devam eder.",
+    "ocr.one_reader": "Japonca okuma temel biçimde çalışıyor. TASlation'ı kapatıp yeniden açın: o zaman eksik olanları indirmeyi önerir.",
+    "layout.classical": "Çizimin üzerindeki yazılar temel yöntemle aranıyor.",
+    "health.ollama_not_installed": "Çeviri programı TASlation'ın dosyaları arasında yok. TASlation'ı Ayarlar > Uygulamalar'dan onarın ya da yeniden yükleyin.",
+    "health.ocr_missing": "Japonca okuyan bölüm eksik. TASlation'ı kapatıp yeniden açın: o zaman indirmeyi önerir. Çevrilmiş sayfalar gösterilmeye devam eder.",
+}

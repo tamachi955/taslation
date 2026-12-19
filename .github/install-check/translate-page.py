@@ -8,6 +8,9 @@ The .json beside the page says how many bubbles it has. Exit code 0 when the com
 bubbles but one at most were read as Japanese (the tests with the real OCR ask the same) and at least one of them was
 translated; else 1, and 2 without counts when this python is not that of an installed TASlation's .venv (the
 program then runs in the folder of that .venv). The counts go to COUNTS.json for the job summary.
+
+`translate` runs a command and counts its result; the trial MSIX package's check (.github/store-package/) runs the
+packaged program's command through it, with the same counts and the same verdict.
 """
 
 from __future__ import annotations
@@ -32,7 +35,6 @@ def main() -> int:
     ap.add_argument("--out", type=Path, required=True, help="where the counts go (JSON)")
     args = ap.parse_args()
     page = args.page.resolve()
-    bubbles = len(json.loads(page.with_suffix(".json").read_text("utf-8"))["bubbles"])
     # The installed program: `python -m taslation` takes the package from the folder it runs in, and the folder of
     # the .venv this runs from is the install folder.
     install_dir = Path(sys.prefix).parent
@@ -40,20 +42,27 @@ def main() -> int:
         print(f"not run by the python of an installed TASlation's .venv: {sys.executable}")
         return 2
     command = [sys.executable, "-m", "taslation", "translate", str(page), "--json"]
+    return translate(page, command, cwd=install_dir, out=args.out)
+
+
+def translate(page: Path, command: list[str], cwd: Path, out: Path) -> int:
+    """*command* (a `taslation translate PAGE --json`) run in *cwd*, its result counted into *out*: 0 when it passed,
+    else 1 (as the module says)."""
+    bubbles = len(json.loads(page.with_suffix(".json").read_text("utf-8"))["bubbles"])
     counts: dict = {"page": page.name, "bubbles": bubbles}
     started = time.monotonic()
     try:
-        run = subprocess.run(command, capture_output=True, cwd=install_dir,
+        run = subprocess.run(command, capture_output=True, cwd=cwd,
                              env={**os.environ, "PYTHONIOENCODING": "utf-8"}, timeout=TIMEOUT_S)
     except subprocess.TimeoutExpired:
         counts.update(exit_code=None, seconds=round(time.monotonic() - started, 1), error=f"no result in {TIMEOUT_S} s")
-        return _end(args.out, counts, ok=False)
+        return _end(out, counts, ok=False)
     counts.update(exit_code=run.returncode, seconds=round(time.monotonic() - started, 1))
     # what the command said at its end of the translation program it started (taslation.llama_server's lines: no
     # text of the page); none ran before it, so a stop it says is of the server it started itself
     said = run.stderr.decode("utf-8", "replace")
     counts["stopped_engine"] = STOPPED in said
-    print(f"taslation translate {args.page.name}: exit code {run.returncode} after {counts['seconds']} s; it stopped "
+    print(f"taslation translate {page.name}: exit code {run.returncode} after {counts['seconds']} s; it stopped "
           f"the translation program it started at its end: {counts['stopped_engine']}")
     try:
         result = json.loads(run.stdout.decode("utf-8"))
@@ -64,7 +73,7 @@ def main() -> int:
         # what it said on stderr: notes and errors, the legal notice it shows once; never the page's text
         for line in run.stderr.decode("utf-8", "replace").splitlines()[-25:]:
             print("  | " + line)
-        return _end(args.out, counts, ok=False)
+        return _end(out, counts, ok=False)
     regions = result.get("regions") or []
     read = [r for r in regions if r.get("status") in JAPANESE and r.get("source_text")]
     translated = [r for r in read if r.get("status") == "translated" and r.get("translated_text")]
@@ -84,7 +93,7 @@ def main() -> int:
     if ok and len(translated) < len(read):
         print(f"::warning title=Translation::{len(read) - len(translated)} of the {len(read)} lines read were not "
               "translated")
-    return _end(args.out, counts, ok=ok)
+    return _end(out, counts, ok=ok)
 
 
 def _end(out: Path, counts: dict, ok: bool) -> int:

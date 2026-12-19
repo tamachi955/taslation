@@ -36,7 +36,14 @@ One rule lays each catalogue's tables over Windows' text, `layered`: Windows' ow
 whole sentences of `ELSEWHERE` and the words of `WORDS` in its place, and on macOS the words of `MAC_WORDS` over those.
 The window's keys (`for_system`), the Messages' English (`taslation.messages.english_templates`, a Message's own text)
 and each language's templates (`taslation.message_texts.catalog`) all go through it; the tables stay apart, one set
-per catalogue."""
+per catalogue.
+
+An installed package (TRIAL, `taslation.packaged.packaged`: Windows alone) has no install.cmd, no update.cmd and no
+look for a new version: the models come from its setup window at the start (``ui.dialogs.package_setup``), a part of
+the program from Windows' repair or a new install of the package. Its texts take the place of Windows' there:
+`PACKAGED` for the window's keys (each a key of its own, translated in locales/features/package_setup.py), and
+``TEMPLATES_PACKAGED`` for the Messages (`taslation.messages` and each language's module). Without the package's
+marker nothing of them is ever said; a key with no text of the package's is said as Windows says it."""
 
 from __future__ import annotations
 
@@ -232,6 +239,36 @@ MAC_WORDS: dict[str, str] = {
         "controls and the seven menus from File to Help; a wider viewer window brings the panes back.",
 }
 
+# Windows' key -> the key the window shows in its place in an installed package (`taslation.packaged.packaged`;
+# Windows alone): no install.cmd and no look for a new version come with it (translated in
+# locales/features/package_setup.py). The texts of Linux and macOS are never the package's.
+PACKAGED: dict[str, str] = {
+    # the package (cryptography) that reads a file of the earlier encrypted export: the package has only the
+    # dependencies of pyproject.toml, not the "backup" extra (ui/dialogs/caches.py)
+    "This file of an earlier version of TASlation needs a part that is not installed: double-click install.cmd in "
+    "the TASlation folder.":
+        "This file of an earlier version of TASlation needs a part that this installation of TASlation does not "
+        "include.",
+    # a script that cannot be shaped here (uharfbuzz, which the package holds, missing or broken): its files are
+    # Windows' to repair (ui/status.py)
+    "Lettering in {language} cannot be shaped on this computer: its letters are drawn one by one, so conjuncts and "
+    "vowel signs come out wrong. Run install.cmd again to install what is missing.":
+        "Lettering in {language} cannot be shaped on this computer: its letters are drawn one by one, so conjuncts "
+        "and vowel signs come out wrong. A part of TASlation is missing or damaged: repair or reinstall TASlation in "
+        "Settings > Apps.",
+    # Help > Your data: no Check for updates... and no check_update.py in a package; the downloads it makes are its
+    # setup window's (ui/dialogs/help.py)
+    "While you read, TASlation sends nothing anywhere but to the translation program on this computer. The network "
+    "is used only when you install or update TASlation, when you agree to download a translation model, which "
+    "TASlation offers when the model for the language you translate into is not installed, and, only if you turn it "
+    "on or choose Help > Check for updates..., to look for a new version: then check_update.py, a program of its "
+    "own, asks GitHub for one small file.":
+        "While you read, TASlation sends nothing anywhere but to the translation program on this computer. The "
+        "network is used only when you install or update TASlation, and when you agree to download what it needs: "
+        "the OCR models, the fonts and a translation model at its first start, and another translation model when the "
+        "language you translate into needs one.",
+}
+
 # keys that name a file of Windows' and are said on Windows alone -> why no other system meets them
 WINDOWS_ONLY: dict[str, str] = {
     "update.cmd could not be started ({reason}).": (
@@ -276,38 +313,51 @@ def on_windows(system: str | None = None) -> bool:
     return (system or osys.family()) == osys.WINDOWS
 
 
+def in_package() -> bool:
+    """Whether this program runs from an installed package (`taslation.packaged.packaged`, read at each call)."""
+    from .packaged import packaged
+
+    return packaged()
+
+
 def layered(windows: Mapping[str, str], elsewhere: Mapping[str, str], words: Mapping[str, str],
-            mac_words: Mapping[str, str], system: str | None = None) -> Mapping[str, str]:
+            mac_words: Mapping[str, str], system: str | None = None,
+            package: Mapping[str, str] | None = None) -> Mapping[str, str]:
     """One catalogue's texts on *system* (`osys.family`'s name; the one that runs when None, read at each call):
     *windows* itself on Windows, the very object; on every other system *elsewhere* and *words* over it, and on macOS
     *mac_words* over those (Linux's words where the Mac has none of its own) - a view of the tables, nothing copied,
     only to be read. *elsewhere* and *words* share no key, *mac_words*'s keys are some of *words*'
     (tests/test_systemtexts.py). The tables: `ELSEWHERE`, `WORDS` and `MAC_WORDS` for the window's keys (`for_system`);
     ``TEMPLATES`` with ``TEMPLATES_ELSEWHERE``, ``TEMPLATES_WORDS`` and ``TEMPLATES_MAC_WORDS`` for the Messages, of
-    `taslation.messages` in English and of each language's module of `taslation.message_texts`."""
+    `taslation.messages` in English and of each language's module of `taslation.message_texts`. On Windows in an
+    installed package (`in_package`) *package* over *windows* (``TEMPLATES_PACKAGED``), where it is given."""
     system = system or osys.family()
     if on_windows(system):
+        if package and in_package():
+            return ChainMap(package, windows)
         return windows
     return ChainMap(*([mac_words] if system == osys.MACOS else []), words, elsewhere, windows)
 
 
 def for_system(key: str, windows: bool | None = None) -> str:
     """The window's key to say for *key* (a key of `ELSEWHERE` or `WORDS`, as Windows says it): *key* itself on
-    Windows, its Linux and macOS key elsewhere (macOS's own of `MAC_WORDS` on macOS; `layered`). *windows* None reads
+    Windows (an installed package's of `PACKAGED` there), its Linux and macOS key elsewhere (macOS's own of `MAC_WORDS`
+    on macOS; `layered`). *windows* None reads
     the system that runs; True or False says which side is meant (the update dialog's, whose button decides:
     `ui.updates.updates_itself`): False on Windows is Linux's side, on a Mac macOS's. A key that names nothing of
     Windows' is the same on every system."""
     system = osys.family()
     if windows is not None and windows != on_windows(system):  # the other side than the one that runs
         system = osys.WINDOWS if windows else osys.LINUX
-    return layered({}, ELSEWHERE, WORDS, MAC_WORDS, system).get(key, key)
+    return layered({}, ELSEWHERE, WORDS, MAC_WORDS, system, PACKAGED if key in PACKAGED else None).get(key, key)
 
 
 def paired(key: str) -> list[str]:
     """Every key said in place of *key* on some system (`for_system`): its Linux key, and macOS's where it has one;
-    none for a key that is the same everywhere. (The catalogue's tests read both sides of every pair through it.)"""
+    none for a key that is the same everywhere. (The catalogue's tests read both sides of every pair through it; an
+    installed package's keys, `PACKAGED`, are tests/test_package_setup.py's.)"""
     return [other for other in (ELSEWHERE.get(key), WORDS.get(key), MAC_WORDS.get(key)) if other]
 
 
-__all__ = ["DOUBLE_CLICK", "ELSEWHERE", "INSTALLER", "MAC_WORDS", "WINDOWS_FILES", "WINDOWS_ONLY", "WINDOWS_WORDS",
-           "WORDS", "for_system", "layered", "on_windows", "paired"]
+__all__ = ["DOUBLE_CLICK", "ELSEWHERE", "INSTALLER", "MAC_WORDS", "PACKAGED", "WINDOWS_FILES", "WINDOWS_ONLY",
+           "WINDOWS_WORDS", "WORDS", "for_system", "in_package", "layered", "on_windows", "paired"]

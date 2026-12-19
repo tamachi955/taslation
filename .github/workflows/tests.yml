@@ -16,7 +16,7 @@ name: Tests
 
 on:
   push:
-    branches: ['ci/**', '!ci/promo-**']
+    branches: ['ci/**', '!ci/promo-**', '!ci/store-**', '!ci/torch-**']
   workflow_dispatch:
 
 permissions:

@@ -2296,6 +2296,367 @@ desktop session and macOS's two permissions, the questions, the real secret stor
 distributions, 64-bit Arm Linux and Intel Macs); the output is kept as `install-check-output-Linux` and `-macOS`. A
 weekly run where an upstream file or package broke install.sh is red, with the failed step in the run's annotations.
 
+## A trial MSIX package
+
+A TRIAL, not a release and not a way to install TASlation: whether the program works as an MSIX package, the form the
+Microsoft Store takes, and what the Store would ask of it. Nothing a person installs changes for it, and no README,
+manual or installer mentions it.
+
+`tools/build_msix.py --out DIR` (on Windows, run by python.org's Python 3.13 x64, with the Windows SDK's makeappx and
+makepri) builds one folder, `DIR\layout`, and packs it twice, the two forms differing in their manifest alone:
+`DIR\TASlation-store.msix`, the form the Store takes, one application (the Start entry, `python\pythonw.exe -I -m
+taslation gui`), and `DIR\TASlation-trial.msix`, the same with a second application without a Start entry whose alias
+`taslation-trial-python.exe` runs the package's `python.exe` in the package (the checks' way in). In the folder:
+
+* that Python, copied whole with tcl/tk (its tests, headers, import libraries and scripts left out), made isolated by
+  `python\python313._pth` beside its DLL (the lines `DLLs`, `Lib`, `Lib\site-packages`, `..\app`; no `import site`):
+  no PYTHONPATH, PYTHONHOME or PYTHONUSERBASE, no user site, no .pth file, no working directory on the path, for the
+  window's process and every Python it starts (python.exe or the alias). The Start entry's `-I` closes the PYTHON*
+  variables Python reads before it finds that file (PYTHONWARNINGS, PYTHONOPTIMIZE, PYTHONUTF8 ...) for the window's
+  own process; a process it starts keeps them, as setup_models.py needs PYTHONUTF8. `-I` alone would not reach the
+  processes it starts. The file isolates Python, not Tcl: Tcl and Tk take TCL_LIBRARY and TK_LIBRARY from the
+  environment, which a computer with another Tcl installed may have set, and the window would then not start. So in a
+  package `python -m taslation` leaves both out of its environment before anything else
+  (`taslation.packaged.leave_foreign_tcl`, the first line of `taslation/__main__.py`, before tkinter is imported), and
+  the package's Tcl and Tk read their own libraries; nothing changes outside a package;
+* the requirements of pyproject.toml in its site-packages, torch in its CPU build from conda-forge's packages (below),
+  less what nothing runs: the
+  packages' own `tests` folders (numpy's, networkx's, sympy's ...; `testing` stays, numpy.testing and torch.testing
+  are imported at run time), networkx's graph atlas (an archive only `graph_atlas()` reads), setuptools' script
+  launchers and torch's protoc.exe, an installer left beside python.org's Python, Tcl's nmake helper, venv's launchers,
+  ensurepip's wheel, torch's files for building against it, and opencv's FFmpeg video plugin (LGPL; TASlation reads
+  no video). The build runs the program's imports - every taslation module, every module the program's files name in
+  an import, the libraries others import at run time - and a small exercise of torch, numpy, OpenCV, Pillow and Tcl
+  in the layout's Python before the pruning and after it, notes every file it opened or loaded (an audit hook and the
+  DLLs the process holds), and stops when a file to be left out was used or when anything that ran before does not
+  after; what was left out and its size are in build.json; torch's exercise multiplies and inverts a 512 x 512 matrix
+  and takes an FFT, so that MKL loads its threading layer and this processor's kernels in the run;
+* the program in `app\` (the taslation package, setup_models.py, engine-pin.json, installer-texts.json, the example
+  settings file, README.md, docs/THIRD_PARTY.md, LICENSE and docs/licenses; no install, update or uninstall script),
+  llama.cpp's Vulkan build put into `app\engine` by `setup_models.py --engine vulkan` itself, as its release has it, and
+  `app\docs\PACKAGE_LICENSES.txt`, made from the installed packages' metadata and licence files: every component
+  (Python, each package, each conda-forge package torch came from with the licence files it carries - MKL's licence
+  and its third-party programs file, LLVM's OpenMP licence - and the files of it the package holds, llama.cpp) with
+  its licence as it states it and the texts of its licence files, the libraries bundled inside them (numpy's OpenBLAS
+  with the GCC runtime, llama.cpp's LLVM OpenMP; PyPI's torch's OpenMP and libuv when it is PyPI's) and what the
+  packages' SBOMs list with a copyleft or unstated licence; a LicenseRef licence (MKL's) is among those to look at.
+  A component without a licence text
+  stops the build; the texts no wheel or archive carries (tokenizers' and kernels' Apache-2.0, llama.cpp's MIT) are
+  in `tools/msix-licences`, each verbatim from the upstream repository's LICENSE at the version named, used only for
+  the licence it is;
+* engine-pin.json without `gpu_builds` (TASlation's builds of one file of llama.cpp's CUDA build for some GPUs, which
+  install.cmd and update.cmd alone take; `package_pin`): the engine's stamp names the Vulkan build and no such build,
+  and the build stops - `check_layout` says it again - when the package's pin names one, the stamp another variant or
+  a build, or a file of one (its ggml-cuda.dll, its TASLATION-BUILD.txt, its ZIP) is in the package; the packaged
+  program never installs an engine (its setup window fetches the models and fonts alone);
+* the logos in `Assets\`, drawn as taslation/ui/assets has them (tools/make_icon.py): every scale of the Store logo,
+  the tile and the app-list icon, and the app-list icon in every target size, plated and unplated for both themes,
+  indexed by `resources.pri` (makepri, the map named after the package, no resource packs); when makepri fails the
+  logos keep their plain names alone, and the job says so;
+* the manifest: a full-trust desktop program, its Resource languages the window's (taslation.i18n.UI_LANGUAGES as the
+  Store's tags, English first, the default; the Store shows these to customers as the program's languages), the
+  version pyproject.toml's as A.B.C.0.
+
+torch from conda-forge. PyPI's CPU wheel of torch carries Intel's OpenMP runtime (`torch\lib\libiomp5md.dll`),
+whose terms are Intel's, and its `torch_cpu.dll` imports five `_vcomp_*` functions from it that LLVM's OpenMP does not
+have, so LLVM's runtime cannot simply take its place. conda-forge builds torch for Windows against LLVM's OpenMP
+(`-openmp:llvm`, its pytorch-cpu-feedstock's patch 0013) with Intel's MKL, and the package takes torch from there
+(`--torch conda`, the default):
+
+* `tools/msix-conda-lock.json` names each package taken - pytorch and libtorch 2.15.0 (cpu_mkl builds; conda-forge
+  has no Windows build without MKL), llvm-openmp, mkl, libblas and libcblas (MKL's), libabseil, libprotobuf, fmt,
+  sleef, libuv, libzlib - with its address on conda.anaconda.org, SHA-256, size and licence as anaconda.org's files
+  API states them, and every package they depend on that is not taken with why: the Python packages (pip installs
+  them; `python_requirements`), conda's markers, the Universal C Runtime (Windows'), Microsoft's Visual C++ runtime
+  (below), and tbb, which only MKL's TBB threading layer uses and whose conda-forge dependencies reach libiconv
+  (LGPL-2.1-only). The build downloads each package once (`--conda-cache`, `DIR\conda` by default), checks its size
+  and SHA-256 and its own index.json against the lock, fails on a dependency the lock does not account for, and
+  unpacks it (a .conda is a ZIP of two zstd-compressed tars; zstd is read by the `zstandard` module, which the
+  workflow installs into the runner's Python from `.github/store-package/build-requirements.txt` with a hash, or by
+  Windows' tar.exe where it reads zstd; neither goes into the package);
+* where the files go (`tools/msix_native.py`): the site-packages part into site-packages, MKL's DLLs beside
+  `python.exe`, every other package's DLLs into `torch\lib`, where PyPI's wheel has its own; no program, header,
+  import library or conda file, and no file conda would rewrite on installing (a prefix placeholder). How each is
+  found, with no PATH, no variable and nothing in taslation/ knowing of it: torch's `__init__` adds `torch\lib` and
+  loads every DLL in it before its extension, as with the wheel; MKL loads its threading layer and the processor's
+  kernels itself, by name, at run time, from the folder the process was started from, which Windows searches for
+  every way of loading a DLL, packaged or not (Microsoft's "Dynamic-link library search order"); they are not in
+  `torch\lib` because torch would load every processor's kernels at each start. MKL's threading layer imports
+  `libiomp5md.dll`: conda-forge's llvm-openmp ships a file of that name that forwards every function to its
+  `libomp.dll`, already loaded from `torch\lib` when MKL asks (Windows takes a DLL of a name already loaded before it
+  searches any folder). The program's thread limit of the pass after the page
+  (`taslation.render.artwork.openmp_libraries`, `torch\lib\libiomp5md.dll` on Windows) finds that file as before and
+  so sets LLVM's runtime's count;
+* MKL goes whole: every DLL of conda-forge's mkl, as it is, with its `license.txt` (Intel Simplified Software
+  License, which allows redistribution "without modification") and its third-party notices (`tpp.txt` and
+  `share/doc/mkl/licensing`, whose item on Microsoft's HPC Pack SDK says its Distributable Code may not be removed
+  from the Software Package); the build fails when one of its DLLs is not in the package (build.json's
+  `torch.mkl.missing`). Some of its parts import what nothing in the package has and are loaded only on request:
+  the TBB threading layer (`tbb12.dll`; only `MKL_THREADING_LAYER=TBB` asks for it, and TBB is not taken) and the
+  BLACS for MPI (`msmpi.dll`, `impi.dll`; only a cluster program that has MPI loads them). The import check accepts
+  exactly those, by file and DLL, each with its reason (`msix_native.UNMET_BY_DESIGN`, build.json's
+  `unmet_by_design`); any other import met by nothing, MKL's own included, still fails, and so does a run that
+  loaded one of those files;
+* what is left out before any run (torch loads every DLL in `torch\lib`, needed or not): a dependency's DLL, other
+  than torch's and MKL's own, that no program file of the python folder imports - directly, delay-loaded or through
+  an export forwarder, read from their headers -;
+* pip installs the requirements and torch's own (its METADATA's Requires-Dist without extras, and the lock's
+  `python_requirements`) beside conda-forge's torch, after its dry run showed that it would install no other torch;
+  `pip check` must pass and torch's dist-info must still be conda's;
+* the checks that stop the build: no file of Intel's OpenMP - a `libiomp5md.dll` or `libiompstubs5md.dll` is LLVM's
+  only when its version resource says so or it forwards every function to a file whose resource says so; any DLL
+  whose resource says Intel's OpenMP fails, whatever its name -; no import of a `_vcomp_*` function that no file of
+  the package exports; every DLL a program file of the python folder imports there or Windows'; `import torch` in the
+  package's Python (its error, and what is missing, said at once); and the program's run holds one OpenMP runtime
+  (a module that holds an OpenMP entry point within itself; a forwarding file is not one).
+
+Microsoft's Visual C++ runtime is not taken from conda-forge (vc14_runtime, vcomp14): its files there carry the
+runtime's end-user terms, which do not allow passing them on, and Microsoft's redistribution list allows its files to
+"licensed Visual Studio users". python.org's Python brings `vcruntime140.dll` and `vcruntime140_1.dll` beside
+`python.exe` under its own licence (its LICENSE.txt's "Additional Conditions for this Windows binary build").
+`msvcp140.dll`, `msvcp140_atomic_wait.dll` and the others torch, numpy, OpenCV and llama.cpp import come from
+Microsoft's framework package for packaged desktop programs: the manifest names `Microsoft.VCLibs.140.00.UWPDesktop`
+as a `PackageDependency` with the Publisher Microsoft's "C++ Runtime framework packages for Desktop Bridge" gives and
+a MinVersion (`tools/build_msix.py`'s `VCLIBS_*`), Windows installs it with the package from the Store (a
+sideloaded package needs it installed first), and PACKAGE_LICENSES.txt says under "Not in this package" that its
+files are not in the package and its terms are Microsoft's. A packaged process looks for a DLL by name in the
+package's dependency graph (the package, then its PackageDependency entries in order) before the folder of its
+program and System32, never PATH (Microsoft's "Dynamic-link library search order"); whether the same holds for the
+LOAD_LIBRARY_SEARCH flags Python and torch use is not said there, so the workflow shows where each comes from.
+Microsoft's rule for mixed binaries is that the runtime must be at least as new as the newest build tools that linked
+any part of the program: build.json's `vc_toolsets` names those tools (each file's linker version, from its header,
+the python folder's and `app\engine`'s), and `vc_runtime` lists each runtime DLL imported, whether the package holds
+it and the runner's version; python.org's `vcruntime140.dll` is compared with the version conda-forge's packages ask
+for. Visual Studio ships the framework package (its ExtensionSDKs' `Microsoft.VCLibs.Desktop\14.0`); Microsoft's
+documentation gives no download address for it, and its Q&A says the newest Visual Studio ships holds an older
+runtime than conda-forge's packages ask for: the workflow says what the runner's holds.
+
+`--torch pypi` builds as before from PyPI's CPU index, torch pinned to the lock's version; the Intel OpenMP checks are
+then facts, not failures. The workflow builds that second layout (not packed) after the hooks' step and compares the
+two, findings only (`.github/store-package/compare-torch.py`, each layout's own Python started from its folder, the
+models the first-run window downloaded): the readers' regions and texts on the synthetic pages (tests/fixtures, whose
+texts are invented and may be shown), the same or not and each the same in every round; the sample page translated by
+both, counted as the install check counts it; the reading's speed in five interleaved rounds of one process each -
+start-up, `import torch`, the pipeline built, each page cold and twice warm - as medians and ranges; and once each,
+MKL's documented variations: `MKL_CBWR=COMPATIBLE` on any processor, `MKL_ENABLE_INSTRUCTIONS=AVX2` and `=SSE4_2` on
+an Intel processor only (MKL documents them as not available on others), each with the MKL libraries the process
+loaded. The job summary has both.
+
+Every .py is byte-compiled. No model, no font, no CUDA file and no NVIDIA library is in it; the build fails on any.
+The build writes a marker, `app\taslation-packaged.txt`, and `taslation/packaged.py` is the one place that asks for it:
+with it, the models go to the package's own data folder,
+`%LOCALAPPDATA%\Packages\<family>\LocalCache\Local\TASlation\models` as its real path (`package_data_dir`: the family
+name Windows gives the process, used only when the program folder lies in that package), which every process sees at
+that path and Windows removes with the package, while the settings, the translations and the licence record stay in
+`~\.taslation`; a first-run window downloads what reading needs, after the
+legal notice (`taslation/package_setup.py`, `taslation/ui/dialogs/package_setup.py`: the OCR models with their licence
+ticked, the fonts, the translation model with PLaMo's licence ticked, through `setup_models.py --package-setup`, with
+Cancel and Try again from what came); no taslation.toml is looked for in the program folder; no look for a new
+version is offered; TCL_LIBRARY and TK_LIBRARY are left out (above). Without it nothing changes.
+
+The identity is a build input: `--identity FILE`, a JSON file with the keys `name`, `publisher`,
+`publisher_display_name` and `display_name`, kept OUTSIDE the checkout (the build refuses one inside it), and the
+options `--package-name`, `--publisher`, `--publisher-display-name` and `--display-name` over it; what is not given is
+the trial's placeholder (`TASlation.Trial`, `CN=TASlation trial`, "TASlation trial", "TASlation (trial package)").
+Partner Center's values (Product identity) go there; none is committed. The build checks them against the manifest
+schema's rules (the name's characters, length and reserved names; the publisher a distinguished name, which must be
+the signing certificate's subject) and writes the identity into build.json, where the workflow's signing reads it.
+
+`.github/workflows/store-package.yml` (a push to a `ci/store-...` branch, or by hand, or called by `lean-torch.yml`
+below; the other workflows leave `ci/store-**` and `ci/torch-**` out, so the whole test suite runs on a `ci/` branch of
+its own) builds both forms on `windows-2025` and
+signs them with a certificate made on the runner and trusted there alone. It installs the trial form and checks, a step
+each: what the package's Python sees through the alias (`.github/store-package/probe.py paths`: its package identity,
+no file can be made in the installed folders, the models folder the package's own data folder,
+`Packages\<family>\LocalCache\Local\TASlation\models`, made and written to by that Python, named the same by a
+python.exe it starts, which reads its file and writes one it reads back, both files found from outside the package at
+that same path; the engine the package's Vulkan build; where a file it makes outside the package lands, seen from
+outside); its isolation (`probe.py isolation`, run with a PYTHONPATH, a PYTHONUSERBASE, a PYTHONHOME and a working
+directory holding a torch.py, a taslation package, a sitecustomize and a usercustomize that leave a mark when
+imported, the runner's own Python taking them first as the control; the same asked of a python.exe and an alias
+process it starts, and of Tcl's library; then, with another Tcl's TCL_LIBRARY and TK_LIBRARY set, whose init.tcl and
+tk.tcl fail, the package's Tcl taking them as the control and `python -m taslation gui` started through the alias
+showing its window all the same); the models downloaded by the package's own first-run window, used as a person uses
+it (`.github/store-package/setup-window.py`, run by the package's Python through the alias with the program's settings
+and English: its title, texts and size on the work area, no tick ticked and the button waiting, a picture; the two
+ticks ticked only when install-check.yml's licence sentences are in their variables, with the owner's agreement beside
+them; the button, PLaMo's agreement recorded "window" on it; Cancel some tens of MB in, the window saying it stopped,
+the parts kept and counted; Try again, the parts watched every 2 ms so that none begins anew and no whole file is
+written again, a picture while it downloads; the window closing by itself, nothing missing, every OCR file, PLaMo's
+file and its licence texts against their checksums, the fonts there, no `.part` left; each part with a time limit, a
+failure naming what the window said); the test page translated in the package (counted by install-check's
+`translate-page.py`, the package's processes seen with their identity, llama-server's `-m` in the package's data folder
+at the path the runner finds it); the window started from its Start entry (a visible Tk window of the package's
+`pythonw.exe`, the legal notice, its DPI awareness, one picture kept); the stand-in viewer's scenario c run by the
+package's Python (with the checkout's taslation, as the tool insists: window capture and the see-through layer in the
+package's context); the window's low-level hooks there (`probe.py hooks`); where each C++ runtime DLL of the
+package's process comes from - the framework package, the package's own folder or System32 - and its version, the
+synthetic pages read and `llama-server --version` started by the package's Python. Before the install, the framework
+package: what the runner has installed and what Visual Studio's copy in the Windows Kits' ExtensionSDKs is (its
+signature checked by Windows and by `signtool verify /pa`, its SHA-256, its manifest's identity, the MinVersion its
+SDK manifest names), that copy installed when it is newer, then which DLLs and versions the one in use holds, against
+the DLLs the package's files import (a check); every name each file imports from them exported by the framework's copy
+(a check, `tools/msix_native.py runtime-names`: for every file, loaded in a run or not - a DLL loaded on request, such
+as a backend of the translation program, would otherwise fail only then); and as findings, per runtime DLL, the files
+linked by build tools newer than the framework's copy, named (decided: the framework's runtime is used all the same;
+the package's processes take every runtime DLL from the framework, python.org's copies beside python.exe included, as
+the runs show), and with conda-forge's torch `vc14_runtime >= 14.44.35211`; nothing is downloaded. It removes the trial
+form - its models folder must be gone with it, and TASlation's state folder stay with all it held -, installs the store
+form (no alias, one application in its installed manifest, resources.pri in it), starts its window from its Start entry
+with no models and a usercustomize and the rest planted in the user site Python 3.13 looks in (none may be taken; the
+legal notice comes, as before), runs the Windows App Certification Kit on it (findings only, never a failure), and
+removes it, with what stays in the user's folder said. Last (the runner is thrown away after the job), System32's copies
+of the C++ runtime are moved away - a plain process's `LoadLibrary` of `msvcp140.dll` from System32 succeeding before
+and failing after is the control -, the trial form is installed again and reads the pages as before with the models kept
+outside it (the readers' and the translation model), the same regions and texts and every runtime DLL from the framework
+package or the package, then translates the test page as the translate step does (its counts, the translation program
+started from `app\engine`); the copies are put back in the step's `finally`, and by the next step should it stop. Only
+the check folder is kept as the artifact (with the windows' pictures); the packages never are.
+`tests/test_store_package.py` checks the build's pure parts, the marker's effects, the first-run window's drive off the
+screen with a stand-in download (its stop, a part begun anew named, nothing ticked without the sentences) and the
+workflow without running it.
+
+What the kit said of the trial's first form, and of the store form since (the run of 2026-12-16):
+
+| Kit test (its own mark) | Then | Now |
+|---|---|---|
+| Application count (optional) | failed: two applications | passes: the store form has one; the trial form's second application is the checks' alone |
+| Archive files usage (optional) | failed: 8 test data files (.bz2, .gz) | passes: the packages' tests folders and the graph atlas are left out |
+| Blocked executables (optional) | failed: 526 messages | fails, 426 messages: the 14 that named a program nothing starts are gone with it; what stays is needed (below) or the word "cmd", "reg", "bash" or "powershell" in a Python source |
+| DPIAwarenessValidation (required) | warning | warning: stays, see below |
+
+The Blocked executables that stay, each needed: `python313.dll` (CreateProcess and ShellExecute: subprocess, the
+program's own Python and llama-server started as child processes, os.startfile), `DLLs\tcl86t.dll` (Tcl's `exec`;
+Tk needs Tcl), torch's `libiomp5md.dll` and `uv.dll` (torch_cpu.dll imports both), llama.cpp's `llama-server-impl.dll`,
+`llama-common.dll` and `mtmd.dll` (llama-server's own), and some hundreds of Python sources and their byte-compiled
+files that contain those words. With torch from conda-forge this list may change: Intel's `libiomp5md.dll` is gone
+(LLVM's forwarding file of that name and `libomp.dll` take its place), `uv.dll` stays if torch imports it, MKL's DLLs
+beside `python.exe` and conda-forge's other DLLs in `torch\lib` are read for the first time, and there is no
+`protoc.exe`; the package grows by what MKL's separate libraries take (every processor's kernels). Microsoft's Desktop Bridge test page says of this test: "If the flagged file(s) is part
+of your application, you may ignore the warning."; the kit marks it optional, and optional tests are informational.
+
+DPIAwarenessValidation reads the program's own embedded manifest. python.org's `pythonw.exe` and `python.exe` declare
+no DPI awareness there and call no DPI function themselves; an embedded manifest takes precedence over a loose one, and
+the package manifest has no element for it. The clean ways - declaring it in python.org's binaries or a launcher of
+our own - mean changing signed third-party binaries or shipping a program of our own, so the warning stays.
+TASlation sets per-monitor DPI awareness v2 itself at its start (`taslation.capture.enable_dpi_awareness`, before any
+window), and the workflow's window steps read the awareness its windows have.
+
+### The lean torch
+
+A trial too: torch 2.15.0 built from its official source release for the package - Windows x64, CPython 3.13, the
+processor only - without Intel's oneMKL and Intel's OpenMP runtime, and without what TASlation does not run.
+`tools/lean-torch-recipe.json` is the recipe, `tools/lean_torch.py` does each step, `.github/workflows/lean-torch.yml`
+runs them on `windows-2025` runners (a push to a `ci/torch-...` branch, or by hand). `tools/build_msix.py` keeps
+`--torch conda` as its default; nothing a person installs from the repository changes.
+
+* The switches follow what the package runs of torch (the recipe gives each with its reason): the readers'
+  convolutions (oneDNN, kept), their float32 matrix products (BLAS), LaMa's FFTs (pocketfft, torch's own without MKL),
+  attention and the usual layers; nothing of LAPACK (no `torch.linalg`, inverse, svd, qr or eig in the program, its
+  models or transformers' RT-DETR v2), quantization (FBGEMM, QNNPACK), `torch.distributed` (gloo, TensorPipe, MPI,
+  libuv), profiling (Kineto, ITT), XNNPACK, NNPACK, the GPU or the C++ tests. Headers, CMake files, protoc, import
+  libraries and debug files are left out of the wheel. A selected-operator build is not tried: it would take about
+  half of `torch_cpu.dll` away, at the risk of an operator only some pages reach.
+* BLAS is OpenBLAS 0.3.34 (BSD-3-Clause), built with clang-cl for every x86-64 processor family (`DYNAMIC_ARCH`, AVX-512
+  off as conda-forge builds it on Windows), without LAPACK and without Fortran, so no Fortran runtime comes with it.
+  torch then has no LAPACK (`torch._C.has_lapack` false); the build's exercise inverts its matrix only where it has.
+  Its work buffer is 32 MiB a thread (`BUFFERSIZE` 20, as numpy's own OpenBLAS is built), not x86-64's 128 MiB: at its
+  load OpenBLAS's OpenMP server commits one buffer for each processor thread and the first matrix product one for the
+  calling thread (`VirtualAlloc` with `MEM_COMMIT`, never touched), which the first package's run showed as 500 MiB more
+  commit charge than PyPI's torch after `import torch` on four threads (2.1 GiB on sixteen). The buffer bounds only the
+  columns one block of a matrix product takes, far more than any product here; the wheel's check records the commit
+  charge before and after `import torch` and after a product, and OpenBLAS's own word on its build and threads.
+  A product of one row or column goes to OpenBLAS's matrix-vector kernel (`GEMM_GEMV_FORWARD`, which OpenBLAS turns on
+  for ARM64, POWER and RISC-V alone), as oneMKL does it, in place of its general product, which packs the whole weight
+  matrix for each call: the CPT reader decodes one token at a time, and its 2314 products of [1, 768] x [768, 768] took
+  489 ms against oneMKL's 260 in the package's profile (revision 4). The wheel's check times the reader's four shapes
+  and holds each product within 1e-4 of float64's; the package's profile times them in both torches.
+* OpenMP is LLVM's runtime (Apache-2.0 WITH LLVM-exception), conda-forge's llvm-openmp as `tools/msix-conda-lock.json`
+  pins it. MSVC compiles torch and oneDNN with `-openmp:llvm` (the recipe's patch of torch's `FindOpenMP.cmake`, as
+  conda-forge's patch 0013 but with no way back to `vcomp`) and links LLVM's `libomp.lib`, first on LIB; OpenBLAS uses
+  the same runtime, so a process has one pool of threads. Microsoft's own runtime for `/openmp:llvm`
+  (`libomp140.x86_64.dll`) is not redistributable, and `vcomp140.dll` is not used. The wheel carries `libomp.dll` and
+  LLVM's `libiomp5md.dll`, which forwards every function to it, so the program's thread limit after a page
+  (`taslation.render.artwork.openmp_libraries`, `torch\lib\libiomp5md.dll`) reaches LLVM's runtime unchanged. That
+  is all the name is for: nothing in the wheel imports it (its check refuses an import of it), and the licences' list
+  says it is LLVM's file, not Intel's runtime (`tools/lean_torch.py`'s `FORWARDER_SAYS`).
+* LaMa's FFTs: with no oneMKL torch takes pocketfft, and torch 2.15.0 calls it with one thread, where oneMKL used
+  every thread (LaMa's 36 `rfftn`/`irfftn` pairs a run), and MSVC builds it without its vector path (pocketfft turns
+  it on for gcc and clang alone). The recipe's patches of `SpectralOps.cpp` split each transform over the longest
+  dimension it leaves alone - the 192 channels of LaMa's (1, 192, 32, 33) - into one pocketfft call a part with
+  `at::parallel_for`, on torch's own OpenMP threads (pocketfft's own pool would meet LLVM's threads still spinning),
+  so `torch.set_num_threads` holds (revision 4). With one thread, inside a parallel region, with no such dimension or
+  with fewer than two parts of 4096 values the call is one. Since revision 5 each call goes through ATen's dispatch
+  (`lean_pocketfft_stub`) to the recipe's own `ATen/native/cpu/LeanFFTKernel.cpp`, which ATen builds once for each
+  CPU capability: pocketfft there in a namespace of the capability's own, with its vector path on through the recipe's
+  patches of `pocketfft_hdronly.h` (MSVC's intrinsics: 4 floats a step with SSE2 in the DEFAULT build, 8 with AVX in
+  the AVX2 build, which a processor with AVX-512 takes too) and the plans of its last 16 lengths kept; complex to real
+  over several axes is made in two calls as pocketfft makes it, its temporary from ATen's allocator instead of
+  `malloc`. pocketfft transforms every line alone with a plan made from its length alone, its vector path does on each
+  lane the operations its scalar path does on one line (no fused multiply-add: MSVC fuses none under `/fp:strict` and
+  `/fp:precise`), so every part and every build gives the bits of one scalar call. Proven three times: the configure
+  job's probe (`tools/lean_torch.py probe`, before hours of building) compiles `SpectralOps.cpp` and the kernel's
+  copies with the configuration's own flags after ATen's code generation, then builds a test of the recipe's
+  `LeanPocketfft.h` with each copy's flags and compares 22 cases (LaMa's shapes, one axis, three axes, Bluestein
+  lengths, odd lengths, a batch of one, permuted, strided and expanded inputs, `float64`) bit for bit with pocketfft's
+  scalar path built with `SpectralOps.cpp`'s flags as revision 4 called it, any difference stopping the run; the
+  wheel's check compares one thread and all bit for bit (LaMa's shapes, 1-D, 3-D, odd lengths, a batch of one, strided,
+  permuted and expanded inputs, `float64`, `fft2` of real numbers) and the DEFAULT build with the processor's
+  (`ATEN_CPU_CAPABILITY=default`), any difference failing it, checks the round trip and times LaMa's 36 pairs with 1,
+  2, torch's own and every thread (a finding).
+* The MSVC toolset is the recipe's `msvc_toolset` (14.40 now, installed by Visual Studio's own installer where the image
+  lacks it; empty means the image's newest): Microsoft asks that the Visual C++ runtime be at least as new as the
+  newest build tools of any part, and the Store's framework package Microsoft.VCLibs.140.00.UWPDesktop holds 14.40's.
+  The wheel's check lists each DLL's linker version, the runtime DLLs each imports and, where the runner has the
+  framework, which of them it holds.
+* The run: a configure job (the toolset; the sources checked against the recipe's SHA-256 and size; OpenBLAS built and
+  cached; torch configured by CMake alone, printing its summary, every forwarded switch's final value and the licence
+  files, and stopping on a value the recipe does not want; then the probe above), then up to three build jobs
+  (`lean-torch-build.yml`), one after another: `pip wheel` (scikit-build-core, Ninja, a compile job a core and per
+  3.5 GB of memory) with sccache as the compilers' cache, stopped 35 minutes before the job's 6 hours with the cache
+  saved, the next job going on from it. Once built, the wheel is completed (OpenBLAS's and LLVM's DLLs into
+  `torch\lib`, their licences and torch's NOTICE
+  into its licenses folder) and checked (every import of its DLLs in the wheel or Windows'; no import of `vcomp`,
+  `libomp140`, Intel's OpenMP, oneMKL or TBB; none of oneMKL's own strings; torch run once) and kept in the branch's
+  cache under the recipe's key. Then `store-package.yml` runs with `torch: lean`: the package built with it
+  (`--torch lean --lean-wheel DIR`, the checks of conda-forge's torch and no oneMKL string in torch's files), the PyPI
+  layout beside it, both packed, and `compare-torch.py --lean`: results, translation counts, speed, memory (working set
+  and commit charge) and every model the program can run on the processor, each loaded as the program loads it - LaMa
+  (the window and tiled 2 x 2, cold and warm; its FFTs are pocketfft here), the layout model (every query) and the three
+  readers (every region of the synthetic pages) - judged by `taslation.mpscheck`'s own comparisons and bounds (LaMa
+  within `LAMA_LEVELS`, the layout model within `LAYOUT_PX` and `LAYOUT_SCORE`) and the readers by their texts: with the
+  lean torch a model missing or apart fails the job. Where the time goes is a finding beside it (`--profile-out`):
+  each layout's threads (`torch.get_num_threads`, `torch.__config__.parallel_info`, the CPU capability), LaMa's 36 FFT
+  pairs with one thread, torch's own count and every logical processor, the CPT reader's four products of one row
+  (microseconds a call, both torches in one table), and one warm run of LaMa's window and of the CPT reader under
+  `torch.profiler` with input shapes, the 15 operators with the most self time in either torch side
+  by side in the summary and every operator in `torch-profile.json` of the check folder. LaMa and the layout model come
+  from main's models cache, as tests.yml takes it, or from `setup_models.py --skip-ocr` at its pins. The wheel is
+  never an artifact; the artifacts are the logs and the facts.
+* GitHub keeps a branch's caches for that branch: a following run on it (a new commit pushed, or the run re-run) goes
+  on from the last compiler cache, and one that finds the recipe's wheel builds nothing; a new `ci/torch-...` branch
+  starts from nothing. Each build job deletes the compiler cache it went on from once its own is saved.
+* What lasts beyond the caches' week is one asset of a release of this repository, one release a recipe
+  (`lean-torch-<recipe key>`), which a person makes as a draft - nothing here makes a release or publishes one - and
+  `tools/lean-torch-lock.json`, which names the wheel: its name, size and SHA-256, the recipe's key and revision, the
+  run that built it and the asset's address in GitHub's API (null until delivered). `lean-torch.yml`'s `deliver` job
+  puts the wheel of the branch's cache into that release once it is there (never replacing an asset, never a wheel
+  built again under the lock's recipe) and writes the lock to commit into its summary; when no such release is there
+  the summary gives the `gh release create ... --draft` that makes it. `store-package.yml`'s `lean_wheel` job then
+  downloads the lock's wheel, checked against its size and SHA-256 while it comes, and hands it to the package job
+  through the branch's cache under its SHA-256, where `build_msix.py --lean-lock` checks name, size, SHA-256 and recipe
+  again; a `ci/torch-...` branch whose lock names no address of its recipe's wheel takes its own cache instead, and a
+  run with neither fails its build check. A lock that names this recipe's wheel with its address spares a
+  `ci/torch-...` run its build. A draft release and its assets are seen only with push access (GitHub's REST API:
+  "Only users with push access will receive listings for draft releases"), so the two jobs that touch the release
+  have `contents: write` - each runs the checkout's `tools/lean_torch.py` and nothing else, the token only in that
+  step, no checkout keeping it - and every other job reads the repository. A published release's asset needs no token.
+* Reproducible from: the recipe (each source's release address, SHA-256 and size; the switches; the patches; the
+  toolset), the lock's llvm-openmp, `.github/lean-torch/build-requirements.txt` (CMake, Ninja, scikit-build-core and
+  torch's build requirements as PyTorch's CI pins them for Python 3.13, hashed), sccache by digest, and the runner
+  image, whose Visual Studio, Windows SDK and tools' versions the wheel's `lean-torch.json` records. A change of how
+  `tools/lean_torch.py` builds goes with the recipe's `revision` raised, which changes the key.
+
 ## The experimental Intel GPU
 
 PyTorch's build for Intel GPUs (`whl/xpu`, torch's device "xpu") is an EXPERIMENTAL choice: install.cmd offers it
@@ -2614,7 +2975,7 @@ runner it asks the real `torchdev.mps()` (not available there: nothing due, chec
 (`windows-2025`: 4 processors, 16 GB, no GPU, so the OCR, the layout model and PLaMo run on the CPU). The GPU computer
 keeps only the timing figures (the stand-in's times from the sharp frame to the finished page, the benchmark's seconds
 per stage and tokens a second); what must hold on any computer is judged on the runners. It runs for every push to a
-branch named `ci/...` (one push starts it, `tests.yml`, `linux-core.yml` and `macos-core.yml`) but `ci/promo-...`
+branch named `ci/...` (one push starts it, `tests.yml`, `linux-core.yml` and `macos-core.yml`) but `ci/promo-...`, `ci/store-...` and `ci/torch-...`
 (below), for a push to `main` (the caches alone, see below), and
 when started by hand (Actions > GPU checks on runners > Run workflow), with inputs: which checks (both, stand-in,
 benchmark or none), the stand-in's groups and the benchmark's titles, the benchmark's `detect_model`
