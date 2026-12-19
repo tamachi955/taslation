@@ -16,8 +16,10 @@
 # of TASLATION_VK_MMVQ_CUDA_WARPS and the rows of TASLATION_VK_MMVQ_CUDA_ROWS where they are set; MMVC=off expects it
 # not to run; where lavapipe has no signed integer dot product, MMVC=dot only warns. The precompile
 # (TASLATION_VK_PRECOMPILE) is off unless the leg sets it (lavapipe compiles slowly, and each op's run would compile
-# the whole list); where the trial is on and the leg sets it to 1, each op's log must have its line and end with no
-# pipeline compiled after it; where it is 0, neither line may be there. Cases lavapipe
+# the whole list); where the trial is on and the leg sets it to 1, each op's log must have its line and, where the
+# first graph waits for it (TASLATION_VK_PRECOMPILE_WAIT=1, so that nothing a case takes is compiled by a graph
+# before it ends), end with no pipeline compiled after it (without the wait the count is only said); where it is 0,
+# neither line may be there. Cases lavapipe
 # cannot run are counted and named ("not supported"), never left out silently. Every reason a leg fails is also an
 # error line of the job's log (::error::), and the lines that say what ran are repeated there.
 #
@@ -172,6 +174,8 @@ if [ "${TASLATION_VK_SMALL_N:-}" = "1" ] && [ "$TASLATION_VK_PRECOMPILE" != "0" 
     late=$(grep -E "$pc_late" "$log" | tail -n 1)
     if [ -z "$late" ]; then
       fail "${op}: the backend's end did not say how many pipelines were compiled after the precompile"
+    elif [ "${TASLATION_VK_PRECOMPILE_WAIT:-0}" != "1" ]; then
+      echo "::notice::${leg}: ${op}: ${late#ggml_vulkan: }"
     elif ! echo "$late" | grep -qE 'precompile: 0 pipelines compiled after it'; then
       fail "${op}: pipelines were compiled after the precompile (${late#ggml_vulkan: })"
       grep -E 'compiled after the precompile: ' "$log" | sort | uniq | head -n 20 |

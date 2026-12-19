@@ -269,8 +269,9 @@ What round 7 changes:
    only when a graph gives their settings (head size, rows, split, cache type), so for them the shaders are compiled
    to SPIR-V ahead (`ggml_vk_cached_shader`: the scalar path with f32 accumulators, with integer dot products for a
    quantized cache and without, and the mask's): only the driver's part is left for the first graph, where the
-   driver's own cache may hold it. The first graph waits for the workers, so a server that decodes a warm-up batch
-   before it says it is ready (llama-server does) is ready only with everything compiled. When they are done the
+   driver's own cache may hold it. The first graph waits for the workers (round 8 ends that wait), so a server
+   that decodes a warm-up batch before it says it is ready (llama-server does) is ready only with everything
+   compiled. When they are done the
    log says `ggml_vulkan: TASlation precompile: N pipelines in X ms (threads T), S shaders compiled ahead of their
    pipelines`; from then on every pipeline compiled is said with its time (`ggml_vulkan: TASlation compiled after
    the precompile: NAME in X ms`), and the backend's end says `ggml_vulkan: TASlation precompile: K pipelines
@@ -309,6 +310,53 @@ largest a request near the 1043 ms of then, since what remains compiled late is 
 attention's pipelines and upstream's epilogues; llama-server ready later by what the compiles take beyond the load
 of the weights (with 6 threads perhaps 0.5 to 2 s; the run is timed by run 12 below); the prompt part a line on the
 sample set near 56 ms.
+
+## What round 8 changes: the precompile behind the start
+
+Measured on the target PC (GTX 1660 Ti, a processor of 8 threads, so round 7's default was 4 threads), round 7's
+build, llama-server's readiness (its first `200` of `/health`) and its first request of about 600 tokens:
+
+| Build and setting | Ready | First request |
+|---|---|---|
+| round 7, precompile on, 4 threads (its default) | 6.4 s | 0.57 s |
+| round 7, precompile on, 8 threads | 5.2 s | 0.55 s |
+| round 7, precompile off (each pipeline compiled when a graph first asks for it) | 3.6 s | 3.8 s |
+| the official build | 3.9 s | 1.15 s |
+
+The weights take about 3.5 s to load. The precompile delayed readiness by 1.6 to 2.8 s because the first graph
+waited for every worker, and llama-server's first graph is its warm-up, decoded before it says it is ready; 8
+threads instead of 4 took 1.2 s off readiness and little off the first request.
+
+What round 8 changes:
+
+1. **No graph waits for the workers** (`TASLATION_VK_PRECOMPILE_WAIT`, `0` by default; `1` gives round 7's wait at
+   the first graph back). A graph that needs a pipeline not yet compiled compiles it on its own thread, or waits for
+   the worker that is compiling it: upstream's `ggml_vk_load_shaders` already does both for any two threads. The
+   backend's end still waits for the workers, and the program's end and the device's still stop them after the
+   item in hand. The log now tells three kinds of compile apart: the precompile's own (not said one by one), one by
+   a graph's thread while the workers still run (`ggml_vulkan: TASlation compiled by a graph during the precompile:
+   NAME in X ms`: not yet reached by them, or not in the list), and one after the workers have ended (`compiled
+   after the precompile: NAME in X ms`: the list lacks it). The workers' line ends with `..., P pipelines compiled
+   by a graph meanwhile`, and the backend's end says `ggml_vulkan: TASlation precompile: K pipelines compiled after
+   it (J of the trial's), G by a graph during it (H of the trial's)`.
+2. **The list in the order a first prompt and generation take it**: the trial's pipelines (the small-n integer
+   matmul at each tile width, the quantization to q8_1, the port of item 10, the fixup and the split-k reduce, the
+   q4_K product of item 7 where on), upstream's matrix-vector products of two columns of q4_K and q6_K (a server's
+   warm-up decodes two tokens), the other ops of a dense model (get_rows, RMS norm and its fusions, rope, the gated
+   units, ADD and MUL, set_rows, the copies), flash attention's shaders, and last upstream's broad sets: every tiled
+   size of its matrix-matrix products and every column count of its matrix-vector products with both workgroup sizes.
+3. **More workers, below normal priority**: `TASLATION_VK_PRECOMPILE_THREADS=0` now takes the processor's threads,
+   at most 8 (was half of them), and on Windows the workers run at below-normal priority, so that a graph's thread,
+   the server's and the weights' load are served first.
+4. The lavapipe leg `forced-nodot-precompile` sets `TASLATION_VK_PRECOMPILE_WAIT=1`, so that it still proves the list
+   covers the MUL_MAT cases the trial takes (a pipeline compiled after the precompile fails it); without the wait a
+   count of them is only said.
+
+Estimates, not measured: ready near the official build's 3.9 s or the 3.6 s of the precompile off (the warm-up's
+few pipelines come first in the list, and a graph that needs one compiles it at once); the first request near round
+7's 0.55 s where it comes after the workers are done (about 1.7 s of work with 8 threads beyond the load), and
+between that and the 3.8 s of the precompile off where it comes sooner, with what is left of the list then; the
+requests after it as in round 7.
 
 ## Settings
 
@@ -353,8 +401,9 @@ has the lines `ggml_vulkan: TASlation small-n on: ...`, `ggml_vulkan: TASlation 
 | `TASLATION_VK_MMVQ_CUDA_ROWS` | `4` | 1..4 | Rows a workgroup of item 10 computes, rounded down to a power of two (1, 2, 4); as many as warps where k is short. CUDA's 1; 4 measured fastest on a GTX 1660 Ti (item 10). |
 | `TASLATION_VK_GRAPH_REPLAY` | (by device) | `0` or `1` | Unset: on where the trial is on (`TASLATION_VK_SMALL_N`), off elsewhere. `1`: on for every device; `0`: off (every graph recorded, as upstream). |
 | `TASLATION_VK_HOST_TIMING` | `0` | 0..1 | `1`: one line a graph with the host's times (item 9), on any device. |
-| `TASLATION_VK_PRECOMPILE` | `1` | 0..1 | Where the trial is on: `1` compiles its pipelines and upstream's of a dense model's ops ahead on worker threads, and the first graph waits for them (round 7); `0`: each pipeline when a graph first asks for it, as upstream. |
-| `TASLATION_VK_PRECOMPILE_THREADS` | `0` | 0..64 | Threads of the precompile; `0`: half the processor's threads, 1 to 8. |
+| `TASLATION_VK_PRECOMPILE` | `1` | 0..1 | Where the trial is on: `1` compiles its pipelines and upstream's of a dense model's ops ahead on worker threads (round 7) while graphs run (round 8); `0`: each pipeline when a graph first asks for it, as upstream. |
+| `TASLATION_VK_PRECOMPILE_THREADS` | `0` | 0..64 | Threads of the precompile; `0`: the processor's threads, 1 to 8 (round 7: half of them). On Windows they run below normal priority. |
+| `TASLATION_VK_PRECOMPILE_WAIT` | `0` | 0..1 | `0`: no graph waits for the precompile; a graph compiles a pipeline it needs that is not yet compiled, or waits for the worker compiling it (round 8). `1`: the first graph waits until every worker is done (round 7; the lavapipe leg `forced-nodot-precompile` and run 12 below use it). The backend's end waits either way. |
 | `TASLATION_VK_MMQ_SMALL_NODOT` | `0` | 0..1 | For tests only: `1` takes the build of the small-n integer matmul without integer dot products, also where the device has them. |
 | `TASLATION_VK_MMVQ_CUDA_NODOT` | `0` | 0..1 | For tests only: `1` takes the build of item 10 without integer dot products, also where the device has them (and where it has none). |
 | `TASLATION_VK_SHADER_CORES` | `0` | 0..1024 | For tests only: the multiprocessor count the schedules assume where the device does not say it (lavapipe); `0` keeps the device's own. |
@@ -456,7 +505,8 @@ foreach ($per in 1, 3, 8) {
   .\test-backend-ops.exe test -o MUL_MAT -b Vulkan0 -p $p 2>&1 | Tee-Object "r6-per-sm-$per.log"
 }
 # 12. round 7: the precompile, then every q4_K and q6_K case and the ops after them: nothing may be compiled later
-Clear-TasVk; .\test-backend-ops.exe test -o 'MUL_MAT,MUL_MAT_ADD,MUL_MAT_ADD_ADD' -b Vulkan0 -p $p 2>&1 | Tee-Object precompile.log
+#     (the first graph waits for it, so that a pipeline the list lacks is said as compiled after it)
+Clear-TasVk; $env:TASLATION_VK_PRECOMPILE_WAIT = '1'; .\test-backend-ops.exe test -o 'MUL_MAT,MUL_MAT_ADD,MUL_MAT_ADD_ADD' -b Vulkan0 -p $p 2>&1 | Tee-Object precompile.log
 Select-String -Path precompile.log -Pattern 'TASlation precompile|compiled after the precompile'
 Clear-TasVk; $env:TASLATION_VK_PRECOMPILE = '0'
 .\test-backend-ops.exe test -o 'MUL_MAT,MUL_MAT_ADD,MUL_MAT_ADD_ADD' -b Vulkan0 -p $p 2>&1 | Tee-Object precompile-off.log
@@ -477,22 +527,22 @@ one `ggml_vulkan: TASlation q4_K mat-vec in use (rows=R wg=W, ...)` line with th
 warps set, and the rows set or, where k is short, as many rows as warps); run 9 has them too (with 5 and 8 columns
 the small-n integer matmul's lines as well). Every run but the one of run 12 with `TASLATION_VK_PRECOMPILE=0` has
 `ggml_vulkan: TASlation precompile: N pipelines in X ms (threads T), ...` before its first case; run 12 must end
-with `ggml_vulkan: TASlation precompile: 0 pipelines compiled after it (0 of the trial's)` and have no
+with `ggml_vulkan: TASlation precompile: 0 pipelines compiled after it (0 of the trial's), ...` and have no
 `compiled after the precompile` line (where it has one, that line names the pipeline the list lacks), and its run
 with the precompile off neither line.
 
 The precompile is timed with llama-server of the official package for b13435 (`llama-b13435-bin-win-vulkan-x64.zip`)
 with the trial's `ggml-vulkan.dll` dropped over its own, in a folder of its own, and the translation model, from
 its launch to the first `200` of `/health` (it answers `503` while it loads and warms up), then the first request,
-three times with the precompile on and off. Run it with TASlation closed (it uses the GPU and a port), and add the
+three times with the precompile on (as round 8 runs it, and with round 7's wait) and off. Run it with TASlation closed (it uses the GPU and a port), and add the
 flags TASlation starts the server with where they differ:
 
 ```powershell
 $server = 'C:\path\to\llama-vulkan-trial\llama-server.exe'
 $model = 'C:\path\to\the-model.gguf'
 $body = @{ prompt = 'Translate into English: Good morning. It is raining again today.'; n_predict = 32; temperature = 0 } | ConvertTo-Json
-foreach ($pc in 1, 0) { foreach ($run in 1, 2, 3) {
-  Clear-TasVk; $env:TASLATION_VK_PRECOMPILE = "$pc"
+foreach ($pc in '1-0', '1-1', '0-0') { foreach ($run in 1, 2, 3) {
+  Clear-TasVk; $env:TASLATION_VK_PRECOMPILE = $pc.Split('-')[0]; $env:TASLATION_VK_PRECOMPILE_WAIT = $pc.Split('-')[1]
   $sw = [Diagnostics.Stopwatch]::StartNew()
   $proc = Start-Process -FilePath $server -PassThru -NoNewWindow -RedirectStandardError "server-pc$pc-$run.log" `
     -ArgumentList '-m', $model, '-ngl', '99', '-fa', 'on', '-ctk', 'q8_0', '-ctv', 'q8_0', '--host', '127.0.0.1', '--port', '8099'
@@ -505,10 +555,10 @@ foreach ($pc in 1, 0) { foreach ($run in 1, 2, 3) {
   $r = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8099/completion -Body $body -ContentType 'application/json'
   $first = [int]$sw.Elapsed.TotalMilliseconds
   Stop-Process -Id $proc.Id; $proc.WaitForExit()
-  "precompile=$pc run=$run ready $ready ms, first request $first ms (prompt $([int]$r.timings.prompt_ms) ms, answer $([int]$r.timings.predicted_ms) ms)"
+  "precompile-wait=$pc run=$run ready $ready ms, first request $first ms (prompt $([int]$r.timings.prompt_ms) ms, answer $([int]$r.timings.predicted_ms) ms)"
 } }
 Clear-TasVk
-Select-String -Path server-pc1-*.log -Pattern 'TASlation precompile|compiled after the precompile'
+Select-String -Path server-pc1-*.log -Pattern 'TASlation precompile|compiled after the precompile|during the precompile'
 ```
 
 The first run of each setting also pays for the driver's own cache of pipelines being filled; the second and
@@ -653,8 +703,9 @@ job's log. The precompile is off in these legs (`test-lavapipe.sh` sets `TASLATI
 does not set it: lavapipe compiles slowly, and each run of test-backend-ops would compile the whole list) and then
 must not run; the leg `forced-nodot-precompile` runs it, with 2 threads, the trial's defaults and its builds
 without dot products, on the MUL_MAT cases of `test-cases.patch` the trial takes (q4_K and q6_K, m = 70, 100, 257,
-2560, 6170, n = 1 to 128): its log must have the precompile's line and end with no pipeline compiled after it.
-The replay legs run with the precompile on (its default), end to end. What lavapipe cannot run is counted in the run's
+2560, 6170, n = 1 to 128), with the first graph waiting for it (`TASLATION_VK_PRECOMPILE_WAIT=1`): its log must
+have the precompile's line and end with no pipeline compiled after it.
+The replay legs run with the precompile on (its default, no graph waiting for it), end to end. What lavapipe cannot run is counted in the run's
 summary. Lavapipe offers no integer dot product at all: the trial's integer-dot paths (the integer-dot shaders of
 1-3 and 6, and the small-n integer matmul's build with dot products) are NOT compared with the CPU there - that is a
 warning, not a failure, and the check for them is the run on a real GPU above; the small-n integer matmul's build

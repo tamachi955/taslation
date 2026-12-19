@@ -472,15 +472,17 @@ jobs:
             minutes: '20'
           # the precompile (off in the other legs of test-backend-ops) with the trial's defaults and its builds without
           # integer dot products, 2 threads, on the MUL_MAT cases of test-cases.patch the trial takes (q4_K and q6_K,
-          # n = 1 to 128): its line must be there and no pipeline may be compiled after it
+          # n = 1 to 128): its line must be there and no pipeline may be compiled after it; the first graph waits for
+          # it (round 7's TASLATION_VK_PRECOMPILE_WAIT=1), so that every pipeline the cases take and the list lacks is
+          # compiled after it and fails the leg
           - leg: forced-nodot-precompile
             ops: MUL_MAT
             small_n: '1'
             f16_off: '1'
             params: 'type_a=(q4_K|q6_K),type_b=f32,m=(70|100|257|2560|6170),n=([1-9]|[1-9][0-9]|1[01][0-9]|12[0-8]),k=(2560|3072|10240),bs=\[1,1\],nr=\[1,1\],per=\[0,1,2,3\],k_v=0,o=1,'
             extra: >-
-              TASLATION_VK_PRECOMPILE=1 TASLATION_VK_PRECOMPILE_THREADS=2 TASLATION_VK_MMQ_SMALL_NODOT=1
-              TASLATION_VK_MMVQ_CUDA_NODOT=1
+              TASLATION_VK_PRECOMPILE=1 TASLATION_VK_PRECOMPILE_THREADS=2 TASLATION_VK_PRECOMPILE_WAIT=1
+              TASLATION_VK_MMQ_SMALL_NODOT=1 TASLATION_VK_MMVQ_CUDA_NODOT=1
             mmq: nodot
             mmv: 'off'
             mmvc: nodot

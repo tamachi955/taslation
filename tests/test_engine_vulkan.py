@@ -268,7 +268,10 @@ def test_the_tests_run_forced_on_and_as_upstream_and_say_what_lavapipe_cannot_ru
     # the trial takes (n = 1 to 128, no case above it, which upstream's tiles take), and nothing compiled after it
     precompile = legs["forced-nodot-precompile"]
     assert precompile["ops"] == "MUL_MAT"
+    # (round 8: with the first graph waiting for it, as in round 7, so that a pipeline the list lacks is compiled
+    # after it and fails the leg; without the wait a graph could compile it while the workers still run)
     assert set(precompile["extra"].split()) == {"TASLATION_VK_PRECOMPILE=1", "TASLATION_VK_PRECOMPILE_THREADS=2",
+                                                "TASLATION_VK_PRECOMPILE_WAIT=1",
                                                 "TASLATION_VK_MMQ_SMALL_NODOT=1", "TASLATION_VK_MMVQ_CUDA_NODOT=1"}
     selected = re.compile(precompile["params"])
     case = "type_a=q4_K,type_b=f32,m={},n={},k={},bs=[1,1],nr=[1,1],per=[0,1,2,3],k_v=0,o=1,src_overlap=0"
@@ -303,6 +306,9 @@ def test_the_tests_run_forced_on_and_as_upstream_and_say_what_lavapipe_cannot_ru
     assert 'export TASLATION_VK_PRECOMPILE="${TASLATION_VK_PRECOMPILE:-0}"' in script
     assert "TASlation precompile: [0-9]+ pipelines in" in script
     assert "precompile: 0 pipelines compiled after it" in script and "compiled after the precompile: " in script
+    # (a count of them fails the leg only where the first graph waited for the precompile)
+    late = script[script.index('late=$(grep -E "$pc_late" "$log" | tail -n 1)'):]
+    assert late.index('[ "${TASLATION_VK_PRECOMPILE_WAIT:-0}" != "1" ]') < late.index("fail \"${op}: pipelines were compiled after the precompile")
     # failed cases are counted also from "Failing tests:" (a FAIL line can be broken by another worker's message)
     assert "/^Failing tests:$/" in script and "grep -cE '[A-Z_0-9]+\\(.*\\): .*FAIL$'" in script
     nodot = script[script.index("if [ \"$MMQ\" = \"dot\" ] && grep -q 'TASlation small-n matmul off (no signed"):]
@@ -566,7 +572,7 @@ def test_the_trial_s_shaders_are_built_at_run_time_as_upstream_s():
     assert "glslc" not in linux and "cmake/shaderc/sources.json" in linux
 
 
-def test_the_pipelines_are_compiled_ahead_only_where_the_trial_is_on_and_the_first_graph_waits():
+def test_the_pipelines_are_compiled_ahead_only_where_the_trial_is_on_and_graphs_run_meanwhile():
     text = _patch_text()
     added = [line[1:].strip() for line in text.splitlines() if line.startswith("+") and not line.startswith("+++")]
     # started once a device, where the trial is on and TASLATION_VK_PRECOMPILE is not 0, with the device's first
@@ -579,16 +585,41 @@ def test_the_pipelines_are_compiled_ahead_only_where_the_trial_is_on_and_the_fir
     assert "ggml_vk_load_shaders(device, it.pipeline);" in added
     assert "const vk_compiled_shader & shader = ggml_vk_cached_shader(it.size, it.data);" in added
     assert "d->tas_pc_threads.emplace_back(ggml_vk_tas_precompile_worker, d);" in added
-    # the first graph and the backend's end wait for the workers; the program's end and the device's stop them
-    # without joining (a library may be unloading)
+    # the backend's end waits for the workers, the first graph only where TASLATION_VK_PRECOMPILE_WAIT=1 (round 8:
+    # 0 by default, graphs run while they compile); the program's end and the device's stop them without joining (a
+    # library may be unloading)
     assert added.count("ggml_vk_tas_precompile_wait(ctx->device.get());") == 2
+    assert 'device->tas_pc_wait_first      = ggml_vk_tas_env_u32("TASLATION_VK_PRECOMPILE_WAIT", 0, 0, 1) != 0;' in added
+    graph = text[text.index("static ggml_status ggml_backend_vk_graph_compute("):]
+    assert graph.index("if (ctx->device->tas_pc_wait_first) {") < graph.index("ggml_vk_tas_precompile_wait(ctx->device.get());")
+    cleanup = text[text.index("void ggml_vk_cleanup(ggml_backend_vk_context * ctx) {"):]
+    assert "tas_pc_wait_first" not in cleanup[:cleanup.index("ggml_vk_tas_precompile_wait(ctx->device.get());")]
+    # (the list is made before any worker starts; the workers below normal priority on Windows; by default the
+    # processor's threads, at most 8)
+    start = text[text.index("static void ggml_vk_tas_precompile_start(vk_device & device) {"):]
+    assert start.index("ggml_vk_tas_precompile_list(d);") < start.index("d->tas_pc_threads.emplace_back(")
+    assert "threads = std::max(1u, std::min(8u, std::thread::hardware_concurrency()));" in added
+    assert "SetThreadPriority(GetCurrentThread(), -1);" in added
+    assert 'extern "C" __declspec(dllimport) int __stdcall SetThreadPriority(void * thread, int priority);' in added
+    assert "#include <windows.h>" not in text
     assert "std::call_once(registered, [] { std::atexit(ggml_vk_tas_precompile_atexit); });" in added
     assert "ggml_vk_tas_precompile_stop(this);" in added
     # its line, and every pipeline compiled after it said and counted (upstream's epilogues too)
     assert any(line.startswith('GGML_LOG_INFO("ggml_vulkan: TASlation precompile: %u pipelines in %.0f ms (threads %u)')
                for line in added)
-    assert 'GGML_LOG_INFO("ggml_vulkan: TASlation precompile: %u pipelines compiled after it (%u of the trial\'s)\\n",' in added
-    assert added.count("const int64_t tas_late_t0 = device->tas_pc_done.load() ? tas_now_us() : 0;") == 2
+    assert ('GGML_LOG_INFO("ggml_vulkan: TASlation precompile: %u pipelines compiled after it (%u of the trial\'s), '
+            '%u by a graph during it (%u of the trial\'s)\\n",') in added
+    assert added.count("const int tas_kind = ggml_vk_tas_compile_kind(device.get());") == 2
+    # a compile by a graph's thread while the workers run is said apart from one after them; the workers' own and the
+    # first item's, compiled by the thread that starts them, are neither
+    assert "static thread_local bool tas_pc_worker_thread = false;" in added
+    kind = text[text.index("static int ggml_vk_tas_compile_kind(const vk_device_struct * d) {"):]
+    assert kind.index("if (d->tas_pc_done.load()) {") < kind.index("return d->tas_pc_started.load() && !tas_pc_worker_thread ? 2 : 0;")
+    assert "TASlation compiled by a graph during the precompile: %s in %.1f ms" in text
+    assert "TASlation compiled after the precompile: %s in %.1f ms" in text
+    assert start.index("vk_tas_pc_thread_mark mark;") < start.index("ggml_vk_tas_precompile_item(device, d, d->tas_pc_items[0]);")
+    worker = text[text.index("static void ggml_vk_tas_precompile_worker(vk_device_struct * d) {"):]
+    assert worker.index("vk_tas_pc_thread_mark mark;") < worker.index("ggml_vk_tas_precompile_item(")
     # the list: the trial's pipelines, upstream's of q4_K and q6_K beyond them, and flash attention's shaders
     for item in ("ggml_vk_tas_pc_add(d, d->tas_mmq_small_pl[t][i]);", "ggml_vk_tas_pc_add(d, d->tas_mmq_fixup_pl);",
                  "ggml_vk_tas_pc_add(d, d->tas_mmvq_cuda_pl[t][s]);", "ggml_vk_tas_pc_add(d, d->pipeline_quantize_q8_1_x4);",
@@ -596,6 +627,21 @@ def test_the_pipelines_are_compiled_ahead_only_where_the_trial_is_on_and_the_fir
                  "ggml_vk_tas_pc_add(d, pp.unaligned);",
                  "ggml_vk_tas_pc_add_shader(d, flash_attn_f32_f16_int8_data, flash_attn_f32_f16_int8_len);"):
         assert item in added, item
+    # round 8: in the order a first prompt and generation take them: the trial's pipelines, the matrix-vector
+    # products of two columns (a server's warm-up), the other ops, flash attention's shaders; upstream's broad sets last
+    order = text[text.index("static void ggml_vk_tas_precompile_list(vk_device_struct * d) {"):]
+    order = order[:order.index("\n+}\n")]
+    marks = ["ggml_vk_tas_pc_add(d, d->tas_mmq_small_pl[t][i]);", "ggml_vk_tas_pc_add(d, d->pipeline_quantize_q8_1_x4);",
+             "ggml_vk_tas_pc_add(d, d->tas_mmvq_cuda_pl[t][s]);",
+             "ggml_vk_tas_pc_add(d, d->pipeline_dequant_mul_mat_vec_q8_1_f32[w][wtypes[t]][1]);",
+             "ggml_vk_tas_pc_add(d, d->pipeline_get_rows_f32[t]);", "ggml_vk_tas_pc_add(d, d->pipeline_rms_norm[0][a][b]);",
+             "ggml_vk_tas_pc_add(d, d->pipeline_rope_neox_f32);", "ggml_vk_tas_pc_add(d, d->pipeline_glu[g][0]);",
+             "ggml_vk_tas_pc_add(d, d->pipeline_add[0][0][0]);", "ggml_vk_tas_pc_add(d, d->pipeline_set_rows_i64[s][t]);",
+             "ggml_vk_tas_pc_add_shader(d, flash_attn_f32_f16_int8_data, flash_attn_f32_f16_int8_len);",
+             "ggml_vk_tas_pc_add(d, pp.unaligned);",
+             "ggml_vk_tas_pc_add(d, d->pipeline_dequant_mul_mat_vec_q8_1_f32[w][t][c]);"]
+    places = [order.index(m) for m in marks]
+    assert places == sorted(places)
 
 
 def test_stream_k_and_the_workgroup_size_follow_round_7_s_measurements():
