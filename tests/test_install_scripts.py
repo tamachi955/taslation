@@ -3962,7 +3962,9 @@ def test_the_translation_program_comes_in_the_build_for_this_computer(tmp_path, 
     assert (f"The translation program (llama.cpp's server, MIT licence) is downloaded from llama.cpp's releases on "
             f"GitHub: llama.cpp {pin['tag']}, {variant}, about {size:.2f} GB.") in r.stdout
     assert f"GB  translation program (llama.cpp {pin['tag']}, {variant}) (to download)" in r.stdout
-    assert re.search(rf"would: python -u \S*setup_models\.py --engine {variant} --brief --keep-partial\n", r.stdout)
+    build = " --engine-build vulkan" if variant == "vulkan" else ""  # (TASlation's ggml-vulkan.dll, gpus "all")
+    assert re.search(rf"would: python -u \S*setup_models\.py --engine {variant} --brief --keep-partial{build}\n",
+                     r.stdout)
 
 
 @needs_venv
