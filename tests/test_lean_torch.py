@@ -1112,7 +1112,7 @@ def test_the_run_configures_first_then_builds_in_up_to_three_chained_jobs_then_p
     package = jobs["package"]
     assert package["uses"] == "./.github/workflows/store-package.yml" and package["with"] == {"torch": "lean"}
     # (contents: write for store-package.yml's lean_wheel job alone: a draft release's asset needs push access)
-    assert package["permissions"] == {"contents": "write"} and package["if"].startswith("always() && (")
+    assert package["permissions"] == {"contents": "write", "actions": "read"} and package["if"].startswith("always() && (")
     for name in ("needs.configure.outputs.wheel == 'true'", "needs.build-3.outputs.wheel == 'true'",
                  "needs.configure.outputs.locked == 'ready'"):
         assert name in package["if"]

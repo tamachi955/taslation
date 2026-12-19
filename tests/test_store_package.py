@@ -52,6 +52,33 @@ def build():
     return _load("build_msix", TOOL)
 
 
+# TASlation's ggml-vulkan.dll as the tests' pin names it: the checkout's pin with gpu_builds.vulkan filled with these
+# bytes' values (the checkout's may still hold placeholders until the build's run is read)
+TEST_DLL = b"TASlation's ggml-vulkan.dll, as the tests have it"
+TEST_ZIP = b"PK the build's ZIP, as the tests have it"
+
+
+def filled_pin(dll: bytes = TEST_DLL, archive: bytes = TEST_ZIP) -> str:
+    """engine-pin.json of the checkout with gpu_builds.vulkan holding *archive*'s size and SHA-256 and *dll*'s."""
+    import hashlib
+
+    data = json.loads((ROOT / "engine-pin.json").read_text("utf-8"))
+    entry = {k: v for k, v in data["gpu_builds"]["vulkan"].items() if k != "placeholder"}
+    entry.update(bytes=len(archive), sha256=hashlib.sha256(archive).hexdigest(),
+                 dll_sha256=hashlib.sha256(dll).hexdigest())
+    data["gpu_builds"]["vulkan"] = entry
+    return json.dumps(data, indent=1)
+
+
+@pytest.fixture(autouse=True)
+def tests_pin(build, tmp_path_factory, monkeypatch):
+    """The pin the package's engine is checked against (`build_msix.PIN_SOURCE`): `filled_pin`'s."""
+    path = tmp_path_factory.mktemp("pin") / "engine-pin.json"
+    path.write_text(filled_pin(), "utf-8")
+    monkeypatch.setattr(build, "PIN_SOURCE", path)
+    return path
+
+
 @pytest.fixture
 def as_package(tmp_path, monkeypatch):
     """The program folder an installed package's: the marker in it (`packaged.ROOT` points there)."""
@@ -581,10 +608,16 @@ def _layout(build, folder: Path) -> Path:
     (folder / "app" / packaged.MARKER).write_text(build.MARKER_TEXT, "utf-8")
     (folder / "python" / build.pth_name(folder / "python")).write_text("\n".join(build.PTH_LINES) + "\n", "utf-8")
     (folder / "AppxManifest.xml").write_text(build.manifest("1.2.3"), "utf-8")
-    (folder / "app" / "engine-pin.json").write_text(build.package_pin((ROOT / "engine-pin.json").read_text("utf-8"))[0],
-                                                    "utf-8")
-    (folder / "app" / "engine" / "engine-installed.json").write_text(json.dumps({"tag": "b1", "variant": "vulkan"}),
-                                                                      "utf-8")
+    pin = json.loads(filled_pin())
+    (folder / "app" / "engine-pin.json").write_text(build.package_pin(filled_pin())[0], "utf-8")
+    (folder / "app" / "engine" / "ggml-vulkan.dll").write_bytes(TEST_DLL)
+    for name in build.BUILD_TEXTS:
+        (folder / "app" / "engine" / name).write_text("x", "utf-8")
+    entry = pin["gpu_builds"]["vulkan"]
+    (folder / "app" / "engine" / "engine-installed.json").write_text(json.dumps(
+        {"tag": pin["tag"], "variant": "vulkan", "build": {"name": "vulkan", "file": entry["file"],
+                                                           "sha256": entry["sha256"], "dll": "ggml-vulkan.dll",
+                                                           "dll_sha256": entry["dll_sha256"]}}), "utf-8")
     return folder
 
 
@@ -611,81 +644,151 @@ def _setup_models():
     return _load("setup_models_package_pin", ROOT / "setup_models.py")
 
 
-def test_the_package_s_engine_pin_has_no_build_of_taslation_s_and_setup_models_reads_it(build, tmp_path):
-    """engine-pin.json goes into the package without gpu_builds (TASlation's builds of one file of the CUDA build,
-    install.cmd's alone): every other key as the checkout has it, and setup_models.py and the program read it."""
+def test_the_package_s_engine_pin_keeps_the_vulkan_build_alone_and_setup_models_reads_it(build, tmp_path):
+    """engine-pin.json goes into the package with gpu_builds.vulkan alone (TASlation's ggml-vulkan.dll, the engine of
+    every Windows computer with a GPU): every other key as the checkout has it, and setup_models.py and the program
+    read it - the build there for the Vulkan variant, for every GPU."""
     from taslation import llama_server, osys
 
-    text = (ROOT / "engine-pin.json").read_text("utf-8")
+    text = filled_pin()
     checkout = json.loads(text)
     assert build.PIN_FILE == llama_server.PIN_FILE and build.PIN_BUILDS == llama_server.BUILDS_KEY
-    packed, left_out = build.package_pin(text)
+    assert build.PACKAGE_BUILD == llama_server.BUILD_VULKAN and build.PACKAGE_DLL == llama_server.VULKAN_DLL
+    with_another = json.dumps({**checkout, "gpu_builds": {**checkout["gpu_builds"], "other": {"variant": "cuda"}}})
+    packed, left_out = build.package_pin(with_another)
     data = json.loads(packed)
-    assert build.PIN_BUILDS not in data and left_out == sorted(checkout.get(build.PIN_BUILDS) or {})
-    assert data == {k: v for k, v in checkout.items() if k != build.PIN_BUILDS}
+    assert left_out == ["other"] and list(data[build.PIN_BUILDS]) == ["vulkan"]
+    assert data == checkout
     app = tmp_path / "app"
     app.mkdir()
     (app / "engine-pin.json").write_text(packed, "utf-8")
     setup_models = _setup_models()
     pin = setup_models.read_engine_pin(app / "engine-pin.json")
-    for name in [*left_out, llama_server.BUILD_TU11X]:
-        for variant in setup_models.ENGINE_VARIANTS:
-            assert setup_models.engine_build(pin, name, variant) is None
-    assert llama_server.pinned_builds(app) == {}
-    if osys.family() == osys.WINDOWS and left_out:  # (the control: the checkout's pin names them, here)
-        (app / "engine-pin.json").write_text(text, "utf-8")
-        assert sorted(llama_server.pinned_builds(app)) == left_out
+    got = setup_models.engine_build(pin, "vulkan", "vulkan")
+    assert got is not None and got["dll_sha256"] == checkout["gpu_builds"]["vulkan"]["dll_sha256"]
+    assert setup_models.engine_build(pin, "vulkan", "cpu") is None
+    if osys.family() == osys.WINDOWS:
+        assert sorted(llama_server.pinned_builds(app)) == ["vulkan"]
     with pytest.raises(build.BuildError):
         build.package_pin("[]")
 
 
-def test_a_part_of_a_build_of_taslation_s_is_never_in_the_package(build):
-    """Every file such a build brings (its DLL, the notice beside it, its ZIP) is a file `forbidden` names."""
+def test_a_pin_with_placeholders_stops_the_build_plainly(build):
+    """No package with a ggml-vulkan.dll that cannot be checked: the pin's gpu_builds.vulkan with placeholders - the
+    field, or a SHA-256 of zeros - is refused, and build() refuses it first of all, before anything is downloaded."""
     setup_models = _setup_models()
-    assert build.BUILD_NOTICE in {n.lower() for n in setup_models.ENGINE_BUILD_FILES}
-    entries = (json.loads((ROOT / "engine-pin.json").read_text("utf-8")).get(build.PIN_BUILDS) or {}).values()
-    for name in [*(e["file"] for e in entries), "taslation-ggml-cuda-b1-tu11x.zip"]:
-        assert build.BUILD_ZIP.match(name.lower()), name
-        assert build.forbidden(f"app/.engine-download/{name}") and build.forbidden(f"app/engine/{name}")
-    for name in setup_models.ENGINE_BUILD_FILES:
-        if not name.startswith("LICENSE"):  # (llama.cpp's licence text: one of the release's own may be so named)
-            assert build.forbidden(f"app/engine/{name}"), name
-
-
-def test_the_layout_check_names_a_pin_with_builds_and_an_engine_that_is_not_the_vulkan_release(build, tmp_path):
-    layout = _layout(build, tmp_path / "layout")
-    assert build.check_layout(layout) == []
-    pin, stamp = layout / "app" / "engine-pin.json", layout / "app" / "engine" / "engine-installed.json"
-    pin.write_text(json.dumps({**json.loads((ROOT / "engine-pin.json").read_text("utf-8")), "gpu_builds": {"x": {}}}),
-                   "utf-8")
-    assert any(p.startswith("app/engine-pin.json: names TASlation's builds of one file (gpu_builds: x)")
-               for p in build.check_layout(layout))
-    pin.write_text(build.package_pin((ROOT / "engine-pin.json").read_text("utf-8"))[0], "utf-8")
-    for written, said in ((({"tag": "b1", "variant": "cuda"}), "the engine is 'cuda', not"),
-                          ({"tag": "b1", "variant": "vulkan", "build": {"name": "tu11x"}},
-                           "the engine is 'vulkan' with TASlation's build 'tu11x', not")):
-        stamp.write_text(json.dumps(written), "utf-8")
-        assert any(p.startswith("app/engine/engine-installed.json: " + said) for p in build.check_layout(layout))
-    stamp.unlink()
-    assert "app/engine/engine-installed.json: not read (FileNotFoundError)" in build.check_layout(layout)
-
-
-def test_the_build_installs_the_vulkan_release_as_it_is_from_the_package_s_pin(build):
-    """build() writes the package's pin before setup_models.py --engine vulkan runs from it (never with --engine-build),
-    and stops when the engine is not that release as it is."""
-    assert build.PACKAGE_ENGINE == "vulkan"
+    checkout = json.loads(filled_pin())
+    entry = checkout["gpu_builds"]["vulkan"]
+    cases = [{**entry, "placeholder": "PLACEHOLDER"}, {**entry, "sha256": "0" * 64}, {**entry, "dll_sha256": "0" * 64}]
+    for case in cases:
+        assert build.build_placeholder(case) and setup_models.build_placeholder(case)
+        with pytest.raises(build.BuildError, match="PLACEHOLDERS"):
+            build.package_build({**checkout, "gpu_builds": {"vulkan": case}})
+        with pytest.raises(build.BuildError, match="PLACEHOLDERS"):
+            build.package_pin(json.dumps({**checkout, "gpu_builds": {"vulkan": case}}))
+    assert not build.build_placeholder(entry) and not setup_models.build_placeholder(entry)
+    for wrong in ({"variant": "cpu"}, {"dll": "ggml-cuda.dll"}, {"tag": "b1"}, {"gpus": None}, {"bytes": 0},
+                  {"sha256": "x"}, {"url": ""}):
+        with pytest.raises(build.BuildError, match="not a build of"):
+            build.package_build({**checkout, "gpu_builds": {"vulkan": {**entry, **wrong}}})
+    with pytest.raises(build.BuildError, match="names no gpu_builds.vulkan"):
+        build.package_build({**checkout, "gpu_builds": {}})
+    real = json.loads((ROOT / "engine-pin.json").read_text("utf-8"))
+    if build.build_placeholder(real["gpu_builds"]["vulkan"]):  # (the checkout's pin before the build's run is read)
+        with pytest.raises(build.BuildError, match="PLACEHOLDERS"):
+            build.package_build(real)
     tree = ast.parse(TOOL.read_text("utf-8"))
     body = ast.get_source_segment(TOOL.read_text("utf-8"),
                                   next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "build"))
-    assert '"--engine-build"' not in TOOL.read_text("utf-8") and "--engine-build" not in body
-    pin_at = body.index("package_pin((ROOT / PIN_FILE)")
-    engine_at = body.index('"--engine", PACKAGE_ENGINE]')
-    assert pin_at < engine_at < body.index("wrong = engine_problems(layout)")
+    assert body.index("package_build(json.loads(pin_source))") < body.index("check_host()") < body.index("copy_python(")
 
 
-def test_the_packaged_program_never_installs_an_engine_nor_says_a_build_of_taslation_s_is_there(build, tmp_path):
+def test_the_engine_zip_given_is_checked_against_the_pin(build, tmp_path):
+    entry = build.package_build(json.loads(filled_pin()))
+    good = tmp_path / entry["file"]
+    good.write_bytes(TEST_ZIP)
+    assert build.zip_problem(good, entry) is None
+    bad = tmp_path / "other.zip"
+    bad.write_bytes(TEST_ZIP[:-1] + b"?")
+    assert "SHA-256" in build.zip_problem(bad, entry)
+    bad.write_bytes(TEST_ZIP + b"!")
+    assert "bytes, the pin names" in build.zip_problem(bad, entry)
+    assert "not there" in build.zip_problem(tmp_path / "none.zip", entry)
+
+
+def test_a_part_of_a_build_s_zip_is_never_in_the_package_but_its_files_are(build):
+    """The build's ZIP never goes in (what setup_models.py unpacked from it does: its DLL, llama.cpp's licence text and
+    TASlation's notice, beside the release's files); no CUDA file either."""
+    setup_models = _setup_models()
+    assert tuple(build.BUILD_TEXTS) == tuple(setup_models.ENGINE_BUILD_TEXTS)
+    assert build.PLACEHOLDER_SHA256 == setup_models.PLACEHOLDER_SHA256
+    entries = json.loads(filled_pin())[build.PIN_BUILDS].values()
+    for name in [*(e["file"] for e in entries), "taslation-ggml-cuda-b1-tu11x.zip"]:
+        assert build.BUILD_ZIP.match(name.lower()), name
+        assert build.forbidden(f"app/.engine-download/{name}") and build.forbidden(f"app/engine/{name}")
+    for name in setup_models.build_files("ggml-vulkan.dll"):
+        assert build.forbidden(f"app/engine/{name}") is None, name
+    assert build.forbidden("app/engine/ggml-cuda.dll")
+
+
+def test_the_layout_check_names_a_pin_or_an_engine_that_is_not_the_pin_s_vulkan_build(build, tmp_path):
+    layout = _layout(build, tmp_path / "layout")
+    assert build.check_layout(layout) == []
+    pin, stamp = layout / "app" / "engine-pin.json", layout / "app" / "engine" / "engine-installed.json"
+    checkout = json.loads(filled_pin())
+    pin.write_text(json.dumps({**checkout, "gpu_builds": {**checkout["gpu_builds"], "x": {}}}), "utf-8")
+    assert any(p.startswith("app/engine-pin.json: not the checkout's pin with gpu_builds.vulkan alone (gpu_builds: "
+                            "vulkan, x)") for p in build.check_layout(layout))
+    pin.write_text(build.package_pin(filled_pin())[0], "utf-8")
+    good = json.loads(stamp.read_text("utf-8"))
+    for written, said in (({**good, "variant": "cuda"}, "the engine is 'cuda' of"),
+                          ({**good, "tag": "b1"}, "the engine is 'vulkan' of 'b1', not"),
+                          ({k: v for k, v in good.items() if k != "build"}, "the engine has llama.cpp's own"),
+                          ({**good, "build": {**good["build"], "dll_sha256": "1" * 64}},
+                           "the engine has TASlation's build 'vulkan' of other bytes"),
+                          ({**good, "build": {**good["build"], "name": "tu11x"}},
+                           "the engine has TASlation's build 'tu11x'")):
+        stamp.write_text(json.dumps(written), "utf-8")
+        assert any(p.startswith("app/engine/engine-installed.json: " + said) for p in build.check_layout(layout)), said
+    stamp.write_text(json.dumps(good), "utf-8")
+    assert build.check_layout(layout) == []
+    (layout / "app" / "engine" / "ggml-vulkan.dll").write_bytes(b"llama.cpp's own")
+    assert any(p.startswith("app/engine/ggml-vulkan.dll: not the bytes the pin names") for p in build.check_layout(layout))
+    (layout / "app" / "engine" / "ggml-vulkan.dll").write_bytes(TEST_DLL)
+    (layout / "app" / "engine" / "TASLATION-BUILD.txt").unlink()
+    assert any(p.startswith("app/engine/TASLATION-BUILD.txt: missing") for p in build.check_layout(layout))
+    (layout / "app" / "engine" / "TASLATION-BUILD.txt").write_text("x", "utf-8")
+    stamp.unlink()
+    assert "app/engine/engine-installed.json: not read (FileNotFoundError)" in build.check_layout(layout)
+    # against a pin with placeholders nothing passes
+    holder = {**checkout, "gpu_builds": {"vulkan": {**checkout["gpu_builds"]["vulkan"], "placeholder": "x"}}}
+    assert any("PLACEHOLDERS" in p for p in build.engine_problems(layout, json.dumps(holder)))
+
+
+def test_the_build_installs_the_vulkan_release_with_taslation_s_dll_from_the_package_s_pin(build):
+    """build() writes the package's pin before setup_models.py --engine vulkan --engine-build vulkan runs from it (the
+    ZIP given, if any, put where setup_models.py takes a whole download up, after the build checked it), and stops when
+    the engine is not the pin's build."""
+    assert build.PACKAGE_ENGINE == "vulkan" and build.PACKAGE_BUILD == "vulkan"
+    tree = ast.parse(TOOL.read_text("utf-8"))
+    body = ast.get_source_segment(TOOL.read_text("utf-8"),
+                                  next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "build"))
+    setup_models = _setup_models()
+    assert build.ENGINE_DOWNLOADS == setup_models.ENGINE_DOWNLOADS
+    checked = body.index("wrong = zip_problem(engine_zip, engine_build)")
+    pin_at = body.index("package_pin(pin_source)")
+    placed = body.index('shutil.copyfile(engine_zip, downloads / engine_build["file"])')
+    engine_at = body.index('"--engine", PACKAGE_ENGINE, "--engine-build", PACKAGE_BUILD]')
+    assert checked < pin_at < placed < engine_at < body.index("wrong = engine_problems(layout, pin_source)")
+    assert '"engine": engine_facts' in body
+
+
+def test_the_packaged_program_never_installs_an_engine_and_doctor_names_the_package_s_repair(build, tmp_path,
+                                                                                            as_package):
     """The package's setup window downloads models and fonts alone (setup_models.py --package-setup: no engine), no
-    module of the program starts setup_models.py --engine, and doctor's lines on the Vulkan engine name no build."""
+    module of the program starts setup_models.py --engine, and doctor's lines on the Vulkan engine in a package name
+    TASlation's build, and Windows' repair where its file is not the one the package put there; doctor does not look
+    for the C++ runtime in System32 in a package."""
     from taslation import cli
 
     setup_models = _setup_models()
@@ -696,15 +799,19 @@ def test_the_packaged_program_never_installs_an_engine_nor_says_a_build_of_tasla
     for path in (ROOT / "taslation").rglob("*.py"):
         text = path.read_text("utf-8")
         assert '"--engine"' not in text and "'--engine'" not in text and "--engine-build" not in text, path
-    app = tmp_path / "app"
-    engine = app / "engine"
-    engine.mkdir(parents=True)
-    for name in ("llama-server.exe", "ggml-vulkan.dll"):
-        (engine / name).write_bytes(b"x")
-    (engine / "engine-installed.json").write_text(json.dumps({"tag": "b1", "variant": "vulkan"}), "utf-8")
-    (app / "engine-pin.json").write_text(build.package_pin((ROOT / "engine-pin.json").read_text("utf-8"))[0], "utf-8")
-    assert cli.backend_lines(engine / "llama-server.exe", app, gpu="NVIDIA GeForce GTX 1660 Ti") == []
-    assert setup_models.build_installed({"tag": "b1", "variant": "vulkan"}) is None
+    layout = _layout(build, tmp_path / "layout")
+    app = layout / "app"
+    (app / "engine" / "llama-server.exe").write_bytes(b"x")
+    exe = app / "engine" / "llama-server.exe"
+    lines = cli.backend_lines(exe, app, gpu="NVIDIA GeForce GTX 1660 Ti")
+    assert len(lines) == 1 and "TASlation's build for every GPU" in lines[0] and "install.cmd" not in lines[0]
+    (app / "engine" / "ggml-vulkan.dll").write_bytes(b"changed")
+    lines = cli.backend_lines(exe, app, gpu="AMD Radeon RX 7600")
+    assert lines == ["  ggml-vulkan.dll: not the file the package put there (not TASlation's build vulkan) -> "
+                     + cli.PACKAGE_REPAIR]
+    assert setup_models.build_installed(json.loads((app / "engine" / "engine-installed.json").read_text("utf-8"))) \
+        == ("vulkan", json.loads(filled_pin())["gpu_builds"]["vulkan"]["sha256"])
+    assert cli.vc_runtime_line(tmp_path / "an empty System32") is None
 
 
 def test_with_resources_pri_a_logo_is_there_as_its_scale_variants(build, tmp_path):
@@ -1461,7 +1568,9 @@ def test_it_is_started_by_a_ci_store_push_or_by_hand_and_may_only_read_the_repos
     assert "${{ github.ref }}" in wf["concurrency"]["group"]
     assert list(wf["jobs"]) == ["lean_wheel", "package"]
     job = wf["jobs"]["package"]
-    assert "permissions" not in job and job["needs"] == "lean_wheel" and job["if"] == "${{ !cancelled() }}"
+    # (actions: read for the engine step's artifacts of engine-vulkan.yml's runs)
+    assert job["permissions"] == {"contents": "read", "actions": "read"}
+    assert job["needs"] == "lean_wheel" and job["if"] == "${{ !cancelled() }}"
     assert job["runs-on"] == "windows-2025" and 60 <= job["timeout-minutes"] <= 300
     assert job["defaults"]["run"]["shell"] == "pwsh"
     text = WORKFLOW.read_text("utf-8")
@@ -1545,18 +1654,31 @@ def test_the_route_of_the_lean_wheel_is_the_lock_s_else_a_ci_torch_branch_s_cach
 
 
 @pytestmark_workflow
-def test_it_keeps_the_check_folder_and_never_the_packages():
+def test_it_keeps_the_check_folder_and_the_package_only_for_a_submission():
     uploads = [s for s in _steps() if s.get("uses", "").startswith("actions/upload-artifact@")]
-    assert len(uploads) == 1 and uploads[0]["if"] == "always()"
-    assert uploads[0]["with"]["path"] == "${{ runner.temp }}/store-package/"
+    assert len(uploads) == 2 and uploads[1]["if"] == "always()" and uploads[1]["name"] == "Keep the check folder"
+    assert uploads[1]["with"]["path"] == "${{ runner.temp }}/store-package/"
+    # the store form for a submission: Partner Center's identity, a ci/store-submit-... branch or by hand, every step
+    # before ended well; the unsigned copy kept aside before the signing, for 3 days
+    submit = uploads[0]
+    assert submit["if"] == ("success() && steps.build.outputs.identity == 'partner-center' && (startsWith("
+                            "github.ref_name, 'ci/store-submit-') || github.event_name == 'workflow_dispatch')")
+    assert submit["with"]["path"] == "${{ runner.temp }}/store-submission/"
+    assert submit["with"]["retention-days"] == 3 and submit["with"]["if-no-files-found"] == "error"
+    names = [s["name"] for s in _steps()]
+    aside = names.index("The store form kept aside, unsigned, for a submission")
+    assert aside < names.index("Sign both with a certificate made on this runner and trusted on it alone")
+    assert _steps()[aside]["if"] == "steps.build.outputs.identity == 'partner-center'"
+    assert "'store-build\\TASlation-store.msix'" in _steps()[aside]["run"] and "store-submission" in _steps()[aside]["run"]
     text = WORKFLOW.read_text("utf-8")
     assert "download-artifact" not in text
     assert "$CheckDir = Join-Path $env:RUNNER_TEMP 'store-package'" in _helpers()
     assert "$BuildDir = Join-Path $env:RUNNER_TEMP 'store-build'" in _helpers()  # (the packages: another folder)
     for step in _steps():
         run = step.get("run", "")
-        # nothing of the packages is copied into the check folder
-        assert not re.search(r"Copy-Item[^\n]*(BuildDir|\.msix|layout)", run), step["name"]
+        # nothing of the packages is copied into the check folder (the store form for a submission goes elsewhere)
+        if step["name"] != "The store form kept aside, unsigned, for a submission":
+            assert not re.search(r"Copy-Item[^\n]*(BuildDir|\.msix|layout)", run), step["name"]
 
 
 @pytestmark_workflow
@@ -1593,7 +1715,7 @@ def test_the_licences_are_agreed_in_the_models_step_only_with_install_ps1s_exact
 @pytestmark_workflow
 def test_each_fact_has_a_step_of_its_own_and_the_kit_runs_on_the_store_form():
     ids = [s.get("id") for s in _steps() if s.get("id")]
-    assert ids == ["locked_wheel", "lean_wheel", "build", "sign", "vclibs", "install", "probe", "isolation", "models", "translate",
+    assert ids == ["engine", "locked_wheel", "lean_wheel", "build", "sign", "vclibs", "install", "probe", "isolation", "models", "translate",
                    "gui", "standin", "hooks", "runtime", "build_pypi", "page_models_cache", "page_models", "compare",
                    "remove_trial", "install_store", "store_gui", "appcert", "remove", "framework_only"]
     assert _step("install")["if"] == "always() && steps.sign.outcome == 'success'"  # (the framework's findings aside)
@@ -2745,3 +2867,133 @@ def test_the_translation_s_watch_reads_the_model_a_process_was_given(tmp_path):
         child.kill()
         child.wait()
     assert helper.model_given(["llama-server.exe", "--port", "1"]) == "" and helper.command_line(0) == []
+
+
+# ------------------------------------------------------------------------------------------------- the engine's ZIP
+@pytestmark_workflow
+def test_the_engine_step_gets_the_pin_s_zip_before_the_build_and_both_builds_take_it():
+    names = [s.get("id") for s in _steps()]
+    assert names.index("engine") < names.index("build")
+    engine = _step("engine")
+    assert engine["env"] == {"GH_TOKEN": "${{ github.token }}"}
+    assert "python -u tools/msix_engine.py fetch --dest C:\\msix-engine --repo $env:GITHUB_REPOSITORY" in engine["run"]
+    assert "Complete-Step $step" in engine["run"] and "if" not in engine  # (a failure stops the job: no build after)
+    for step_id in ("build", "build_pypi"):
+        assert "--engine-zip $engine[0].FullName" in _step(step_id)["run"], step_id
+    build_run = _step("build")["run"]
+    assert "the engine is llama.cpp''s Vulkan build with TASlation''s ggml-vulkan.dll" in build_run
+
+
+@pytestmark_workflow
+def test_the_identity_is_partner_center_s_from_the_repository_s_variables_all_four_or_none():
+    build_step = _step("build")
+    assert build_step["env"]["STORE_IDENTITY_NAME"] == "${{ vars.STORE_IDENTITY_NAME }}"
+    for key in ("STORE_PUBLISHER", "STORE_PUBLISHER_DISPLAY_NAME", "STORE_DISPLAY_NAME"):
+        assert build_step["env"][key] == "${{ vars.%s }}" % key
+    run = build_step["run"]
+    assert "$file = Join-Path $env:RUNNER_TEMP 'store-identity.json'" in run  # (outside the checkout)
+    assert "$identity = @('--identity', $file)" in run and "@lean --engine-zip $engine[0].FullName @identity" in run
+    assert '"identity=partner-center" >> $env:GITHUB_OUTPUT' in run and '"identity=placeholder" >> $env:GITHUB_OUTPUT' in run
+    assert "($given.Count -eq 0)" in run  # (some of them: the step fails)
+
+
+@pytest.fixture
+def engine_tool(build, tests_pin):
+    module = _load("msix_engine", ROOT / "tools" / "msix_engine.py")
+    module.bm = build  # (the tests' pin: `tests_pin`)
+    return module
+
+
+class _Answer:
+    def __init__(self, data: bytes):
+        self.data, self.at = data, 0
+
+    def read(self, n: int) -> bytes:
+        chunk = self.data[self.at:self.at + n]
+        self.at += len(chunk)
+        return chunk
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def test_the_engine_tool_takes_the_zip_from_the_pin_s_address_when_it_is_the_pin_s(engine_tool, tests_pin, tmp_path):
+    asked = []
+
+    def opener(request, timeout):
+        asked.append(request.full_url)
+        return _Answer(TEST_ZIP)
+
+    path, said = engine_tool.fetch(tmp_path / "out", "", tests_pin, opener=opener)
+    entry = json.loads(filled_pin())["gpu_builds"]["vulkan"]
+    assert asked == [entry["url"]] and path.name == entry["file"] and path.read_bytes() == TEST_ZIP
+    assert said.startswith("the pin's address")
+    with pytest.raises(engine_tool.EngineError, match="was not found"):  # another file there, and no repository
+        engine_tool.fetch(tmp_path / "out2", "", tests_pin, opener=lambda r, timeout: _Answer(TEST_ZIP + b"!"))
+    assert not list((tmp_path / "out2").iterdir())
+
+
+def test_the_engine_tool_takes_an_artifact_only_where_its_zip_is_the_pin_s(engine_tool, tests_pin, tmp_path):
+    """Before the release is published (the address answers 404): engine-vulkan.yml's successful runs, newest first,
+    each artifact named as the ZIP downloaded and taken only when its ZIP is the pin's byte for byte."""
+    import urllib.error
+
+    entry = json.loads(filled_pin())["gpu_builds"]["vulkan"]
+    name = entry["file"].removesuffix(".zip")
+    runs = {"workflow_runs": [{"id": 3, "head_branch": "ci/vk-3", "head_sha": "c" * 40},
+                              {"id": 2, "head_branch": "ci/vk-2", "head_sha": "b" * 40},
+                              {"id": 1, "head_branch": "ci/vk-1", "head_sha": "a" * 40}]}
+    artifacts = {3: [{"name": name, "expired": False}], 2: [{"name": "other", "expired": False}],
+                 1: [{"name": name, "expired": False}]}
+    zips = {3: TEST_ZIP + b"rebuilt", 1: TEST_ZIP}
+    calls = []
+
+    def gh(args):
+        calls.append(args)
+        if args[0] == "api" and "/workflows/engine-vulkan.yml/runs?status=success" in args[1]:
+            return json.dumps(runs)
+        if args[0] == "api" and "/artifacts" in args[1]:
+            run = int(args[1].split("/runs/")[1].split("/")[0])
+            return json.dumps({"artifacts": artifacts[run]})
+        if args[:2] == ["run", "download"]:
+            run, folder = int(args[2]), Path(args[args.index("--dir") + 1])
+            assert args[args.index("--name") + 1] == name and args[args.index("--repo") + 1] == "o/r"
+            (folder / entry["file"]).write_bytes(zips[run])
+            (folder / "BUILD-INFO.txt").write_text("x", "utf-8")
+            return ""
+        raise AssertionError(args)
+
+    def refused(request, timeout):
+        raise urllib.error.HTTPError(request.full_url, 404, "Not Found", {}, None)
+
+    path, said = engine_tool.fetch(tmp_path / "out", "o/r", tests_pin, opener=refused, gh=gh)
+    assert path.read_bytes() == TEST_ZIP and "run 1 (branch ci/vk-1, commit aaaaaaaa)" in said
+    assert [c[2] for c in calls if c[:2] == ["run", "download"]] == ["3", "1"]  # (run 2 has no such artifact)
+    assert sorted(p.name for p in (tmp_path / "out").iterdir()) == [entry["file"]]
+    zips[1] = b"neither"
+    with pytest.raises(engine_tool.EngineError, match="SHA-256|bytes, the pin names"):
+        engine_tool.fetch(tmp_path / "out3", "o/r", tests_pin, opener=refused, gh=gh)
+
+
+def test_the_engine_tool_refuses_a_pin_with_placeholders_before_any_download(engine_tool, tmp_path):
+    checkout = json.loads(filled_pin())
+    checkout["gpu_builds"]["vulkan"]["placeholder"] = "PLACEHOLDER: not yet"
+    pin = tmp_path / "engine-pin.json"
+    pin.write_text(json.dumps(checkout), "utf-8")
+
+    def never(*a, **k):
+        raise AssertionError("nothing is asked of the network")
+
+    with pytest.raises(engine_tool.EngineError, match="PLACEHOLDERS"):
+        engine_tool.fetch(tmp_path / "out", "o/r", pin, opener=never, gh=never)
+    outputs = tmp_path / "github-output.txt"
+    os.environ["GITHUB_OUTPUT"] = str(outputs)
+    try:
+        engine_tool.fetch = lambda dest, repo: (_ for _ in ()).throw(engine_tool.EngineError("PLACEHOLDERS, said"))
+        assert engine_tool.main(["fetch", "--dest", str(tmp_path / "out"), "--repo", "o/r"]) == 1
+    finally:
+        del os.environ["GITHUB_OUTPUT"]
+    assert outputs.read_text("utf-8").splitlines() == ["zip=", "route=", "said=PLACEHOLDERS, said"]

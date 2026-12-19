@@ -100,6 +100,7 @@ Intel Core i7-9700F、RAM 48 GB、GeForce GTX 1660 Ti（6 GB）での計測で�
 * [手引き](docs/MANUAL.ja.md)：使い方、設定、制限事項
 * [インストールと動作環境の詳細](docs/INSTALL.ja.md)
 * [法的な位置づけ](docs/LEGAL.ja.md)：国別の概要
+* [プライバシー](PRIVACY.md)：コンピューターに残るものと、ネットワークを使う場面（英語）
 * [変更履歴](CHANGELOG.md)
 
 ## ライセンス

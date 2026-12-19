@@ -18,7 +18,7 @@ from ..copy_details import details_button
 from ..layout import ICON_PNG, place_window
 from .caches import in_lines
 
-DOCUMENTS = (Path("README.md"), Path("docs") / "THIRD_PARTY.md")  # where to read more, in the source
+DOCUMENTS = (Path("README.md"), Path("PRIVACY.md"), Path("docs") / "THIRD_PARTY.md")  # where to read more
 TEXT_CHARS = 60  # the narrowest the dialog's lines are broken at, in "0" widths of its font (as many words at any
 # scale); wider when a path asks for more
 PATH_CHARS = (40, 100)  # a path's line: at least, at most so many "0" widths (a longer path scrolls in it)
@@ -30,16 +30,16 @@ def version() -> str:
 
 
 def documents(root: Path = REPO_DIR) -> list[Path]:
-    """README.md and docs/THIRD_PARTY.md by their full paths, those that are on this computer (a checkout of the
-    source has them, an installed package does not: the line above them names them anyway)."""
+    """README.md, PRIVACY.md and docs/THIRD_PARTY.md by their full paths, those that are on this computer (a checkout
+    of the source and an installed package have them; the line above them names the README and docs/THIRD_PARTY.md)."""
     return [Path(root) / rel for rel in DOCUMENTS if (Path(root) / rel).is_file()]
 
 
 class AboutDialog(tk.Toplevel):
     """About TASlation, modal over the window and centred over it: the icon, the name, the version (`version`) and the
     date of its program files (``date_text``, as install.cmd and update.cmd print it);
-    free software under the MIT licence, with PLaMo's credit; the folder where its data is kept, then the README and
-    docs/THIRD_PARTY.md, each path in a read-only line that can be selected and copied; Copy details (``details_btn``:
+    free software under the MIT licence, with PLaMo's credit; the folder where its data is kept, then the README,
+    PRIVACY.md and docs/THIRD_PARTY.md, each path in a read-only line that can be selected and copied; Copy details (``details_btn``:
     the version, the system, the offline guard's state and the last error for a report, nothing of the books) and
     Close. ``paths`` holds the paths shown, ``lines`` the sentences."""
 

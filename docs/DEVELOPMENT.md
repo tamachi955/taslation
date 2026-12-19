@@ -2332,8 +2332,10 @@ taslation gui`), and `DIR\TASlation-trial.msix`, the same with a second applicat
   after; what was left out and its size are in build.json; torch's exercise multiplies and inverts a 512 x 512 matrix
   and takes an FFT, so that MKL loads its threading layer and this processor's kernels in the run;
 * the program in `app\` (the taslation package, setup_models.py, engine-pin.json, installer-texts.json, the example
-  settings file, README.md, docs/THIRD_PARTY.md, LICENSE and docs/licenses; no install, update or uninstall script),
-  llama.cpp's Vulkan build put into `app\engine` by `setup_models.py --engine vulkan` itself, as its release has it, and
+  settings file, README.md, PRIVACY.md, docs/THIRD_PARTY.md, LICENSE and docs/licenses; no install, update or uninstall
+  script), in `app\engine` the Windows engine install.cmd installs on a computer with a GPU - llama.cpp's Vulkan build
+  of the pinned release with TASlation's `ggml-vulkan.dll` over the release's - put there by `setup_models.py --engine
+  vulkan --engine-build vulkan` itself, and
   `app\docs\PACKAGE_LICENSES.txt`, made from the installed packages' metadata and licence files: every component
   (Python, each package, each conda-forge package torch came from with the licence files it carries - MKL's licence
   and its third-party programs file, LLVM's OpenMP licence - and the files of it the package holds, llama.cpp) with
@@ -2344,11 +2346,20 @@ taslation gui`), and `DIR\TASlation-trial.msix`, the same with a second applicat
   stops the build; the texts no wheel or archive carries (tokenizers' and kernels' Apache-2.0, llama.cpp's MIT) are
   in `tools/msix-licences`, each verbatim from the upstream repository's LICENSE at the version named, used only for
   the licence it is;
-* engine-pin.json without `gpu_builds` (TASlation's builds of one file of llama.cpp's CUDA build for some GPUs, which
-  install.cmd and update.cmd alone take; `package_pin`): the engine's stamp names the Vulkan build and no such build,
-  and the build stops - `check_layout` says it again - when the package's pin names one, the stamp another variant or
-  a build, or a file of one (its ggml-cuda.dll, its TASLATION-BUILD.txt, its ZIP) is in the package; the packaged
-  program never installs an engine (its setup window fetches the models and fonts alone);
+* the engine, checked byte for byte against engine-pin.json: the release's ZIP by its size and SHA-256
+  (setup_models.py), the ZIP of TASlation's DLL (`gpu_builds.vulkan`: its `file`, `bytes`, `sha256`) by the build when
+  given with `--engine-zip` and by setup_models.py again, the DLL in it by `dll_sha256`, and once installed the stamp
+  and the DLL in `app\engine` once more (`engine_problems`); the build stops when any differs, when the stamp names
+  another variant or no build of TASlation's (setup_models.py keeps llama.cpp's own file and goes on where TASlation's
+  cannot be had: a package never does), and - first of all, before anything is downloaded - when `gpu_builds.vulkan`
+  still holds placeholders (`package_build`: "no package is built with a ggml-vulkan.dll that cannot be checked
+  against the pin"). The package's engine-pin.json keeps `gpu_builds.vulkan` alone (`package_pin`); no CUDA file, no
+  ZIP of a build is in the package, the build's `LICENSE-llama.cpp.txt` and `TASLATION-BUILD.txt` are, beside its
+  DLL. The pin's address of the ZIP is an asset of the version's release, attached when it is published: before that,
+  `store-package.yml` takes the ZIP from the artifact of a successful `engine-vulkan.yml` run instead
+  (`tools/msix_engine.py fetch`: the pin's address first, then the newest runs' artifacts named as the ZIP, the first
+  whose ZIP is the pin's byte for byte; `actions: read` for that) and hands it to the build with `--engine-zip`. The
+  packaged program never installs an engine (its setup window fetches the models and fonts alone);
 * the logos in `Assets\`, drawn as taslation/ui/assets has them (tools/make_icon.py): every scale of the Store logo,
   the tile and the app-list icon, and the app-list icon in every target size, plated and unplated for both themes,
   indexed by `resources.pri` (makepri, the map named after the package, no resource packs); when makepri fails the
@@ -2511,7 +2522,8 @@ and failing after is the control -, the trial form is installed again and reads 
 outside it (the readers' and the translation model), the same regions and texts and every runtime DLL from the framework
 package or the package, then translates the test page as the translate step does (its counts, the translation program
 started from `app\engine`); the copies are put back in the step's `finally`, and by the next step should it stop. Only
-the check folder is kept as the artifact (with the windows' pictures); the packages never are.
+the check folder is kept as the artifact (with the windows' pictures); the packages are not - but the package for a
+submission (below).
 `tests/test_store_package.py` checks the build's pure parts, the marker's effects, the first-run window's drive off the
 screen with a stand-in download (its stop, a part begun anew named, nothing ticked without the sentences) and the
 workflow without running it.
@@ -2541,6 +2553,50 @@ the package manifest has no element for it. The clean ways - declaring it in pyt
 our own - mean changing signed third-party binaries or shipping a program of our own, so the warning stays.
 TASlation sets per-monitor DPI awareness v2 itself at its start (`taslation.capture.enable_dpi_awareness`, before any
 window), and the workflow's window steps read the awareness its windows have.
+
+### Submitting the Store package
+
+From 2.13.0 the store form is what goes to the Microsoft Store. It is the same program as an installation by
+install.cmd, but for what a package cannot or need not do (each by `taslation.packaged.packaged`, above):
+
+* no install.cmd, update.cmd, uninstall.cmd or check_update.py in it, no Help > Check for updates... and no daily look
+  for a new version: the Store updates the package; doctor's lines and the window's messages name Windows' repair of
+  the package, its first-run window or File > Download model where install.cmd's would name install.cmd (the C++
+  runtime is the framework package's, so doctor does not look for it in System32);
+* Python, PyTorch and the translation program (the engine above) are inside the package; nothing that runs is ever
+  downloaded. The first-run window downloads the models and fonts alone (about 0.7 GB of OCR models, 0.05 GB of
+  fonts and the translation model, about 1.8 GB, or 2.7 GB for Portuguese (Brazil) and Turkish), and only after the
+  person ticks both licences; they go into the package's own data folder, which Windows removes with the package.
+  Settings and translations stay in `~/.taslation`, as with install.cmd;
+* the package's version is pyproject.toml's, A.B.C.0 (2.13.0.0).
+
+The steps, in order:
+
+1. The owner reserves the name in Partner Center (Apps and games > New product > MSIX or PWA app) and reads its
+   Product identity page: Package/Identity/Name, Package/Identity/Publisher (`CN=...`) and
+   Package/Properties/PublisherDisplayName, and the reserved name as the display name. These are the owner's
+   values and steps alone; none is committed.
+2. The owner sets them as the repository's Actions variables (Settings > Secrets and variables > Actions > Variables):
+   `STORE_IDENTITY_NAME`, `STORE_PUBLISHER`, `STORE_PUBLISHER_DISPLAY_NAME`, `STORE_DISPLAY_NAME` - all four, or none
+   (a run with some of them fails its build step). With them `store-package.yml` writes the identity file outside the
+   checkout and builds with `--identity`; without them it builds with the trial's placeholders as before.
+3. engine-pin.json's `gpu_builds.vulkan` must hold the build's values (from BUILD-INFO.txt of `engine-vulkan.yml`'s
+   run), not placeholders, and the ZIP must be had: from the version's release once its asset is attached, or before
+   that from the artifact of that run (kept 7 days: a run older than that is started again by a push to a `ci/vk-...`
+   branch; its ZIP is taken only when it is the pin's byte for byte).
+4. A push of the commit to a `ci/store-submit-...` branch (the push runs `store-package.yml` as any `ci/store-...`
+   branch does). For the lean torch instead of conda-forge's, the run of `lean-torch.yml` on a `ci/torch-...` branch
+   calls it with `torch: lean`; which torch the submitted package carries is the owner's decision. When every step
+   ended well and the identity was Partner Center's, the store form, unsigned, as the build made it before the
+   workflow's own signing, is the artifact `store-package-for-submission`, `TASlation-<A.B.C.0>-x64.msix`, kept 3
+   days (its size and SHA-256 are in the step's log); the trial form and the check folder are as before.
+5. The owner downloads that file and uploads it in Partner Center as the submission's package (Partner Center signs
+   it), with the listing, the privacy policy's address (PRIVACY.md on main) and the notes for certification, and
+   submits it. The App Certification Kit's run of the workflow (its report in the check folder) shows what the Store's
+   own check may flag.
+
+A local build is the same command: `python tools/build_msix.py --out DIR --identity FILE [--torch lean --lean-wheel
+DIR --lean-lock tools/lean-torch-lock.json] [--engine-zip FILE]` with the Windows SDK, outside the checkout.
 
 ### The lean torch
 

@@ -100,6 +100,7 @@ Medido con un Intel Core i7-9700F, 48 GB de RAM y una GeForce GTX 1660 Ti (6 GB)
 * [Manual](../MANUAL.md): cómo usarlo, los ajustes, las limitaciones
 * [Instalación y requisitos en detalle](../INSTALL.md)
 * [Situación legal](../LEGAL.md): un resumen por países
+* [Privacidad](../../PRIVACY.md): qué queda en el ordenador y cuándo se usa la red (en inglés)
 * [Historial de cambios](../../CHANGELOG.md)
 
 ## Licencia

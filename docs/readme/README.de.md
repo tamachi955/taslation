@@ -100,6 +100,7 @@ Gemessen auf einem Intel Core i7-9700F mit 48 GB RAM und einer GeForce GTX 1660 
 * [Handbuch](../MANUAL.md): Bedienung, Einstellungen, Einschränkungen
 * [Installation und Systemanforderungen im Detail](../INSTALL.md)
 * [Rechtliche Einordnung](../LEGAL.md): Land für Land
+* [Datenschutz](../../PRIVACY.md): was auf dem Computer bleibt und wann das Netzwerk genutzt wird (Englisch)
 * [Änderungsprotokoll](../../CHANGELOG.md)
 
 ## Lizenz

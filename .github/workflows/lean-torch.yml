@@ -228,9 +228,10 @@ jobs:
     needs: [configure, build-1, build-2, build-3]
     if: always() && (needs.configure.outputs.wheel == 'true' || needs.configure.outputs.locked == 'ready' || needs.build-1.outputs.wheel == 'true' || needs.build-2.outputs.wheel == 'true' || needs.build-3.outputs.wheel == 'true')
     # (contents: write for store-package.yml's lean_wheel job alone, which downloads the lock's wheel; its other job
-    # reads the repository)
+    # reads the repository, and the artifacts of engine-vulkan.yml's runs: actions: read)
     permissions:
       contents: write
+      actions: read
     uses: ./.github/workflows/store-package.yml
     with:
       torch: lean

@@ -102,6 +102,7 @@ Measured on an Intel Core i7-9700F with 48 GB of RAM and a GeForce GTX 1660 Ti (
 * [Manual](docs/MANUAL.md): how to use it, the settings, the limitations
 * [Installation and requirements in detail](docs/INSTALL.md)
 * [Legal position](docs/LEGAL.md): country by country
+* [Privacy](PRIVACY.md): what stays on the computer, and when the network is used
 * [Changelog](CHANGELOG.md)
 
 ## Licence

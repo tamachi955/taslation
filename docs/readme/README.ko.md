@@ -100,6 +100,7 @@ Intel Core i7-9700F, RAM 48 GB, GeForce GTX 1660 Ti(6 GB)에서 측정했습니�
 * [설명서](../MANUAL.md): 사용법, 설정, 제한 사항
 * [설치와 동작 환경 자세히](../INSTALL.md)
 * [법적 위치](../LEGAL.md): 나라별 개요
+* [개인정보 보호](../../PRIVACY.md): 컴퓨터에 남는 것과 네트워크를 쓰는 경우 (영어)
 * [변경 이력](../../CHANGELOG.md)
 
 ## 라이선스

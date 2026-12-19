@@ -1,7 +1,9 @@
-# A TRIAL (docs/DEVELOPMENT.md, "A trial MSIX package"): whether TASlation works as an MSIX package, the form the
-# Microsoft Store takes. tools/build_msix.py builds one layout from this commit (python.org's Python 3.13 with tcl/tk,
+# The Microsoft Store package (docs/DEVELOPMENT.md, "A trial MSIX package" and "Submitting the Store package"): TASlation
+# as an MSIX package, the form the Microsoft Store takes. tools/build_msix.py builds one layout from this commit (python.org's Python 3.13 with tcl/tk,
 # isolated by its ._pth file, the packages with torch's CPU build from conda-forge's packages - LLVM's OpenMP, Intel's
-# MKL whole; tools/msix-conda-lock.json - less what nothing runs, the program, llama.cpp's Vulkan build, the logos with
+# MKL whole; tools/msix-conda-lock.json - less what nothing runs, the program, install.cmd's Windows engine - llama.cpp's
+# Vulkan build with TASlation's ggml-vulkan.dll, its ZIP from the release engine-pin.json names or, before that is
+# published, from an artifact of engine-vulkan.yml, checked against the pin (tools/msix_engine.py) -, the logos with
 # resources.pri, the licences' file; no model, no font, no CUDA file; Microsoft's C++ runtime framework package named
 # as a dependency, whose versions on this runner and what they hold are said before the install) and packs it in two
 # forms with one identity: the trial form, whose second application's alias the checks run through, and the store
@@ -23,8 +25,10 @@
 # fail nothing), and it is removed, with what stays in the user's folder said. Last, System32's copies of the C++
 # runtime are moved away and the trial form, installed again, reads the pages and translates one with the framework's
 # alone (then they are put back). Started by a push to a ci/store-...
-# branch or by hand. The packages and their folder are never uploaded: only the check folder (the checks, the facts,
-# the counts, the kit's report, the windows' pictures).
+# branch or by hand. The packages and their folder are not uploaded: only the check folder (the checks, the facts,
+# the counts, the kit's report, the windows' pictures) - but for a submission: built with Partner Center's identity
+# (the repository's STORE_* variables) on a ci/store-submit-... branch or by hand, with every step ended well, the
+# store form, unsigned, is the artifact store-package-for-submission (kept 3 days).
 # Called by .github/workflows/lean-torch.yml with torch: lean, the same with the lean torch (tools/lean_torch.py) in
 # place of conda-forge's: its wheel the one tools/lean-torch-lock.json names, downloaded from this repository's release
 # by the lean_wheel job (the one job that may write the repository's contents: a draft release's asset is seen with push
@@ -143,6 +147,10 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on: windows-2025
     timeout-minutes: 300
+    # actions: read for the engine step alone: the artifacts of engine-vulkan.yml's runs (tools/msix_engine.py)
+    permissions:
+      contents: read
+      actions: read
     defaults:
       run:
         shell: pwsh
@@ -156,6 +164,26 @@ jobs:
         uses: actions/setup-python@v6
         with:
           python-version: '3.13'
+
+      # The engine is install.cmd's for every computer with a GPU: llama.cpp's Vulkan build with TASlation's
+      # ggml-vulkan.dll, whose ZIP engine-pin.json's gpu_builds.vulkan names at the address of the version's release.
+      # Before that release is published the ZIP comes from the artifact of an engine-vulkan.yml run instead; either way
+      # it must be the pin's byte for byte (size and SHA-256), and the build and setup_models.py check it again (and the
+      # DLL's dll_sha256). A pin that still holds placeholders fails here, saying so: no package with an unchecked DLL.
+      - name: The ZIP of TASlation's ggml-vulkan.dll (engine-pin.json's gpu_builds.vulkan, checked against the pin)
+        id: engine
+        timeout-minutes: 15
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          . .github/store-package/helpers.ps1
+          $step = 'Engine'
+          $ErrorActionPreference = 'Continue'
+          & python -u tools/msix_engine.py fetch --dest C:\msix-engine --repo $env:GITHUB_REPOSITORY 2>&1 | Tee-Object -Variable said | ForEach-Object { "$_" }
+          $code = $LASTEXITCODE
+          $zip = @(Get-ChildItem -LiteralPath C:\msix-engine -Filter *.zip -File -ErrorAction SilentlyContinue)
+          Add-Check $step 'the ZIP of TASlation''s ggml-vulkan.dll is the one engine-pin.json names (size and SHA-256), from its release or an artifact of engine-vulkan.yml' ($code -eq 0 -and $zip.Count -eq 1) ((@($said) | Select-Object -Last 1) -join '')
+          Complete-Step $step
 
       # zstandard reads the conda packages' archives: into the runner's Python, hashed, never into the package (the
       # build copies that Python without its site-packages)
@@ -182,10 +210,17 @@ jobs:
           key: lean-torch-wheel-${{ hashFiles('tools/lean-torch-recipe.json', '.github/lean-torch/build-requirements.txt') }}
           path: C:\lt\dist\final
 
+      # The identity: the trial's placeholders, or Partner Center's values when the repository's variables
+      # STORE_IDENTITY_NAME, STORE_PUBLISHER, STORE_PUBLISHER_DISPLAY_NAME and STORE_DISPLAY_NAME all hold them (set by
+      # the owner in the repository's settings; never committed): written to a file outside the checkout for --identity
       - name: Build both forms (tools/build_msix.py)
         id: build
         timeout-minutes: 60
         env:
+          STORE_IDENTITY_NAME: ${{ vars.STORE_IDENTITY_NAME }}
+          STORE_PUBLISHER: ${{ vars.STORE_PUBLISHER }}
+          STORE_PUBLISHER_DISPLAY_NAME: ${{ vars.STORE_PUBLISHER_DISPLAY_NAME }}
+          STORE_DISPLAY_NAME: ${{ vars.STORE_DISPLAY_NAME }}
           TORCH_ROUTE: ${{ inputs.torch || 'conda' }}
           LEAN_ROUTE: ${{ needs.lean_wheel.outputs.route }}
           LEAN_SAID: ${{ needs.lean_wheel.outputs.said }}
@@ -213,8 +248,21 @@ jobs:
               Complete-Step $step
             }
           }
-          # the trial placeholders' identity (no --identity: Partner Center's values are given by hand, never here)
-          & python -u tools/build_msix.py --out $BuildDir --torch $route @lean
+          $values = [ordered]@{ name = "$env:STORE_IDENTITY_NAME"; publisher = "$env:STORE_PUBLISHER"; publisher_display_name = "$env:STORE_PUBLISHER_DISPLAY_NAME"; display_name = "$env:STORE_DISPLAY_NAME" }
+          $given = @($values.Keys | Where-Object { $values[$_] })
+          $identity = @()
+          if ($given.Count -eq 4) {
+            $file = Join-Path $env:RUNNER_TEMP 'store-identity.json'
+            $values | ConvertTo-Json | Set-Content -LiteralPath $file -Encoding utf8NoBOM
+            $identity = @('--identity', $file)
+            "identity=partner-center" >> $env:GITHUB_OUTPUT
+          } else {
+            Add-Check $step 'the identity: all four STORE_* variables of the repository, or none (the trial placeholders)' ($given.Count -eq 0) "given: $($given -join ', ')"
+            if ($given.Count -ne 0) { Complete-Step $step }
+            "identity=placeholder" >> $env:GITHUB_OUTPUT
+          }
+          $engine = @(Get-ChildItem -LiteralPath C:\msix-engine -Filter *.zip -File)
+          & python -u tools/build_msix.py --out $BuildDir --torch $route @lean --engine-zip $engine[0].FullName @identity
           $code = $LASTEXITCODE
           Add-Check $step 'tools/build_msix.py made the packages' ($code -eq 0) "exit code $code"
           if (-not (Test-Path -LiteralPath $BuildFacts)) { Complete-Step $step }
@@ -227,6 +275,8 @@ jobs:
           }
           $store = @($build['forms']['store']['applications'])
           Add-Check $step 'the store form has one application, TASlation (the kit''s Application count)' ($store.Count -eq 1 -and $store[0] -eq 'TASlation') ($store -join ', ')
+          $engine = $build['engine']
+          Add-Check $step 'the engine is llama.cpp''s Vulkan build with TASlation''s ggml-vulkan.dll, as engine-pin.json names them (checked by the build)' ($engine['variant'] -eq 'vulkan' -and $engine['build'] -eq 'vulkan') "$($engine['tag']), $($engine['zip']) $($engine['zip_sha256']), DLL $($engine['dll_sha256'])"
           $pri = $build['resources_pri']
           Add-Check $step 'resources.pri indexes the logos'' variants (makepri)' $(if ($pri['ok']) { $true } else { $null }) "$($pri['said'])"
           $found = $build['findings']
@@ -268,6 +318,18 @@ jobs:
           $tools = $native['vc_toolsets']
           Add-Check $step 'the newest build tools that linked a file importing the C++ runtime (the runtime must be at least as new; findings)' $null "$($tools['newest']), by $(@($tools['by']) -join ', ')"
           Complete-Step $step
+
+      # the store form as the build made it, unsigned (Partner Center signs what it takes), kept aside before the
+      # signing below changes it; uploaded at the end only for a submission (the last step but one)
+      - name: The store form kept aside, unsigned, for a submission
+        if: steps.build.outputs.identity == 'partner-center'
+        timeout-minutes: 5
+        run: |
+          $build = Get-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'store-build\build.json') -Raw -Encoding utf8 | ConvertFrom-Json
+          $aside = Join-Path $env:RUNNER_TEMP 'store-submission'
+          $null = New-Item -ItemType Directory -Force -Path $aside
+          Copy-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'store-build\TASlation-store.msix') -Destination (Join-Path $aside "TASlation-$($build.package_version)-x64.msix")
+          Get-ChildItem -LiteralPath $aside | ForEach-Object { "$($_.Name): $($_.Length) bytes, SHA-256 $((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())" }
 
       - name: Sign both with a certificate made on this runner and trusted on it alone
         id: sign
@@ -809,7 +871,8 @@ jobs:
           $pypiDir = Join-Path $env:RUNNER_TEMP 'store-build-pypi'
           $pack = @('--no-pack')
           if ($env:TORCH_ROUTE -eq 'lean') { $pack = @() }
-          & python -u tools/build_msix.py --out $pypiDir --torch pypi @pack
+          $engine = @(Get-ChildItem -LiteralPath C:\msix-engine -Filter *.zip -File)
+          & python -u tools/build_msix.py --out $pypiDir --torch pypi @pack --engine-zip $engine[0].FullName
           $code = $LASTEXITCODE
           Add-Check $step 'tools/build_msix.py --torch pypi made the layout' $(if ($code -eq 0) { $true } else { $null }) "exit code $code"
           $facts = Join-Path $pypiDir 'build.json'
@@ -1163,8 +1226,22 @@ jobs:
           if (Test-Path -LiteralPath $md) { Get-Content -LiteralPath $md -Raw -Encoding utf8 | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8 }
           exit $code
 
-      # The check folder only: the checks, the facts, the counts, the kit's report, the stand-in's numbers and the
-      # windows' pictures. Never the packages (RUNNER_TEMP\store-build) nor anything of them.
+      # The package to submit, only where it was built with Partner Center's identity (the STORE_* variables), on a
+      # ci/store-submit-... branch or by hand, and only when every step before ended well: the store form, unsigned, as
+      # the build made it. Kept 3 days: the owner downloads it and uploads it in Partner Center.
+      - name: The store form for a submission (Partner Center's identity, every check passed)
+        if: success() && steps.build.outputs.identity == 'partner-center' && (startsWith(github.ref_name, 'ci/store-submit-') || github.event_name == 'workflow_dispatch')
+        uses: actions/upload-artifact@v6
+        with:
+          name: store-package-for-submission
+          path: ${{ runner.temp }}/store-submission/
+          retention-days: 3
+          if-no-files-found: error
+          compression-level: 0
+
+      # The check folder: the checks, the facts, the counts, the kit's report, the stand-in's numbers and the windows'
+      # pictures. Never the packages (RUNNER_TEMP\store-build) nor anything of them: the package for a submission is
+      # the step above's alone.
       - name: Keep the check folder
         if: always()
         uses: actions/upload-artifact@v6

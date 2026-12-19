@@ -100,6 +100,7 @@ Zmierzono na procesorze Intel Core i7-9700F z 48 GB RAM i karcie GeForce GTX 166
 * [Podręcznik](../MANUAL.md): obsługa, ustawienia, ograniczenia
 * [Instalacja i wymagania szczegółowo](../INSTALL.md)
 * [Sytuacja prawna](../LEGAL.md): kraj po kraju
+* [Prywatność](../../PRIVACY.md): co zostaje na komputerze i kiedy używana jest sieć (po angielsku)
 * [Historia zmian](../../CHANGELOG.md)
 
 ## Licencja

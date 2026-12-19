@@ -569,7 +569,7 @@ def test_the_about_dialog(tmp_path, monkeypatch, hidden_root):
     # the licence and the credit together, the folder a block of its own below them
     assert [tuple(label.pack_info()["pady"]) for label in d._labels[:3]] == [(12, 0), (2, 0), (12, 2)]
     assert all(_shows(label, text, d.text_width) for label, text in zip(d._labels, d.lines))
-    assert d.paths == [str(state), str(ROOT / "README.md"), str(ROOT / "docs" / "THIRD_PARTY.md")]
+    assert d.paths == [str(state), str(ROOT / "README.md"), str(ROOT / "PRIVACY.md"), str(ROOT / "docs" / "THIRD_PARTY.md")]
     assert [field.get() for field in d._fields] == d.paths  # each path in a line of its own ...
     assert all(str(field.cget("state")) == "readonly" for field in d._fields)  # ... selectable, never edited
     source = Path(about.__file__).read_text(encoding="utf-8")

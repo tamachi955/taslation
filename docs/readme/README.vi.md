@@ -100,6 +100,7 @@ Khi dịch sang tiếng Bồ Đào Nha (Brazil) và tiếng Thổ Nhĩ Kỳ, m�
 * [Hướng dẫn sử dụng](../MANUAL.md): cách dùng, cài đặt, các giới hạn
 * [Chi tiết về cài đặt và yêu cầu hệ thống](../INSTALL.md)
 * [Vị trí pháp lý](../LEGAL.md): theo từng nước
+* [Quyền riêng tư](../../PRIVACY.md): những gì ở lại trên máy tính và khi nào mạng được dùng (tiếng Anh)
 * [Lịch sử thay đổi](../../CHANGELOG.md)
 
 ## Giấy phép

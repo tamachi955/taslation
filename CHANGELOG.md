@@ -24,6 +24,9 @@ What changed for someone who uses TASlation, newest first. The version is under 
 - The translation program's new options that keep data on the disk or take commands from outside are never passed.
 - docs/THIRD_PARTY.md names Shaderc and SPIRV-Tools (in the Vulkan build) and Wuffs (in every build), and TASlation's
   build of `ggml-vulkan.dll`.
+- The Windows package for the Microsoft Store is built from this version: the same program with Python, PyTorch and the
+  Vulkan build of the translation program inside, and the models downloaded at its first start once their licences are
+  agreed to. PRIVACY.md says what stays on the computer and when the network is used; Help > About TASlation names it.
 
 ## 2.12.0 - 2026-12-17
 

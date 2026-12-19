@@ -475,8 +475,8 @@ def vc_runtime_line(system: Path | None = None) -> str | None:
     look)."""
     from . import osys
 
-    if not osys.is_windows():
-        return None
+    if not osys.is_windows() or in_package():  # (a package names Microsoft's C++ runtime framework package instead:
+        return None                             # Windows installs it with the package, not into System32)
     if system is None:
         system = Path(os.environ.get("SystemRoot") or r"C:\Windows") / "System32"
     missing = [name for name in VC_RUNTIME_DLLS if not (system / name).is_file()]
@@ -500,6 +500,8 @@ DOCTOR_BACKEND_BUILD = ("  {dll}: TASlation's build for {gpus} (llama.cpp {tag} 
                         "other file is llama.cpp's official release")
 DOCTOR_BACKEND_CHANGED = ("  {dll}: not the file the installer put there (not TASlation's build {name}) -> run "
                           "{installer} again")
+DOCTOR_BACKEND_CHANGED_PACKAGED = ("  {dll}: not the file the package put there (not TASlation's build {name}) -> "
+                                   "{remedy}")
 DOCTOR_BACKEND_GPU = ("  -> {gpu} is not one of the GPUs this build is for: run {installer} again to put llama.cpp's "
                       "official {dll} back")
 BUILD_GPUS = {"tu11x": "Turing GPUs without tensor cores (GeForce GTX 16xx, MX450, MX550, T400, T600, T1000)",
@@ -522,6 +524,8 @@ def backend_lines(exe: Path, app_dir: Path, gpu: str | None = None) -> list[str]
     if which == "release":
         return [DOCTOR_BACKEND_RELEASE.format(dll=dll, tag=value)]
     if which == "changed":
+        if in_package():  # (no install.cmd: Windows' repair of the package puts its own file back)
+            return [DOCTOR_BACKEND_CHANGED_PACKAGED.format(dll=dll, name=value, remedy=PACKAGE_REPAIR)]
         return [DOCTOR_BACKEND_CHANGED.format(dll=dll, name=value, installer=installer())]
     if not which:
         return []
@@ -529,7 +533,7 @@ def backend_lines(exe: Path, app_dir: Path, gpu: str | None = None) -> list[str]
                                          patch=BUILD_PATCHES.get(which, f"{which}.patch"))]
     entry = llama_server.pinned_builds(app_dir).get(which)
     name = devices.gpu_name() if gpu is None else gpu
-    if entry and name and not llama_server.build_name_fits(entry, name):
+    if entry and name and not llama_server.build_name_fits(entry, name) and not in_package():
         lines.append(DOCTOR_BACKEND_GPU.format(gpu=name, installer=installer(), dll=dll))
     return lines
 

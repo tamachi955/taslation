@@ -4,7 +4,7 @@ of .github/workflows/store-package.yml - from this checkout:
 
     python tools/build_msix.py --out DIR [--identity FILE] [--package-name NAME] [--publisher DN]
         [--publisher-display-name TEXT] [--display-name TEXT] [--makeappx PATH] [--makepri PATH] [--no-pack]
-        [--torch conda|pypi|lean] [--conda-cache DIR] [--lean-wheel DIR [--lean-lock FILE]]
+        [--torch conda|pypi|lean] [--conda-cache DIR] [--lean-wheel DIR [--lean-lock FILE]] [--engine-zip FILE]
 
 Run by a full Python 3.13 x64 with tcl/tk (python.org's, as actions/setup-python puts it on a runner; not a virtual
 environment's, nor the embeddable one, which has no tkinter): that Python is copied into the package. ONE folder,
@@ -45,13 +45,19 @@ outside the checkout: Partner Center's values are never committed) and the optio
                        --lean-lock tools/lean-torch-lock.json, which it must then be: `lean_wheel`), held to the same
                        checks as conda-forge's and to none of oneMKL's own strings (`MKL_MARKS`)
     app\\               the program (`app_files`): the taslation package, setup_models.py, engine-pin.json
-                       (without gpu_builds, TASlation's builds of one file that install.cmd alone takes: `package_pin`),
-                       installer-texts.json, the example settings file, README.md and docs/THIRD_PARTY.md (Help >
-                       About names them), LICENSE and docs/licenses; docs\\PACKAGE_LICENSES.txt, every third-party
+                       (its gpu_builds with the Vulkan build alone: `package_pin`), installer-texts.json, the example
+                       settings file, README.md, PRIVACY.md and docs/THIRD_PARTY.md (Help > About names them), LICENSE
+                       and docs/licenses; docs\\PACKAGE_LICENSES.txt, every third-party
                        component of the package with its licence's text (`package_licences`; the build stops when one
                        has none); the marker `taslation.packaged.MARKER`, by which the program knows it runs from a
-                       package; app\\engine, llama.cpp's Vulkan build that engine-pin.json pins, as its release has
-                       it, put there by setup_models.py --engine vulkan itself (`engine_problems`)
+                       package; app\\engine, the Windows engine of install.cmd for every computer with a GPU: llama.cpp's
+                       Vulkan build that engine-pin.json pins with TASlation's ggml-vulkan.dll over the release's
+                       (gpu_builds.vulkan), put there by setup_models.py --engine vulkan --engine-build vulkan itself,
+                       the release's ZIP and TASlation's both checked against the pin byte for byte; the ZIP of
+                       TASlation's DLL is downloaded from the address the pin names, or given by --engine-zip
+                       (store-package.yml's route before the release is published: tools/msix_engine.py), and a pin
+                       that still holds placeholders stops the build before anything else (`package_build`,
+                       `engine_problems`)
 
 No CUDA file, no NVIDIA library, no model, no font of setup_models.py's and no install, update or uninstall script is
 in it (`check_layout`); every .py is byte-compiled (unchecked-hash: the installed folder is read-only, so no cache
@@ -60,7 +66,8 @@ could be written there later, and no file time is relied on). Each step stops th
 Kit would flag (`findings`) are printed and kept in DIR\\build.json. The packages are unsigned: the workflow signs
 them with a certificate made on the runner. Downloads: the conda packages the lock names (each checked against its
 size and SHA-256, kept in --conda-cache, DIR\\conda by default), pip's (the requirements, from PyPI; torch from
-download.pytorch.org with --torch pypi) and setup_models.py's (the engine, checked against its pin); --torch lean
+download.pytorch.org with --torch pypi) and setup_models.py's (the engine and, without --engine-zip, TASlation's
+ggml-vulkan.dll, each checked against its pin); --torch lean
 downloads no torch: its wheel is the one --lean-wheel names (store-package.yml downloads the lock's)."""
 
 from __future__ import annotations
@@ -245,20 +252,30 @@ def logo_files() -> dict[str, int]:
 # ------------------------------------------------------------------------------------------------- what goes in
 # The program's files in app\: these from the checkout's root, and every file under these folders
 APP_TOP = ("setup_models.py", "engine-pin.json", "installer-texts.json", "taslation.toml.example", "README.md",
-           "LICENSE", "docs/THIRD_PARTY.md")
+           "PRIVACY.md", "LICENSE", "docs/THIRD_PARTY.md")
 APP_FOLDERS = ("taslation/", "docs/licenses/")
 LICENCES_FILE = "docs/PACKAGE_LICENSES.txt"  # in app\, made by the build
-# The translation program in the package: llama.cpp's Vulkan build as its release has it (setup_models.py --engine
-# vulkan, never --engine-build). engine-pin.json goes in without TASlation's builds of one file of the CUDA build for
-# some GPUs (`PIN_BUILDS`, taslation.llama_server.BUILDS_KEY: install.cmd and update.cmd alone take them;
-# `package_pin`), and the engine's stamp (setup_models.py's `ENGINE_STAMP`) names the Vulkan build and no such build.
+# The translation program in the package: the Windows engine install.cmd installs on every computer with a GPU -
+# llama.cpp's Vulkan build of the release engine-pin.json pins, with TASlation's build of ggml-vulkan.dll over the
+# release's (the pin's gpu_builds.vulkan: `PACKAGE_BUILD`), put there by setup_models.py --engine vulkan --engine-build
+# vulkan, which checks the release's ZIP and TASlation's against the pin's sizes and SHA-256 and the DLL against its
+# dll_sha256. engine-pin.json goes in with that build alone among its gpu_builds (`package_pin`), and the build stops
+# where the pin still holds placeholders for it (`package_build`): no package with an unchecked DLL. The engine's stamp
+# (setup_models.py's `ENGINE_STAMP`) must name that build, and the DLL in the package must be its bytes
+# (`engine_problems`).
 PIN_FILE = "engine-pin.json"
+PIN_SOURCE = ROOT / PIN_FILE  # the checkout's pin, which the package's engine is checked against (`engine_problems`)
 PIN_BUILDS = "gpu_builds"
 ENGINE_STAMP = "engine-installed.json"
+ENGINE_DOWNLOADS = ".engine-download"  # (setup_models.py's: under app\, the downloads it takes up when whole)
 PACKAGE_ENGINE = "vulkan"
-# the files a build of TASlation's brings beside the release's (setup_models.py's ENGINE_BUILD_FILES, the DLL aside)
-# and the name of its ZIP (engine-tu11x.yml's pack.py): never in the package
-BUILD_NOTICE = "taslation-build.txt"
+PACKAGE_BUILD = "vulkan"  # taslation.llama_server.BUILD_VULKAN
+PACKAGE_DLL = "ggml-vulkan.dll"
+# what TASlation's build brings beside its DLL (setup_models.py's ENGINE_BUILD_TEXTS): in the package's engine folder
+BUILD_TEXTS = ("LICENSE-llama.cpp.txt", "TASLATION-BUILD.txt")
+PLACEHOLDER_SHA256 = "0" * 64  # (setup_models.py's: a SHA-256 not yet known)
+# the ZIP of a build of TASlation's (engine-vulkan.yml's and engine-tu11x.yml's pack.py): never in the package, which
+# holds what setup_models.py unpacked from it
 BUILD_ZIP = re.compile(r"taslation-ggml-[\w.-]*\.zip$")
 # What the Python install has that nothing in the package runs: top folders, and folders below Lib
 PYTHON_TOP_EXCLUDED = ("scripts", "include", "libs", "doc", "tools")
@@ -373,8 +390,8 @@ def forbidden(rel: str) -> str | None:
         return "a CUDA file"
     if "nvidia" in parts[:-1]:
         return "an NVIDIA library"
-    if name == BUILD_NOTICE or BUILD_ZIP.match(name):
-        return "a part of TASlation's build of one file for some GPUs (engine-pin.json's gpu_builds: install.cmd's)"
+    if BUILD_ZIP.match(name):
+        return "the ZIP of TASlation's build of one file (what setup_models.py unpacked from it is in app/engine)"
     if name.endswith((".gguf", ".safetensors", ".ckpt")):
         return "a model's weights"
     if parts[0] == "app" and len(parts) > 2 and parts[1] in ("models", "translators", "datasets"):
@@ -393,21 +410,93 @@ def forbidden(rel: str) -> str | None:
     return None
 
 
-def package_pin(text: str) -> tuple[str, list[str]]:
-    """The checkout's engine-pin.json (*text*) as the package holds it, and the names of the builds left out: every
-    key as it is but `PIN_BUILDS` (TASlation's builds of one file of the CUDA build, which install.cmd and update.cmd
-    alone take for some GPUs; the package's engine is the Vulkan build, `PACKAGE_ENGINE`)."""
-    data = json.loads(text)
+def build_placeholder(entry: object) -> bool:
+    """Whether the pin's build *entry* still holds placeholders where the build's values go (setup_models.py's
+    `build_placeholder`: a ``placeholder`` field, or a SHA-256 of zeros)."""
+    if not isinstance(entry, dict):
+        return False
+    return ("placeholder" in entry or entry.get("sha256") == PLACEHOLDER_SHA256
+            or entry.get("dll_sha256") == PLACEHOLDER_SHA256)
+
+
+def package_build(data: object) -> dict:
+    """The pin's (*data*, engine-pin.json read) build of TASlation's the package's engine takes, `PACKAGE_BUILD`; a
+    BuildError, said plainly, where it is missing, still holds placeholders, or is not a build of ggml-vulkan.dll of the
+    pin's own release for every GPU of the Vulkan build."""
     if not isinstance(data, dict):
         raise BuildError(f"{PIN_FILE}: not a table")
-    builds = data.pop(PIN_BUILDS, None) or {}
-    return json.dumps(data, indent=1, ensure_ascii=False) + "\n", sorted(builds)
+    entry = (data.get(PIN_BUILDS) or {}).get(PACKAGE_BUILD) if isinstance(data.get(PIN_BUILDS), dict) else None
+    if not isinstance(entry, dict):
+        raise BuildError(f"{PIN_FILE} names no {PIN_BUILDS}.{PACKAGE_BUILD}: the package's engine is the Vulkan build "
+                         f"with TASlation's {PACKAGE_DLL}")
+    if build_placeholder(entry):
+        raise BuildError(f"{PIN_FILE}'s {PIN_BUILDS}.{PACKAGE_BUILD} still holds PLACEHOLDERS for bytes, sha256 and "
+                         "dll_sha256: fill them from BUILD-INFO.txt of engine-vulkan.yml's run first. No package is "
+                         f"built with a {PACKAGE_DLL} that cannot be checked against the pin")
+    wrong = [key for key, want in (("variant", PACKAGE_ENGINE), ("dll", PACKAGE_DLL), ("tag", data.get("tag")),
+                                   ("gpus", "all")) if entry.get(key) != want]
+    if not (isinstance(entry.get("bytes"), int) and entry["bytes"] > 0):
+        wrong.append("bytes")
+    for key in ("sha256", "dll_sha256"):
+        if not re.fullmatch(r"[0-9a-f]{64}", str(entry.get(key) or "")):
+            wrong.append(key)
+    for key in ("file", "url"):
+        if not isinstance(entry.get(key), str) or not entry[key]:
+            wrong.append(key)
+    if wrong:
+        raise BuildError(f"{PIN_FILE}'s {PIN_BUILDS}.{PACKAGE_BUILD} is not a build of {PACKAGE_DLL} of the pinned "
+                         f"release for every GPU: {', '.join(wrong)}")
+    return {"name": PACKAGE_BUILD, **entry}
 
 
-def engine_problems(layout: Path) -> list[str]:
-    """What is wrong with the package's translation program: a pin that names TASlation's builds of one file
-    (`PIN_BUILDS`), an engine whose stamp is not the Vulkan build's (`PACKAGE_ENGINE`) or names such a build."""
+def package_pin(text: str) -> tuple[str, list[str]]:
+    """The checkout's engine-pin.json (*text*) as the package holds it, and the names of the builds left out: every
+    key as it is, its `PIN_BUILDS` with `PACKAGE_BUILD` alone (the others are install.cmd's, for other variants or
+    GPUs). A BuildError where that build is not one to take (`package_build`)."""
+    data = json.loads(text)
+    package_build(data)
+    builds = data.get(PIN_BUILDS) or {}
+    data[PIN_BUILDS] = {PACKAGE_BUILD: builds[PACKAGE_BUILD]}
+    return json.dumps(data, indent=1, ensure_ascii=False) + "\n", sorted(set(builds) - {PACKAGE_BUILD})
+
+
+def file_sha256(path: Path) -> str:
+    import hashlib
+
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def zip_problem(path: Path, build: dict) -> str | None:
+    """Why the file *path* is not the ZIP of TASlation's build *build* (`package_build`: its size and SHA-256); None
+    when it is."""
+    path = Path(path)
+    if not path.is_file():
+        return f"{path}: not there"
+    size = path.stat().st_size
+    if size != build["bytes"]:
+        return f"{path.name}: {size:,} bytes, the pin names {build['bytes']:,}"
+    digest = file_sha256(path)
+    if digest != build["sha256"]:
+        return f"{path.name}: SHA-256 {digest}, the pin names {build['sha256']}"
+    return None
+
+
+def engine_problems(layout: Path, pin_text: str | None = None) -> list[str]:
+    """What is wrong with the package's translation program, against the checkout's pin (*pin_text*, by default
+    `PIN_SOURCE`'s): the package's pin not `package_pin`'s, an engine whose stamp is not the Vulkan build of the
+    pinned release with TASlation's build `PACKAGE_BUILD` (its ZIP's SHA-256 and its DLL's as the pin names them), a
+    ggml-vulkan.dll that is not the bytes the pin names, the build's texts (`BUILD_TEXTS`) missing beside it."""
     problems = []
+    try:
+        checkout = json.loads(pin_text if pin_text is not None else Path(PIN_SOURCE).read_text("utf-8"))
+        want = package_build(checkout)
+        want_pin = json.loads(package_pin(json.dumps(checkout))[0])
+    except (OSError, ValueError, BuildError) as e:
+        return [f"{PIN_FILE} of the checkout: {e}"]
     pin, stamp = layout / "app" / PIN_FILE, layout / "app" / "engine" / ENGINE_STAMP
     for path in (pin, stamp):
         rel = path.relative_to(layout).as_posix()
@@ -418,14 +507,27 @@ def engine_problems(layout: Path) -> list[str]:
             continue
         if not isinstance(data, dict):
             problems.append(f"{rel}: not a table")
-        elif path == pin and PIN_BUILDS in data:
-            problems.append(f"{rel}: names TASlation's builds of one file ({PIN_BUILDS}: "
-                            f"{', '.join(sorted(data[PIN_BUILDS] or {})) or 'none'}), which install.cmd alone takes")
-        elif path == stamp and (data.get("variant") != PACKAGE_ENGINE or "build" in data):
-            problems.append(f"{rel}: the engine is {data.get('variant')!r}"
-                            + (f" with TASlation's build {(data.get('build') or {}).get('name')!r}"
-                               if "build" in data else "")
-                            + f", not llama.cpp's {PACKAGE_ENGINE} build as its release has it")
+        elif path == pin and data != want_pin:
+            builds = data.get(PIN_BUILDS) if isinstance(data.get(PIN_BUILDS), dict) else {}
+            problems.append(f"{rel}: not the checkout's pin with {PIN_BUILDS}.{PACKAGE_BUILD} alone ({PIN_BUILDS}: "
+                            f"{', '.join(sorted(builds)) or 'none'})")
+        elif path == stamp:
+            build = data.get("build") if isinstance(data.get("build"), dict) else {}
+            if data.get("variant") != PACKAGE_ENGINE or data.get("tag") != checkout.get("tag"):
+                problems.append(f"{rel}: the engine is {data.get('variant')!r} of {data.get('tag')!r}, not llama.cpp's "
+                                f"{PACKAGE_ENGINE} build of the pinned release")
+            elif (build.get("name"), build.get("sha256"), build.get("dll_sha256")) != (
+                    PACKAGE_BUILD, want["sha256"], want["dll_sha256"]):
+                problems.append(f"{rel}: the engine has "
+                                + (f"TASlation's build {build.get('name')!r} of other bytes" if build
+                                   else f"llama.cpp's own {PACKAGE_DLL}")
+                                + f", not TASlation's build {PACKAGE_BUILD!r} the pin names")
+    dll = layout / "app" / "engine" / PACKAGE_DLL
+    if dll.is_file() and file_sha256(dll) != want["dll_sha256"]:
+        problems.append(f"app/engine/{PACKAGE_DLL}: not the bytes the pin names (dll_sha256 {want['dll_sha256']})")
+    for name in BUILD_TEXTS:
+        if not (layout / "app" / "engine" / name).is_file():
+            problems.append(f"app/engine/{name}: missing (TASlation's build brings it beside its {PACKAGE_DLL})")
     return problems
 
 
@@ -1574,7 +1676,8 @@ def plain_logos(layout: Path) -> None:
 
 def build(out: Path, makeappx: str | None = None, pack: bool = True, identity: Identity = PLACEHOLDER,
           makepri: str | None = None, torch_route: str = "conda", conda_cache: Path | None = None,
-          lean_wheel_dir: Path | None = None, lean_lock: Path | None = None) -> dict:
+          lean_wheel_dir: Path | None = None, lean_lock: Path | None = None,
+          engine_zip: Path | None = None) -> dict:
     meta = project()
     version = meta["version"]
     print(f"TASlation {version}: the package {identity.name} {package_version(version)}, publisher "
@@ -1582,6 +1685,20 @@ def build(out: Path, makeappx: str | None = None, pack: bool = True, identity: I
           f"{ROUTE_NAMES.get(torch_route, torch_route)}")
     if torch_route not in TORCH_ROUTES:
         raise BuildError(f"--torch {torch_route}: one of {', '.join(TORCH_ROUTES)}")
+    # the engine's build of TASlation's first: a pin with placeholders stops the build before anything is downloaded
+    pin_source = Path(PIN_SOURCE).read_text("utf-8")
+    try:
+        engine_build = package_build(json.loads(pin_source))
+    except ValueError as e:
+        raise BuildError(f"{PIN_FILE}: {e}") from e
+    if engine_zip is not None:
+        engine_zip = Path(engine_zip).resolve()
+        wrong = zip_problem(engine_zip, engine_build)
+        if wrong:
+            raise BuildError(f"--engine-zip is not the ZIP {PIN_FILE}'s {PIN_BUILDS}.{PACKAGE_BUILD} names: {wrong}")
+    print(f"The engine: llama.cpp {json.loads(pin_source).get('tag')} ({PACKAGE_ENGINE}) with TASlation's "
+          f"{PACKAGE_DLL} ({engine_build['file']}, SHA-256 {engine_build['sha256']}; the DLL's {engine_build['dll_sha256']})"
+          f", {'from ' + str(engine_zip) if engine_zip else 'downloaded from ' + engine_build['url']}")
     lock = native.read_lock()
     strict = torch_route in ("conda", "lean")  # (PyPI's torch: its findings are facts alone)
     lean = lean_wheel(lean_wheel_dir, lock["torch_version"], lean_lock) if torch_route == "lean" else None
@@ -1659,10 +1776,10 @@ def build(out: Path, makeappx: str | None = None, pack: bool = True, identity: I
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / name, dest)
     (layout / "app" / MARKER).write_text(MARKER_TEXT, "utf-8")
-    pin_text, left_out = package_pin((ROOT / PIN_FILE).read_text("utf-8"))
+    pin_text, left_out = package_pin(pin_source)
     (layout / "app" / PIN_FILE).write_text(pin_text, "utf-8", newline="\n")
-    print(f"{len(names)} files, the marker {MARKER}; {PIN_FILE} without {PIN_BUILDS} "
-          f"({', '.join(left_out) or 'none named'}: install.cmd's alone)")
+    print(f"{len(names)} files, the marker {MARKER}; {PIN_FILE} with {PIN_BUILDS}.{PACKAGE_BUILD} alone "
+          f"(left out: {', '.join(left_out) or 'none'})")
 
     step("The package's Python, isolated: its ._pth file")
     pth = python / pth_name(python)
@@ -1690,12 +1807,23 @@ def build(out: Path, makeappx: str | None = None, pack: bool = True, identity: I
                          + ("; what the python folder's files import that is not there: " + "; ".join(missing[:20])
                             if missing else "; every DLL its files import is there or Windows'"))
 
-    step(f"The translation program: setup_models.py --engine {PACKAGE_ENGINE}, in app\\ (llama.cpp's release as it is)")
-    run([py, "-u", layout / "app" / "setup_models.py", "--engine", PACKAGE_ENGINE],
-        f"setup_models.py --engine {PACKAGE_ENGINE} failed", env=scratch_env(scratch), cwd=scratch)
-    wrong = engine_problems(layout)
+    step(f"The translation program: setup_models.py --engine {PACKAGE_ENGINE} --engine-build {PACKAGE_BUILD}, in "
+         f"app\\ (llama.cpp's release with TASlation's {PACKAGE_DLL}, both checked against the pin)")
+    if engine_zip is not None:  # (where setup_models.py takes a whole download up: it checks it against the pin again)
+        downloads = layout / "app" / ENGINE_DOWNLOADS
+        downloads.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(engine_zip, downloads / engine_build["file"])
+    run([py, "-u", layout / "app" / "setup_models.py", "--engine", PACKAGE_ENGINE, "--engine-build", PACKAGE_BUILD],
+        f"setup_models.py --engine {PACKAGE_ENGINE} --engine-build {PACKAGE_BUILD} failed", env=scratch_env(scratch),
+        cwd=scratch)
+    shutil.rmtree(layout / "app" / ENGINE_DOWNLOADS, ignore_errors=True)
+    wrong = engine_problems(layout, pin_source)
     if wrong:
         raise BuildError("the translation program: " + "; ".join(wrong))
+    engine_facts = {"tag": json.loads(pin_source).get("tag"), "variant": PACKAGE_ENGINE, "build": PACKAGE_BUILD,
+                    "zip": engine_build["file"], "zip_sha256": engine_build["sha256"],
+                    "dll_sha256": engine_build["dll_sha256"],
+                    "zip_from": str(engine_zip) if engine_zip else engine_build["url"]}
 
     step("What nothing runs, left out: the program's run before, the pruning, the same run after")
     before = exercise(py, layout, scratch, "before")
@@ -1826,7 +1954,7 @@ def build(out: Path, makeappx: str | None = None, pack: bool = True, identity: I
              "runs": {"imported": len(after["imported"]), "not_importable_here": sorted(after["failed"]),
                       "exercised": after["exercised"], "pillow": after["pillow"]},
              "logos": {"files": len(logos), "largest_bytes": max(logos.values())}, "resources_pri": pri,
-             "licences": licences, "findings": found, "torch": torch_facts(torch),
+             "licences": licences, "findings": found, "torch": torch_facts(torch), "engine": engine_facts,
              "vclibs": {"name": VCLIBS_NAME, "publisher": VCLIBS_PUBLISHER, "min_version": VCLIBS_MIN_VERSION},
              "forms": {form: {"file": PACKAGE_FILES[form], "applications": manifest_applications(manifests[form])}
                        for form in FORMS}}
@@ -1865,13 +1993,17 @@ def main(argv: list[str] | None = None) -> int:
                                                     "(the lock's, or the branch's cache of lean-torch.yml)")
     ap.add_argument("--lean-lock", type=Path, help="with --torch lean, tools/lean-torch-lock.json: the wheel in "
                                                    "--lean-wheel must be the one it names (size, SHA-256, recipe)")
+    ap.add_argument("--engine-zip", type=Path,
+                    help="the ZIP of TASlation's ggml-vulkan.dll that engine-pin.json's gpu_builds.vulkan names, got "
+                         "another way than from its address (before the release is published: tools/msix_engine.py); "
+                         "checked against the pin's size and SHA-256 (default: setup_models.py downloads it)")
     args = ap.parse_args(argv)
     try:
         identity = read_identity(args.identity, name=args.package_name, publisher=args.publisher,
                                  publisher_display_name=args.publisher_display_name, display_name=args.display_name)
         build(args.out, args.makeappx, pack=not args.no_pack, identity=identity, makepri=args.makepri,
               torch_route=args.torch, conda_cache=args.conda_cache, lean_wheel_dir=args.lean_wheel,
-              lean_lock=args.lean_lock)
+              lean_lock=args.lean_lock, engine_zip=args.engine_zip)
     except (BuildError, native.NativeError) as e:
         print(f"::error title=MSIX build::{str(e).splitlines()[0]}")
         print(f"The build stopped: {e}", file=sys.stderr)
