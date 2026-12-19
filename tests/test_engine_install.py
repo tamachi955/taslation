@@ -138,8 +138,10 @@ def test_the_pin_file_is_ascii_with_lf_line_ends():
 
 # TASlation's build of one file of the release (.github/workflows/engine-tu11x.yml and its folder) names the release
 # and its CUDA as it was built from them: moving the pin means building it again, which tests/test_engine_build.py
-# holds to (test_the_build_moves_with_the_engine_pin)
-BUILT_FROM_THE_RELEASE = (".github/engine-tu11x/", ".github/workflows/engine-tu11x.yml")
+# holds to (test_the_build_moves_with_the_engine_pin); so does the trial build of the Vulkan backend
+# (.github/workflows/engine-vulkan.yml and its folder; tests/test_engine_vulkan.py)
+BUILT_FROM_THE_RELEASE = (".github/engine-tu11x/", ".github/workflows/engine-tu11x.yml", ".github/engine-vulkan/",
+                          ".github/workflows/engine-vulkan.yml")
 
 
 def test_the_release_and_the_cuda_version_are_written_nowhere_else():

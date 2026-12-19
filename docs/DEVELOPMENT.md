@@ -2914,6 +2914,17 @@ Linux is not built: it would take a third leg building `libggml-cuda.so` from th
 CUDA package is built, an entry under the pin's `systems.linux-x64`, and install.sh choosing by `nvidia-smi` as
 install.ps1 does.
 
+A trial, not installed by anything: `.github/workflows/engine-vulkan.yml` (a push to a `ci/vk-*` branch, or by hand)
+builds the pinned release's `ggml-vulkan.dll` with `.github/engine-vulkan/vulkan-small-n.patch` (other schedules for
+few new tokens on NVIDIA GPUs without matrix cores, a small-n integer matmul shader of its own for q4_K and q6_K, a
+q4_K matrix-vector shader for one column and the replay of a repeated graph's command buffers, each a
+`TASLATION_VK_*` setting read at the program's start: the folder's README) and checks the same tree with
+`test-backend-ops` on Mesa's lavapipe, with the cases of `test-cases.patch` added there, and with llama.cpp's own
+decode of a small random model made by its test tooling, the replay off and on (`test-tas-decode`, added by the same
+file; the logits must be the same to the bit), and builds that `test-backend-ops.exe` and `test-tas-decode.exe` for
+Windows as a separate artifact, to check the integer-dot paths lavapipe lacks and the replay with the real model on a
+real GPU by hand (the README's commands); moving the pin means applying both patches anew as well.
+
 ## Other operating systems: where the port stands
 
 TASlation runs on Windows, and on Linux and macOS as EXPERIMENTAL: released as such in 2.8.0 (CHANGELOG.md), built

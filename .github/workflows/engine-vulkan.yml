@@ -1,0 +1,774 @@
+# A TRIAL build of llama.cpp's Vulkan backend, ggml-vulkan.dll, with .github/engine-vulkan/vulkan-small-n.patch: other
+# schedules for few new tokens (n = 2..64) on NVIDIA GPUs without matrix cores (Turing GTX 16xx), each adjustable at
+# run time by TASLATION_VK_* environment variables (.github/engine-vulkan/README.md). Nothing of it is installed by
+# TASlation: the artifact is for measuring by hand on a real GPU, dropped over a copy of llama.cpp's official
+# win-vulkan-x64 package of the release engine-pin.json pins.
+#
+# It runs for a push to a ci/vk- branch (ci/vk-1, ci/vk-2, ...) and when started by hand; nothing is published,
+# attested or released, no cache is read or written, and no checkout keeps its token. Jobs:
+# * windows: llama.cpp's source at the pinned commit (commit and tree checked), the patch checked with
+#   `git apply --check` and applied, the Vulkan SDK of upstream's release.yml (installer checked by size and SHA-256,
+#   vulkan-sdk.json; its headers and loader, as the shaders are compiled by the Shaderc that llama.cpp's build fetches
+#   by URL and SHA-256 and builds into ggml-vulkan.dll), ggml-vulkan built as upstream builds win-vulkan-x64; pack.py checks the official package against
+#   the pin, checks that the DLL stands in for the official one, and writes BUILD-INFO.txt (the patch's SHA-256, the
+#   tag and commit, the toolchain). Artifact taslation-ggml-vulkan-<tag>-small-n, kept 7 days: ggml-vulkan.dll,
+#   llama.cpp's licence text, BUILD-INFO.txt.
+# * windows-tests: the same patched tree with test-cases.patch, built as shared libraries with the CPU backend, the
+#   targets test-backend-ops and test-tas-decode, to check the trial's paths against the CPU and the graph replay
+#   with llama.cpp's own decode on a real GPU by hand (README.md, "Checking on a real GPU"). Artifact
+#   taslation-test-backend-ops-<tag>-small-n, kept 7 days: test-backend-ops.exe, test-tas-decode.exe, the DLLs of that
+#   build, llama.cpp's licence text, TEST-BUILD-INFO.txt. Nothing of it belongs in an engine folder.
+# * windows-cuda-tests: the same source with TASlation's CUDA patch (../engine-tu11x/tu11x.patch) and test-cases.patch
+#   in place of the Vulkan patch, the CUDA 13.5 parts engine-tu11x.yml pins, built for compute capability 7.5 alone
+#   as shared libraries with the CPU backend (build-cuda-tests.ps1), to time the same ops on the CUDA backend and on
+#   the Vulkan trial on one GPU (README.md, "The same ops on CUDA and on Vulkan"). Artifact
+#   taslation-test-backend-ops-<tag>-cuda-tu11x, kept 7 days: test-backend-ops.exe, test-tas-decode.exe, the DLLs of
+#   that build without the CUDA runtime's (taken from the engine folder), llama.cpp's licence text,
+#   TEST-BUILD-INFO.txt (with the DLLs ggml-cuda.dll imports). About an hour or more to build. tu11x.patch must be
+#   the one for the same llama.cpp release: where it does not apply, this job fails saying so, and the others run.
+# * lavapipe (legs): the same patched tree built on Linux with the same SDK, and test-backend-ops run against
+#   llama.cpp's CPU backend on Mesa's lavapipe (runners have no GPU): MUL_MAT (in two legs by weight type, so that
+#   each ends in its time) and MUL_MAT_ID with the trial's paths forced on (TASLATION_VK_SMALL_N=1, 24 shader cores
+#   as a GTX 1660 Ti has), MUL_MAT with extreme settings, the small-n integer matmul's build without integer dot
+#   products (lavapipe has none), MUL_MAT with FP16 on, and MUL_MAT as the build runs on any device that is not such
+#   a GPU (lavapipe is not one: upstream's code paths); one column of q4_K with fused adds through the trial's q4_K
+#   matrix-vector product; one column of q4_K and q6_K, with fused adds too, through the port of the CUDA backend's
+#   matrix-vector product built without integer dot products; upstream's generated epilogues (the ops it fuses into
+#   a matrix-vector product) after matmuls the trial's shaders take, which must run as ops of their own; flash
+#   attention of a prompt through the trial's tiling (round 10) with FP16 on and with it off; each op
+#   within the leg's minutes. Cases lavapipe
+#   cannot run, and a run cut by its time, are said in the run's summary and as errors of the job's log, not hidden.
+#   The legs replay and replay-mmvq run llama.cpp's own decode end to end on a small random model of its test
+#   tooling with the graph replay off and on (test-replay.sh): the logits must be the same to the bit.
+name: Engine Vulkan trial build
+
+on:
+  push:
+    branches: ['ci/vk-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-vulkan-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # llama.cpp's release engine-pin.json pins (its tag) and the commit and tree it was made from
+  LLAMA_TAG: b13435
+  LLAMA_COMMIT: 0c93da0d76cbbb62489684e048407cfeff73bd31
+  LLAMA_TREE: 49bda4a7d37993d4bffe4f21f91b8e97023c70ec
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 90  # (the build compiles Shaderc too)
+    env:
+      WORK: C:\vk
+    steps:
+      - name: Line endings as committed (the patch applies to upstream's LF files)
+        shell: pwsh
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Vulkan SDK (upstream's release version, checked by size and SHA-256)
+        id: sdk
+        shell: pwsh
+        run: .github/engine-vulkan/install-vulkan-sdk.ps1
+
+      - name: Source, patch (checked, then applied) and build
+        id: build
+        shell: pwsh
+        run: .github/engine-vulkan/build.ps1 -Commit "$env:LLAMA_COMMIT" -Tree "$env:LLAMA_TREE" -Work "$env:WORK"
+
+      - name: llama.cpp's official Vulkan package, as engine-pin.json pins it
+        id: official
+        shell: pwsh
+        run: |
+          $pin = Get-Content -LiteralPath engine-pin.json -Raw | ConvertFrom-Json
+          $item = $pin.variants.vulkan[0]
+          Invoke-WebRequest -Uri ($pin.base_url + $item.file) -OutFile "$env:WORK\official.zip" -UseBasicParsing
+
+      - name: The DLLs to drop over the official package, and BUILD-INFO.txt
+        id: pack
+        shell: pwsh
+        run: >-
+          python .github/engine-vulkan/pack.py --build "$env:WORK\build" --source "$env:WORK\llama.cpp"
+          --official "$env:WORK\official.zip" --logs "$env:WORK\logs" --out "$env:WORK\out" --tag "$env:LLAMA_TAG"
+          --commit "$env:LLAMA_COMMIT" --tree "$env:LLAMA_TREE"
+
+      - uses: actions/upload-artifact@v6
+        if: always() && steps.build.outcome == 'success'
+        with:
+          name: taslation-ggml-vulkan-${{ env.LLAMA_TAG }}-small-n
+          path: ${{ env.WORK }}\out
+          retention-days: 7
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: engine-vulkan-windows-logs
+          path: ${{ env.WORK }}\logs
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Summary
+        if: always()
+        shell: pwsh
+        env:
+          SDK: ${{ steps.sdk.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+          PACK: ${{ steps.pack.outcome }}
+        run: |
+          $lines = @('### Windows x64', '', "Vulkan SDK: $env:SDK, build: $env:BUILD, pack: $env:PACK", '')
+          $log = Join-Path $env:WORK 'logs\build.log'
+          if (Test-Path -LiteralPath $log) {
+            $errors = @(Select-String -LiteralPath $log -Pattern ' error[ :]|error C\d+|FAILED:' | Select-Object -First 40)
+            if ($errors.Count -gt 0) { $lines += '```'; $lines += $errors.Line; $lines += '```' }
+            $lines += (Get-Content -LiteralPath $log -Tail 1)
+          }
+          $info = Join-Path $env:WORK 'out\BUILD-INFO.txt'
+          if (Test-Path -LiteralPath $info) { $lines += ''; $lines += '```'; $lines += @(Get-Content -LiteralPath $info); $lines += '```' }
+          $lines | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+
+  windows-tests:
+    runs-on: windows-2025
+    timeout-minutes: 90  # (the build compiles Shaderc too)
+    env:
+      WORK: C:\vkt
+    steps:
+      - name: Line endings as committed (the patches apply to upstream's LF files)
+        shell: pwsh
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Vulkan SDK (upstream's release version, checked by size and SHA-256)
+        id: sdk
+        shell: pwsh
+        run: .github/engine-vulkan/install-vulkan-sdk.ps1
+
+      - name: Source, patches (checked, then applied) and build of test-backend-ops and test-tas-decode
+        id: build
+        shell: pwsh
+        run: >-
+          .github/engine-vulkan/build.ps1 -Commit "$env:LLAMA_COMMIT" -Tree "$env:LLAMA_TREE" -Work "$env:WORK"
+          -TestBackendOps
+
+      - name: test-backend-ops.exe and test-tas-decode.exe with the DLLs of their build, and TEST-BUILD-INFO.txt
+        id: pack
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bin = Join-Path $env:WORK 'build\bin\Release'
+          $out = Join-Path $env:WORK 'out'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          foreach ($exe in 'test-backend-ops.exe', 'test-tas-decode.exe') {
+            Copy-Item -LiteralPath (Join-Path $bin $exe) -Destination $out
+          }
+          $dlls = @(Get-ChildItem -LiteralPath $bin -Filter '*.dll')
+          foreach ($name in 'ggml.dll', 'ggml-base.dll', 'ggml-vulkan.dll', 'llama.dll') {
+            if (-not ($dlls | Where-Object Name -eq $name)) { throw "no $name in $bin" }
+          }
+          if (-not ($dlls | Where-Object Name -like 'ggml-cpu*.dll')) { throw "no ggml-cpu DLL in $bin" }
+          $dlls | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $out }
+          Copy-Item -LiteralPath (Join-Path $env:WORK 'llama.cpp\LICENSE') -Destination (Join-Path $out 'LICENSE-llama.cpp.txt')
+          $info = @(
+            'A TEST build, for checking TASlation''s trial patch of the Vulkan backend against the CPU on a real GPU.',
+            'Not an engine: none of these files goes into an engine folder.',
+            "llama.cpp $env:LLAMA_TAG, commit $env:LLAMA_COMMIT, tree $env:LLAMA_TREE",
+            "vulkan-small-n.patch SHA-256 $((Get-FileHash .github/engine-vulkan/vulkan-small-n.patch -Algorithm SHA256).Hash.ToLower())",
+            "test-cases.patch SHA-256 $((Get-FileHash .github/engine-vulkan/test-cases.patch -Algorithm SHA256).Hash.ToLower())",
+            "CMake options: $(Get-Content -LiteralPath (Join-Path $env:WORK 'logs\cmake-options.txt') -Raw)".Trim(),
+            '', 'Files (SHA-256):'
+          )
+          $info += Get-ChildItem -LiteralPath $out | Sort-Object Name | ForEach-Object {
+            "$((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
+          }
+          $info += ''
+          $info += @(Get-Content -LiteralPath (Join-Path $env:WORK 'logs\tools.txt'))
+          $info | Set-Content -LiteralPath (Join-Path $out 'TEST-BUILD-INFO.txt') -Encoding utf8
+          $info
+
+      - uses: actions/upload-artifact@v6
+        if: always() && steps.pack.outcome == 'success'
+        with:
+          name: taslation-test-backend-ops-${{ env.LLAMA_TAG }}-small-n
+          path: ${{ env.WORK }}\out
+          retention-days: 7
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: engine-vulkan-windows-tests-logs
+          path: ${{ env.WORK }}\logs
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Summary
+        if: always()
+        shell: pwsh
+        env:
+          SDK: ${{ steps.sdk.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+          PACK: ${{ steps.pack.outcome }}
+        run: |
+          $lines = @('### Windows x64, test-backend-ops', '', "Vulkan SDK: $env:SDK, build: $env:BUILD, pack: $env:PACK", '')
+          $log = Join-Path $env:WORK 'logs\build.log'
+          if (Test-Path -LiteralPath $log) {
+            $errors = @(Select-String -LiteralPath $log -Pattern ' error[ :]|error C\d+|FAILED:' | Select-Object -First 40)
+            if ($errors.Count -gt 0) { $lines += '```'; $lines += $errors.Line; $lines += '```' }
+            $lines += (Get-Content -LiteralPath $log -Tail 1)
+          }
+          $lines | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+
+  windows-cuda-tests:
+    runs-on: windows-2022
+    timeout-minutes: 180
+    env:
+      WORK: C:\cudat
+      CUDA_ROOT: C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.5
+    steps:
+      - name: Line endings as committed (the patches apply to upstream's LF files)
+        shell: pwsh
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: CUDA 13.5 parts (as engine-tu11x.yml pins them, checked by size and SHA-256)
+        id: cuda
+        shell: pwsh
+        run: .github/engine-tu11x/install-cuda.ps1 -Root "$env:CUDA_ROOT"
+
+      - name: Source, tu11x.patch and test-cases.patch (checked, then applied) and build of test-backend-ops
+        id: build
+        shell: pwsh
+        run: >-
+          .github/engine-vulkan/build-cuda-tests.ps1 -Commit "$env:LLAMA_COMMIT" -Tree "$env:LLAMA_TREE"
+          -Work "$env:WORK"
+
+      - name: test-backend-ops.exe and test-tas-decode.exe with the DLLs of their build, and TEST-BUILD-INFO.txt
+        id: pack
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bin = Join-Path $env:WORK 'build\bin\Release'
+          $out = Join-Path $env:WORK 'out'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          foreach ($exe in 'test-backend-ops.exe', 'test-tas-decode.exe') {
+            Copy-Item -LiteralPath (Join-Path $bin $exe) -Destination $out
+          }
+          $dlls = @(Get-ChildItem -LiteralPath $bin -Filter '*.dll')
+          foreach ($name in 'ggml.dll', 'ggml-base.dll', 'ggml-cuda.dll', 'llama.dll') {
+            if (-not ($dlls | Where-Object Name -eq $name)) { throw "no $name in $bin" }
+          }
+          if (-not ($dlls | Where-Object Name -like 'ggml-cpu*.dll')) { throw "no ggml-cpu DLL in $bin" }
+          # (the CUDA runtime's DLLs stay out: they come from the engine folder of TASlation's CUDA engine)
+          $dlls | Where-Object Name -notmatch '^(cudart|cublas|cublasLt)64_' | ForEach-Object {
+            Copy-Item -LiteralPath $_.FullName -Destination $out
+          }
+          Copy-Item -LiteralPath (Join-Path $env:WORK 'llama.cpp\LICENSE') -Destination (Join-Path $out 'LICENSE-llama.cpp.txt')
+          $imports = python -c "import sys; sys.path.insert(0, '.github/engine-tu11x'); import pe; print(' '.join(pe.read_file(sys.argv[1])[0].imports))" (Join-Path $out 'ggml-cuda.dll')
+          if ($LASTEXITCODE -ne 0) { throw 'could not read the imports of ggml-cuda.dll' }
+          $info = @(
+            'A TEST build, for timing the ops of one generated token on the CUDA backend beside the Vulkan trial on a real GPU.',
+            'Not an engine: none of these files goes into an engine folder.',
+            "llama.cpp $env:LLAMA_TAG, commit $env:LLAMA_COMMIT, tree $env:LLAMA_TREE",
+            "tu11x.patch SHA-256 $((Get-FileHash .github/engine-tu11x/tu11x.patch -Algorithm SHA256).Hash.ToLower())",
+            "test-cases.patch SHA-256 $((Get-FileHash .github/engine-vulkan/test-cases.patch -Algorithm SHA256).Hash.ToLower())",
+            "CMake options: $(Get-Content -LiteralPath (Join-Path $env:WORK 'logs\cmake-options.txt') -Raw)".Trim(),
+            "ggml-cuda.dll imports: $imports",
+            '(the CUDA runtime DLLs it imports are not here: put the folder of TASlation''s CUDA engine on PATH, README.md)',
+            '', 'Files (SHA-256):'
+          )
+          $info += Get-ChildItem -LiteralPath $out | Sort-Object Name | ForEach-Object {
+            "$((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
+          }
+          $info += ''
+          $info += @(Get-Content -LiteralPath (Join-Path $env:WORK 'logs\tools.txt'))
+          $info | Set-Content -LiteralPath (Join-Path $out 'TEST-BUILD-INFO.txt') -Encoding utf8
+          $info
+
+      - uses: actions/upload-artifact@v6
+        if: always() && steps.pack.outcome == 'success'
+        with:
+          name: taslation-test-backend-ops-${{ env.LLAMA_TAG }}-cuda-tu11x
+          path: ${{ env.WORK }}\out
+          retention-days: 7
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: engine-vulkan-windows-cuda-tests-logs
+          path: ${{ env.WORK }}\logs
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Summary
+        if: always()
+        shell: pwsh
+        env:
+          CUDA: ${{ steps.cuda.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+          PACK: ${{ steps.pack.outcome }}
+        run: |
+          $lines = @('### Windows x64, test-backend-ops with the CUDA backend (tu11x.patch)', '', "CUDA parts: $env:CUDA, build: $env:BUILD, pack: $env:PACK", '')
+          $log = Join-Path $env:WORK 'logs\build.log'
+          if (Test-Path -LiteralPath $log) {
+            $errors = @(Select-String -LiteralPath $log -Pattern ' error[ :]|error C\d+|FAILED:' | Select-Object -First 40)
+            if ($errors.Count -gt 0) { $lines += '```'; $lines += $errors.Line; $lines += '```' }
+            $lines += (Get-Content -LiteralPath $log -Tail 1)
+          }
+          $lines | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+
+  lavapipe:
+    name: lavapipe (${{ matrix.leg }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75  # (the build compiles Shaderc too, and the shaders are compiled when first used)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # the trial's paths forced on with its defaults, FP16 off as upstream's own lavapipe CI runs; MUL_MAT of
+          # every weight type in two legs and MUL_MAT_ID in a third, as all of it ran past 20 minutes in one
+          # (mmq: whether the small-n integer matmul must run, with integer dot products or without; mmv: whether
+          # the round-4 q4_K matrix-vector product must run; mmvc: whether the port of the CUDA backend's one-column
+          # matrix-vector product must run, with integer dot products or without; minutes: the most an op may take)
+          - leg: forced
+            ops: MUL_MAT
+            small_n: '1'
+            f16_off: '1'
+            params: 'type_a=(f32|f16|bf16|q4_0|q4_1|q5_0|q5_1|q8_0|q4_K|q5_K|q6_K),'
+            extra: ''
+            mmq: dot
+            mmv: 'off'
+            mmvc: dot
+            fa: ''
+            fa_params: ''
+            e2e: ''
+            minutes: '40'
+          - leg: forced-other-types
+            ops: MUL_MAT
+            small_n: '1'
+            f16_off: '1'
+            params: 'type_a=(?!(f32|f16|bf16|q4_0|q4_1|q5_0|q5_1|q8_0|q4_K|q5_K|q6_K),)'
+            extra: ''
+            mmq: dot
+            mmv: 'off'
+            mmvc: 'off'
+            fa: ''
+            fa_params: ''
+            e2e: ''
+            minutes: '40'
+          - leg: forced-mul-mat-id
+            ops: MUL_MAT_ID
+            small_n: '1'
+            f16_off: '1'
+            params: ''
+            extra: ''
+            mmq: dot
+            mmv: 'off'
+            mmvc: 'off'
+            fa: ''
+            fa_params: ''
+            e2e: ''
+            minutes: '40'
+          # forced on with settings at the ends of their ranges: the smallest tiles, the most rows and splits, the
+          # small-n integer matmul from one column with its largest row tile and a split along k everywhere
+          - leg: forced-extremes
+            ops: MUL_MAT
+            small_n: '1'
+            f16_off: '1'
+            params: 'type_a=(f32|f16|q4_0|q8_0|q4_K|q6_K),'
+            extra: >-
+              TASLATION_VK_MMV_MAX_COLS=1 TASLATION_VK_MMVQ_ROWS=8 TASLATION_VK_MMVQ_Q6K=1 TASLATION_VK_NARROW_N=64
+              TASLATION_VK_NARROW_BM=16 TASLATION_VK_SPLIT_K_MAX=16 TASLATION_VK_SPLIT_K_WG_PER_SM=64
+              TASLATION_VK_SPLIT_K_MIN_K=256 TASLATION_VK_SPLIT_K_MAX_N=256
+              TASLATION_VK_MMQ_SMALL_MIN_N=1 TASLATION_VK_MMQ_SMALL_MAX_N=128 TASLATION_VK_MMQ_SMALL_BM=128
+              TASLATION_VK_MMQ_SMALL_SPLIT_K=3 TASLATION_VK_MMVQ_CUDA=0 TASLATION_VK_MMV_Q4K=1
+              TASLATION_VK_MMV_Q4K_ROWS=2 TASLATION_VK_MMV_Q4K_WG=32
+            mmq: dot
+            mmv: 'on'
+            mmvc: 'off'
+            fa: ''
+            fa_params: ''
+            e2e: ''
+            minutes: '20'
+          # the small-n integer matmul built without integer dot products (the same shader, the dot product written
+          # out), so that it is compared with the CPU even where lavapipe offers no integer dot product: one column
+          # up to 128, the tile width from n with the default rows, workgroups, layout of the scales, prefetch and
+          # stream-k (round 10: round 8's layout of the scales); with the smallest row tile, a fixed tile width, 128
+          # invocations, q4_K unpacked, round 9's layout of the scales and split-k by its own rule (stream-k off); with
+          # the largest row tile, 256 invocations, no prefetch and a fixed split-k; and with stream-k for every n and m
+          # on one shader core holding 3 workgroups, so that ranges run over several tiles, with round 8's 128
+          # invocations for the wide tiles, round 9's layout and the prefetch for the narrow ones alone (the tiles of each run are named by its "in use" lines); one column goes to the port of the CUDA backend's matrix-vector product, built without them too (2
+          # warps of 4 rows, its defaults, and 4 warps of 1 row, as CUDA), or with it off to the round-4 q4_K
+          # matrix-vector product
+          - leg: forced-nodot
+            ops: MUL_MAT
+            small_n: '1'
+            f16_off: '1'
+            params: 'type_a=(q4_K|q6_K),'
+            extra: >-
+              TASLATION_VK_MMQ_SMALL_NODOT=1 TASLATION_VK_MMQ_SMALL_MIN_N=1 TASLATION_VK_MMQ_SMALL_MAX_N=128
+              TASLATION_VK_MMVQ_CUDA_NODOT=1
+            mmq: nodot
+            mmv: 'off'
+            mmvc: nodot
+            fa: ''
+            fa_params: ''
+            e2e: ''
+            minutes: '20'
+          - leg: forced-nodot-bm32
+            ops: MUL_MAT
+            small_n: '1'
+            f16_off: '1'
+            params: 'type_a=(q4_K|q6_K),'
+            extra: >-
+              TASLATION_VK_MMQ_SMALL_NODOT=1 TASLATION_VK_MMQ_SMALL_MIN_N=1 TASLATION_VK_MMQ_SMALL_MAX_N=128
+              TASLATION_VK_MMQ_SMALL_BM=32 TASLATION_VK_MMQ_SMALL_BN=16 TASLATION_VK_MMQ_SMALL_STREAM_K=0
+              TASLATION_VK_MMQ_SMALL_WG=128 TASLATION_VK_MMQ_SMALL_Q4K_PACKED=0 TASLATION_VK_MMQ_SMALL_SCALE_LAYOUT=1
+              TASLATION_VK_MMVQ_CUDA=0 TASLATION_VK_MMV_Q4K=1 TASLATION_VK_MMV_Q4K_ROWS=1 TASLATION_VK_MMV_Q4K_WG=32
+            mmq: nodot
+            mmv: 'on'
+            mmvc: 'off'
+            fa: ''
+            fa_params: ''
+            e2e: ''
+            minutes: '20'
+          - leg: forced-nodot-bm128
+            ops: MUL_MAT FLASH_ATTN_EXT
+            small_n: '1'
+            f16_off: '1'
+            params: 'type_a=(q4_K|q6_K),'
+            extra: >-
+              TASLATION_VK_MMQ_SMALL_NODOT=1 TASLATION_VK_MMQ_SMALL_MIN_N=1 TASLATION_VK_MMQ_SMALL_MAX_N=128
+              TASLATION_VK_MMQ_SMALL_BM=128 TASLATION_VK_MMQ_SMALL_SPLIT_K=3 TASLATION_VK_MMQ_SMALL_WG=256
+              TASLATION_VK_MMQ_SMALL_PREFETCH=0
+              TASLATION_VK_MMVQ_CUDA_NODOT=1 TASLATION_VK_MMVQ_CUDA_WARPS=4 TASLATION_VK_MMVQ_CUDA_ROWS=1
+              TASLATION_VK_FA_MIN_N=2 TASLATION_VK_FA_GQA=0 TASLATION_VK_FA_BR=16 TASLATION_VK_FA_WARPS=4
+              TASLATION_VK_FA_BC=64 TASLATION_VK_FA_SPLIT_K=3
+            mmq: nodot
+            mmv: 'off'
+            mmvc: nodot
+            fa: 'on'
+            fa_params: '(hsk=128,hsv=128,nh=[124],nr23=\[[1468],1\],kv=(256|1000|2048),nb=(2|7|16|33|64),|hsk=64,hsv=64,nh=4,nr23=\[[14],[13]\],kv=(113|512),nb=(32|75),.*type_K=(f16|q8_0),)'
+            e2e: ''
+            minutes: '20'
+          - leg: forced-nodot-streamk
+            ops: MUL_MAT
+            small_n: '1'
+            f16_off: '1'
+            params: 'type_a=(q4_K|q6_K),'
+            extra: >-
+              TASLATION_VK_MMQ_SMALL_NODOT=1 TASLATION_VK_MMQ_SMALL_MIN_N=1 TASLATION_VK_MMQ_SMALL_MAX_N=128
+              TASLATION_VK_MMQ_SMALL_WG=128 TASLATION_VK_MMQ_SMALL_WG_PER_SM=3 TASLATION_VK_SHADER_CORES=1
+              TASLATION_VK_MMQ_SMALL_STREAM_K_MAX_N=128 TASLATION_VK_MMQ_SMALL_STREAM_K_MAX_M=0
+              TASLATION_VK_MMQ_SMALL_WG_WIDE=0 TASLATION_VK_MMQ_SMALL_WG_32=0 TASLATION_VK_MMQ_SMALL_SCALE_LAYOUT=1
+              TASLATION_VK_MMQ_SMALL_PREFETCH=2
+              TASLATION_VK_MMVQ_CUDA_NODOT=1
+            mmq: nodot
+            mmv: 'off'
+            mmvc: nodot
+            fa: ''
+            fa_params: ''
+            e2e: ''
+            minutes: '20'
+          # the precompile (off in the other legs of test-backend-ops) with the trial's defaults and its builds without
+          # integer dot products, 2 threads, on the MUL_MAT cases of test-cases.patch the trial takes (q4_K and q6_K,
+          # n = 1 to 128): its line must be there and no pipeline may be compiled after it; the first graph waits for
+          # it (round 7's TASLATION_VK_PRECOMPILE_WAIT=1), so that every pipeline the cases take and the list lacks is
+          # compiled after it and fails the leg
+          - leg: forced-nodot-precompile
+            ops: MUL_MAT
+            small_n: '1'
+            f16_off: '1'
+            params: 'type_a=(q4_K|q6_K),type_b=f32,m=(70|100|257|2560|6170),n=([1-9]|[1-9][0-9]|1[01][0-9]|12[0-8]),k=(2560|3072|10240),bs=\[1,1\],nr=\[1,1\],per=\[0,1,2,3\],k_v=0,o=1,'
+            extra: >-
+              TASLATION_VK_PRECOMPILE=1 TASLATION_VK_PRECOMPILE_THREADS=2 TASLATION_VK_PRECOMPILE_WAIT=1
+              TASLATION_VK_MMQ_SMALL_NODOT=1 TASLATION_VK_MMVQ_CUDA_NODOT=1
+            mmq: nodot
+            mmv: 'off'
+            mmvc: nodot
+            fa: ''
+            fa_params: ''
+            e2e: ''
+            minutes: '20'
+          # round 10: flash attention of a prompt through the trial's tiling, FP16 on (as the GTX 1660 Ti's shaders), K/V
+          # staged in shared memory as on NVIDIA (lavapipe's own choice stages nothing), from 2 tokens: the model's shape
+          # with 2 to 64 tokens on 256, 1000 and 2048 KV rows, q8_0 and f16, other ratios of query heads, sinks, ALiBi and
+          # the cache as one tensor (test-cases.patch), and upstream's cases of heads of 64 with 32 and 75 tokens (masks,
+          # sinks, ALiBi, broadcasts along the batch); forced-nodot-bm128 runs the same cases with FP16 off, one head a
+          # tile of 16 rows in 4 subgroups, a KV step of 64 and 3 parts along KV
+          - leg: forced-fa
+            ops: FLASH_ATTN_EXT
+            small_n: '1'
+            f16_off: ''
+            params: ''
+            extra: TASLATION_VK_FA_STAGING=1 TASLATION_VK_FA_MIN_N=2
+            mmq: 'off'
+            mmv: 'off'
+            mmvc: 'off'
+            fa: 'on'
+            fa_params: '(hsk=128,hsv=128,nh=[124],nr23=\[[1468],1\],kv=(256|1000|2048),nb=(2|7|16|33|64),|hsk=64,hsv=64,nh=4,nr23=\[[14],[13]\],kv=(113|512),nb=(32|75),.*type_K=(f16|q8_0),)'
+            e2e: ''
+            minutes: '20'
+          # the small-n integer matmul and both one-column products switched off: q4_K and q6_K through the round-1
+          # paths
+          - leg: forced-mmq-off
+            ops: MUL_MAT
+            small_n: '1'
+            f16_off: '1'
+            params: 'type_a=(q4_K|q6_K),'
+            extra: TASLATION_VK_MMQ_SMALL=0 TASLATION_VK_MMV_Q4K=0 TASLATION_VK_MMVQ_CUDA=0
+            mmq: 'off'
+            mmv: 'off'
+            mmvc: 'off'
+            fa: ''
+            fa_params: ''
+            e2e: ''
+            minutes: '20'
+          # forced on with FP16 (the GTX 1660 Ti's shaders are the FP16 ones)
+          - leg: forced-f16
+            ops: MUL_MAT
+            small_n: '1'
+            f16_off: ''
+            params: 'type_a=(f32|f16|q4_0|q8_0|q4_K|q6_K),'
+            extra: ''
+            mmq: dot
+            mmv: 'off'
+            mmvc: dot
+            fa: ''
+            fa_params: ''
+            e2e: ''
+            minutes: '20'
+          # one column of q4_K with a residual (and a bias) added in the matmul, through the round-4 q4_K
+          # matrix-vector product (switched on, the port off) with its default rows and workgroup and with the most
+          # rows and the largest workgroup
+          - leg: forced-add
+            ops: MUL_MAT_ADD MUL_MAT_ADD_ADD
+            small_n: '1'
+            f16_off: '1'
+            params: ''
+            extra: TASLATION_VK_MMVQ_CUDA=0 TASLATION_VK_MMV_Q4K=1
+            mmq: 'off'
+            mmv: 'on'
+            mmvc: 'off'
+            fa: ''
+            fa_params: ''
+            e2e: ''
+            minutes: '15'
+          - leg: forced-add-rows8
+            ops: MUL_MAT_ADD MUL_MAT_ADD_ADD
+            small_n: '1'
+            f16_off: '1'
+            params: ''
+            extra: >-
+              TASLATION_VK_MMVQ_CUDA=0 TASLATION_VK_MMV_Q4K=1 TASLATION_VK_MMV_Q4K_ROWS=8 TASLATION_VK_MMV_Q4K_WG=128
+            mmq: 'off'
+            mmv: 'on'
+            mmvc: 'off'
+            fa: ''
+            fa_params: ''
+            e2e: ''
+            minutes: '15'
+          # one column of q4_K and q6_K through the port of the CUDA backend's matrix-vector product, built without
+          # integer dot products (lavapipe has none): with fused adds, and one warp of two rows a workgroup
+          - leg: forced-add-mmvq
+            ops: MUL_MAT_ADD MUL_MAT_ADD_ADD
+            small_n: '1'
+            f16_off: '1'
+            params: ''
+            extra: TASLATION_VK_MMVQ_CUDA_NODOT=1
+            mmq: 'off'
+            mmv: 'off'
+            mmvc: nodot
+            fa: ''
+            fa_params: ''
+            e2e: ''
+            minutes: '15'
+          - leg: forced-mmvq-w1
+            ops: MUL_MAT
+            small_n: '1'
+            f16_off: '1'
+            params: 'type_a=(q4_K|q6_K),type_b=f32,m=[0-9]+,n=1,'
+            extra: TASLATION_VK_MMVQ_CUDA_NODOT=1 TASLATION_VK_MMVQ_CUDA_WARPS=1 TASLATION_VK_MMVQ_CUDA_ROWS=2
+            mmq: 'off'
+            mmv: 'off'
+            mmvc: nodot
+            fa: ''
+            fa_params: ''
+            e2e: ''
+            minutes: '20'
+          # upstream's generated epilogues (ggml-vulkan-codegen.cpp: the ops after a matrix-vector product that it
+          # fuses into it) with the trial forced on: a matmul of q4_K or q6_K that the port of the CUDA backend's
+          # product (one column) or the small-n integer matmul (5 and more columns) takes, both built without
+          # integer dot products, is never an epilogue's anchor, so the ops after it run as ops of their own; the
+          # other matmuls of these cases keep upstream's epilogues; and the fused adds of the trial's shaders
+          - leg: forced-epilogue
+            ops: MUL_MAT_EPILOGUE EPILOGUE_ALIAS MUL_MAT_ADD MUL_MAT_ADD_ADD
+            small_n: '1'
+            f16_off: '1'
+            params: ''
+            extra: TASLATION_VK_MMVQ_CUDA_NODOT=1 TASLATION_VK_MMQ_SMALL_NODOT=1
+            mmq: nodot
+            mmv: 'off'
+            mmvc: nodot
+            fa: ''
+            fa_params: ''
+            e2e: ''
+            minutes: '10'
+          # llama.cpp's own decode end to end (test-replay.sh) on a small random model of its test tooling, F32 and
+          # Q4_K_M, the graph replay off and on: the logits the same to the bit, and near the CPU backend's
+          - leg: replay
+            ops: ''
+            small_n: '1'
+            f16_off: '1'
+            params: ''
+            extra: TASLATION_VK_MMVQ_CUDA=0 TASLATION_VK_MMV_Q4K=1
+            mmq: 'off'
+            mmv: 'on'
+            mmvc: 'off'
+            fa: ''
+            fa_params: ''
+            e2e: '1'
+            minutes: '20'
+          # the same with the port of the CUDA backend's matrix-vector product (without integer dot products) in
+          # place of the q4_K matrix-vector product
+          - leg: replay-mmvq
+            ops: ''
+            small_n: '1'
+            f16_off: '1'
+            params: ''
+            extra: TASLATION_VK_MMVQ_CUDA_NODOT=1
+            mmq: 'off'
+            mmv: 'off'
+            mmvc: nodot
+            fa: ''
+            fa_params: ''
+            e2e: '1'
+            minutes: '20'
+          # nothing set: lavapipe is not an NVIDIA GPU, so upstream's code paths
+          - leg: default
+            ops: MUL_MAT
+            small_n: ''
+            f16_off: '1'
+            params: 'type_a=(f32|f16|q4_0|q8_0|q4_K|q6_K),'
+            extra: ''
+            mmq: 'off'
+            mmv: 'off'
+            mmvc: 'off'
+            fa: ''
+            fa_params: ''
+            e2e: ''
+            minutes: '20'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Mesa's lavapipe and the Vulkan SDK's tools (the SDK checked by size and SHA-256)
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 ninja-build
+          python3 - <<'EOF'
+          import hashlib, json, urllib.request
+          item = json.load(open(".github/engine-vulkan/vulkan-sdk.json", encoding="utf-8"))["linux"]
+          # (LunarG answers 403 to urllib's own User-Agent)
+          req = urllib.request.Request(item["url"], headers={"User-Agent": "curl/8.5.0"})
+          with urllib.request.urlopen(req, timeout=600) as r, open("vulkan-sdk.tar.xz", "wb") as f:
+              f.write(r.read())
+          data = open("vulkan-sdk.tar.xz", "rb").read()
+          assert len(data) == item["bytes"] and hashlib.sha256(data).hexdigest() == item["sha256"], "not as pinned"
+          print(item["url"].rsplit("/", 1)[1], len(data), "bytes, SHA-256 as pinned")
+          EOF
+          mkdir -p "$RUNNER_TEMP/vulkan_sdk"
+          tar -xJf vulkan-sdk.tar.xz -C "$RUNNER_TEMP/vulkan_sdk" --strip-components=1
+          rm vulkan-sdk.tar.xz
+
+      - name: Source, patch (checked, then applied) and build of test-backend-ops (and of the replay leg's programs)
+        env:
+          E2E: ${{ matrix.e2e }}
+        run: |
+          source "$RUNNER_TEMP/vulkan_sdk/setup-env.sh"
+          git init -q llama.cpp
+          cd llama.cpp
+          git remote add origin https://github.com/ggml-org/llama.cpp
+          git fetch --quiet --depth 1 origin "$LLAMA_COMMIT"
+          git checkout --quiet --detach FETCH_HEAD
+          if [ "$(git rev-parse HEAD)" != "$LLAMA_COMMIT" ] || [ "$(git rev-parse 'HEAD^{tree}')" != "$LLAMA_TREE" ]; then
+            echo "llama.cpp is not at the pinned commit and tree"; exit 1
+          fi
+          if grep -q $'\r' ../.github/engine-vulkan/vulkan-small-n.patch; then echo "the patch holds a CR"; exit 1; fi
+          git apply --check --verbose ../.github/engine-vulkan/vulkan-small-n.patch
+          git apply ../.github/engine-vulkan/vulkan-small-n.patch
+          # the trial's test cases, here only (the DLL of the windows job is built without them)
+          if grep -q $'\r' ../.github/engine-vulkan/test-cases.patch; then echo "the test cases hold a CR"; exit 1; fi
+          git apply --check --verbose ../.github/engine-vulkan/test-cases.patch
+          git apply ../.github/engine-vulkan/test-cases.patch
+          git diff --stat
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DGGML_VULKAN=ON -DGGML_NATIVE=OFF \
+            -DLLAMA_BUILD_TESTS=ON -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_BORINGSSL=OFF \
+            -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF
+          if [ -n "$E2E" ]; then
+            cmake --build build --target test-llama-archs llama-quantize test-tas-decode -j "$(nproc)"
+          else
+            cmake --build build --target test-backend-ops -j "$(nproc)"
+          fi
+          grep -o 'codeload.github.com/[^"]*' ggml/src/ggml-vulkan/cmake/shaderc/sources.json  # (the Shaderc built)
+
+      - name: test-backend-ops against the CPU backend on lavapipe
+        env:
+          GGML_VK_VISIBLE_DEVICES: '0'
+          GGML_VK_DISABLE_COOPMAT: '1'
+          LEG: ${{ matrix.leg }}
+          OPS: ${{ matrix.ops }}
+          SMALL_N: ${{ matrix.small_n }}
+          F16_OFF: ${{ matrix.f16_off }}
+          EXTRA: ${{ matrix.extra }}
+          PARAMS: ${{ matrix.params }}
+          MMQ: ${{ matrix.mmq }}
+          MMV: ${{ matrix.mmv }}
+          MMVC: ${{ matrix.mmvc }}
+          FA: ${{ matrix.fa }}
+          FA_PARAMS: ${{ matrix.fa_params }}
+          E2E: ${{ matrix.e2e }}
+          OP_MINUTES: ${{ matrix.minutes }}
+        run: |
+          source "$RUNNER_TEMP/vulkan_sdk/setup-env.sh"
+          if [ -n "$SMALL_N" ]; then export TASLATION_VK_SMALL_N="$SMALL_N" TASLATION_VK_SHADER_CORES=24; fi
+          if [ -n "$F16_OFF" ]; then export GGML_VK_DISABLE_F16=1; fi
+          for setting in $EXTRA; do export "$setting"; done
+          if [ -n "$E2E" ]; then
+            timeout "${OP_MINUTES}m" bash .github/engine-vulkan/test-replay.sh llama.cpp/build/bin "$LEG"
+          else
+            # shellcheck disable=SC2086
+            bash .github/engine-vulkan/test-lavapipe.sh llama.cpp/build/bin/test-backend-ops "$LEG" $OPS
+          fi
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: engine-vulkan-lavapipe-${{ matrix.leg }}-logs
+          path: logs
+          retention-days: 7
+          if-no-files-found: warn

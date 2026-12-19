@@ -1,0 +1,8 @@
+{
+ "_about": "The Vulkan SDK the trial build of ggml-vulkan.dll uses (.github/workflows/engine-vulkan.yml): the version upstream's release.yml at b13435 installs for its win-vulkan-x64 package (VULKAN_VERSION 1.4.357.0, the same as at the release before), each file by its size and SHA-256 as LunarG lists them (https://vulkan.lunarg.com/sdk/files.json, read on 2026-12-17). Since b13435 the build takes only the SDK's headers and loader: the shaders are compiled at run time by the Shaderc that llama.cpp's build fetches and builds itself. The Linux tarball gives the Linux test job the same headers and loader.",
+ "version": "1.4.357.0",
+ "windows": {"url": "https://sdk.lunarg.com/sdk/download/1.4.357.0/windows/vulkansdk-windows-X64-1.4.357.0.exe",
+  "bytes": 287971024, "sha256": "81f474711e9042f4cd22b31b2f7a8870db2e428b21586fb43dd80150be97310d"},
+ "linux": {"url": "https://sdk.lunarg.com/sdk/download/1.4.357.0/linux/vulkansdk-linux-x86_64-1.4.357.0.tar.xz",
+  "bytes": 329568684, "sha256": "0f09bf6a0625e346bf004be70b92907e934a4c76606b323441b2baf3a5a0e66d"}
+}
