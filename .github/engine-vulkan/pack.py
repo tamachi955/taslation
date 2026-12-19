@@ -61,6 +61,7 @@ def zip_name(tag: str) -> str:
 
 
 def notice(tag: str, commit: str, tree: str, patch: bytes, tools: list[str], sdk: dict, dll: bytes) -> str:
+    image = pe.read(dll)
     return "\n".join([
         "ggml-vulkan.dll in this folder is a MODIFIED BUILD of llama.cpp's Vulkan backend, made by TASlation",
         f"({REPOSITORY}). It is not llama.cpp's official build, and llama.cpp's authors did not make or check it.",

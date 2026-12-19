@@ -16,9 +16,8 @@
  "gpu_builds": {
   "vulkan": {"variant": "vulkan", "tag": "b13435", "file": "taslation-ggml-vulkan-b13435-small-n.zip",
    "url": "https://github.com/tamachi955/taslation/releases/download/v2.13.0/taslation-ggml-vulkan-b13435-small-n.zip",
-   "placeholder": "PLACEHOLDER: bytes, sha256 and dll_sha256 are not the build's yet; fill them from BUILD-INFO.txt of engine-vulkan.yml's run (bytes, sha256, dll_sha256), then delete this line",
-   "bytes": 1, "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-   "dll": "ggml-vulkan.dll", "dll_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+   "bytes": 2558591, "sha256": "82f006b2a69c847083516f62d315183b35d9179aeac112b8a7fe34fd04660124",
+   "dll": "ggml-vulkan.dll", "dll_sha256": "095961cb9321d43363b9dd440ea70965911c38e40f8818620db5db2815e24051",
    "gpus": "all"}
  },
  "systems": {
