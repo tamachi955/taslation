@@ -9,7 +9,8 @@
 # other MMQ expects it not to run; where lavapipe has no signed integer dot product, MMQ=dot only warns. Where it
 # runs, its stream-k decomposition must run too unless TASLATION_VK_MMQ_SMALL_STREAM_K=0 or a fixed
 # TASLATION_VK_MMQ_SMALL_SPLIT_K turns it off (then it must not), and its pipelines must have the workgroup size of
-# TASLATION_VK_MMQ_SMALL_WG where that is 128 or 256. MMV=on or
+# TASLATION_VK_MMQ_SMALL_WG where that is 128 or 256 (tiles of up to 16 columns) and of TASLATION_VK_MMQ_SMALL_WG_WIDE
+# (tiles of 32 and 64), and the layout of the scales and the prefetch the leg sets. MMV=on or
 # MMV=off expects the q4_K matrix-vector product (tas_mmv_q4k.comp) to run or not, with the rows and workgroup of
 # TASLATION_VK_MMV_Q4K_ROWS and _WG where they are set. MMVC=dot or MMVC=nodot expects the port of the CUDA backend's
 # one-column matrix-vector product (tas_mmvq_cuda.comp) to run, with or without integer dot products, with the warps
@@ -126,13 +127,40 @@ case "${MMQ:-}" in
       if [ "$MMQ" = "nodot" ] && grep "$in_use" "$first" | grep -qv 'no integer dot product'; then
         fail "the small-n integer matmul ran with integer dot products in the leg of its build without them"
       fi
+      # (tiles of up to 16 columns: TASLATION_VK_MMQ_SMALL_WG; of 32 and 64: TASLATION_VK_MMQ_SMALL_WG_WIDE, 256 where
+      # unset, and where it is 0 what TASLATION_VK_MMQ_SMALL_WG says for them)
       case "${TASLATION_VK_MMQ_SMALL_WG:-}" in
         128|256)
-          if grep "$in_use" "$first" | grep -qv " wg=${TASLATION_VK_MMQ_SMALL_WG}[ ,]"; then
-            fail "the small-n integer matmul ran with another workgroup size than TASLATION_VK_MMQ_SMALL_WG=${TASLATION_VK_MMQ_SMALL_WG}"
+          if grep "$in_use" "$first" | grep -E ' bn=(8|16) ' | grep -qv " wg=${TASLATION_VK_MMQ_SMALL_WG}[ ,]"; then
+            fail "the small-n integer matmul ran tiles of up to 16 columns with another workgroup size than TASLATION_VK_MMQ_SMALL_WG=${TASLATION_VK_MMQ_SMALL_WG}"
           fi
           ;;
       esac
+      wg_wide="${TASLATION_VK_MMQ_SMALL_WG_WIDE:-256}"
+      if [ "$wg_wide" = "0" ]; then
+        wg_wide="${TASLATION_VK_MMQ_SMALL_WG:-}"
+      fi
+      case "$wg_wide" in
+        128|256)
+          if grep "$in_use" "$first" | grep -E ' bn=(32|64) ' | grep -qv " wg=${wg_wide}[ ,]"; then
+            fail "the small-n integer matmul ran tiles of 32 or 64 columns with another workgroup size than ${wg_wide} (TASLATION_VK_MMQ_SMALL_WG_WIDE)"
+          fi
+          ;;
+      esac
+      # (the layout of the scales and the prefetch as the leg sets them; the prefetch 2 is for tiles of up to 16 columns)
+      if grep "$in_use" "$first" | grep -qv " scale_layout=${TASLATION_VK_MMQ_SMALL_SCALE_LAYOUT:-1} "; then
+        fail "the small-n integer matmul ran with another layout of its scales than TASLATION_VK_MMQ_SMALL_SCALE_LAYOUT=${TASLATION_VK_MMQ_SMALL_SCALE_LAYOUT:-1}"
+      fi
+      case "${TASLATION_VK_MMQ_SMALL_PREFETCH:-1}" in
+        0|1) pf_narrow="${TASLATION_VK_MMQ_SMALL_PREFETCH:-1}"; pf_wide="$pf_narrow" ;;
+        *) pf_narrow=1; pf_wide=0 ;;
+      esac
+      if grep "$in_use" "$first" | grep -E ' bn=(8|16) ' | grep -qv " prefetch=${pf_narrow},"; then
+        fail "the small-n integer matmul ran tiles of up to 16 columns with another prefetch than TASLATION_VK_MMQ_SMALL_PREFETCH says"
+      fi
+      if grep "$in_use" "$first" | grep -E ' bn=(32|64) ' | grep -qv " prefetch=${pf_wide},"; then
+        fail "the small-n integer matmul ran tiles of 32 or 64 columns with another prefetch than TASLATION_VK_MMQ_SMALL_PREFETCH says"
+      fi
       sk_use='TASlation small-n matmul stream-k in use'
       if [ "${TASLATION_VK_MMQ_SMALL_STREAM_K:-1}" != "0" ] && [ "${TASLATION_VK_MMQ_SMALL_SPLIT_K:-0}" = "0" ]; then
         if grep -q "$sk_use" "$first"; then

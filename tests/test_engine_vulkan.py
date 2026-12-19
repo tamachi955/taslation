@@ -657,6 +657,73 @@ def test_stream_k_and_the_workgroup_size_follow_round_7_s_measurements():
     assert rule.index("if (sk_ok) {") < rule.index("} else if (slots != 0 && k >= 1024 && tiles < slots) {")
 
 
+def test_round_9_sizes_the_wide_tiles_apart_and_keeps_round_8_behind_switches():
+    text = _patch_text()
+    added = [line[1:].strip() for line in text.splitlines() if line.startswith("+") and not line.startswith("+++")]
+    # 128 invocations for tiles of up to 16 columns, 256 for 32 and 64 (measured); 0 lets ..._WG decide (round 8)
+    assert 'const uint32_t mwgw            = ggml_vk_tas_env_u32("TASLATION_VK_MMQ_SMALL_WG_WIDE", 256, 0, 256);' in added
+    assert "const uint32_t wg = bn <= 16 || device->tas_mmq_wg_wide == 0 ? wg_rule : device->tas_mmq_wg_wide;" in added
+    # the layout of the scales and the prefetch: settings, given to the same modules as specialization constants
+    assert ('device->tas_mmq_scale_layout   = ggml_vk_tas_env_u32("TASLATION_VK_MMQ_SMALL_SCALE_LAYOUT", 1, 0, 1);'
+            in added)
+    assert 'device->tas_mmq_prefetch       = ggml_vk_tas_env_u32("TASLATION_VK_MMQ_SMALL_PREFETCH", 1, 0, 2);' in added
+    assert "const bool pf = device->tas_mmq_prefetch == 1 || (device->tas_mmq_prefetch == 2 && bn <= 16);" in added
+    assert any("{bm, bn, 1}, {device->tas_mmq_scale_layout, pf ? 1u : 0u}, 1);" in line for line in added)
+    assert 'declare_table(field, "tas_mmq_small", "[2][2][3][4][2][2]");' in added  # (no module added)
+    shader = text[text.index("b/ggml/src/ggml-vulkan/vulkan-shaders/tas_mmq_small.comp"):]
+    shader = shader[:shader.index("\ndiff --git ")]
+    assert "+layout (constant_id = 0) const uint TAS_SCALE_LAYOUT = 1;" in shader
+    assert "+layout (constant_id = 1) const uint TAS_PREFETCH = 1;" in shader
+    # [sub-block][row] with the layout 1, [row][sub-block] (round 8) with 0, for both types; every read and store
+    assert shader.count("return TAS_SCALE_LAYOUT != 0 ? j * BM + r : r * 4 + j;") == 1
+    assert shader.count("return TAS_SCALE_LAYOUT != 0 ? j * BM + r : r * 8 + j;") == 1
+    assert "+                    da[i] = sh_a_dm[tas_sc_idx(r, s)];" in shader
+    assert "sh_a_sc[tas_sc_idx(r, 2 * s)], sh_a_sc[tas_sc_idx(r, 2 * s + 1)]" in shader
+    assert "+        sh_a_sc[tas_sc_idx(r, t)] = ra_sc[l];" in shader
+    assert "sh_a_sc[r * 8" not in shader and "sh_a_dm[r * 4" not in shader
+    # the prefetch: issued before the step is computed where on, else the step is loaded just before it is stored
+    tile = shader[shader.index("void tas_tile("):]
+    assert tile.index("if (TAS_PREFETCH != 0 && start_k < end_k) {") < tile.index("if (TAS_PREFETCH == 0) {")
+    assert tile.index("if (TAS_PREFETCH == 0) {") < tile.index("tas_store((k0 / TAS_KS) % 2);")
+    assert tile.index("barrier();") < tile.index("if (TAS_PREFETCH != 0 && k0 + TAS_KS < end_k) {")
+    # the log says what each pipeline runs with
+    assert "scale_layout=%u prefetch=%u, first m=%u" in text
+    # lavapipe: round 8's layout, no prefetch, round 8's workgroup for the wide tiles, each in a leg that ran
+    # before (no leg added), and the script holds each leg to what it sets
+    legs = {leg["leg"]: leg for leg in _load()["jobs"]["lavapipe"]["strategy"]["matrix"]["include"]}
+    assert "TASLATION_VK_MMQ_SMALL_SCALE_LAYOUT=0" in legs["forced-nodot-bm32"]["extra"].split()
+    assert "TASLATION_VK_MMQ_SMALL_PREFETCH=0" in legs["forced-nodot-bm128"]["extra"].split()
+    assert {"TASLATION_VK_MMQ_SMALL_WG_WIDE=0", "TASLATION_VK_MMQ_SMALL_SCALE_LAYOUT=0",
+            "TASLATION_VK_MMQ_SMALL_PREFETCH=2"} <= set(legs["forced-nodot-streamk"]["extra"].split())
+    script = (FOLDER / "test-lavapipe.sh").read_text("utf-8")
+    assert 'wg_wide="${TASLATION_VK_MMQ_SMALL_WG_WIDE:-256}"' in script
+    assert "grep -E ' bn=(32|64) '" in script and "grep -E ' bn=(8|16) '" in script
+    assert 'grep -qv " scale_layout=${TASLATION_VK_MMQ_SMALL_SCALE_LAYOUT:-1} "' in script
+    assert '*) pf_narrow=1; pf_wide=0 ;;' in script
+    readme = README.read_text("utf-8")
+    assert "## What round 9 changes" in readme
+    assert "| q4_K 20480x2560 n=64 | 1555 | 1274 | 4796 | 1676 | 1099 |" in readme
+    assert "Estimates, not measured" in readme[readme.index("## What round 9 changes"):readme.index("## Settings")]
+
+
+def test_round_9_test_cases_time_flash_attention_of_a_prompt_and_check_the_wide_tiles():
+    text = TEST_CASES.read_bytes().decode("ascii")
+    body = text[text.index("\ndiff --git "):]
+    perf = body[body.index("make_test_cases_perf"):]
+    nb1 = ("test_flash_attn_ext(128, 128, 4, {6, 1}, 768, 1, true, false, 0, 0, GGML_PREC_F32,\n"
+           "+                                                    GGML_TYPE_Q8_0, GGML_TYPE_Q8_0, {0, 2, 1, 3})")
+    assert nb1 in perf
+    prompt = ("test_flash_attn_ext(128, 128, 4, {6, 1}, kv, nb, true, false, 0, 0, GGML_PREC_F32,\n"
+              "+                                                            GGML_TYPE_Q8_0, GGML_TYPE_Q8_0, {0, 2, 1, 3})")
+    assert prompt in perf
+    assert "for (int kv : {512, 1024, 2048}) {" in perf and "for (int nb : {16, 32, 64}) {" in perf
+    # (in the eval list, before the perf list: the q4_K and q6_K loop, rows that are not a multiple of any tile)
+    evals = body[:body.index("make_test_cases_perf")]
+    assert ("for (int n : {17, 32, 33, 48, 64}) {\n"
+            "+            test_cases.emplace_back(new test_mul_mat(type_a, GGML_TYPE_F32, 200, n, 1024, {1, 1}, {1, 1}));"
+            in evals)
+
+
 def test_the_graph_replay_falls_back_to_recording_and_says_why():
     text = _patch_text()
     added = [line[1:].strip() for line in text.splitlines() if line.startswith("+") and not line.startswith("+++")]
