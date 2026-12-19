@@ -19,7 +19,7 @@ import shutil
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from types import SimpleNamespace
 
 import pytest
@@ -653,7 +653,9 @@ def test_the_package_s_engine_pin_keeps_the_vulkan_build_alone_and_setup_models_
     text = filled_pin()
     checkout = json.loads(text)
     assert build.PIN_FILE == llama_server.PIN_FILE and build.PIN_BUILDS == llama_server.BUILDS_KEY
-    assert build.PACKAGE_BUILD == llama_server.BUILD_VULKAN and build.PACKAGE_DLL == llama_server.VULKAN_DLL
+    # (the package's DLL by Windows' name on every system: the package is Windows', llama_server's VULKAN_DLL this one's)
+    assert build.PACKAGE_BUILD == llama_server.BUILD_VULKAN
+    assert build.PACKAGE_DLL == llama_server.library_name("vulkan", osys.WINDOWS)
     with_another = json.dumps({**checkout, "gpu_builds": {**checkout["gpu_builds"], "other": {"variant": "cuda"}}})
     packed, left_out = build.package_pin(with_another)
     data = json.loads(packed)
@@ -784,12 +786,12 @@ def test_the_build_installs_the_vulkan_release_with_taslation_s_dll_from_the_pac
 
 
 def test_the_packaged_program_never_installs_an_engine_and_doctor_names_the_package_s_repair(build, tmp_path,
-                                                                                            as_package):
+                                                                                            as_package, monkeypatch):
     """The package's setup window downloads models and fonts alone (setup_models.py --package-setup: no engine), no
     module of the program starts setup_models.py --engine, and doctor's lines on the Vulkan engine in a package name
     TASlation's build, and Windows' repair where its file is not the one the package put there; doctor does not look
     for the C++ runtime in System32 in a package."""
-    from taslation import cli
+    from taslation import cli, llama_server, osys
 
     setup_models = _setup_models()
     source = ast.get_source_segment((ROOT / "setup_models.py").read_text("utf-8"),
@@ -799,6 +801,10 @@ def test_the_packaged_program_never_installs_an_engine_and_doctor_names_the_pack
     for path in (ROOT / "taslation").rglob("*.py"):
         text = path.read_text("utf-8")
         assert '"--engine"' not in text and "'--engine'" not in text and "--engine-build" not in text, path
+    # a package is Windows' alone: on another system the doctor's look is made as on Windows (its DLL's name, its
+    # installer's)
+    monkeypatch.setattr(osys, "family", lambda platform=None: osys.WINDOWS)
+    monkeypatch.setattr(llama_server, "VULKAN_DLL", llama_server.library_name("vulkan", osys.WINDOWS))
     layout = _layout(build, tmp_path / "layout")
     app = layout / "app"
     (app / "engine" / "llama-server.exe").write_bytes(b"x")
@@ -1832,7 +1838,8 @@ def test_lama_and_the_layout_model_come_from_main_s_models_cache_or_setup_models
     assert "$fail = if ($env:TORCH_ROUTE -eq 'lean') { $false } else { $null }" in run
     # the files named are those mpscheck loads, as config pins them
     models = Path("M")
-    named = [str(f.relative_to(models)) for part in (LAMA, LAYOUT) for f in files_of(part, models)]
+    # (Windows' paths, as the step's PowerShell names them, whatever system runs the test)
+    named = [str(PureWindowsPath(*f.relative_to(models).parts)) for part in (LAMA, LAYOUT) for f in files_of(part, models)]
     assert named == [f"{LAMA_MODEL.dirname}\\{LAMA_MODEL.installed[0]}",
                      *(f"{LAYOUT_MODEL.dirname}\\{n}" for n, _sha in LAYOUT_MODEL.files)]
     assert "$files = @(" + ", ".join(f"'{n}'" for n in named) + ")" in run
@@ -2160,6 +2167,9 @@ def test_the_package_s_process_says_where_its_c_runtime_comes_from_then_runs_wit
 
 
 @pytest.mark.skipif(not shutil.which("pwsh"), reason="PowerShell 7 (the runner's shell) is not installed")
+@pytest.mark.skipif(sys.platform != "win32", reason=(
+    "helpers.ps1's Get-RuntimeHeld runs on the Windows runner alone: Windows' paths and its System32 "
+    "([Environment]::SystemDirectory)"))
 def test_each_runtime_dll_a_process_held_is_said_to_come_from_the_framework_the_package_or_system32(tmp_path):
     seen = tmp_path / "seen.json"
     framework, package = tmp_path / "Microsoft.VCLibs_x64", tmp_path / "TASlation_x64"

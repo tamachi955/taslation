@@ -233,9 +233,15 @@ def test_the_build_environment_carries_the_switches_llvm_s_openmp_first_and_noth
             "VCTOOLSVERSION": "14.40.33807"}
     env = lean.build_env(recipe, Path(r"C:\lt"), base, 4, launcher=Path(r"C:\lt\sccache-bin\sccache.exe"))
     assert "MKLROOT" not in env and "ONEAPI_ROOT" not in env
-    assert env["LIB"].split(";")[:2] == [r"C:\lt\omp\Library\lib", r"C:\lt\ob\lib"] and env["LIB"].endswith(r"C:\VS\lib")
-    assert env["CMAKE_INCLUDE_PATH"] == r"C:\lt\omp\Library\include" and env["OpenBLAS_HOME"] == r"C:\lt\ob"
-    assert env["PATH"].split(";")[:2] == [r"C:\lt\omp\Library\bin", r"C:\lt\ob\bin"]
+    # (the paths as this system joins them: on Windows, where the build runs, exactly C:\lt\omp\Library\lib and so on)
+    work = Path(r"C:\lt")
+    assert env["LIB"].split(";")[:2] == [str(work / "omp" / "Library" / "lib"), str(work / "ob" / "lib")]
+    assert env["LIB"].endswith(r"C:\VS\lib")
+    assert env["CMAKE_INCLUDE_PATH"] == str(work / "omp" / "Library" / "include")
+    assert env["OpenBLAS_HOME"] == str(work / "ob")
+    assert env["PATH"].split(";")[:2] == [str(work / "omp" / "Library" / "bin"), str(work / "ob" / "bin")]
+    if sys.platform == "win32":
+        assert env["LIB"].split(";")[:2] == [r"C:\lt\omp\Library\lib", r"C:\lt\ob\lib"]
     assert env["USE_CUDA"] == "0" and env["BLAS"] == "OpenBLAS" and env["MAX_JOBS"] == "4"
     assert env["PYTORCH_BUILD_VERSION"] == "2.15.0+lean" and env["PYTORCH_BUILD_NUMBER"] == "1"
     assert env["CMAKE_CXX_COMPILER_LAUNCHER"].endswith("sccache.exe") and env["CC"] == env["CXX"] == "cl"
