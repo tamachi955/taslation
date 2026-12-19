@@ -1559,11 +1559,15 @@ def _helpers() -> str:
 def test_it_is_started_by_a_ci_store_push_or_by_hand_and_may_only_read_the_repository():
     wf = _workflow()
     on = wf.get("on", wf.get(True))  # (YAML 1.1 reads the key `on` as true)
-    # (and called by lean-torch.yml with torch: lean, its one input)
-    assert on == {"push": {"branches": ["ci/store-**"]}, "workflow_dispatch": None,
+    # torch: lean wherever nothing says otherwise - every push (the Store's package), by hand by default, and called
+    # by lean-torch.yml; conda-forge's only when chosen by hand (or by a caller)
+    assert on == {"push": {"branches": ["ci/store-**"]},
+                  "workflow_dispatch": {"inputs": {"torch": {
+                      "description": on["workflow_dispatch"]["inputs"]["torch"]["description"], "type": "choice",
+                      "options": ["lean", "conda"], "default": "lean"}}},
                   "workflow_call": {"inputs": {"torch": {
                       "description": on["workflow_call"]["inputs"]["torch"]["description"], "type": "string",
-                      "default": "conda"}}}}
+                      "default": "lean"}}}}
     assert wf["permissions"] == {"contents": "read"}
     assert "${{ github.ref }}" in wf["concurrency"]["group"]
     assert list(wf["jobs"]) == ["lean_wheel", "package"]
@@ -1584,9 +1588,9 @@ def test_it_is_started_by_a_ci_store_push_or_by_hand_and_may_only_read_the_repos
     caches = [s for s in _steps() if s.get("uses", "").startswith("actions/cache")]
     assert [s["uses"].split("@")[0] for s in caches] == ["actions/cache/restore"] * 3
     assert caches[0]["id"] == "locked_wheel"
-    assert caches[0]["if"] == "inputs.torch == 'lean' && needs.lean_wheel.outputs.route == 'lock'"
+    assert caches[0]["if"] == "(inputs.torch || 'lean') == 'lean' && needs.lean_wheel.outputs.route == 'lock'"
     assert caches[1]["id"] == "lean_wheel"
-    assert caches[1]["if"] == "inputs.torch == 'lean' && needs.lean_wheel.outputs.route == 'cache'"
+    assert caches[1]["if"] == "(inputs.torch || 'lean') == 'lean' && needs.lean_wheel.outputs.route == 'cache'"
     assert caches[2]["id"] == "page_models_cache"
     for step in _steps():
         if "run" in step:
@@ -1599,7 +1603,7 @@ def test_the_lock_s_wheel_is_fetched_by_a_job_of_its_own_the_one_that_may_write_
     runs the checkout's tools/lean_torch.py and nothing else, and hands the checked wheel over through the branch's
     cache; a ci/torch-... branch without the lock's wheel takes its own cache."""
     job = _workflow()["jobs"]["lean_wheel"]
-    assert job["if"] == "inputs.torch == 'lean'" and job["permissions"] == {"contents": "write"}
+    assert job["if"] == "(inputs.torch || 'lean') == 'lean'" and job["permissions"] == {"contents": "write"}
     assert job["outputs"] == {"route": "${{ steps.route.outputs.route }}", "said": "${{ steps.route.outputs.said }}",
                               "sha256": "${{ steps.key.outputs.lock_sha256 }}"}
     steps = {s.get("id") or s["name"]: s for s in job["steps"]}
@@ -1661,14 +1665,17 @@ def test_it_keeps_the_check_folder_and_the_package_only_for_a_submission():
     # the store form for a submission: Partner Center's identity, a ci/store-submit-... branch or by hand, every step
     # before ended well; the unsigned copy kept aside before the signing, for 3 days
     submit = uploads[0]
-    assert submit["if"] == ("success() && steps.build.outputs.identity == 'partner-center' && (startsWith("
-                            "github.ref_name, 'ci/store-submit-') || github.event_name == 'workflow_dispatch')")
+    # ... and the lean torch of the lock (route lock: its wheel checked by size and SHA-256), never conda-forge's
+    lean_lock = "(inputs.torch || 'lean') == 'lean' && needs.lean_wheel.outputs.route == 'lock'"
+    assert submit["if"] == ("success() && steps.build.outputs.identity == 'partner-center' && " + lean_lock + " && "
+                            "(startsWith(github.ref_name, 'ci/store-submit-') || github.event_name == "
+                            "'workflow_dispatch')")
     assert submit["with"]["path"] == "${{ runner.temp }}/store-submission/"
     assert submit["with"]["retention-days"] == 3 and submit["with"]["if-no-files-found"] == "error"
     names = [s["name"] for s in _steps()]
     aside = names.index("The store form kept aside, unsigned, for a submission")
     assert aside < names.index("Sign both with a certificate made on this runner and trusted on it alone")
-    assert _steps()[aside]["if"] == "steps.build.outputs.identity == 'partner-center'"
+    assert _steps()[aside]["if"] == "steps.build.outputs.identity == 'partner-center' && " + lean_lock
     assert "'store-build\\TASlation-store.msix'" in _steps()[aside]["run"] and "store-submission" in _steps()[aside]["run"]
     text = WORKFLOW.read_text("utf-8")
     assert "download-artifact" not in text
@@ -1764,7 +1771,7 @@ def test_torch_comes_from_conda_forge_and_is_compared_with_pypi_s_findings_only(
     build_run = _step("build")["run"]
     # conda-forge's torch unless lean-torch.yml calls it with torch: lean (the wheel its cache restored, or a plain
     # failure that says where it comes from)
-    assert _step("build")["env"]["TORCH_ROUTE"] == "${{ inputs.torch || 'conda' }}"
+    assert _step("build")["env"]["TORCH_ROUTE"] == "${{ inputs.torch || 'lean' }}"
     assert "tools/build_msix.py --out $BuildDir --torch $route @lean" in build_run
     assert "$lean = @('--lean-wheel', 'C:\\lt\\dist\\final')" in build_run
     assert "run .github/workflows/lean-torch.yml on this branch first" in build_run
@@ -1777,7 +1784,7 @@ def test_torch_comes_from_conda_forge_and_is_compared_with_pypi_s_findings_only(
     assert "tools/build_msix.py --out $pypiDir --torch pypi @pack" in pypi["run"] and "$pack = @('--no-pack')" in pypi["run"]
     assert compare["if"] == "always() && steps.build_pypi.outcome == 'success' && steps.models.outcome == 'success'"
     # findings only with conda-forge's torch; with the lean torch the models' agreement is a check that fails the job
-    assert compare["continue-on-error"] == "${{ inputs.torch != 'lean' }}"
+    assert compare["continue-on-error"] == "${{ (inputs.torch || 'lean') != 'lean' }}"
     run = compare["run"]
     assert ".github/store-package/compare-torch.py \"--$route\" (Join-Path $BuildDir 'layout')" in run
     assert "--models $env:MODELS_OUTSIDE" in run and "--rounds 5" in run and "Set-Fact 'compare_torch'" in run
@@ -1817,7 +1824,7 @@ def test_lama_and_the_layout_model_come_from_main_s_models_cache_or_setup_models
     assert cache["with"]["key"] == "models-${{ hashFiles('setup_models.py') }}"
     assert cache["with"]["restore-keys"] == "models-"
     assert step["if"] == cache["if"] == "always() && steps.build_pypi.outcome == 'success'"
-    assert step["continue-on-error"] == "${{ inputs.torch != 'lean' }}"
+    assert step["continue-on-error"] == "${{ (inputs.torch || 'lean') != 'lean' }}"
     run = step["run"]
     # what the cache lacks: setup_models.py itself (its pins and SHA-256), by the PyPI layout's Python (with torch)
     assert ("& (Join-Path $layout 'python\\python.exe') -I (Join-Path $layout 'app\\setup_models.py') "
@@ -2084,7 +2091,7 @@ def test_microsoft_s_c_runtime_framework_package_is_shown_on_the_runner_before_t
             "--out $names") in run
     assert ("Add-Check $step 'every name the package''s files import from the C++ runtime is exported by the "
             "framework''s copy' ($code -eq 0 -and $byName.Count -gt 0)") in run
-    assert step["env"]["TORCH_ROUTE"] == "${{ inputs.torch || 'conda' }}"
+    assert step["env"]["TORCH_ROUTE"] == "${{ inputs.torch || 'lean' }}"
     # nothing is downloaded: Visual Studio's copy on the runner, or what Windows has
     for never in ("Invoke-WebRequest", "Invoke-RestMethod", "curl", "http", "aka.ms", "Start-BitsTransfer"):
         assert never not in run, never

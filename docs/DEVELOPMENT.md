@@ -2319,7 +2319,7 @@ taslation gui`), and `DIR\TASlation-trial.msix`, the same with a second applicat
   package `python -m taslation` leaves both out of its environment before anything else
   (`taslation.packaged.leave_foreign_tcl`, the first line of `taslation/__main__.py`, before tkinter is imported), and
   the package's Tcl and Tk read their own libraries; nothing changes outside a package;
-* the requirements of pyproject.toml in its site-packages, torch in its CPU build from conda-forge's packages (below),
+* the requirements of pyproject.toml in its site-packages, torch in its CPU build - the lean torch for the Store, or conda-forge's packages (both below) -,
   less what nothing runs: the
   packages' own `tests` folders (numpy's, networkx's, sympy's ...; `testing` stays, numpy.testing and torch.testing
   are imported at run time), networkx's graph atlas (an archive only `graph_atlas()` reads), setuptools' script
@@ -2371,8 +2371,9 @@ taslation gui`), and `DIR\TASlation-trial.msix`, the same with a second applicat
 torch from conda-forge. PyPI's CPU wheel of torch carries Intel's OpenMP runtime (`torch\lib\libiomp5md.dll`),
 whose terms are Intel's, and its `torch_cpu.dll` imports five `_vcomp_*` functions from it that LLVM's OpenMP does not
 have, so LLVM's runtime cannot simply take its place. conda-forge builds torch for Windows against LLVM's OpenMP
-(`-openmp:llvm`, its pytorch-cpu-feedstock's patch 0013) with Intel's MKL, and the package takes torch from there
-(`--torch conda`, the default):
+(`-openmp:llvm`, its pytorch-cpu-feedstock's patch 0013) with Intel's MKL, and the package can take torch from there
+(`--torch conda`, the build tool's default; in `store-package.yml` only when chosen by hand, never for a submission:
+the Store package carries the lean torch, below, decided on 2026-12-17):
 
 * `tools/msix-conda-lock.json` names each package taken - pytorch and libtorch 2.15.0 (cpu_mkl builds; conda-forge
   has no Windows build without MKL), llvm-openmp, mkl, libblas and libcblas (MKL's), libabseil, libprotobuf, fmt,
@@ -2585,9 +2586,11 @@ The steps, in order:
    that from the artifact of that run (kept 7 days: a run older than that is started again by a push to a `ci/vk-...`
    branch; its ZIP is taken only when it is the pin's byte for byte).
 4. A push of the commit to a `ci/store-submit-...` branch (the push runs `store-package.yml` as any `ci/store-...`
-   branch does). For the lean torch instead of conda-forge's, the run of `lean-torch.yml` on a `ci/torch-...` branch
-   calls it with `torch: lean`; which torch the submitted package carries is the owner's decision. When every step
-   ended well and the identity was Partner Center's, the store form, unsigned, as the build made it before the
+   branch does, with the lean torch: `torch` is `lean` wherever nothing says otherwise - every push, a run by hand
+   unless `conda` is chosen, and `lean-torch.yml`'s call -, its wheel the one `tools/lean-torch-lock.json` names,
+   downloaded from its draft release by the `lean_wheel` job and checked by size and SHA-256 there and by the build;
+   route `lock`). When every step ended well, the identity was Partner Center's and the torch the lock's lean wheel
+   (route `lock`; conda-forge's torch or a branch's cache never makes a package to submit), the store form, unsigned, as the build made it before the
    workflow's own signing, is the artifact `store-package-for-submission`, `TASlation-<A.B.C.0>-x64.msix`, kept 3
    days (its size and SHA-256 are in the step's log); the trial form and the check folder are as before.
 5. The owner downloads that file and uploads it in Partner Center as the submission's package (Partner Center signs
@@ -2603,8 +2606,9 @@ DIR --lean-lock tools/lean-torch-lock.json] [--engine-zip FILE]` with the Window
 A trial too: torch 2.15.0 built from its official source release for the package - Windows x64, CPython 3.13, the
 processor only - without Intel's oneMKL and Intel's OpenMP runtime, and without what TASlation does not run.
 `tools/lean-torch-recipe.json` is the recipe, `tools/lean_torch.py` does each step, `.github/workflows/lean-torch.yml`
-runs them on `windows-2025` runners (a push to a `ci/torch-...` branch, or by hand). `tools/build_msix.py` keeps
-`--torch conda` as its default; nothing a person installs from the repository changes.
+runs them on `windows-2025` runners (a push to a `ci/torch-...` branch, or by hand). It is the torch of the Store
+package (decided on 2026-12-17): `store-package.yml` builds with it by default, through the lock's wheel.
+`tools/build_msix.py` keeps `--torch conda` as its own default; nothing install.cmd installs changes.
 
 * The switches follow what the package runs of torch (the recipe gives each with its reason): the readers'
   convolutions (oneDNN, kept), their float32 matrix products (BLAS), LaMa's FFTs (pocketfft, torch's own without MKL),

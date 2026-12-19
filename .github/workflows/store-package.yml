@@ -1,7 +1,9 @@
 # The Microsoft Store package (docs/DEVELOPMENT.md, "A trial MSIX package" and "Submitting the Store package"): TASlation
 # as an MSIX package, the form the Microsoft Store takes. tools/build_msix.py builds one layout from this commit (python.org's Python 3.13 with tcl/tk,
-# isolated by its ._pth file, the packages with torch's CPU build from conda-forge's packages - LLVM's OpenMP, Intel's
-# MKL whole; tools/msix-conda-lock.json - less what nothing runs, the program, install.cmd's Windows engine - llama.cpp's
+# isolated by its ._pth file, the packages with the lean torch - torch's CPU build from its source release without
+# oneMKL and Intel's OpenMP (tools/lean_torch.py), the wheel tools/lean-torch-lock.json names, the Store package's;
+# conda-forge's packages, LLVM's OpenMP with Intel's MKL whole (tools/msix-conda-lock.json), only when chosen by hand,
+# never for a submission - less what nothing runs, the program, install.cmd's Windows engine - llama.cpp's
 # Vulkan build with TASlation's ggml-vulkan.dll, its ZIP from the release engine-pin.json names or, before that is
 # published, from an artifact of engine-vulkan.yml, checked against the pin (tools/msix_engine.py) -, the logos with
 # resources.pri, the licences' file; no model, no font, no CUDA file; Microsoft's C++ runtime framework package named
@@ -16,7 +18,7 @@
 # the package (counts only; llama-server reading its model from that folder), the window started from its Start entry
 # (one picture kept), the stand-in viewer's scenario c run by the package's Python in the package, the window's
 # low-level hooks there, where each C++ runtime DLL of the package's process comes from; a second layout, torch from
-# PyPI's wheel, is built (not packed) and both are compared, findings
+# PyPI's wheel, is built (packed with the lean torch) and both are compared, findings
 # only (the readers' results on the synthetic pages, the page translated, the reading's speed, every model the program
 # runs on the processor against mpscheck's bounds, MKL's documented variations); the trial form is removed, and its
 # models go with it while TASlation's state folder stays. Then the store
@@ -27,10 +29,10 @@
 # alone (then they are put back). Started by a push to a ci/store-...
 # branch or by hand. The packages and their folder are not uploaded: only the check folder (the checks, the facts,
 # the counts, the kit's report, the windows' pictures) - but for a submission: built with Partner Center's identity
-# (the repository's STORE_* variables) on a ci/store-submit-... branch or by hand, with every step ended well, the
-# store form, unsigned, is the artifact store-package-for-submission (kept 3 days).
-# Called by .github/workflows/lean-torch.yml with torch: lean, the same with the lean torch (tools/lean_torch.py) in
-# place of conda-forge's: its wheel the one tools/lean-torch-lock.json names, downloaded from this repository's release
+# (the repository's STORE_* variables) and the lean torch of the lock (route lock) on a ci/store-submit-... branch or
+# by hand, with every step ended well, the store form, unsigned, is the artifact store-package-for-submission (kept 3
+# days). Also called by .github/workflows/lean-torch.yml with torch: lean.
+# The lean torch: its wheel the one tools/lean-torch-lock.json names, downloaded from this repository's release
 # by the lean_wheel job (the one job that may write the repository's contents: a draft release's asset is seen with push
 # access alone) and checked against its size and SHA-256, or on a ci/torch-... branch without it the branch's cache
 # (lean-torch.yml's; never an artifact); the second layout, PyPI's, packed too, so that both packages' sizes are known,
@@ -41,13 +43,21 @@ name: Store package (trial)
 on:
   push:
     branches: ['ci/store-**']
+  # torch: lean by default - every push, the Store's package (the lock's wheel, tools/lean-torch-lock.json); conda
+  # (conda-forge's) only when chosen by hand, never for a submission
   workflow_dispatch:
+    inputs:
+      torch:
+        description: 'where the package''s torch comes from: lean (the lock''s wheel, the default) or conda (conda-forge''s, a comparison only)'
+        type: choice
+        options: [lean, conda]
+        default: lean
   workflow_call:
     inputs:
       torch:
-        description: 'where the package''s torch comes from: conda (conda-forge''s) or lean (lean-torch.yml''s wheel)'
+        description: 'where the package''s torch comes from: lean (the lock''s wheel, the default) or conda (conda-forge''s)'
         type: string
-        default: conda
+        default: lean
 
 permissions:
   contents: read
@@ -65,7 +75,7 @@ jobs:
   # branch's own cache of lean-torch.yml instead (route "cache"); else none (route "", the build's check fails)
   lean_wheel:
     name: The lean torch's wheel (tools/lean-torch-lock.json)
-    if: inputs.torch == 'lean'
+    if: (inputs.torch || 'lean') == 'lean'
     runs-on: windows-2025
     timeout-minutes: 20
     permissions:
@@ -196,7 +206,7 @@ jobs:
       # it (the same key: its recipe and its build's requirements; the same folder); read only, never saved here
       - name: 'Set up: the lean torch''s wheel by tools/lean-torch-lock.json (torch: lean only)'
         id: locked_wheel
-        if: inputs.torch == 'lean' && needs.lean_wheel.outputs.route == 'lock'
+        if: (inputs.torch || 'lean') == 'lean' && needs.lean_wheel.outputs.route == 'lock'
         uses: actions/cache/restore@v5
         with:
           key: lean-torch-locked-${{ needs.lean_wheel.outputs.sha256 }}
@@ -204,7 +214,7 @@ jobs:
 
       - name: 'Set up: the lean torch''s wheel from this branch''s cache (torch: lean, a ci/torch-... branch without the lock''s)'
         id: lean_wheel
-        if: inputs.torch == 'lean' && needs.lean_wheel.outputs.route == 'cache'
+        if: (inputs.torch || 'lean') == 'lean' && needs.lean_wheel.outputs.route == 'cache'
         uses: actions/cache/restore@v5
         with:
           key: lean-torch-wheel-${{ hashFiles('tools/lean-torch-recipe.json', '.github/lean-torch/build-requirements.txt') }}
@@ -221,7 +231,7 @@ jobs:
           STORE_PUBLISHER: ${{ vars.STORE_PUBLISHER }}
           STORE_PUBLISHER_DISPLAY_NAME: ${{ vars.STORE_PUBLISHER_DISPLAY_NAME }}
           STORE_DISPLAY_NAME: ${{ vars.STORE_DISPLAY_NAME }}
-          TORCH_ROUTE: ${{ inputs.torch || 'conda' }}
+          TORCH_ROUTE: ${{ inputs.torch || 'lean' }}
           LEAN_ROUTE: ${{ needs.lean_wheel.outputs.route }}
           LEAN_SAID: ${{ needs.lean_wheel.outputs.said }}
           LOCKED_FOUND: ${{ steps.locked_wheel.outputs.cache-hit }}
@@ -322,7 +332,7 @@ jobs:
       # the store form as the build made it, unsigned (Partner Center signs what it takes), kept aside before the
       # signing below changes it; uploaded at the end only for a submission (the last step but one)
       - name: The store form kept aside, unsigned, for a submission
-        if: steps.build.outputs.identity == 'partner-center'
+        if: steps.build.outputs.identity == 'partner-center' && (inputs.torch || 'lean') == 'lean' && needs.lean_wheel.outputs.route == 'lock'
         timeout-minutes: 5
         run: |
           $build = Get-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'store-build\build.json') -Raw -Encoding utf8 | ConvertFrom-Json
@@ -368,7 +378,7 @@ jobs:
         if: always() && steps.build.outcome == 'success'
         timeout-minutes: 10
         env:
-          TORCH_ROUTE: ${{ inputs.torch || 'conda' }}
+          TORCH_ROUTE: ${{ inputs.torch || 'lean' }}
         run: |
           . .github/store-package/helpers.ps1
           $step = 'C++ runtime framework'
@@ -863,7 +873,7 @@ jobs:
         continue-on-error: true
         timeout-minutes: 60
         env:
-          TORCH_ROUTE: ${{ inputs.torch || 'conda' }}
+          TORCH_ROUTE: ${{ inputs.torch || 'lean' }}
         run: |
           . .github/store-package/helpers.ps1
           $step = 'Build (PyPI torch)'
@@ -899,10 +909,10 @@ jobs:
       - name: LaMa and the layout model at setup_models.py's pins (for the comparison; with the lean torch a check)
         id: page_models
         if: always() && steps.build_pypi.outcome == 'success'
-        continue-on-error: ${{ inputs.torch != 'lean' }}
+        continue-on-error: ${{ (inputs.torch || 'lean') != 'lean' }}
         timeout-minutes: 20
         env:
-          TORCH_ROUTE: ${{ inputs.torch || 'conda' }}
+          TORCH_ROUTE: ${{ inputs.torch || 'lean' }}
           FROM_CACHE: ${{ steps.page_models_cache.outputs.cache-matched-key }}
         run: |
           . .github/store-package/helpers.ps1
@@ -926,10 +936,10 @@ jobs:
         id: compare
         if: always() && steps.build_pypi.outcome == 'success' && steps.models.outcome == 'success'
         # (findings only with conda-forge's torch; with the lean torch the models' agreement fails the job)
-        continue-on-error: ${{ inputs.torch != 'lean' }}
+        continue-on-error: ${{ (inputs.torch || 'lean') != 'lean' }}
         timeout-minutes: 60
         env:
-          TORCH_ROUTE: ${{ inputs.torch || 'conda' }}
+          TORCH_ROUTE: ${{ inputs.torch || 'lean' }}
         run: |
           . .github/store-package/helpers.ps1
           $step = 'Compare torch'
@@ -1226,11 +1236,12 @@ jobs:
           if (Test-Path -LiteralPath $md) { Get-Content -LiteralPath $md -Raw -Encoding utf8 | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8 }
           exit $code
 
-      # The package to submit, only where it was built with Partner Center's identity (the STORE_* variables), on a
-      # ci/store-submit-... branch or by hand, and only when every step before ended well: the store form, unsigned, as
+      # The package to submit, only where it was built with Partner Center's identity (the STORE_* variables) and the
+      # lean torch of the lock (route lock: its wheel checked by size and SHA-256 in the lean_wheel job and again by the
+      # build), on a ci/store-submit-... branch or by hand, and only when every step before ended well: the store form, unsigned, as
       # the build made it. Kept 3 days: the owner downloads it and uploads it in Partner Center.
       - name: The store form for a submission (Partner Center's identity, every check passed)
-        if: success() && steps.build.outputs.identity == 'partner-center' && (startsWith(github.ref_name, 'ci/store-submit-') || github.event_name == 'workflow_dispatch')
+        if: success() && steps.build.outputs.identity == 'partner-center' && (inputs.torch || 'lean') == 'lean' && needs.lean_wheel.outputs.route == 'lock' && (startsWith(github.ref_name, 'ci/store-submit-') || github.event_name == 'workflow_dispatch')
         uses: actions/upload-artifact@v6
         with:
           name: store-package-for-submission
