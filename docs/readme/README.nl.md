@@ -18,7 +18,7 @@ De pagina's in de video hierboven komen uit バルーンドリーム van Mitsuki
 
 ## Functies
 
-* **Realtime vertaling**: wanneer u in de viewer een pagina omslaat, worden de ballonnen ter plekke door hun vertaling vervangen, in leesvolgorde (vanaf de ballon rechtsboven). Op de aanbevolen computer verschijnt de eerste ballon ongeveer 0,7 seconde na het omslaan (ongeveer 0,8 seconde op een scherm met twee pagina's), en daarna gaat de vertaling over het algemeen sneller dan u leest.
+* **Realtime vertaling**: wanneer u in de viewer een pagina omslaat, worden de ballonnen ter plekke door hun vertaling vervangen, in leesvolgorde (vanaf de ballon rechtsboven). Op de aanbevolen computer verschijnt de eerste ballon ongeveer 0,8 seconde na het omslaan (op een scherm met één of twee pagina's), en daarna gaat de vertaling over het algemeen sneller dan u leest.
 * **Over de viewer**: de vertalingen verschijnen als een doorzichtige laag over de pagina die de viewer toont. De toetsen gaan gewoon naar de viewer, dus u slaat de pagina's om zoals in de viewer (TASlation neemt maar een paar toetsen zelf: F2 toont of verbergt de vertaling, Shift+F2 vertaalt de pagina, Ctrl+F2 opent het menu, en tijdens het bewerken voegt Insert een plek om te vertalen toe, verwijdert Delete de gekozen gebieden, en maken Ctrl+Z en Ctrl+Y ongedaan en opnieuw. Ze zijn te wijzigen via Extra → "Sneltoetsen..."). Als u "Lezersmodus" in het linkerpaneel aanvinkt, gaan ook de klikken en het muiswiel naar de viewer. Als u in de lezersmodus de aanwijzer op een vertaling zet, toont alleen die ballon het origineel, en het paneel ernaast toont het origineel en de vertaling, om te kopiëren of opnieuw te vertalen.
 * **Vertaling op de achtergrond**: een pagina die u omslaat voordat de vertaling klaar is, wordt op de achtergrond verder gelezen en vertaald (een pagina die de viewer 0,8 seconde of langer heeft getoond). Als u ernaar terugbladert, is de vertaling er. Het rechterpaneel toont hoe ver het is.
 * **Geen grenzen**: gratis, hoeveel pagina's u ook leest en hoe vaak u ook opnieuw laat vertalen. Geen account en geen quotum.
@@ -28,7 +28,7 @@ De pagina's in de video hierboven komen uit バルーンドリーム van Mitsuki
 * **Nauwkeurige vertaling**: de tekst wordt gelezen door 3 OCR-modellen, en waar hun lezingen verschillen, wordt de lezing gekozen die het dichtst bij de andere twee ligt. Tekst wordt op twee manieren gewist (een witte ballon wordt gevuld met de kleur van het papier; onder tekst op de tekening vult het beeldaanvullingsmodel LaMa de tekening aan). De vertaling wordt gemaakt door PLaMo 3 Translate 2B, een model dat alleen voor vertalen is gemaakt en dat de context van de vorige pagina's en het woordenboek van namen en termen meekrijgt. Past een vertaling niet horizontaal in een hoge, smalle ballon, dan worden de regels 90 graden gedraaid en langs de ballon gezet. De vertaling wordt nooit ingekort om te passen. Herkende, met de hand getekende geluidseffecten worden als geluidseffecten geletterd.
 * **Hulpmiddelen om de vertaling te bewerken**: TASlation start in het bewerken, en u corrigeert direct boven de viewer (zet de "Lezersmodus" aan als u alleen leest). Een klik selecteert een gebied, slepen verplaatst het of wijzigt de grootte, een dubbelklik opent het in de gebiedseditor, Delete verwijdert het, en de aanwijzer erop laat het origineel zien. U kunt gebieden toevoegen, de leesvolgorde wijzigen, een vertaling herschrijven, het lettertype, vet en cursief kiezen, kiezen hoe in de tekening getekende belettering wordt gewist en welke effecten de nieuwe belettering krijgt, een woordenboek van namen en termen bijhouden (het woordenboek van de serie) en zoeken en vervangen. Vertalingen en het woordenboek van de serie kunnen naar `.mangamod`-bestanden worden geëxporteerd en daaruit worden geïmporteerd. Bewerken → "Ongedaan maken" (Ctrl+Z) draait een wijziging terug.
 * **Gratis**: de maker verdient niets aan dit programma. Het is gratis, zonder reclame, zonder het aannemen van donaties en zonder betaalde versie.
-* **Draait op een bescheiden computer**: een NVIDIA-GPU met 6 GB geheugen is genoeg. Met een GPU van 4 GB draait alles behalve het derde OCR-model op de GPU (niet geprobeerd op een GPU van 4 GB). Het werkt ook zonder GPU; een scherm met twee pagina's duurt dan ongeveer 3,5 keer zo lang.
+* **Draait op een bescheiden computer**: een NVIDIA-GPU met 6 GB geheugen is genoeg. Met een GPU van 4 GB draait alles behalve het derde OCR-model op de GPU (niet geprobeerd op een GPU van 4 GB). Het werkt ook zonder GPU; een scherm met twee pagina's duurt dan ongeveer 4 keer zo lang.
 
 ## Wat het niet doet
 
@@ -91,7 +91,7 @@ Voor vertalen naar het Portugees (Brazilië) en het Turks wordt een ander vertaa
 | Stap | Met GPU | Zonder GPU |
 |---|---|---|
 | Een scherm met één pagina (ongeveer 7 regels) | ongeveer 2 s | ongeveer 8 s |
-| Een scherm met twee pagina's (ongeveer 17 regels) | ongeveer 5 s | ongeveer 18 s |
+| Een scherm met twee pagina's (ongeveer 17 regels) | ongeveer 4 s | ongeveer 18 s |
 
 Gemeten op een Intel Core i7-9700F met 48 GB RAM en een GeForce GTX 1660 Ti (6 GB).
 

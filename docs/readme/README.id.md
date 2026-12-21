@@ -18,7 +18,7 @@ Halaman-halaman dalam video di atas berasal dari バルーンドリーム karya 
 
 ## Fitur
 
-* **Terjemahan waktu nyata**: saat Anda membalik halaman di penampil, balon-balonnya langsung diganti dengan terjemahannya, sesuai urutan baca (mulai dari balon kanan atas). Pada komputer yang disarankan, balon pertama muncul sekitar 0,7 detik setelah halaman dibalik (sekitar 0,8 detik pada layar yang menampilkan dua halaman), dan setelah itu terjemahan umumnya berjalan lebih cepat daripada kecepatan Anda membaca.
+* **Terjemahan waktu nyata**: saat Anda membalik halaman di penampil, balon-balonnya langsung diganti dengan terjemahannya, sesuai urutan baca (mulai dari balon kanan atas). Pada komputer yang disarankan, balon pertama muncul sekitar 0,8 detik setelah halaman dibalik (pada layar yang menampilkan satu atau dua halaman), dan setelah itu terjemahan umumnya berjalan lebih cepat daripada kecepatan Anda membaca.
 * **Di atas penampil**: terjemahan muncul sebagai lapisan transparan di atas halaman yang ditampilkan penampil. Tombol keyboard tetap sampai ke penampil, jadi halaman dibalik seperti biasa di penampil (TASlation hanya mengambil sedikit tombol: F2 menampilkan atau menyembunyikan terjemahan, Shift+F2 menerjemahkan halaman, Ctrl+F2 membuka menu, dan saat menyunting, Insert menambahkan bagian untuk diterjemahkan, Delete membuang wilayah yang dipilih, serta Ctrl+Z dan Ctrl+Y membatalkan dan mengulangi. Tombol-tombol ini bisa diubah di Alat → "Tombol pintasan..."). Jika Anda mencentang "Mode pembaca" di panel kiri, klik dan roda mouse juga sampai ke penampil. Dalam mode pembaca, jika penunjuk diletakkan di atas terjemahan, hanya balon itu yang menampilkan teks asli, dan panel di sampingnya menampilkan teks asli dan terjemahan untuk disalin atau diterjemahkan lagi.
 * **Terjemahan di latar belakang**: halaman yang Anda balik sebelum terjemahannya selesai tetap dibaca dan diterjemahkan di latar belakang (halaman yang ditampilkan penampil selama 0,8 detik atau lebih). Saat Anda kembali ke halaman itu, terjemahannya sudah ada. Panel kanan menampilkan kemajuannya.
 * **Tanpa batas**: gratis, berapa pun halaman yang Anda baca dan berapa kali pun Anda menerjemahkan ulang. Tanpa akun dan tanpa kuota.
@@ -28,7 +28,7 @@ Halaman-halaman dalam video di atas berasal dari バルーンドリーム karya 
 * **Terjemahan akurat**: teks dibaca oleh 3 model OCR, dan bila hasil bacaannya berbeda, dipilih bacaan yang paling dekat dengan dua lainnya. Tulisan dihapus dengan dua cara (balon putih diisi dengan warna kertasnya; di bawah tulisan pada gambar, model pelengkap gambar LaMa melengkapi gambarnya). Terjemahan dibuat oleh PLaMo 3 Translate 2B, model khusus terjemahan, yang diberi konteks halaman sebelumnya dan kamus nama serta istilah. Bila terjemahan tidak muat mendatar di balon yang tinggi dan sempit, barisnya diputar 90 derajat dan diletakkan mengikuti balon. Terjemahan tidak pernah dipendekkan agar muat. Efek suara tulisan tangan yang dikenali ditata sebagai efek suara.
 * **Alat untuk menyunting terjemahan**: TASlation dimulai dalam keadaan menyunting, dan Anda memperbaikinya langsung di atas penampil (bila hanya membaca, gunakan "Mode pembaca"). Klik memilih wilayah, seret memindahkannya atau mengubah ukurannya, klik dua kali membukanya di penyunting wilayah, Delete membuangnya, dan penunjuk yang diam di atasnya menampilkan teks asli. Anda bisa menambah wilayah, mengubah urutan baca, menulis ulang terjemahan, memilih fon, tebal, dan miring, memilih cara tulisan yang digambar pada gambar dihapus dan efek tulisan barunya, menyimpan kamus nama dan istilah (kamus seri), serta mencari dan mengganti. Terjemahan dan kamus seri dapat diekspor ke berkas `.mangamod` dan diimpor dari berkas itu. Edit → "Batalkan" (Ctrl+Z) membatalkan perubahan.
 * **Gratis**: pembuatnya tidak memperoleh keuntungan dari program ini. Gratis, tanpa iklan, tanpa menerima donasi, dan tanpa versi berbayar.
-* **Berjalan di komputer sederhana**: GPU NVIDIA dengan memori 6 GB sudah cukup. Dengan GPU 4 GB, semuanya kecuali model OCR ketiga berjalan di GPU (belum dicoba di GPU 4 GB). Tanpa GPU pun bisa berjalan, tetapi layar dua halaman memerlukan waktu sekitar 3,5 kali lebih lama.
+* **Berjalan di komputer sederhana**: GPU NVIDIA dengan memori 6 GB sudah cukup. Dengan GPU 4 GB, semuanya kecuali model OCR ketiga berjalan di GPU (belum dicoba di GPU 4 GB). Tanpa GPU pun bisa berjalan, tetapi layar dua halaman memerlukan waktu sekitar 4 kali lebih lama.
 
 ## Yang tidak dilakukan
 
@@ -91,7 +91,7 @@ Terjemahan ke bahasa Portugis (Brasil) dan Turki memakai model terjemahan lain (
 | Proses | Dengan GPU | Tanpa GPU |
 |---|---|---|
 | Satu layar berisi satu halaman (sekitar 7 baris) | sekitar 2 dtk | sekitar 8 dtk |
-| Satu layar berisi dua halaman (sekitar 17 baris) | sekitar 5 dtk | sekitar 18 dtk |
+| Satu layar berisi dua halaman (sekitar 17 baris) | sekitar 4 dtk | sekitar 18 dtk |
 
 Diukur pada Intel Core i7-9700F dengan RAM 48 GB dan GeForce GTX 1660 Ti (6 GB).
 

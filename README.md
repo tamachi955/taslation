@@ -20,7 +20,7 @@ The pages in the video above are from the [OpenMantra dataset](https://github.co
 
 ## Features
 
-* **Real-time translation**: when you turn a page in the viewer, its bubbles are replaced by their translations there and then, in reading order (from the top right). On the recommended computer the first bubble comes about 0.7 seconds after the turn on a screen showing one page (about 0.8 seconds on one showing two pages), and from there the translation generally moves faster than you read.
+* **Real-time translation**: when you turn a page in the viewer, its bubbles are replaced by their translations there and then, in reading order (from the top right). On the recommended computer the first bubble comes about 0.8 seconds after the turn on a screen showing one page or two, and from there the translation generally moves faster than you read.
 * **Laid over the viewer**: the translations appear as a see-through layer over the page the viewer shows. Every key still goes to the viewer, so turning pages stays the viewer's (TASlation takes a few keys of its own: F2 shows or hides the translation, Shift+F2 translates the page, Ctrl+F2 opens the menu, and, in editing, Insert adds a place to translate, Delete drops the chosen regions, and Ctrl+Z and Ctrl+Y undo and redo. Tools → "Shortcut keys..." changes them). Check "Reader mode" in the left pane and every click and the wheel go to the viewer as well. In Reader mode, put the pointer on a translation and that bubble alone shows the original, while the pane beside the page shows the original and the translation, to copy or to ask for again.
 * **Background translation**: a page you turn past before its translation is finished goes on being read and translated in the background (a page the viewer showed for 0.8 seconds or more). When you turn back to it, the translation is there. The right pane shows how far the pages have come.
 * **No limits**: free for as many pages as you read and as often as you ask again. No account and no quota.
@@ -30,7 +30,7 @@ The pages in the video above are from the [OpenMantra dataset](https://github.co
 * **Accurate translation**: the text is read by three OCR models, and where their readings differ, the one closest to the other two is taken. Lettering is erased in two ways (a white bubble is filled with the colour of its paper; under lettering on the drawing, the inpainting model LaMa fills the drawing in). The translation is made by PLaMo 3 Translate 2B, a model built for translation, which is given the pages before as context and your list of names and terms. Where a translation does not fit a tall, narrow bubble across, its line is turned a quarter and set down the bubble; the translation is never shortened to fit. Hand-lettered sound effects the program recognises are lettered as sound effects.
 * **Tools for editing a translation**: TASlation starts in editing, where you correct the page right over the viewer (check "Reader mode" when you only read): a click selects a region, a drag moves or resizes it, a double click opens it in the region editor, Delete removes it, and the pointer resting on it shows the original; add regions; change their reading order; rewrite a translation; choose its font, bold and italic; choose how lettering drawn on the picture is erased and the effects of its new lettering; keep a list of names and terms (the series dictionary); find and replace. Translations and the series dictionary can be exported to `.mangamod` files and imported from them. Edit → "Undo" (Ctrl+Z) takes back a change.
 * **Free**: the author makes no profit from this program. It is free, with no advertising, no donations and no paid version.
-* **Runs on a modest computer**: an NVIDIA GPU with 6 GB of memory is enough. One with 4 GB runs everything but the third OCR model on the GPU (not tried on a 4 GB GPU). It runs without a GPU too; a screen of two pages then takes about 3.5 times as long.
+* **Runs on a modest computer**: an NVIDIA GPU with 6 GB of memory is enough. One with 4 GB runs everything but the third OCR model on the GPU (not tried on a 4 GB GPU). It runs without a GPU too; a screen of two pages then takes about 4 times as long.
 
 ## What it does not do
 
@@ -93,7 +93,7 @@ Translating into Portuguese (Brazil) or Turkish uses another translation model (
 | Step | With a GPU | Without a GPU |
 |---|---|---|
 | One screen showing one page (about 7 lines) | about 2 s | about 8 s |
-| One screen showing two pages (about 17 lines) | about 5 s | about 18 s |
+| One screen showing two pages (about 17 lines) | about 4 s | about 18 s |
 
 Measured on an Intel Core i7-9700F with 48 GB of RAM and a GeForce GTX 1660 Ti (6 GB).
 

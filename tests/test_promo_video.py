@@ -826,7 +826,7 @@ def test_the_speeds_figures_are_the_recordings_own(tmp_path):
         assert page["first_s"] == round((page["first_t"] - page["sharp_t"]) / 1000, 1)
         assert page["page_s"] == round((page["stop_t"] - page["sharp_t"]) / 1000, 1)
         assert (page["first_s"], page["page_s"], page["bubbles"]) == (1.5, 3.7, 3)
-        assert speed.agrees == (False, False)  # (1.5 s is not "about 0.7", nor 3.7 s "about 2" for one page)
+        assert speed.agrees == (False, False)  # (1.5 s is not "about 0.8", nor 3.7 s "about 2" for one page)
 
         def said(i):
             c = pv.Canvas(pv.OPENING_SIZE, 1.0, (0.0, 0.0))
@@ -855,9 +855,10 @@ def test_the_readme_is_said_only_where_every_screen_agrees():
     assert pv.readme_agrees(pages((0.6, 2.2, 0), (0.9, 2.6, 0))) == (True, True)
     assert pv.readme_agrees(pages((0.6, 2.2, 0), (1.2, 2.6, 0))) == (False, True)
     assert pv.readme_agrees(pages((0.6, 4.6, 0), (None, 2.6, 0))) == (False, False)
-    # a screen of two pages against the README's about 0.8 s and about 5 s
-    assert pv.readme_agrees(pages((0.8, 5.2, 1))) == (True, True)
-    assert pv.readme_agrees(pages((0.8, 3.0, 1))) == (True, False)
+    # a screen of two pages against the README's about 0.8 s and about 4 s
+    assert pv.readme_agrees(pages((0.8, 4.3, 1))) == (True, True)
+    assert pv.readme_agrees(pages((0.8, 6.0, 1))) == (True, False)
+    assert pv.readme_agrees(pages((0.8, 2.0, 1))) == (True, False)
     assert pv.two_pages({"screen": [3, 4]}) and not pv.two_pages({"screen": [3, 0]}) and not pv.two_pages({})
     assert pv.turns_said(1) == "One page turn" and pv.turns_said(2) == "Two page turns"
 
@@ -888,7 +889,7 @@ def test_the_speed_recordings_turn_is_timed_as_the_readmes_figures(tmp_path, mon
 
     def turn_rows(turns, notes, end):
         assert [t["why"] for t in turns] == ["next"] and notes == "notes"
-        return [{"first_lettered_ms": 800.0, "finished_ms": 5600.0}]
+        return [{"first_lettered_ms": 800.0, "finished_ms": 4600.0}]
 
     monkeypatch.setattr(standin_e2e, "turns_of", turns_of)
     monkeypatch.setattr(standin_e2e, "turn_rows", turn_rows)
@@ -899,9 +900,9 @@ def test_the_speed_recordings_turn_is_timed_as_the_readmes_figures(tmp_path, mon
     meta = pv.speed_meta(notes, {"director": director})
     assert asked["offset"] == 5.0  # (the stand-in's clock against this one's: the least latency)
     assert meta["turns"] == [{"k": 1, "t": 10000.0, "screen": [3, 1], "sharp_t": 10000.0}]
-    assert meta["figures"] == [{"first_ms": 800.0, "finished_ms": 5600.0, "bubbles": 9, "spread": True}]
-    assert [(d["t"], d["lettered"]) for d in meta["displays"]] == [(10800.0, 1), (15600.0, 9)]
-    assert meta["results"] == [{"t": 15600.0, "screen": [3, 1], "bubbles": 9}]
+    assert meta["figures"] == [{"first_ms": 800.0, "finished_ms": 4600.0, "bubbles": 9, "spread": True}]
+    assert [(d["t"], d["lettered"]) for d in meta["displays"]] == [(10800.0, 1), (14600.0, 9)]
+    assert meta["results"] == [{"t": 14600.0, "screen": [3, 1], "bubbles": 9}]
     assert meta["mode"] == "turns" and meta["computer"]["gpu"] == "GeForce GTX 1660 Ti"
     writer = pv.RecordingWriter(tmp_path / "speed.zip")
     for t in range(9000, 18000, 100):
@@ -911,8 +912,8 @@ def test_the_speed_recordings_turn_is_timed_as_the_readmes_figures(tmp_path, mon
     try:
         speed = pv.Speed(rec)
         (page,) = speed.pages
-        assert (page["first_s"], page["page_s"], page["bubbles"]) == (0.8, 5.6, 9)
-        assert speed.agrees == (True, True)  # (a screen of two pages: about 0.8 s and about 5 s)
+        assert (page["first_s"], page["page_s"], page["bubbles"]) == (0.8, 4.6, 9)
+        assert speed.agrees == (True, True)  # (a screen of two pages: about 0.8 s and about 4 s)
         assert speed.sub == "Real time. Measured on a GeForce GTX 1660 Ti (6 GB)."
         c = pv.Canvas(pv.OPENING_SIZE, 1.0, (0.0, 0.0))
         speed.draw(c, len(speed) - 1)
@@ -2357,7 +2358,7 @@ def test_the_light_figures_and_what_they_bear_out_are_the_takes_own():
     # recommended computer's: README_FIRST_S, README_PAGE_S), on the GPU
     assert turned("single", first_ms=1100.0)["reading_pace"]  # (a spread: 0.55 to 1.1 s to the first bubble)
     assert turned("single", first_ms=1150.0)["reading_pace"] is False
-    assert turned("single", done_ms=6600.0)["reading_pace"] is False  # (two pages: 3.5 to 6.5 s)
+    assert turned("single", done_ms=6600.0)["reading_pace"] is False  # (two pages: 2.5 to 5.5 s)
     assert turned("single", spread=0)["reading_pace"] is False  # (one page: 4.9 s is not its about 2 s)
     # the card is said only where the take ran on the GPU and read it
     assert pv.light_figures({**takes["light"], "ran_on": "cpu"})["peak_gb"] is None

@@ -1803,12 +1803,12 @@ class Said:
 
 
 # the README's times: the first bubble, and a screen of one page and of two
-README_FIRST_ONE = "the first bubble comes about 0.7 seconds after the turn on a screen showing one page"
-README_FIRST_TWO = "(about 0.8 seconds on one showing two pages)"
+README_FIRST_ONE = "the first bubble comes about 0.8 seconds after the turn on a screen showing one page or two"
+README_FIRST_TWO = README_FIRST_ONE  # (one figure for both screens since the measurement of 2026-12-21)
 README_FASTER = "and from there the translation generally moves faster than you read"
 README_NO_GPU = "It runs without a GPU too"
 README_ROW_ONE = "| One screen showing one page (about 7 lines) | about 2 s |"
-README_ROW_TWO = "| One screen showing two pages (about 17 lines) | about 5 s |"
+README_ROW_TWO = "| One screen showing two pages (about 17 lines) | about 4 s |"
 TURN_IN_VIEWER = (cites(MANUAL, "Read in the viewer as it is: turn the pages there, with its own keys, buttons or clicks.")
                   + cites(README, "**Read as you always do**: in your usual viewer, turning pages with its usual keys."))
 SAID: dict[str, Said] = {
@@ -1858,14 +1858,14 @@ SAID: dict[str, Said] = {
     "speed_key": Said("page turn", own=LABEL),
     "speed_key_note": Said("You turn the page in the viewer", follows=TURN_IN_VIEWER),
     "speed_first": Said("The first bubble is translated",
-                        follows=cites(README, "On the recommended computer the first bubble comes about 0.7 seconds "
-                                              "after the turn on a screen showing one page")),
+                        follows=cites(README, "On the recommended computer the first bubble comes about 0.8 seconds "
+                                              "after the turn on a screen showing one page or two")),
     "speed_page": Said("The whole page is translated ({bubbles} bubbles)", follows=cites(README, README_ROW_ONE)),
     "speed_page_two": Said("Both pages are translated ({bubbles} bubbles)", follows=cites(README, README_ROW_TWO)),
-    "speed_first_readme": Said("about 0.7 s in the README", follows=cites(README, README_FIRST_ONE)),
+    "speed_first_readme": Said("about 0.8 s in the README", follows=cites(README, README_FIRST_ONE)),
     "speed_first_readme_two": Said("about 0.8 s in the README", follows=cites(README, README_FIRST_TWO)),
     "speed_page_readme": Said("about 2 s in the README", follows=cites(README, README_ROW_ONE)),
-    "speed_page_readme_two": Said("about 5 s in the README", follows=cites(README, README_ROW_TWO)),
+    "speed_page_readme_two": Said("about 4 s in the README", follows=cites(README, README_ROW_TWO)),
     "speed_note": Said("{turns} at its real speed: nothing sped up, nothing cut.", own="what the video shows"),
     "speed_clock": Said("since the page turn", own=LABEL),
     "speed_cpu": Said("No GPU? It runs on the CPU alone too.", follows=cites(README, "It runs without a GPU too")),
@@ -1987,9 +1987,9 @@ SAID: dict[str, Said] = {
     # the feature run's
     "your_computer": Said("YOUR COMPUTER", own=LABEL),
 }
-README_FIRST_S = {False: (0.5, 1.0), True: (0.55, 1.1)}  # the README's about 0.7 s (one page) and 0.8 s (two pages)
+README_FIRST_S = {False: (0.55, 1.1), True: (0.55, 1.1)}  # the README's about 0.8 s (one page or two)
 # to the first bubble, said where every screen agrees ...
-README_PAGE_S = {False: (1.3, 3.0), True: (3.5, 6.5)}  # ... and its about 2 s a page, about 5 s two (with a GPU)
+README_PAGE_S = {False: (1.3, 3.0), True: (2.5, 5.5)}  # ... and its about 2 s a page, about 4 s two (with a GPU)
 LAYERS: tuple[tuple[str, Said], ...] = (  # the layers after the screenshot, in the order they work: (name, line)
     ("OCR", Said("Accurate bubble reading by a majority vote of three OCR models", own=OWNER)),
     ("ERASE", Said("Not just erasing the text: the drawing underneath is filled in", own=OWNER)),
@@ -3809,8 +3809,8 @@ def two_pages(page: dict[str, Any]) -> bool:
 
 
 def readme_agrees(pages: Sequence[dict[str, Any]]) -> tuple[bool, bool]:
-    """Whether every page agrees with the README's figures for its screen (one page or two): about 0.7 s (0.8 s) to
-    the first bubble, and about 3 s (6 s) the screen."""
+    """Whether every page agrees with the README's figures for its screen (one page or two): about 0.8 s to the first
+    bubble, and about 2 s (4 s) the screen (`README_FIRST_S`, `README_PAGE_S`)."""
     first = all(p["first_s"] is not None and README_FIRST_S[two_pages(p)][0] <= p["first_s"]
                 <= README_FIRST_S[two_pages(p)][1] for p in pages)
     whole = all(README_PAGE_S[two_pages(p)][0] <= p["page_s"] <= README_PAGE_S[two_pages(p)][1] for p in pages)
@@ -8413,7 +8413,7 @@ SAMPLE_LIGHT = (  # the made-up GPU take's turns, in LIGHT_ROLES' order: its rol
     ("back", 6, 170.0, 1400.0, 16, 2500.0))
 SAMPLE_LIGHT_BEHIND = 9000.0  # ... the made-up pages passed done this long after the page in front
 SAMPLE_LIGHT_CPU = (("single", 4, 2600.0, 17400.0, 15, 18900.0),)  # the made-up processor's take: its single turn
-# (about 3.5 times the GPU's, as the README says of a screen of two pages)
+# (about 3.5 times the GPU's 4.9 s; the README says about 4 times of a screen of two pages)
 SAMPLE_LIGHT_MEMORY = {"card_mib": 6144, "peak_mib": 3170, "python_mib": 1580, "engine_mib": 1650, "samples": 24,
                        "engines": 1}  # ... and what the GPU take says of the card (made up)
 SAMPLE_LIGHT_SIZE = (900, 540)

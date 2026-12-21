@@ -18,7 +18,7 @@ Các trang trong video trên lấy từ バルーンドリーム của Mitsuki K
 
 ## Tính năng
 
-* **Dịch thời gian thực**: khi bạn lật trang trong trình xem, các bong bóng của trang được thay bằng bản dịch ngay tại chỗ, theo thứ tự đọc (bắt đầu từ bong bóng ở góc trên bên phải). Trên máy tính khuyến nghị, bong bóng đầu tiên xuất hiện khoảng 0,7 giây sau khi lật trang (khoảng 0,8 giây trên màn hình hiển thị hai trang), và sau đó bản dịch thường tiến nhanh hơn tốc độ bạn đọc.
+* **Dịch thời gian thực**: khi bạn lật trang trong trình xem, các bong bóng của trang được thay bằng bản dịch ngay tại chỗ, theo thứ tự đọc (bắt đầu từ bong bóng ở góc trên bên phải). Trên máy tính khuyến nghị, bong bóng đầu tiên xuất hiện khoảng 0,8 giây sau khi lật trang (trên màn hình hiển thị một hoặc hai trang), và sau đó bản dịch thường tiến nhanh hơn tốc độ bạn đọc.
 * **Đè lên trình xem**: bản dịch hiện ra dưới dạng một lớp trong suốt phía trên trang mà trình xem hiển thị. Các phím vẫn đến trình xem, nên cách lật trang vẫn là của trình xem (TASlation chỉ nhận vài phím: F2 hiện hoặc ẩn bản dịch, Shift+F2 dịch trang, Ctrl+F2 mở menu, và khi đang chỉnh sửa, Insert thêm chỗ cần dịch, Delete bỏ các vùng đã chọn, Ctrl+Z và Ctrl+Y hoàn tác và làm lại. Có thể đổi các phím này trong Công cụ → "Phím tắt..."). Nếu đánh dấu "Chế độ người đọc" ở khung bên trái, cả cú bấm chuột và con lăn cũng đến trình xem. Ở chế độ người đọc, khi đặt con trỏ lên một bản dịch, chỉ bong bóng đó hiện chữ gốc, và khung bên cạnh hiện chữ gốc cùng bản dịch để sao chép hoặc dịch lại.
 * **Dịch trong nền**: trang bạn lật qua trước khi dịch xong vẫn tiếp tục được đọc và dịch trong nền (trang mà trình xem đã hiển thị từ 0,8 giây trở lên). Khi bạn quay lại trang đó, bản dịch đã có sẵn. Khung bên phải hiển thị tiến độ.
 * **Không giới hạn**: miễn phí dù bạn đọc bao nhiêu trang và dịch lại bao nhiêu lần. Không tài khoản, không hạn mức.
@@ -28,7 +28,7 @@ Các trang trong video trên lấy từ バルーンドリーム của Mitsuki K
 * **Dịch chính xác**: chữ được đọc bằng 3 mô hình OCR, và khi các kết quả đọc khác nhau, kết quả gần nhất với hai kết quả còn lại được chọn. Chữ được xóa theo hai cách (bong bóng trắng được tô bằng màu giấy; dưới chữ nằm trên hình vẽ, mô hình phục hồi ảnh LaMa vẽ bù phần hình). Việc dịch do PLaMo 3 Translate 2B, một mô hình chuyên dịch, thực hiện; mô hình được cung cấp ngữ cảnh của các trang trước và từ điển tên và thuật ngữ. Khi bản dịch không vừa theo chiều ngang trong một bong bóng cao và hẹp, các dòng được xoay 90 độ và đặt dọc theo bong bóng. Bản dịch không bao giờ bị rút ngắn cho vừa. Các từ tượng thanh viết tay nhận diện được sẽ được sắp chữ như từ tượng thanh.
 * **Công cụ chỉnh sửa bản dịch**: khi khởi động, TASlation ở trạng thái chỉnh sửa, và bạn sửa ngay trên trình xem (khi chỉ đọc, hãy dùng "Chế độ người đọc"). Bấm để chọn một vùng, kéo để di chuyển hoặc đổi kích thước, bấm đúp để mở trình sửa vùng, Delete để bỏ, và đặt con trỏ lên trên sẽ thấy chữ gốc. Bạn có thể thêm vùng, đổi thứ tự đọc, viết lại bản dịch, chọn phông chữ, chữ đậm và chữ nghiêng, chọn cách xóa chữ được vẽ trên hình và hiệu ứng của chữ mới, giữ một từ điển tên và thuật ngữ (từ điển bộ truyện), cũng như tìm và thay thế. Bản dịch và từ điển bộ truyện có thể được xuất ra tệp `.mangamod` và nhập từ các tệp đó. Chỉnh sửa → "Hoàn tác" (Ctrl+Z) hoàn tác một thay đổi.
 * **Miễn phí**: tác giả không thu lợi gì từ chương trình này. Chương trình miễn phí, không quảng cáo, không nhận quyên góp và không có bản trả phí.
-* **Chạy trên máy tính cấu hình vừa phải**: GPU NVIDIA có 6 GB bộ nhớ là đủ. Với GPU 4 GB, mọi thứ trừ mô hình OCR thứ ba đều chạy trên GPU (chưa thử trên GPU 4 GB). Không có GPU vẫn chạy được, nhưng một màn hình hai trang khi đó mất khoảng 3,5 lần thời gian.
+* **Chạy trên máy tính cấu hình vừa phải**: GPU NVIDIA có 6 GB bộ nhớ là đủ. Với GPU 4 GB, mọi thứ trừ mô hình OCR thứ ba đều chạy trên GPU (chưa thử trên GPU 4 GB). Không có GPU vẫn chạy được, nhưng một màn hình hai trang khi đó mất khoảng 4 lần thời gian.
 
 ## Những gì không làm
 
@@ -91,7 +91,7 @@ Khi dịch sang tiếng Bồ Đào Nha (Brazil) và tiếng Thổ Nhĩ Kỳ, m�
 | Xử lý | Có GPU | Không có GPU |
 |---|---|---|
 | Một màn hình hiển thị một trang (khoảng 7 dòng) | khoảng 2 giây | khoảng 8 giây |
-| Một màn hình hiển thị hai trang (khoảng 17 dòng) | khoảng 5 giây | khoảng 18 giây |
+| Một màn hình hiển thị hai trang (khoảng 17 dòng) | khoảng 4 giây | khoảng 18 giây |
 
 Đo trên Intel Core i7-9700F với 48 GB RAM và GeForce GTX 1660 Ti (6 GB).
 

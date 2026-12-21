@@ -18,7 +18,7 @@ Le pagine nel video qui sopra vengono da バルーンドリーム di Mitsuki Kuc
 
 ## Funzionalità
 
-* **Traduzione in tempo reale**: quando giri una pagina nel visualizzatore, i suoi balloon vengono sostituiti all'istante dalla traduzione, nell'ordine di lettura (a partire dal balloon in alto a destra). Sul computer consigliato il primo balloon arriva circa 0,7 secondi dopo aver girato la pagina (circa 0,8 secondi su uno schermo con due pagine), e da lì in poi la traduzione procede in genere più velocemente di quanto tu legga.
+* **Traduzione in tempo reale**: quando giri una pagina nel visualizzatore, i suoi balloon vengono sostituiti all'istante dalla traduzione, nell'ordine di lettura (a partire dal balloon in alto a destra). Sul computer consigliato il primo balloon arriva circa 0,8 secondi dopo aver girato la pagina (su uno schermo con una o due pagine), e da lì in poi la traduzione procede in genere più velocemente di quanto tu legga.
 * **Sopra il visualizzatore**: le traduzioni compaiono su un livello trasparente sopra la pagina che il visualizzatore mostra. I tasti continuano ad arrivare al visualizzatore, quindi le pagine si girano come nel visualizzatore (TASlation prende solo pochi tasti: F2 mostra o nasconde la traduzione, Maiusc+F2 traduce la pagina, Ctrl+F2 apre il menu e, durante la modifica, Ins aggiunge un punto da tradurre, Canc elimina le aree scelte, Ctrl+Z e Ctrl+Y annullano e ripetono. Si cambiano in Strumenti → "Scorciatoie da tastiera..."). Se spunti "Modalità lettore" nel pannello sinistro, anche i clic e la rotellina arrivano al visualizzatore. In modalità lettore, se metti il puntatore su una traduzione, solo quel balloon mostra l'originale, e il pannello accanto mostra l'originale e la traduzione, per copiarli o tradurre di nuovo.
 * **Traduzione in background**: una pagina che giri prima che la sua traduzione sia finita continua a essere letta e tradotta in background (una pagina che il visualizzatore ha mostrato per 0,8 secondi o più). Quando ci torni, la traduzione è pronta. Il pannello destro mostra l'avanzamento.
 * **Nessun limite**: è gratuito per quante pagine leggi e per quante volte ritraduci. Nessun account e nessuna quota.
@@ -28,7 +28,7 @@ Le pagine nel video qui sopra vengono da バルーンドリーム di Mitsuki Kuc
 * **Traduzione accurata**: il testo viene letto da 3 modelli OCR e, quando le letture non concordano, si prende quella più vicina alle altre due. Il testo viene cancellato in due modi (un balloon bianco viene riempito con il colore della sua carta; sotto il testo sul disegno, il modello di ricostruzione dell'immagine LaMa completa il disegno). La traduzione è fatta da PLaMo 3 Translate 2B, un modello pensato solo per tradurre, che riceve il contesto delle pagine precedenti e il dizionario di nomi e termini. Quando una traduzione non entra in orizzontale in un balloon alto e stretto, le sue righe vengono ruotate di 90 gradi e disposte lungo il balloon. La traduzione non viene mai accorciata per farla entrare. Le onomatopee scritte a mano che vengono riconosciute sono composte come onomatopee.
 * **Strumenti per modificare la traduzione**: TASlation si avvia in modifica, e correggi direttamente sopra il visualizzatore (quando leggi soltanto, passa alla "Modalità lettore"). Un clic seleziona un'area, trascinandola la sposti o la ridimensioni, un doppio clic la apre nell'editor dell'area, Canc la elimina, e il puntatore fermo sopra mostra l'originale. Puoi aggiungere aree, cambiare l'ordine di lettura, riscrivere una traduzione, scegliere carattere, grassetto e corsivo, scegliere come viene cancellato il lettering disegnato sull'immagine e gli effetti del nuovo lettering, tenere un dizionario di nomi e termini (il dizionario della serie) e trovare e sostituire. Le traduzioni e il dizionario della serie si possono esportare in file `.mangamod` e importare da essi. Modifica → "Annulla" (Ctrl+Z) annulla una modifica.
 * **Gratuito**: l'autore non ricava alcun profitto da questo programma. È gratuito, senza pubblicità, senza accettare donazioni e senza versione a pagamento.
-* **Funziona su computer modesti**: basta una GPU NVIDIA con 6 GB di memoria. Con una GPU da 4 GB, tutto tranne il terzo modello OCR gira sulla GPU (non provato su una GPU da 4 GB). Funziona anche senza GPU, ma uno schermo con due pagine richiede circa 3,5 volte il tempo.
+* **Funziona su computer modesti**: basta una GPU NVIDIA con 6 GB di memoria. Con una GPU da 4 GB, tutto tranne il terzo modello OCR gira sulla GPU (non provato su una GPU da 4 GB). Funziona anche senza GPU, ma uno schermo con due pagine richiede circa 4 volte il tempo.
 
 ## Cosa non fa
 
@@ -91,7 +91,7 @@ Per tradurre in portoghese (Brasile) e in turco si usa un altro modello di tradu
 | Operazione | Con GPU | Senza GPU |
 |---|---|---|
 | Uno schermo con una pagina (circa 7 righe) | circa 2 s | circa 8 s |
-| Uno schermo con due pagine (circa 17 righe) | circa 5 s | circa 18 s |
+| Uno schermo con due pagine (circa 17 righe) | circa 4 s | circa 18 s |
 
 Misurato su un Intel Core i7-9700F con 48 GB di RAM e una GeForce GTX 1660 Ti (6 GB).
 

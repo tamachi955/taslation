@@ -18,7 +18,7 @@ Les pages de la vidéo ci-dessus proviennent de バルーンドリーム, de Mit
 
 ## Fonctionnalités
 
-* **Traduction en temps réel** : quand vous tournez une page dans la visionneuse, ses bulles sont remplacées par leur traduction sur-le-champ, dans l'ordre de lecture (à partir de la bulle en haut à droite). Sur l'ordinateur recommandé, la première bulle arrive environ 0,7 seconde après le changement de page (environ 0,8 seconde sur un écran de deux pages), puis la traduction avance en général plus vite que vous ne lisez.
+* **Traduction en temps réel** : quand vous tournez une page dans la visionneuse, ses bulles sont remplacées par leur traduction sur-le-champ, dans l'ordre de lecture (à partir de la bulle en haut à droite). Sur l'ordinateur recommandé, la première bulle arrive environ 0,8 seconde après le changement de page (sur un écran d'une ou de deux pages), puis la traduction avance en général plus vite que vous ne lisez.
 * **Par-dessus la visionneuse** : les traductions s'affichent sur un calque transparent au-dessus de la page qu'affiche la visionneuse. Les touches continuent d'aller à la visionneuse, si bien que l'on tourne les pages comme dans la visionneuse (TASlation ne prend que quelques touches : F2 affiche ou masque la traduction, Maj+F2 traduit la page, Ctrl+F2 ouvre le menu et, pendant la modification, Inser ajoute un endroit à traduire, Suppr supprime les zones choisies, Ctrl+Z et Ctrl+Y annulent et rétablissent. Outils → « Raccourcis clavier... » permet de les changer). Si vous cochez « Mode lecteur » dans le volet gauche, les clics et la molette vont aussi à la visionneuse. En mode lecteur, quand vous placez le pointeur sur une traduction, seule cette bulle montre l'original, et le volet à côté affiche l'original et la traduction, pour les copier ou retraduire.
 * **Traduction en arrière-plan** : une page que vous tournez avant la fin de sa traduction continue d'être lue et traduite en arrière-plan (une page que la visionneuse a affichée 0,8 seconde ou plus). Quand vous y revenez, la traduction est prête. Le volet droit montre l'avancement.
 * **Aucune limite** : c'est gratuit, quel que soit le nombre de pages lues et de retraductions. Ni compte, ni quota.
@@ -28,7 +28,7 @@ Les pages de la vidéo ci-dessus proviennent de バルーンドリーム, de Mit
 * **Traduction précise** : le texte est lu par 3 modèles d'OCR et, quand leurs lectures divergent, c'est celle qui est la plus proche des deux autres qui est retenue. Le texte est effacé de deux façons (une bulle blanche est remplie de la couleur de son papier ; sous le texte posé sur le dessin, le modèle de reconstruction d'image LaMa complète le dessin). La traduction est faite par PLaMo 3 Translate 2B, un modèle conçu uniquement pour la traduction, qui reçoit le contexte des pages précédentes et le dictionnaire des noms et des termes. Quand une traduction ne tient pas à l'horizontale dans une bulle haute et étroite, ses lignes sont tournées de 90 degrés et posées le long de la bulle. La traduction n'est jamais raccourcie pour tenir. Les onomatopées dessinées à la main qui sont reconnues sont lettrées comme des onomatopées.
 * **Outils de modification de la traduction** : TASlation démarre en modification, et vous corrigez directement par-dessus la visionneuse (quand vous ne faites que lire, passez en « Mode lecteur »). Un clic sélectionne une zone, un glisser la déplace ou la redimensionne, un double-clic l'ouvre dans l'éditeur de zone, Suppr la supprime, et le pointeur posé dessus montre l'original. Vous pouvez ajouter des zones, changer l'ordre de lecture, réécrire une traduction, choisir la police, le gras et l'italique, choisir comment le lettrage dessiné sur l'image est effacé et les effets du nouveau lettrage, tenir un dictionnaire des noms et des termes (le dictionnaire de la série), rechercher et remplacer. Les traductions et le dictionnaire de la série peuvent être exportés vers des fichiers `.mangamod` et importés depuis ceux-ci. Édition → « Annuler » (Ctrl+Z) annule une modification.
 * **Gratuit** : l'auteur ne tire aucun profit de ce programme. Il est gratuit, sans publicité, sans dons acceptés et sans version payante.
-* **Fonctionne sur un ordinateur modeste** : un GPU NVIDIA de 6 Go de mémoire suffit. Avec un GPU de 4 Go, tout sauf le troisième modèle d'OCR tourne sur le GPU (non essayé sur un GPU de 4 Go). Il fonctionne aussi sans GPU, mais un écran de deux pages prend alors environ 3,5 fois plus de temps.
+* **Fonctionne sur un ordinateur modeste** : un GPU NVIDIA de 6 Go de mémoire suffit. Avec un GPU de 4 Go, tout sauf le troisième modèle d'OCR tourne sur le GPU (non essayé sur un GPU de 4 Go). Il fonctionne aussi sans GPU, mais un écran de deux pages prend alors environ 4 fois plus de temps.
 
 ## Ce qu'il ne fait pas
 
@@ -91,7 +91,7 @@ La traduction vers le portugais (Brésil) et le turc utilise un autre modèle de
 | Traitement | Avec GPU | Sans GPU |
 |---|---|---|
 | Un écran d'une page (environ 7 lignes) | environ 2 s | environ 8 s |
-| Un écran de deux pages (environ 17 lignes) | environ 5 s | environ 18 s |
+| Un écran de deux pages (environ 17 lignes) | environ 4 s | environ 18 s |
 
 Mesuré sur un Intel Core i7-9700F avec 48 Go de RAM et une GeForce GTX 1660 Ti (6 Go).
 

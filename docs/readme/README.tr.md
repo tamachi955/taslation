@@ -18,7 +18,7 @@ Yukarıdaki videoda görünen sayfalar, [OpenMantra veri kümesinde](https://git
 
 ## Özellikler
 
-* **Gerçek zamanlı çeviri**: Görüntüleyicide bir sayfayı çevirdiğinizde, balonları okuma sırasıyla (sağ üstteki balondan başlayarak) anında çevirileriyle değiştirilir. Önerilen bilgisayarda ilk balon, sayfa çevrildikten yaklaşık 0,7 saniye sonra gelir (iki sayfalık bir ekranda yaklaşık 0,8 saniye), ondan sonra çeviri genellikle sizin okuma hızınızdan daha hızlı ilerler.
+* **Gerçek zamanlı çeviri**: Görüntüleyicide bir sayfayı çevirdiğinizde, balonları okuma sırasıyla (sağ üstteki balondan başlayarak) anında çevirileriyle değiştirilir. Önerilen bilgisayarda ilk balon, sayfa çevrildikten yaklaşık 0,8 saniye sonra gelir (bir ya da iki sayfalık bir ekranda), ondan sonra çeviri genellikle sizin okuma hızınızdan daha hızlı ilerler.
 * **Görüntüleyicinin üzerinde**: Çeviriler, görüntüleyicinin gösterdiği sayfanın üzerinde saydam bir katman olarak görünür. Tuşlar görüntüleyiciye gitmeye devam eder, yani sayfalar görüntüleyicide olduğu gibi çevrilir (TASlation yalnızca birkaç tuşu kendisi alır: F2 çeviriyi gösterir veya gizler, Shift+F2 sayfayı çevirir, Ctrl+F2 menüyü açar; düzenleme sırasında Insert çevrilecek bir yer ekler, Delete seçilen bölgeleri kaldırır, Ctrl+Z ve Ctrl+Y geri alır ve yineler. Araçlar → "Klavye kısayolları..." ile değiştirilebilirler). Sol bölmede "Okuyucu modu"nu işaretlerseniz tıklamalar ve fare tekerleği de görüntüleyiciye gider. Okuyucu modunda işaretçiyi bir çevirinin üzerine getirdiğinizde yalnızca o balon aslını gösterir, yandaki bölme de aslını ve çeviriyi gösterir; bunları kopyalayabilir veya yeniden çevirtebilirsiniz.
 * **Arka planda çeviri**: Çevirisi bitmeden çevirdiğiniz bir sayfa arka planda okunmaya ve çevrilmeye devam eder (görüntüleyicinin 0,8 saniye veya daha uzun gösterdiği bir sayfa). O sayfaya döndüğünüzde çeviri hazırdır. Sağ bölme ilerlemeyi gösterir.
 * **Sınır yok**: Kaç sayfa okursanız okuyun, kaç kez yeniden çevirtirseniz çevirtin ücretsizdir. Hesap da kullanım kotası da yoktur.
@@ -28,7 +28,7 @@ Yukarıdaki videoda görünen sayfalar, [OpenMantra veri kümesinde](https://git
 * **Doğru çeviri**: Metin 3 OCR modeliyle okunur; okumalar birbirini tutmadığında diğer ikisine en yakın olan okuma alınır. Yazılar iki yolla silinir (beyaz bir balon kâğıdının rengiyle doldurulur; çizimin üzerindeki yazının altında, görüntü tamamlama modeli LaMa çizimi tamamlar). Çeviriyi, yalnızca çeviri için yapılmış bir model olan PLaMo 3 Translate 2B yapar; modele önceki sayfaların bağlamı ve ad ve terim sözlüğü verilir. Bir çeviri uzun ve dar bir balona yatay sığmadığında satırları 90 derece döndürülür ve balon boyunca yerleştirilir. Çeviri sığsın diye asla kısaltılmaz. Tanınan elle çizilmiş ses efektleri, ses efekti olarak dizilir.
 * **Çeviriyi düzenleme araçları**: TASlation düzenleme durumunda başlar ve düzeltmeleri doğrudan görüntüleyicinin üzerinde yaparsınız (yalnızca okurken "Okuyucu modu"na geçin). Tıklama bir bölgeyi seçer, sürükleme onu taşır veya boyutunu değiştirir, çift tıklama onu bölge düzenleyicisinde açar, Delete onu kaldırır, işaretçiyi üzerinde tutmak da aslını gösterir. Bölge ekleyebilir, okuma sırasını değiştirebilir, çeviriyi yeniden yazabilir, yazı tipini, kalın ve italik yazıyı seçebilir, resmin üzerine çizilmiş yazının nasıl silineceğini ve yeni yazının efektlerini seçebilir, bir ad ve terim sözlüğü (seri sözlüğü) tutabilir, bulup değiştirebilirsiniz. Çeviriler ve seri sözlüğü `.mangamod` dosyalarına dışa aktarılabilir ve bu dosyalardan içe aktarılabilir. Düzen → "Geri al" (Ctrl+Z) bir değişikliği geri alır.
 * **Ücretsiz**: Yazar bu programdan hiçbir kazanç elde etmez. Ücretsizdir; reklam, bağış kabulü ve ücretli sürüm yoktur.
-* **Mütevazı bir bilgisayarda çalışır**: 6 GB belleğe sahip bir NVIDIA GPU yeterlidir. 4 GB'lık bir GPU'da üçüncü OCR modeli dışında her şey GPU'da çalışır (4 GB'lık bir GPU'da denenmedi). GPU olmadan da çalışır, ancak iki sayfalık bir ekran o zaman yaklaşık 3,5 kat uzun sürer.
+* **Mütevazı bir bilgisayarda çalışır**: 6 GB belleğe sahip bir NVIDIA GPU yeterlidir. 4 GB'lık bir GPU'da üçüncü OCR modeli dışında her şey GPU'da çalışır (4 GB'lık bir GPU'da denenmedi). GPU olmadan da çalışır, ancak iki sayfalık bir ekran o zaman yaklaşık 4 kat uzun sürer.
 
 ## Yapmadıkları
 
@@ -91,7 +91,7 @@ Portekizce (Brezilya) ve Türkçeye çeviride başka bir çeviri modeli (yaklaş
 | İşlem | GPU ile | GPU olmadan |
 |---|---|---|
 | Bir sayfa gösteren bir ekran (yaklaşık 7 satır) | yaklaşık 2 sn | yaklaşık 8 sn |
-| İki sayfa gösteren bir ekran (yaklaşık 17 satır) | yaklaşık 5 sn | yaklaşık 18 sn |
+| İki sayfa gösteren bir ekran (yaklaşık 17 satır) | yaklaşık 4 sn | yaklaşık 18 sn |
 
 Intel Core i7-9700F, 48 GB RAM ve GeForce GTX 1660 Ti (6 GB) ile ölçülmüştür.
 

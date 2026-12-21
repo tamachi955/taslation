@@ -15,6 +15,10 @@ What changed for someone who uses TASlation, newest first. The version is under 
 - On the GeForce GTX 16 series, measured on the public sample pages with a GeForce GTX 1660 Ti: 52.7 + 71.8 ms a line
   with the Vulkan build, against 38.9 + 69.0 with the CUDA build of 2.12.0 (with the GPU's clocks held low, 72 + 83
   against 56 + 96), with the same translation quality; the translation program starts in about 4.7 s.
+- The README's and INSTALL's times with a GPU measured again with the Vulkan build (2026-12-21, the public sample
+  pages, a GeForce GTX 1660 Ti, two runs each): a screen of one page about 2 s (2.24 and 2.26 s, 1.5 to 3.3 s), one
+  of two pages about 4 s (4.30 and 4.31 s, 2.7 to 8.4 s, before about 5 s), the first bubble about 0.8 s on both
+  (before about 0.7 s on one page); without a GPU a screen of two pages takes about 4 times as long (before 3.5).
 - `update.cmd` replaces the CUDA build of an earlier version with the Vulkan build and deletes the CUDA build's files
   (about 0.8 GB), so `update.cmd -Back` does not bring them back. `taslation doctor` says which `ggml-vulkan.dll` is
   there: TASlation's build, or llama.cpp's own when TASlation's could not be had.

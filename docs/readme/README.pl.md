@@ -18,7 +18,7 @@ Strony na powyższym filmie pochodzą z mangi バルーンドリーム (Mitsuki 
 
 ## Funkcje
 
-* **Tłumaczenie w czasie rzeczywistym**: gdy przewracasz stronę w czytniku, jej dymki są od razu zastępowane tłumaczeniem, w kolejności czytania (od dymka w prawym górnym rogu). Na zalecanym komputerze pierwszy dymek pojawia się około 0,7 sekundy po przewróceniu strony (około 0,8 sekundy na ekranie z dwiema stronami), a potem tłumaczenie postępuje zwykle szybciej, niż czytasz.
+* **Tłumaczenie w czasie rzeczywistym**: gdy przewracasz stronę w czytniku, jej dymki są od razu zastępowane tłumaczeniem, w kolejności czytania (od dymka w prawym górnym rogu). Na zalecanym komputerze pierwszy dymek pojawia się około 0,8 sekundy po przewróceniu strony (na ekranie z jedną lub dwiema stronami), a potem tłumaczenie postępuje zwykle szybciej, niż czytasz.
 * **Nad czytnikiem**: tłumaczenia pojawiają się na przezroczystej warstwie nad stroną, którą pokazuje czytnik. Klawisze nadal trafiają do czytnika, więc strony przewraca się tak jak w czytniku (TASlation bierze tylko kilka klawiszy dla siebie: F2 pokazuje lub ukrywa tłumaczenie, Shift+F2 tłumaczy stronę, Ctrl+F2 otwiera menu, a podczas edycji Insert dodaje miejsce do przetłumaczenia, Delete usuwa wybrane obszary, a Ctrl+Z i Ctrl+Y cofają i ponawiają. Można je zmienić w Narzędzia → „Skróty klawiszowe...”). Po zaznaczeniu „Tryb czytelnika” w lewym panelu także kliknięcia i kółko myszy trafiają do czytnika. W trybie czytelnika po najechaniu wskaźnikiem na tłumaczenie tylko ten dymek pokazuje oryginał, a panel obok pokazuje oryginał i tłumaczenie, do skopiowania lub ponownego przetłumaczenia.
 * **Tłumaczenie w tle**: strona, którą przewrócisz, zanim jej tłumaczenie będzie gotowe, jest dalej odczytywana i tłumaczona w tle (strona, którą czytnik pokazywał przez 0,8 sekundy lub dłużej). Gdy do niej wrócisz, tłumaczenie już jest. Prawy panel pokazuje postęp.
 * **Bez limitów**: za darmo, bez względu na to, ile stron przeczytasz i ile razy przetłumaczysz ponownie. Bez konta i bez limitu użyć.
@@ -28,7 +28,7 @@ Strony na powyższym filmie pochodzą z mangi バルーンドリーム (Mitsuki 
 * **Dokładne tłumaczenie**: tekst odczytują 3 modele OCR, a gdy ich odczyty się różnią, wybierany jest ten najbliższy dwóm pozostałym. Napisy są usuwane na dwa sposoby (biały dymek jest wypełniany kolorem papieru; pod napisami na rysunku model uzupełniania obrazu LaMa uzupełnia rysunek). Tłumaczy PLaMo 3 Translate 2B, model przeznaczony wyłącznie do tłumaczenia, który dostaje kontekst poprzednich stron oraz słownik imion i terminów. Gdy tłumaczenie nie mieści się poziomo w wysokim, wąskim dymku, jego wiersze są obracane o 90 stopni i układane wzdłuż dymka. Tłumaczenie nigdy nie jest skracane, żeby się zmieściło. Rozpoznane ręcznie rysowane onomatopeje są składane jako onomatopeje.
 * **Narzędzia do edycji tłumaczenia**: TASlation uruchamia się w edycji, a poprawki robisz bezpośrednio nad czytnikiem (gdy tylko czytasz, włącz „Tryb czytelnika”). Kliknięcie zaznacza obszar, przeciąganie go przesuwa lub zmienia jego rozmiar, dwukrotne kliknięcie otwiera go w edytorze obszaru, Delete go usuwa, a wskaźnik zatrzymany nad nim pokazuje oryginał. Możesz dodawać obszary, zmieniać kolejność czytania, przepisywać tłumaczenie, wybierać czcionkę, pogrubienie i kursywę, wybierać sposób usuwania napisów narysowanych na obrazie i efekty nowego napisu, prowadzić słownik imion i terminów (słownik serii) oraz znajdować i zamieniać. Tłumaczenia i słownik serii można eksportować do plików `.mangamod` i importować z nich. Edycja → „Cofnij” (Ctrl+Z) cofa zmianę.
 * **Za darmo**: autor nie czerpie z tego programu żadnych korzyści. Jest bezpłatny, bez reklam, bez przyjmowania darowizn i bez płatnej wersji.
-* **Działa na skromnym komputerze**: wystarczy GPU NVIDIA z 6 GB pamięci. Z GPU z 4 GB wszystko oprócz trzeciego modelu OCR działa na GPU (nie wypróbowano na GPU z 4 GB). Działa też bez GPU, ale ekran z dwiema stronami zajmuje wtedy około 3,5 raza więcej czasu.
+* **Działa na skromnym komputerze**: wystarczy GPU NVIDIA z 6 GB pamięci. Z GPU z 4 GB wszystko oprócz trzeciego modelu OCR działa na GPU (nie wypróbowano na GPU z 4 GB). Działa też bez GPU, ale ekran z dwiema stronami zajmuje wtedy około 4 razy więcej czasu.
 
 ## Czego nie robi
 
@@ -91,7 +91,7 @@ Tłumaczenie na portugalski (Brazylia) i turecki korzysta z innego modelu tłuma
 | Czynność | Z GPU | Bez GPU |
 |---|---|---|
 | Jeden ekran z jedną stroną (około 7 wierszy) | około 2 s | około 8 s |
-| Jeden ekran z dwiema stronami (około 17 wierszy) | około 5 s | około 18 s |
+| Jeden ekran z dwiema stronami (około 17 wierszy) | około 4 s | około 18 s |
 
 Zmierzono na procesorze Intel Core i7-9700F z 48 GB RAM i karcie GeForce GTX 1660 Ti (6 GB).
 

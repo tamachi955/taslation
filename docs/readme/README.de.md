@@ -18,7 +18,7 @@ Die Seiten im Video oben stammen aus バルーンドリーム von Mitsuki Kuchit
 
 ## Funktionen
 
-* **Echtzeit-Übersetzung**: Wenn Sie im Viewer umblättern, werden die Sprechblasen der Seite sofort durch ihre Übersetzung ersetzt, in Lesereihenfolge (ab der Sprechblase oben rechts). Auf dem empfohlenen Computer kommt die erste Sprechblase etwa 0,7 Sekunden nach dem Umblättern (etwa 0,8 Sekunden auf einem Bildschirm mit zwei Seiten), und danach kommt die Übersetzung im Allgemeinen schneller voran, als Sie lesen.
+* **Echtzeit-Übersetzung**: Wenn Sie im Viewer umblättern, werden die Sprechblasen der Seite sofort durch ihre Übersetzung ersetzt, in Lesereihenfolge (ab der Sprechblase oben rechts). Auf dem empfohlenen Computer kommt die erste Sprechblase etwa 0,8 Sekunden nach dem Umblättern (auf einem Bildschirm mit einer oder zwei Seiten), und danach kommt die Übersetzung im Allgemeinen schneller voran, als Sie lesen.
 * **Über dem Viewer**: Die Übersetzungen erscheinen als durchsichtige Ebene über der Seite, die der Viewer anzeigt. Die Tasten gehen weiter an den Viewer, sodass Sie wie im Viewer umblättern (TASlation nimmt nur wenige Tasten selbst: F2 blendet die Übersetzung ein oder aus, Umschalt+F2 übersetzt die Seite, Strg+F2 öffnet das Menü, und beim Bearbeiten fügt Einfg eine Stelle zum Übersetzen hinzu, Entf verwirft die gewählten Textbereiche, Strg+Z und Strg+Y machen rückgängig und wiederholen. Unter Extras → „Tastenkürzel...“ lassen sie sich ändern). Wenn Sie im linken Bereich „Lesermodus“ anhaken, gehen auch alle Klicks und das Mausrad an den Viewer. Wenn Sie im Lesermodus den Zeiger auf eine Übersetzung setzen, zeigt nur diese Sprechblase das Original, und der Bereich neben der Seite zeigt Original und Übersetzung, zum Kopieren oder zum erneuten Übersetzen.
 * **Übersetzung im Hintergrund**: Eine Seite, die Sie umblättern, bevor ihre Übersetzung fertig ist, wird im Hintergrund weiter gelesen und übersetzt (eine Seite, die der Viewer 0,8 Sekunden oder länger angezeigt hat). Wenn Sie zu ihr zurückblättern, ist die Übersetzung da. Der rechte Bereich zeigt den Fortschritt.
 * **Keine Grenzen**: Kostenlos, egal wie viele Seiten Sie lesen und wie oft Sie neu übersetzen lassen. Kein Konto und kein Kontingent.
@@ -28,7 +28,7 @@ Die Seiten im Video oben stammen aus バルーンドリーム von Mitsuki Kuchit
 * **Genaue Übersetzung**: Der Text wird von 3 OCR-Modellen gelesen, und wo ihre Lesungen voneinander abweichen, wird die genommen, die den beiden anderen am nächsten ist. Die Schrift wird auf zwei Arten entfernt (eine weiße Sprechblase wird mit der Farbe ihres Papiers gefüllt; unter Schrift auf der Zeichnung ergänzt das Bildergänzungsmodell LaMa die Zeichnung). Übersetzt wird mit PLaMo 3 Translate 2B, einem Modell nur für Übersetzung, das den Kontext der vorigen Seiten und das Wörterbuch der Namen und Begriffe erhält. Passt eine Übersetzung in einer hohen, schmalen Sprechblase nicht waagerecht hinein, werden ihre Zeilen um 90 Grad gedreht und entlang der Sprechblase gesetzt. Die Übersetzung wird nie gekürzt, damit sie passt. Erkannte handgezeichnete Soundwörter werden als Soundwörter gesetzt.
 * **Werkzeuge zum Bearbeiten der Übersetzung**: TASlation startet beim Bearbeiten, und Sie korrigieren direkt über dem Viewer (wenn Sie nur lesen, schalten Sie den „Lesermodus“ ein). Ein Klick wählt einen Textbereich aus, Ziehen verschiebt ihn oder ändert seine Größe, ein Doppelklick öffnet ihn im Bereichseditor, Entf verwirft ihn, und der darauf ruhende Zeiger zeigt das Original. Sie können Textbereiche hinzufügen, die Lesereihenfolge ändern, eine Übersetzung umschreiben, Schrift, Fett und Kursiv wählen, festlegen, wie ins Bild gezeichnete Schrift entfernt wird und welche Effekte die neue Beschriftung hat, ein Wörterbuch der Namen und Begriffe führen (das Serienwörterbuch) sowie suchen und ersetzen. Übersetzungen und das Serienwörterbuch lassen sich in `.mangamod`-Dateien exportieren und aus ihnen importieren. Bearbeiten → „Rückgängig“ (Strg+Z) nimmt eine Änderung zurück.
 * **Kostenlos**: Der Autor erzielt mit diesem Programm keinen Gewinn. Es ist kostenlos, ohne Werbung, ohne Annahme von Spenden und ohne kostenpflichtige Version.
-* **Läuft auf einem bescheidenen Computer**: Eine NVIDIA-GPU mit 6 GB Speicher genügt. Mit einer GPU mit 4 GB läuft alles außer dem dritten OCR-Modell auf der GPU (mit einer 4-GB-GPU nicht ausprobiert). Es läuft auch ohne GPU; ein Bildschirm mit zwei Seiten braucht dann etwa 3,5-mal so lange.
+* **Läuft auf einem bescheidenen Computer**: Eine NVIDIA-GPU mit 6 GB Speicher genügt. Mit einer GPU mit 4 GB läuft alles außer dem dritten OCR-Modell auf der GPU (mit einer 4-GB-GPU nicht ausprobiert). Es läuft auch ohne GPU; ein Bildschirm mit zwei Seiten braucht dann etwa 4-mal so lange.
 
 ## Was es nicht tut
 
@@ -91,7 +91,7 @@ Für Übersetzungen ins Portugiesische (Brasilien) und ins Türkische wird ein a
 | Vorgang | Mit GPU | Ohne GPU |
 |---|---|---|
 | Ein Bildschirm mit einer Seite (etwa 7 Zeilen) | etwa 2 s | etwa 8 s |
-| Ein Bildschirm mit zwei Seiten (etwa 17 Zeilen) | etwa 5 s | etwa 18 s |
+| Ein Bildschirm mit zwei Seiten (etwa 17 Zeilen) | etwa 4 s | etwa 18 s |
 
 Gemessen auf einem Intel Core i7-9700F mit 48 GB RAM und einer GeForce GTX 1660 Ti (6 GB).
 
