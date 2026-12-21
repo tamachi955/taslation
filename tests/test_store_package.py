@@ -1668,14 +1668,15 @@ def test_it_keeps_the_check_folder_and_the_package_only_for_a_submission():
     uploads = [s for s in _steps() if s.get("uses", "").startswith("actions/upload-artifact@")]
     assert len(uploads) == 3 and uploads[2]["if"] == "always()" and uploads[2]["name"] == "Keep the check folder"
     assert uploads[2]["with"]["path"] == "${{ runner.temp }}/store-package/"
-    # the store form signed with the runner's certificate, for a check on a computer of the owner's: the trial
+    # both forms signed with the runner's certificate, for a check on a computer of the owner's: the trial
     # placeholders' identity alone, a ci/store-local-... branch, every step before ended well, the public certificate
     # beside it, for 1 day
     local = uploads[1]
     assert local["if"] == ("success() && steps.build.outputs.identity != 'partner-center' && "
                            "startsWith(github.ref_name, 'ci/store-local-')")
-    assert local["with"]["path"].splitlines() == ["${{ runner.temp }}/store-build/TASlation-store.msix",
-                                             "${{ runner.temp }}/store-build/trial.cer"]
+    assert local["with"]["path"].splitlines() == ["${{ runner.temp }}/store-build/TASlation-trial.msix",
+                                                  "${{ runner.temp }}/store-build/TASlation-store.msix",
+                                                  "${{ runner.temp }}/store-build/trial.cer"]
     assert local["with"]["retention-days"] == 1 and local["with"]["if-no-files-found"] == "error"
     # the store form for a submission: Partner Center's identity, a ci/store-submit-... branch or by hand, every step
     # before ended well; the unsigned copy kept aside before the signing, for 3 days
