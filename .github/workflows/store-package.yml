@@ -27,7 +27,8 @@
 # fail nothing), and it is removed, with what stays in the user's folder said. Last, System32's copies of the C++
 # runtime are moved away and the trial form, installed again, reads the pages and translates one with the framework's
 # alone (then they are put back). Started by a push to a ci/store-...
-# branch or by hand. The packages and their folder are not uploaded: only the check folder (the checks, the facts,
+# branch or by hand. The packages and their folder are not uploaded (but on a ci/store-local-... branch, the store form
+# signed and trial.cer, for a check on a computer of the owner's): only the check folder (the checks, the facts,
 # the counts, the kit's report, the windows' pictures) - but for a submission: built with Partner Center's identity
 # (the repository's STORE_* variables) and the lean torch of the lock (route lock) on a ci/store-submit-... branch or
 # by hand, with every step ended well, the store form, unsigned, is the artifact store-package-for-submission (kept 3
@@ -1250,9 +1251,25 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+      # The store form signed for a check on a computer of the owner's, only with the trial placeholders' identity (never
+      # Partner Center's), on a ci/store-local-... branch, and only when every step before ended well: the store form as
+      # signed above and the public part of that certificate (trial.cer; its key never leaves this runner and is removed
+      # at the end). Kept 1 day.
+      - name: The store form signed with this runner's certificate, for a check on a computer of the owner's
+        if: success() && steps.build.outputs.identity != 'partner-center' && startsWith(github.ref_name, 'ci/store-local-')
+        uses: actions/upload-artifact@v6
+        with:
+          name: store-package-for-a-local-check
+          path: |
+            ${{ runner.temp }}/store-build/TASlation-store.msix
+            ${{ runner.temp }}/store-build/trial.cer
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0
+
       # The check folder: the checks, the facts, the counts, the kit's report, the stand-in's numbers and the windows'
-      # pictures. Never the packages (RUNNER_TEMP\store-build) nor anything of them: the package for a submission is
-      # the step above's alone.
+      # pictures. Never the packages (RUNNER_TEMP\store-build) nor anything of them: the package for a submission and
+      # the one for a local check are the steps above's alone.
       - name: Keep the check folder
         if: always()
         uses: actions/upload-artifact@v6
