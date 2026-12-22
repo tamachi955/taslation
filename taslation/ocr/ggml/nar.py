@@ -20,12 +20,13 @@ from pathlib import Path
 
 import numpy as np
 
-from .lib import Cache, Graph, Library, Unsupported, Weights, attention
+from .lib import Cache, Graph, Library, Unsupported, Weights, attention, parted, product
 
 ENC, ENC_HEADS, ENC_HEAD, ENC_LAYERS = 384, 6, 64, 12
 DEC, DEC_HEADS, DEC_HEAD, DEC_LAYERS = 512, 8, 64, 4
 SLOTS, FEAT, OUT = 65, 588, 6818
 THETA = 10000.0
+PARTS = 4  # of a long product (`lib.product`)
 
 
 def _rms(x: np.ndarray, weight: np.ndarray, eps: float) -> np.ndarray:
@@ -56,6 +57,9 @@ class Nar:
         def norm(name: str, default: float = 1e-6) -> tuple[int, float]:
             return store.add(w[name + ".weight"]), float(eps.get(name, default))
 
+        def long(name: str) -> tuple:  # (few outputs or rows for the length of its sums)
+            return parted(store, w[name], PARTS, half)
+
         vit = "encoder.vit."
         patch = vit + "patch_embed.patchifier."
         self.patch = store.add(w[patch + "proj.weight"].reshape(ENC, FEAT), half), store.add(w[patch + "proj.bias"])
@@ -65,9 +69,9 @@ class Nar:
             b = f"{vit}blocks.{i}."
             up = np.concatenate((w[b + "mlp.fc1.weight"], w[b + "mlp.fc3.weight"]), 0)
             self.encoder.append((norm(b + "norm1", 1e-5), matrix(b + "attn.qkv.weight"), matrix(b + "attn.proj.weight"),
-                                 norm(b + "norm2", 1e-5), store.add(up, half), matrix(b + "mlp.fc2.weight")))
+                                 norm(b + "norm2", 1e-5), store.add(up, half), long(b + "mlp.fc2.weight")))
         self.encoded = norm(vit + "post_trunk_norm", 1e-5)
-        self.bridge = (norm("memory.bridge.0"), matrix("memory.bridge.1.weight"), matrix("memory.bridge.3.weight"),
+        self.bridge = (norm("memory.bridge.0"), matrix("memory.bridge.1.weight"), long("memory.bridge.3.weight"),
                        norm("memory.bridge.4"))
         self.pos = store.add(w["memory.pos.weight"])
         self.states = [norm(f"memory.norms.{i}") for i in range(ENC_LAYERS)]
@@ -85,7 +89,8 @@ class Nar:
         for i in range(DEC_LAYERS):
             b, c = f"blocks.{i}.", f"cond.{i}."
             self.decoder.append({
-                **{n: matrix(f"{b}{n}.weight") for n in ("qkv", "o1", "q", "kv", "o2", "gate_up", "down")},
+                **{n: matrix(f"{b}{n}.weight") for n in ("kv", "gate_up")},
+                **{n: long(f"{b}{n}.weight") for n in ("qkv", "o1", "q", "o2", "down")},
                 **{n: norm(b + n) for n in ("sq", "sk", "cq", "ck")}, **{n: norm(c + n) for n in ("n1", "n2", "n3")},
                 **{n: store.add(w[c + n]) for n in ("s1", "s2", "s3")}})
         self.start = store.add(self._first_block(w, eps, cos, sin))
@@ -154,10 +159,10 @@ class Nar:
             q, k, v = (o.view_3d(y, ENC_HEAD, ENC_HEADS, n, row, token, i * ENC * 4) for i in range(3))
             q, k = (turned(t, ENC_HEAD, ENC_HEADS, n, ENC_HEAD, (cos, sin), row, token) for t in (q, k))
             x = o.add(x, o.mul_mat(proj, self._attention(o, q, k, v, ENC_HEAD, ENC_HEADS, n)))
-            x = o.add(x, o.mul_mat(down, o.swiglu(o.mul_mat(up, norm(x, n2)))))
+            x = o.add(x, product(o, down, o.swiglu(o.mul_mat(up, norm(x, n2))), n))
             states.append(x)
         b = self.bridge
-        base = norm(o.mul_mat(b[2], o.gelu_erf(o.mul_mat(b[1], norm(norm(x, self.encoded), b[0])))), b[3])
+        base = norm(product(o, b[2], o.gelu_erf(o.mul_mat(b[1], norm(norm(x, self.encoded), b[0]))), n), b[3])
         base = o.add(base, o.mul_mat(self.pos, waves))
         stacked = None
         for by, state in zip(self.states, states[:-1]):
@@ -173,17 +178,17 @@ class Nar:
             mk, mv = (o.view_3d(y, DEC_HEAD, DEC_HEADS, n + 2, row, token, i * DEC * 4) for i in (0, 1))
             mk = norm(o.cont(mk), c["ck"])
             if j:
-                y = o.mul_mat(c["qkv"], norm(x, c["n1"]))
+                y = product(o, c["qkv"], norm(x, c["n1"]), SLOTS)
                 q, k, v = (o.view_3d(y, DEC_HEAD, DEC_HEADS, SLOTS, row, 3 * DEC * 4, i * DEC * 4) for i in range(3))
                 q, k = norm(o.cont(q), c["sq"]), norm(o.cont(k), c["sk"])
                 q, k = (turned(t, DEC_HEAD, DEC_HEADS, SLOTS, DEC_HEAD // 2, self.turn, row, DEC * 4) for t in (q, k))
                 y = self._attention(o, q, k, v, DEC_HEAD, DEC_HEADS, SLOTS)
-                x = o.add(x, o.mul(o.mul_mat(c["o1"], y), c["s1"]))
-            q = norm(o.reshape_3d(o.mul_mat(c["q"], norm(x, c["n2"])), DEC_HEAD, DEC_HEADS, SLOTS), c["cq"])
+                x = o.add(x, o.mul(product(o, c["o1"], y, SLOTS), c["s1"]))
+            q = norm(o.reshape_3d(product(o, c["q"], norm(x, c["n2"]), SLOTS), DEC_HEAD, DEC_HEADS, SLOTS), c["cq"])
             y = self._attention(o, q, mk, mv, DEC_HEAD, DEC_HEADS, SLOTS)
-            x = o.add(x, o.mul(o.mul_mat(c["o2"], y), c["s2"]))
+            x = o.add(x, o.mul(product(o, c["o2"], y, SLOTS), c["s2"]))
             y = o.swiglu(o.mul_mat(c["gate_up"], norm(x, c["n3"])))
-            x = o.add(x, o.mul(o.mul_mat(c["down"], y), c["s3"]))
+            x = o.add(x, o.mul(product(o, c["down"], y, SLOTS), c["s3"]))
         logits = o.add(o.mul_mat(self.out[0], norm(x, self.final)), self.out[1])
         g.output(o.argmax(logits), (SLOTS,), integer=True)
         return g.finish()

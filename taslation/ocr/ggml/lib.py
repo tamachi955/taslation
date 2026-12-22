@@ -312,6 +312,26 @@ class Cache:
             self._graphs.popitem()[1].free()
 
 
+def parted(store: Weights, matrix: np.ndarray, parts: int, half: bool = False) -> tuple[Any, int, int, int]:
+    """The weights [out, in] of a `product`, cut into *parts* along their inputs."""
+    outs, ins = matrix.shape
+    return store.add(np.stack(np.split(matrix, parts, 1)), half), parts, outs, ins // parts
+
+
+def product(o: Ops, held: tuple[Any, int, int, int], x: Any, n: int) -> Any:
+    """``mul_mat`` of `parted` weights and *x* of *n* rows: each part's product, side by side on the device, then
+    their sum - the same sums in another order. ggml's Vulkan backend shares a product out by its outputs and rows
+    alone, so one with few of them and long sums keeps a GPU half idle: on a GTX 1660 Ti (2026-12-22) 384 x 322 sums
+    of 1,536 took 474 us whole and 255 in 4 parts, 768 x 197 of 768 took 412 and 266 in 2 (float32)."""
+    weights, parts, outs, ins = held
+    y = o.mul_mat(weights, o.view_3d(x, ins, n, parts, ins * parts * 4, ins * 4, 0))
+    total = None
+    for i in range(parts):
+        part = o.view_2d(y, outs, n, outs * 4, i * outs * n * 4)
+        total = part if total is None else o.add(total, part)
+    return total
+
+
 def attention(o: Ops, q: Any, k: Any, v: Any, head: int, heads: int, n: int, mask: Any = None) -> Any:
     """Scaled dot-product attention in full precision: *q*, *k*, *v* of [head, heads, tokens] -> [head * heads, n].
     The matrices are made contiguous first: ggml's Vulkan backend turns one that is not into half floats, and
