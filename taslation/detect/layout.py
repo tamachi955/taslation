@@ -126,7 +126,7 @@ UNIT = np.arange(256, dtype=np.uint8).astype(np.float32) / 255.0
 FOLD_NORMS = True
 # What keeps an NVIDIA card ready through ggml (`LayoutModel.keep_awake`): so many of the backbone's four stages. A
 # whole pass there takes about 100 ms, which a detection that comes meanwhile would wait for; 0 is that whole pass.
-WAKE_STAGES = 2
+WAKE_STAGES = 3
 # The modules whose forward is a convolution and then, on its output alone, its batch norm (then an activation, or
 # nothing), by class name and the names of the two: transformers' RT-DETR ResNet (its conv layers and shortcuts) and
 # RT-DETR v2's encoder (its conv-norm layers), read in transformers 5.24 and 5.26 - the same forwards. In an

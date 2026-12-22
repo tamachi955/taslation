@@ -22,7 +22,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .lib import I32, Cache, Graph, Library, Weights, attention, folded
+from .lib import I32, Cache, Graph, Library, Weights, attention, folded, parted, product
 
 FILE = "model.safetensors"
 SIZE, D, HEADS, EPS = 640, 256, 8, 1e-5
@@ -31,6 +31,7 @@ SIDES = (SIZE // 8, SIZE // 16, SIZE // 32)
 TEMPERATURE = 10000.0
 CELLS = sum(side * side for side in SIDES)  # 8,400: the three maps' cells, one after another, fine to coarse
 QUERIES, LAYERS, POINTS, CLASSES = 300, 6, 4, 3
+PARTS = 4  # of a long product (`lib.product`)
 WHOLE, MAPS = "whole", "maps"
 SAID = "the layout model's file does not hold the tensors this graph is of"
 
@@ -125,7 +126,15 @@ class Layout:
                         for i in range(3)]
         heads = [f"model.{name}." for name in ("enc_output", "enc_score_head", "enc_bbox_head", "decoder.layers",
                                                "decoder.query_pos_head", "decoder.bbox_embed", "decoder.class_embed")]
-        self.d = {name[6:]: store.add(value) for name, value in w.items() if name.startswith(tuple(heads))}
+        def cells(name: str) -> bool:
+            return "value_proj" in name or "enc_output" in name
+
+        self.d = {}
+        for name, value in w.items():
+            if name.startswith(tuple(heads)):
+                # (the queries', few rows of few outputs: `product`; not what every cell goes through)
+                long = value.shape[:1] == (D,) and value.ndim == 2 and not value.shape[1] % D and not cells(name)
+                self.d[name[6:]] = parted(store, value, PARTS) if long else store.add(value)
         boxes, counts = anchors()
         self.anchors, self.counts = store.add(boxes), store.add(counts)
         sides = np.repeat(np.array(SIDES), POINTS)
@@ -133,8 +142,11 @@ class Layout:
         self.sides, self.starts, self.edges = store.add(sides), store.add(starts), store.add(sides - 0.5)
 
     # ------------------------------------------------------------------ the decoder
-    def _linear(self, o, name: str, x):
-        return o.add(o.mul_mat(self.d[name + ".weight"], x), self.d[name + ".bias"])
+    def _linear(self, o, name: str, x, n: int = QUERIES):
+        """*x* of *n* rows through the layer *name*."""
+        by = self.d[name + ".weight"]
+        y = product(o, by, x, n) if isinstance(by, tuple) else o.mul_mat(by, x)
+        return o.add(y, self.d[name + ".bias"])
 
     def _norm(self, o, name: str, x):
         return o.add(o.mul(o.norm(x, EPS), self.d[name + ".weight"]), self.d[name + ".bias"])
@@ -149,7 +161,7 @@ class Layout:
         """Upstream's deformable attention of the queries *x* [D, `QUERIES`] with their boxes *box* [4, `QUERIES`]
         (middle and size, 0..1) over the three maps' cells *memory* [D, `CELLS`]."""
         n, head, points = QUERIES, D // HEADS, len(SIDES) * POINTS
-        value = o.reshape_3d(self._linear(o, name + ".value_proj", memory), head, HEADS, CELLS)
+        value = o.reshape_3d(self._linear(o, name + ".value_proj", memory, CELLS), head, HEADS, CELLS)
         value = o.cont(o.permute(value, 0, 2, 1, 3))  # [head, CELLS, HEADS]
         shares = o.reshape_3d(self._linear(o, name + ".attention_weights", x), points, HEADS, n)
         shares = o.cont(o.permute(o.soft_max_ext(shares, None, 1.0, 0.0), 0, 2, 1, 3))  # [points, n, HEADS]
@@ -190,7 +202,7 @@ class Layout:
             flat = o.reshape_2d(o.add(o.conv_2d_direct(by[0], tensor, 1, 1, 0, 0, 1, 1), by[1]), side * side, D)
             flat = o.cont(o.transpose(flat))
             memory = flat if memory is None else o.concat(memory, flat, 1)
-        looked = self._norm(o, "enc_output.1", self._linear(o, "enc_output.0", o.mul(memory, self.counts)))
+        looked = self._norm(o, "enc_output.1", self._linear(o, "enc_output.0", o.mul(memory, self.counts), CELLS))
         scores = self._linear(o, "enc_score_head", looked)
         best = o.get_rows(o.reshape_3d(scores, 1, CLASSES, CELLS), o.reshape_2d(o.argmax(scores), 1, CELLS))
         chosen = o.top_k(o.reshape_1d(best, CELLS), n)
