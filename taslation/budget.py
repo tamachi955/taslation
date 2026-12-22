@@ -73,8 +73,11 @@ def gpu_up() -> bool:
 
 
 def seconds_now() -> float:
-    """The budget of a page that begins now (`PAGE_BUDGET_S` with the GPU up, else `PAGE_BUDGET_CPU_S`)."""
-    return PAGE_BUDGET_S if gpu_up() else PAGE_BUDGET_CPU_S
+    """The budget of a page that begins now (`PAGE_BUDGET_S` with the GPU up, or with LaMa on the graphics card through
+    ggml where torch has none, `ocr.place.page_gpu`; else `PAGE_BUDGET_CPU_S`)."""
+    from .ocr import place
+
+    return PAGE_BUDGET_S if gpu_up() or place.page_gpu(place.LAMA) else PAGE_BUDGET_CPU_S
 
 
 def begin(area: int = 0, seconds: float | None = None) -> PageBudget:

@@ -15,13 +15,14 @@ from taslation import devices, torchdev
 from taslation.config import Settings
 from taslation.ocr import Readers, place
 from taslation.ocr.charspot import CharspotReading, check_model_dir
-from taslation.ocr.ggml import client, proof
+from taslation.ocr.ggml import client, pages, proof
 from taslation.ocr.readers import missing_readers
-from taslation.ocr.place import CPT, READERS, TRANSLATOR, VULKAN, GpuFacts, Need
+from taslation.ocr.place import CPT, LAMA, LAYOUT, READERS, TRANSLATOR, VULKAN, GpuFacts, Need
 from taslation.render import artwork
 
 CARD = client.Device("A card", False, 6144)
 GATHER = place.gather  # (the suite's own fixture puts a stand-in without a card in its place)
+AVAILABLE, LATER_HERE = artwork.available, artwork.later_here  # (and says no to LaMa)
 CROP = Image.new("RGB", (40, 40), "white")
 
 
@@ -29,8 +30,10 @@ CROP = Image.new("RGB", (40, 40), "white")
 def a_new_session(monkeypatch):
     place.reset()
     client.close_all()
+    pages.forget()
     monkeypatch.setattr(artwork, "_cuda", False)
     monkeypatch.setattr(place, "gather", GATHER)
+    monkeypatch.setattr(torchdev, "cuda", lambda: False)
     yield
     place.reset()
     client.close_all()
@@ -39,14 +42,15 @@ def a_new_session(monkeypatch):
 @pytest.fixture
 def card(monkeypatch, tmp_path):
     """A GPU found through Vulkan, torch without one, no NVIDIA library; `.card` may be changed."""
-    found = SimpleNamespace(card=CARD, asked=0)
+    found = SimpleNamespace(card=CARD, asked=0, pages=(False, False))
 
     def device(_settings):
         found.asked += 1
         monkeypatch.setattr(client, "_found", found.card)
         return found.card
 
-    monkeypatch.setattr(client, "possible", lambda s: s.ocr_runs_on != "cpu")
+    monkeypatch.setattr(client, "possible", lambda _s: True)
+    monkeypatch.setattr(place, "page_models_on_gpu", lambda _s, cuda=True: found.pages)
     monkeypatch.setattr(client, "device", device)
     monkeypatch.setattr(place, "card_total", lambda: None)
     monkeypatch.setattr(place, "translator_need", lambda _s: 1970)
@@ -68,7 +72,6 @@ def test_where_torch_has_a_gpu_no_card_is_asked_for(card, monkeypatch):
     monkeypatch.setattr(torchdev, "mps", lambda: True)
     assert place.vulkan(settings()) is None
     monkeypatch.setattr(torchdev, "mps", lambda: False)
-    assert place.vulkan(settings(ocr_runs_on="cpu")) is None
     assert card.asked == 0
     assert place.vulkan(settings()) is CARD
 
@@ -120,6 +123,176 @@ def test_without_a_card_everything_is_as_before(card):
     assert place.gather(s) is None and [n.part for n in place.needs(s)] == [TRANSLATOR]
     assert place.readers_placement(s) == place.Placement("cpu", place.NO_CUDA)
     assert place.gpu_device() == "cuda"
+
+
+def test_the_pages_models_are_counted_beside_them(card):
+    card.pages = (True, True)
+    needs = place.needs(settings())
+    assert [(n.part, n.unasked) for n in needs[1:]] == [(READERS, True), (CPT, False), (LAMA, True), (LAYOUT, True)]
+    whole = sum(n.mib for n in needs) + place.CONTEXT_MIB + place.MARGIN_MIB
+    for total, gone in ((whole, ()), (whole - 1, (CPT,)), (whole - place.VULKAN_CPT_MIB - 1, (CPT, READERS)),
+                        (2500, (CPT, READERS, LAMA, LAYOUT))):
+        plan = place.judge(GpuFacts(total, readers_only=True), needs)
+        assert plan.cpu == gone and not plan.short and not plan.asks
+    # (the readers kept on the processor by the setting: the page's models go there all the same)
+    assert [n.part for n in place.needs(settings(ocr_runs_on="cpu"))] == [TRANSLATOR, LAMA, LAYOUT]
+
+
+# ------------------------------------------------------------------ the page's models
+class PageNet:
+    def __init__(self, part):
+        self.part, self.closed, self.warmed, self.helper = part, 0, [], FakeHelper()
+        self.wrong = None
+
+    def warm(self, *sizes):
+        self.warmed.append(sizes)
+
+    def close(self):
+        self.closed += 1
+
+    def read(self, *arrays, **_values):
+        if self.wrong is not None:
+            raise self.wrong
+        if self.part == LAYOUT:
+            return [np.array([[0.9, 0.1, 0.0]], np.float32), np.array([[0.5, 0.5, 0.2, 0.2]], np.float32)]
+        return [np.zeros_like(arrays[0])]
+
+
+@pytest.fixture
+def behind(card, monkeypatch):
+    """`pages.Behind` with stand-ins for the models: `.why` what the check says of a part, `.nets`, `.told`."""
+    card.pages = (True, True)
+    found = SimpleNamespace(nets={}, why={}, told=[], busy="", closed=False, ms=(10.0, 100.0))
+
+    def network(part, _folder):
+        found.nets[part] = PageNet(part)
+        return found.nets[part]
+
+    monkeypatch.setattr(client, "network", network)
+    monkeypatch.setattr(pages.Behind, "_check", lambda _s, part, _net: (*found.ms, found.why.get(part, "")))
+    place.settle(place.judge(GpuFacts(6144, readers_only=True), place.needs(settings())))
+    place.vulkan(settings())
+    found.run = pages.Behind(settings(), lambda: found.busy, lambda: found.closed, lambda: found.told.append(1)).run
+    return found
+
+
+def test_a_page_model_goes_there_only_once_it_passed_its_check(behind, monkeypatch):
+    from taslation import budget
+
+    assert pages.due() == [LAYOUT, LAMA]
+    assert not place.page_gpu(LAMA) and not artwork.runs_here("auto")
+    assert budget.seconds_now() == budget.PAGE_BUDGET_CPU_S
+    behind.run()
+    assert behind.told == [1] and pages.due() == []
+    assert behind.nets[LAMA].warmed == [(256, 264), *pages.WINDOWS] and behind.nets[LAYOUT].warmed == [(640, 640)]
+    assert artwork.runs_here("auto") and budget.seconds_now() == budget.PAGE_BUDGET_S
+    assert artwork.ArtEraser._device() == VULKAN and place.lama_room_mib() >= place.VULKAN_LAMA_MIB
+    eraser = artwork.ArtEraser(settings().models_dir, mend=True)
+    assert eraser.mends() and eraser.uses_gpu()
+    filled = eraser._fill(np.full((64, 64, 3), 9, np.uint8), np.ones((64, 64), bool))
+    assert filled.max() == 0 and eraser._model.device == VULKAN
+
+
+def test_a_page_model_the_check_refuses_stays_without_a_gpu(behind):
+    behind.why = {LAMA: "slower there"}
+    behind.run()
+    assert not place.page_gpu(LAMA) and place.page_gpu(LAYOUT) and behind.nets[LAMA].closed == 1
+    assert not artwork.runs_here("auto") and place.failure(LAMA) == "" and pages.due() == []
+    assert behind.nets[LAMA].warmed == [(256, 264)]
+
+
+def test_nothing_passed_nobody_told(behind):
+    behind.why = {LAMA: "slower there", LAYOUT: "slower there"}
+    behind.run()
+    assert behind.told == [] and all(net.closed == 1 for net in behind.nets.values())
+
+
+def test_the_checks_wait_for_the_pages_work_and_end_with_the_window(behind):
+    behind.busy = "job"
+    thread = threading.Thread(target=behind.run)
+    thread.start()
+    thread.join(0.3)
+    assert thread.is_alive() and not behind.nets  # (nothing loaded beside a page)
+    behind.closed = True
+    thread.join(5)
+    assert not thread.is_alive() and not behind.told
+
+
+def test_the_check_takes_the_same_and_the_faster(card, monkeypatch):
+    import time as clock
+
+    made = pages.Behind(settings(), lambda: "", lambda: False, lambda: None)
+
+    def against(there_s, here_s, apart=""):
+        calls = []
+
+        def run(seconds, name):
+            calls.append(name)
+            clock.sleep(seconds)
+
+        monkeypatch.setattr(pages, "_lama", lambda *_a: (lambda: run(there_s, "there"), lambda: run(here_s, "here"),
+                                                         lambda _t, _h: apart))
+        return made._check(LAMA, None)[2], len(calls)
+
+    assert against(0.0, 0.05) == ("", 2)
+    assert against(0.03, 0.0) == ("slower there", 2 * proof.ROUNDS)
+    assert against(0.0, 0.05, "the picture 9.0 of 255 apart") == ("the picture 9.0 of 255 apart", 2)
+
+
+def test_a_page_model_that_fails_there_goes_on_on_the_processor(behind, monkeypatch):
+    from taslation.detect import layout
+
+    behind.run()
+    model = layout.LayoutModel(settings().models_dir)
+    page = np.full((100, 200, 3), 255, np.uint8)
+    (x0, y0, x1, y1, score, kind), = model.detect(page)
+    assert (x0, y0, x1, y1, score) == pytest.approx((80, 40, 120, 60, 0.9)) and kind == layout.BUBBLE
+    assert model.uses_gpu()
+    loads = []
+
+    def load(self, device=""):
+        loads.append(device)
+        self._net, self._device = object(), device or "cpu"
+
+    monkeypatch.setattr(layout.LayoutModel, "_load", load)
+    monkeypatch.setattr(layout.LayoutModel, "_forward",
+                        lambda self, rgb: self._through_ggml(rgb, behind.nets[LAYOUT].read)
+                        if self._device == VULKAN else ["the processor's"])
+    behind.nets[LAYOUT].wrong = client.HelperFailed("the pipe was closed")
+    assert model.detect(page) == ["the processor's"] and loads == ["cpu"]
+    assert place.failure(LAYOUT) == "HelperFailed" and behind.nets[LAYOUT].closed == 1
+    assert place.page_gpu(LAYOUT) and place.page_network(LAYOUT) is None  # (the rules stay a GPU's, as after CUDA's)
+    eraser = artwork.ArtEraser(settings().models_dir)
+    tried = []
+    monkeypatch.setattr(artwork.ArtEraser, "_try", lambda self, device, part, hole, between=None: (
+        tried.append(device) or ((None, "HelperFailed") if device == VULKAN else (part, ""))))
+    part = np.zeros((64, 64, 3), np.uint8)
+    assert eraser._fill(part, np.ones((64, 64), bool)) is part and tried == [VULKAN, "cpu"]
+    assert place.failure(LAMA) == "HelperFailed" and artwork.ArtEraser._device() == "cpu"
+
+
+def test_the_pipeline_makes_its_page_models_anew(behind, monkeypatch, tmp_path):
+    from taslation.detect import layout as layout_model
+    from taslation.pipeline import Pipeline
+
+    monkeypatch.setattr(artwork, "installed", lambda _d: True)
+    monkeypatch.setattr(artwork, "available", AVAILABLE)
+    monkeypatch.setattr(artwork, "later_here", LATER_HERE)
+    monkeypatch.setattr(layout_model, "available", lambda _d: True)
+    monkeypatch.setattr(artwork.ArtEraser, "ready", lambda _s: True)
+    pipeline = Pipeline(settings(models_dir=tmp_path), ocr=None, translator=None)
+    assert pipeline.art_eraser.later and pipeline.layout is None  # (as without a GPU)
+    pipeline.warm_page_models()
+    assert pipeline._proving is None  # (nobody to tell)
+    told = threading.Event()
+    pipeline.page_models_passed = told.set
+    pipeline.warm_page_models()
+    assert told.wait(10)
+    pipeline._proving.join(10)
+    pipeline._build_detectors()
+    assert not pipeline.art_eraser.later and pipeline.art_eraser.mends() and pipeline.layout.uses_gpu()
+    rows = {r.stage: r for r in devices.stage_devices(settings(models_dir=tmp_path), SimpleNamespace(), cuda=False)}
+    assert rows["detect"].where() == rows["erase"].where() == "GPU (A card)"
 
 
 # ------------------------------------------------------------------ the check at the start

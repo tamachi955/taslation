@@ -80,6 +80,29 @@ def test_a_helper_answers(fake):
     assert one._process.wait(5) is not None
 
 
+def test_closing_does_not_wait_for_an_exchange_under_way(fake):
+    """The window closes while a shape is readied: the helper is ended at once."""
+    one = fake("hangs")
+    network = client.Network(one, client.CHARSPOT, "folder")
+    failed = []
+
+    def reading() -> None:
+        try:
+            network.read(CROP)
+        except client.HelperFailed:
+            failed.append(True)
+
+    thread = threading.Thread(target=reading)
+    thread.start()
+    while not one._lock.locked():
+        time.sleep(0.01)
+    began = time.monotonic()
+    one.close()
+    assert time.monotonic() - began < 0.5
+    thread.join(5)
+    assert failed == [True]
+
+
 @pytest.mark.parametrize("how, why", [("dies", "closed"), ("garbage", "not a frame"), ("other", "another request"),
                                       ("error", "the device is lost")])
 def test_a_helper_that_goes_wrong_is_ended_and_said(fake, how, why):
@@ -174,7 +197,6 @@ def test_when_one_may_be_started(monkeypatch, tmp_path):
     monkeypatch.delenv(client.SWITCH)
     assert client.possible(settings)
     assert client.possible(SimpleNamespace(ocr_runs_on="gpu", engine_path=""))
-    assert not client.possible(SimpleNamespace(ocr_runs_on="cpu", engine_path=""))
     monkeypatch.setenv(client.SWITCH, "off")
     assert not client.possible(settings)
     monkeypatch.delenv(client.SWITCH)

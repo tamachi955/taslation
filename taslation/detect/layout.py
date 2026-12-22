@@ -266,8 +266,8 @@ class LayoutModel:
         if self.failed:
             return False
         if self._device:
-            return self._device in ("cuda", torchdev.XPU, torchdev.MPS)
-        return self._planned() in ("cuda", torchdev.XPU, torchdev.MPS)
+            return self._device != "cpu"
+        return self._planned() != "cpu"
 
     @staticmethod
     def _planned() -> str:
@@ -276,7 +276,8 @@ class LayoutModel:
         `torchdev.cuda` counts it, so that AMD's ROCm build answers "cuda" only where the experimental AMD GPU is in
         use; else, the same way, the experimental Intel GPU ("xpu": `torchdev.xpu`); else Apple silicon's GPU ("mps")
         where this Mac's own check of the model there was passed before this session (`mpscheck.passed`: a pass
-        remembered under this system, torch, GPU and model file) - never on the session's own check."""
+        remembered under this system, torch, GPU and model file) - never on the session's own check; else, where torch
+        has no GPU, the graphics card through ggml once the model passed its check there (`place.page_network`)."""
         from .. import mpscheck
         from ..ocr import place
 
@@ -284,17 +285,28 @@ class LayoutModel:
             return "cuda"
         if torchdev.xpu() and place.on_gpu(place.LAYOUT):
             return torchdev.XPU
+        if place.page_network(place.LAYOUT) is not None:
+            return place.VULKAN
         return torchdev.MPS if mpscheck.passed(mpscheck.LAYOUT) and place.on_gpu(place.LAYOUT) else "cpu"
 
     def _load(self, device: str = "") -> None:
         """The model loaded on *device* (where it is planned when none is given), its batch norms folded into their
         convolutions first (`fold_norms`, `FOLD_NORMS`) unless *device* is an experimental GPU's
-        (`torchdev.on_experimental`); ``folded`` says how many."""
+        (`torchdev.on_experimental`); ``folded`` says how many. `place.VULKAN`: the model lies in its helper process
+        already, and nothing of torch's or transformers' is loaded."""
+        from ..ocr import place
+
+        device = device or self._planned()
+        if device == place.VULKAN:
+            self._net, self._device, self.folded = place.page_network(place.LAYOUT), device, 0
+            if self._net is None:
+                raise RuntimeError("the layout model's helper process is gone")
+            LOG.info("the layout model on the GPU through Vulkan")
+            return
         model_class = _model_class()  # (imported ahead at the window's start: `prepare`)
         from transformers.utils import logging as hf_logging
 
         hf_logging.disable_progress_bar()  # (a window has no console for it)
-        device = device or self._planned()
         self._device = device  # (what a failed load has to free)
         self._units = None
         with analysis.timing("layout_model.load"):
@@ -322,6 +334,10 @@ class LayoutModel:
     def _forward(self, rgb: np.ndarray) -> list[Detection]:
         """The boxes of one page unit *rgb* (`detect`): the model's pass in inference mode (no autograd's bookkeeping;
         the same arithmetic as under ``torch.no_grad``) on `_pixels`, its scores and boxes taken there too."""
+        from ..ocr.place import VULKAN
+
+        if self._device == VULKAN:
+            return self._through_ggml(rgb, self._net.read)
         import torch
 
         with torch.inference_mode():
@@ -392,10 +408,13 @@ class LayoutModel:
                 raise
             except Exception as e:  # noqa: BLE001 - only the memory running out on the GPU is handled here (and on
                 # an experimental GPU any failure: `torchdev`)
+                # (through ggml any failure too: a helper process that is gone, whatever ended it)
                 experimental = torchdev.on_experimental(device)
-                if device == "cpu" or not (out_of_memory(e) or experimental):
+                if device == "cpu" or not (out_of_memory(e) or experimental or device == place.VULKAN):
                     raise
-                if experimental:
+                if device == place.VULKAN:
+                    why = type(e).__name__
+                elif experimental:
                     torchdev.failed("layout", e)
                     why = "OutOfMemoryError" if out_of_memory(e) else type(e).__name__
                 full = True

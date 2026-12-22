@@ -70,7 +70,8 @@ def test_without_the_setting_the_model_runs_on_the_gpu_where_there_is_one(engine
     assert engine.served.gpu and tr.gpu_share() == 1.0
     sent = json.dumps(fake.requests)
     assert "n_gpu_layers" not in sent and "num_gpu" not in sent  # (the launch says it: no request does)
-    monkeypatch.setattr(devices, "nvml_memory_mib", lambda: 0)  # (no NVIDIA GPU)
+    monkeypatch.setattr(devices, "nvml_memory_mib", lambda: 0)  # (no NVIDIA GPU, nor a program for another's)
+    monkeypatch.setattr("taslation.translate.models.engine_kind", lambda _settings: "")
     assert not make_translator(_settings(tmp_path, translator_model=MODEL)).launch.gpu
 
 

@@ -91,10 +91,13 @@ def first_notes(system: str | None = None) -> list[str]:
     """The first note under the list, in the window's language: that only an NVIDIA GPU with CUDA counts - but on an
     experimental GPU, Intel's, AMD's or Apple silicon's (`torchdev.in_use`: its rows say "experimental"), and on a Mac
     (*system*: `osys.family`'s, this one's when None), where there is no NVIDIA GPU and Apple silicon's counts
-    (`applegpu`), where it would not be true: none there."""
+    (`applegpu`), where it would not be true: none there; nor where
+    TASlation's models have a GPU through the translation program's Vulkan libraries (`ocr.ggml`)."""
     from ... import osys
 
-    if torchdev.in_use() or osys.family(system) == osys.MACOS:
+    from ...ocr.ggml import client
+
+    if torchdev.in_use() or osys.family(system) == osys.MACOS or client.found() is not None:
         return []
     return [_(CUDA_NOTE)]
 

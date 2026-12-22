@@ -829,15 +829,19 @@ def font_message(name: str, file: str | None) -> str:
 
 def _readers_through_ggml(settings: Settings) -> dict[str, Any]:
     """(doctor) The readers loaded and put on the GPU through ggml's Vulkan backend where there is one for them
-    (`ocr.place.vulkan`): only their check on this computer says whether they read there. Nothing elsewhere."""
+    (`ocr.place.vulkan`), and the page's models checked there (`ocr.ggml.pages`): only the checks on this computer say
+    whether a model runs there. Nothing elsewhere."""
     from .ocr import place
 
     if place.vulkan(settings) is None:
         return {}
     try:
         from .ocr import Readers
+        from .ocr.ggml import pages
 
-        return {"ocr": Readers(settings.models_dir, settings.ocr_threads, settings)}
+        readers = Readers(settings.models_dir, settings.ocr_threads, settings)
+        pages.Behind(settings, lambda: "", lambda: False, lambda: None).run(ready=False)
+        return {"ocr": readers}
     except Exception as e:  # noqa: BLE001 - the models are not there: doctor said so
         print(f"The OCR readers' check on the GPU: not made ({type(e).__name__})")
         return {}

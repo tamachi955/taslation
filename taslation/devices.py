@@ -348,15 +348,18 @@ def stage_devices(settings: Any, translator: Any = None, cuda: bool | None = Non
     # on a Mac, LaMa and the layout model are on Apple silicon's GPU only where this Mac's own check of each passed
     # before the session (`mpscheck.passed`; False everywhere else, nothing asked) - LaMa as the pipeline has it
     # (`artwork.on_apple_gpu`: the plan keeps it there too, else it fills after the page is shown)
-    lama_cuda = bool(cuda) or (apple and artwork.on_apple_gpu())
-    layout_cuda = bool(cuda) or (apple and mpscheck.passed(mpscheck.LAYOUT))
+    # - and where torch has no GPU, on the one ggml found once the model passed its check there (`place.page_gpu`)
+    lama_cuda = bool(cuda) or (apple and artwork.on_apple_gpu()) or place.page_gpu(place.LAMA)
+    layout_cuda = bool(cuda) or (apple and mpscheck.passed(mpscheck.LAYOUT)) or place.page_gpu(place.LAYOUT)
+    if through_ggml is not None:
+        pages = through_ggml.name
     lama = (getattr(settings, "erase_mode", "fill") == "fill"
             and artwork.available(models_dir, art_erase, cuda=lama_cuda))
     model = (detect_model == "on" or (detect_model == "auto" and lama)) and layout.available(models_dir)
     layout_gpu = bool(layout_cuda and model and place.on_gpu(place.LAYOUT))  # (the session's plan: `ocr.place`)
     lama_gpu = bool(lama_cuda and lama and place.on_gpu(place.LAMA))
     classical = _("The classical detectors")
-    reading = ocr_device(settings, ocr, cuda, through_ggml.name if through_ggml is not None else pages)
+    reading = ocr_device(settings, ocr, cuda, pages)
     if experimental and reading.device == "gpu":
         reading = replace(reading, experimental=True)
     out = [StageDevice("detect", "gpu" if layout_gpu else "cpu",
@@ -368,7 +371,7 @@ def stage_devices(settings: Any, translator: Any = None, cuda: bool | None = Non
     # without a GPU, "auto" with the model installed inpaints after the page is shown (`artwork.later_here`; not with
     # detect_model "on"): LaMa is named there too, on the processor
     later = (not cuda and not lama and detect_model != "on" and getattr(settings, "erase_mode", "fill") == "fill"
-             and artwork.later_here(models_dir, art_erase, cuda=cuda))
+             and artwork.later_here(models_dir, art_erase, cuda=lama_cuda))
     out.append(StageDevice("erase", "gpu" if lama_gpu else "cpu", (LAMA_NAME, fill) if lama or later else (fill,),
                            pages if lama_gpu else "", experimental=experimental and lama_gpu))
     return out

@@ -2045,13 +2045,14 @@ def runs_here(setting: str, cuda: bool | None = None) -> bool:
     `devices.stage_devices`, `health.page_models_missing`): "off" never; "lama" always, on the
     CPU too; "auto" (the default) only where torch has a CUDA GPU: *cuda* when the caller knows it, else `has_cuda`,
     asked only for "auto" - or, on a Mac, where LaMa runs on Apple silicon's GPU this session (`on_apple_gpu`: this
-    Mac's own check of it there passed before the session, and the session's plan keeps it there). The weights are
+    Mac's own check of it there passed before the session, and the session's plan keeps it there), or, where torch has
+    no GPU, once LaMa passed its check on the graphics card through ggml (`through_ggml`). The weights are
     `available`'s to check. A GPU that fails at run time moves the work to the CPU for the rest of the session
     (`ArtEraser._fill`): a fallback, not this rule's choice."""
     if setting == "off":
         return False
     if setting == "auto":
-        return (has_cuda() or on_apple_gpu()) if cuda is None else bool(cuda)
+        return (has_cuda() or on_apple_gpu() or through_ggml()) if cuda is None else bool(cuda)
     return True
 
 
@@ -2065,6 +2066,13 @@ def on_apple_gpu() -> bool:
     from ..ocr import place
 
     return mpscheck.passed(mpscheck.LAMA) and place.on_gpu(place.LAMA)
+
+
+def through_ggml() -> bool:
+    """Whether LaMa has the graphics card through ggml this session, where torch has none (`ocr.place.page_gpu`)."""
+    from ..ocr import place
+
+    return place.page_gpu(place.LAMA)
 
 
 def installed(models_dir: Path) -> bool:
@@ -2548,7 +2556,8 @@ class ArtEraser:
         `torchdev.cuda` counts it, so that AMD's ROCm build answers "cuda" only where the experimental AMD GPU is in
         use; else, the same way, the experimental Intel GPU ("xpu": `torchdev.xpu`); else Apple silicon's GPU ("mps")
         where this Mac's own check of LaMa there was passed before this session (`mpscheck.passed`) - never on the
-        session's own check."""
+        session's own check; else, where torch has no GPU, the graphics card through ggml once LaMa passed its check
+        there (`place.page_network`)."""
         from .. import mpscheck, torchdev
         from ..ocr import place
 
@@ -2556,9 +2565,21 @@ class ArtEraser:
             return "cuda"
         if torchdev.xpu() and place.on_gpu(place.LAMA):
             return torchdev.XPU
+        if place.page_network(place.LAMA) is not None:
+            return place.VULKAN
         return torchdev.MPS if mpscheck.passed(mpscheck.LAMA) and place.on_gpu(place.LAMA) else "cpu"
 
     def _load(self, device: str) -> None:
+        from ..ocr import place
+
+        if device == place.VULKAN:  # (in its helper process already)
+            from ..ocr.ggml.pages import Lama
+
+            network = place.page_network(place.LAMA)
+            if network is None:
+                raise RuntimeError("LaMa's helper process is gone")
+            self._model = Lama(network)
+            return
         from .lama import LamaInpainter
 
         with analysis.timing("lama.load"):
@@ -2623,7 +2644,7 @@ class ArtEraser:
                 analysis.count("lama.hole_px", int(np.count_nonzero(hole)))
                 if device != "cpu":
                     analysis.count("lama.gpu_windows")
-                elif has_cuda():
+                elif has_cuda() or through_ggml():
                     analysis.count("lama.cpu_windows_with_gpu")  # (moved there for the room, or a failure)
             filled, why = self._try(device, part, hole)
             if filled is not None and device != "cpu":
@@ -2689,7 +2710,7 @@ class ArtEraser:
                 LOG.info("inpainting: a part of %d x %d px takes about %d MiB on the GPU, %d MiB are LaMa's there: "
                          "filled on the processor at its size", w, h, need, room)
         if filled is None:
-            if analysis.on() and has_cuda():
+            if analysis.on() and (has_cuda() or through_ggml()):
                 analysis.count("lama.cpu_windows_with_gpu")  # (moved there for the room, a failure, or the part's size)
             filled = self._on_cpu(part, hole, own=device == "cpu")
             if filled is None and device == "cpu":
@@ -2768,7 +2789,8 @@ class ArtEraser:
         erase runs on a GPU - torch's CUDA GPU (`has_cuda`) or, on a Mac, Apple silicon's this session (`on_apple_gpu`),
         as `runs_here` decides for "auto" -, the model and the pass able to run (`failed`, `later_failed`). Without a
         GPU the pass is *later*'s."""
-        return self.mend and not self.failed and not self.later_failed and (has_cuda() or on_apple_gpu())
+        return (self.mend and not self.failed and not self.later_failed
+                and (has_cuda() or on_apple_gpu() or through_ggml()))
 
     def _leaves_gpu(self, px: int) -> bool:
         """Whether a fill of a part of *px* pixels at its own size (`_full`) would be made on the processor: LaMa is

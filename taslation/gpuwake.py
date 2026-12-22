@@ -226,6 +226,10 @@ class GpuWake:
         """`ask` for a turn input (`capture.turnkeys.Turn`: by its kind)."""
         self.ask(str(getattr(turn, "by", "key") or "key"))
 
+    @property
+    def closed(self) -> bool:
+        return self._closed
+
     def close(self) -> None:
         """Nothing from now on (the window closes); a pass in flight ends, never waited for."""
         with self._lock:

@@ -2308,6 +2308,10 @@ class Pipeline:
         self.art_eraser: artwork.ArtEraser | None = None
         self.layout: LayoutModel | None = None
         self._warming: threading.Thread | None = None  # `warm_page_models`, while it loads
+        # what the page's models' checks on a GPU through ggml call once one passed (`ggml.pages`; the window's: it has
+        # its worker make the page models anew), and their thread
+        self.page_models_passed: Callable[[], Any] | None = None
+        self._proving: threading.Thread | None = None
         # the graphics card kept ready (``wake_gpu``, `gpuwake.GpuWake`): kept warm while nothing of TASlation's uses it
         # ("on"; the window starts it and says whether the viewer is in front), woken at a turn input ("turn", or "on"
         # where it is not kept warm); `process` and `_detect` stop it as their work begins, `_detect` puts what it did
@@ -2416,6 +2420,7 @@ class Pipeline:
         own, a pass counting from the next start; a page reading on that GPU meanwhile waits at most for one model's
         run there, `torchdev.serial`) - nothing anywhere else. The thread, or None when there is nothing to warm (or
         it is warming already)."""
+        self._prove_page_models()
         running = self._warming
         if running is not None and running.is_alive():
             return None
@@ -2437,6 +2442,31 @@ class Pipeline:
         self._warming = thread
         thread.start()
         return thread
+
+    def _prove_page_models(self) -> None:
+        """The layout model's and LaMa's checks on the graphics card through ggml, where they are due (`ggml.pages.due`:
+        torch has no GPU and the session's plan put them there), on a thread of their own below normal priority, behind
+        the start and every page: nothing waits for it. Only with someone to tell (`page_models_passed`)."""
+        from .ocr.ggml import pages
+
+        if self.page_models_passed is None or (self._proving is not None and self._proving.is_alive()):
+            return
+        if not pages.due():
+            return
+        wake = self.gpu_wake
+        behind = pages.Behind(self.settings, wake.busy, lambda: wake.closed, self.page_models_passed)
+
+        def run() -> None:
+            from .threads import lower_priority
+
+            lower_priority(for_good=True)
+            try:
+                behind.run()
+            except Exception:  # noqa: BLE001 - the page goes on as without a GPU
+                LOG.info("the page's models could not be checked on the GPU through Vulkan", exc_info=True)
+
+        self._proving = threading.Thread(target=run, name="taslation-page-models", daemon=True)
+        self._proving.start()
 
     def _warm(self, models: Sequence[Any]) -> None:
         """(the warm-up's thread) Below normal, as work beside the reader runs - but for each model's load and first
@@ -2700,7 +2730,11 @@ class Pipeline:
         each page before its first line is read (docs/DEVELOPMENT.md), so the regions the pass fills there are those
         the classical detectors find on the art."""
         s = self.settings
-        key = (str(s.models_dir), s.erase_mode, s.art_erase, s.detect_model)
+        from .ocr import place
+
+        # (and whether each has the graphics card through ggml: a check that passed behind the start, `ggml.pages`)
+        key = (str(s.models_dir), s.erase_mode, s.art_erase, s.detect_model, place.page_gpu(place.LAMA),
+               place.page_gpu(place.LAYOUT))
         if key == self._models_for:
             return
         self._models_for = key

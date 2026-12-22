@@ -458,7 +458,9 @@ def test_plamo_needs_what_its_launch_adds_with_the_engine_s_caches(tmp_path, mon
 
 def test_the_server_cache_is_the_engine_s_launch_on_the_gpu(tmp_path, monkeypatch):
     """q8_0 on a GPU of 6 GB or less, f16 above (`llama_server.default_kv_cache`), the full window unless
-    ``translator_window_cache`` is "off" - as `llama_server.Launch.make` decides them."""
+    ``translator_window_cache`` is "off" - as `llama_server.Launch.make` decides them (the CUDA build's, whatever
+    program lies in this checkout)."""
+    monkeypatch.setattr("taslation.translate.models.engine_kind", lambda _settings: llama_server.KIND_CUDA)
     for small, kv in ((True, "q8_0"), (False, "f16")):
         monkeypatch.setattr(llama_server, "small_gpu", lambda small=small: small)
         assert REAL_SERVER_CACHE(_settings(tmp_path)) == (kv, True)

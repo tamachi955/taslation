@@ -574,6 +574,8 @@ class JobsMixin:
             self._ocr_failed = True
             self._post("error", message=message_of(f"{type(error).__name__}: {error}", "ocr.error"), cached_note=True)
         self.pipeline = Pipeline(s, ocr=ocr, translator=self.translator)
+        # (the page's models on a GPU through ggml, once their checks passed behind the start: made anew by the worker)
+        self.pipeline.page_models_passed = lambda: self._jobs.put(self._job_settings_changed)
         self._warm_page_models()
         self._watch_loads()
         if s.cache_enabled:

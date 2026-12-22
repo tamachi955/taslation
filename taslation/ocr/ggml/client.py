@@ -206,9 +206,9 @@ class Helper:
             pass
 
     def close(self) -> None:
-        """Its input closed, on which it ends by itself, and ended after `STOP_S` if it has not (or if an exchange
-        goes on for longer)."""
-        free = self._lock.acquire(timeout=STOP_S)
+        """Its input closed, on which it ends by itself, and ended after `STOP_S` if it has not - or at once where an
+        exchange is under way, a read or a shape being readied, which nobody waits for any more."""
+        free = self._lock.acquire(blocking=False)
         try:
             if not self.failed:
                 self.failed = CLOSED
@@ -235,8 +235,8 @@ class Network:
                                    seconds=LOAD_S)
         helper.networks.add(network)
 
-    def read(self, *arrays: np.ndarray, **sizes: int) -> list[np.ndarray]:
-        return self.helper.ask("read", {"network": self.name, **sizes}, arrays)[1]
+    def read(self, *arrays: np.ndarray, seconds: float = READ_S, **values: Any) -> list[np.ndarray]:
+        return self.helper.ask("read", {"network": self.name, **values}, arrays, seconds)[1]
 
     def warm(self, *sizes: int) -> None:
         self.sizes, _ = self.helper.ask("warm", {"network": self.name, "sizes": list(sizes)}, seconds=LOAD_S)
@@ -270,8 +270,7 @@ def engine_folder(settings: Any) -> Path | None:
 
 def possible(settings: Any) -> bool:
     """Whether a helper may be started for *settings*, by the system and the files alone."""
-    wanted = str(getattr(settings, "ocr_runs_on", "auto") or "auto") != "cpu"
-    return sys.platform == "win32" and switched() != "off" and wanted and engine_folder(settings) is not None
+    return sys.platform == "win32" and switched() != "off" and engine_folder(settings) is not None
 
 
 def device(settings: Any) -> Device | None:
@@ -350,10 +349,10 @@ def ready(shapes: Sequence[tuple[Network, tuple[int, ...]]]) -> None:
 
 
 def let_go() -> None:
-    """The helpers that hold no network ended."""
+    """The readers' helpers that hold no network ended."""
     with _lock:
         for helper in _helpers.values():
-            if not helper.networks and not helper.failed:
+            if helper.kind != PAGE and not helper.networks and not helper.failed:
                 helper.close()
 
 

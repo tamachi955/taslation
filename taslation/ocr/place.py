@@ -131,12 +131,14 @@ another maker's card -, on Windows, charspot, nar and CPT may compute on the gra
 translation program, in helper processes (`taslation.ocr.ggml`; the device `VULKAN` of `DeviceModels`). They are
 judged as above on the card's capacity - NVML's figure of an NVIDIA card, else what Vulkan says of the first card it
 finds, a graphics card before an integrated GPU -, at figures of their own (`VULKAN_CHARSPOT_MIB` and on); where the
-room is short they are the first to go to the processor, CPT and then charspot and nar, and nothing is asked. On a card
+room is short they go to the processor in `TO_PROCESSOR`'s order, and nothing is asked. On a card
 of another maker the translation model is counted and never moved, and never said to be short: the translation
 program chooses its device there, as before. A reader goes there only after a check on this computer at the start
 (`ggml.proof`): the same lines as the processor's copy, and faster; else it stays on the processor (`REFUSED`), each
-reader for itself. LaMa and the layout model are torch's and stay on the processor there. Measured on a GeForce GTX
-1660 Ti alone: the project has not measured it on an AMD or Intel GPU.
+reader for itself. LaMa and the layout model go the same way in a helper of their own, in the same judgement
+(`VULKAN_LAMA_MIB`, `VULKAN_LAYOUT_MIB`), but their check comes behind the window's start (`ggml.pages`), and until
+one passed it the page is read as without a GPU (`page_gpu`, `page_network`). Measured on a GeForce GTX 1660 Ti alone:
+the project has not measured it on an AMD or Intel GPU.
 
 The three readers' weights move without being read from disk again: the CPU's copy stays where it is loaded, the
 GPU's is made from it (`DeviceModels.to`) and dropped only by the net or a release.
@@ -274,6 +276,11 @@ MARGIN_MIB = FLOOR_MIB  # left free of the card's capacity at the peak with ever
 # ggml's processor backend in December 2026, some room for what the driver holds for them and rounded up to 10 MiB; and
 # a second process's context, counted as this process's CUDA context is (the first one's is `CONTEXT_MIB` itself).
 # `tools/ocr_ggml_bench.py` prints what an NVIDIA card's used memory rises by.
+# The page's models there are MEASURED (GeForce GTX 1660 Ti, December 2026), what the card's used memory rose by, their
+# helper process with it: LaMa 564 MiB at 768 x 768 px, the most a page read along is filled at (363 at 512 x 512, 242
+# at 256 x 256), and the layout model 207 with its weights and graph, some 30 of the decoder's not among them.
+VULKAN_LAMA_MIB = 570
+VULKAN_LAYOUT_MIB = 240
 VULKAN_CHARSPOT_MIB = 80
 VULKAN_NAR_MIB = 160
 VULKAN_CPT_MIB = 440
@@ -309,9 +316,9 @@ class Placement:
 @dataclass(frozen=True)
 class GpuFacts:
     """What the judgement reads of the card: its *total* memory in MiB, its capacity - nothing of the moment.
-    *readers_only*: the figure is the OCR readers' alone, a card NVIDIA's library does not know and torch does not
-    compute on, as Vulkan says it: the translation model's place there stays the translation program's own choice, and
-    a card too small for it alone is not said to be short."""
+    *readers_only*: the figure is TASlation's own models' alone (the readers', the page's), a card NVIDIA's library does
+    not know and torch does not compute on, as Vulkan says it: the translation model's place there stays the
+    translation program's own choice, and a card too small for it alone is not said to be short."""
 
     total: int
     readers_only: bool = False
@@ -408,7 +415,7 @@ def judge(facts: GpuFacts | None, needs: Iterable[Need], choice: str = "ask") ->
         if not short_by(facts, kept):
             needs, graphs = kept, True
     could = tuple(p for p in TO_PROCESSOR if p not in moved and any(n.part == p and not n.fixed for n in needs))
-    short = 0 if facts.readers_only and not any(n.part in (READERS, CPT) for n in needs) else short_by(facts, needs)
+    short = 0 if facts.readers_only and all(n.part == TRANSLATOR for n in needs) else short_by(facts, needs)
     if not short or choice != "processor" or not could:
         return Plan(tuple(n.part for n in needs), tuple(moved), short, left_at_peak(facts, needs),
                     SHORT if short else ROOM, could, forced, graphs)
@@ -510,6 +517,9 @@ def say_judgement(facts: GpuFacts, needs: Iterable[Need], plan: Plan, choice: st
 # ------------------------------------------------------------------ the session's plan
 _plan: Plan | None = None
 _failed: dict[str, str] = {}  # part -> the type name of its failure on the GPU this session (`failed`)
+# LAMA and LAYOUT on a GPU through ggml (`ggml.pages`): their networks in force, and those that passed their check
+_page_nets: dict[str, Any] = {}
+_page_passed: set[str] = set()
 _plan_lock = threading.Lock()
 # the third reader's folder name as the session's readers loaded it (`readers.Readers`: manga-ocr-base-CPT, or CPT-flex
 # where an earlier version left it and the new one is not there yet), the name the part `CPT` goes by
@@ -564,6 +574,8 @@ def reset() -> None:
     with _plan_lock:
         _plan = None
         _failed.clear()
+        _page_nets.clear()
+        _page_passed.clear()
     _translated_at = None
     _third = ""
 
@@ -575,12 +587,37 @@ def failed(part: str, why: str) -> None:
         if part in _failed:
             return
         _failed[part] = why or "RuntimeError"
+        network = _page_nets.pop(part, None)
+    if network is not None:
+        network.close()
     LOG.info("the %s failed on the GPU (%s): on the processor for the rest of the session", part, why)
 
 
 def failure(part: str) -> str:
     """The type name of *part*'s failure on the GPU this session, "" for none."""
     return _failed.get(part, "")
+
+
+def hold_page(part: str, network: Any) -> None:
+    """*part* (`LAMA`, `LAYOUT`) runs on the GPU through ggml from now on, by *network* (`ggml.client.Network`): it
+    passed its check on this computer (`ggml.pages`)."""
+    with _plan_lock:
+        _page_nets[part] = network
+        _page_passed.add(part)
+
+
+def page_gpu(part: str) -> bool:
+    """THE ONE ANSWER to whether this session has a GPU for *part* (`LAMA`, `LAYOUT`) where torch has none: through
+    ggml, once it passed its check. Every rule that asks torch for a GPU for the page's models asks this beside it
+    (`artwork.runs_here`, `ArtEraser.mends`, `budget.seconds_now`, `devices.stage_devices`), so that "auto" goes as on
+    a computer with an NVIDIA GPU. It stays so after a failure there, as a computer's CUDA does: the part then runs on
+    the processor (`page_network`)."""
+    return part in _page_passed
+
+
+def page_network(part: str) -> Any:
+    """*part*'s network on the GPU through ggml while it is in force there, else None."""
+    return _page_nets.get(part) if on_gpu(part) else None
 
 
 def on_gpu(part: str) -> bool:
@@ -643,9 +680,9 @@ def cpt_placement(settings: Any, cuda: bool | None = None) -> Placement:
 
 
 def vulkan(settings: Any, cuda: bool | None = None) -> Any:
-    """The GPU the readers may use through ggml's Vulkan backend (`ggml.client.device`: a `ggml.lib.Device`), None
-    without one or where torch has a GPU (*cuda*: `artwork.has_cuda` when None; Apple silicon's), which is always the
-    readers' then. Asked for once a session: a helper process is started for it."""
+    """The GPU TASlation's models may use through ggml's Vulkan backend (`ggml.client.device`: a `ggml.lib.Device`),
+    None without one or where torch has a GPU (*cuda*: `artwork.has_cuda` when None; Apple silicon's), which is always
+    theirs then. Asked for once a session: a helper process is started for it."""
     from .ggml import client
 
     if not client.possible(settings):
@@ -729,8 +766,8 @@ def needs(settings: Any, cuda: bool | None = None) -> list[Need]:
     of each remembered before the session (`mpscheck.passed`, `page_models_on_gpu`) -, and the translation model, on
     Metal (`llama_server.KIND_METAL`), is counted and placed as on an NVIDIA card: the GPU computes in the computer's
     memory, one pool for all of them (`card_total`). The figures were measured on CUDA: on MPS they stand in for what
-    was never measured there. Where torch has no GPU and the readers may use one through ggml (`vulkan`), they and CPT
-    are counted at their figures there (`VULKAN_CHARSPOT_MIB` and on), the first to go to the processor and unasked; the
+    was never measured there. Where torch has no GPU and they may use one through ggml (`vulkan`), the
+    readers, CPT and the page's models are counted at their figures there (`VULKAN_LAMA_MIB` and on), all unasked; the
     translation model is judged beside them on an NVIDIA card as ever, and fixed on another maker's."""
     out: list[Need] = []
     if cuda is None:
@@ -747,12 +784,19 @@ def needs(settings: Any, cuda: bool | None = None) -> list[Need]:
     if through_ggml is not None:
         from .readers import missing_readers
 
-        fixed = str(getattr(settings, "ocr_runs_on", "auto") or "auto") == "gpu"
-        alone = bool(missing_readers(settings.models_dir))  # (charspot reads alone: one process, one network)
-        out.append(Need(READERS, VULKAN_CHARSPOT_MIB + (0 if alone else VULKAN_NAR_MIB + CONTEXT_MIB), fixed,
-                        unasked=True))
-        if not alone:
-            out.append(Need(CPT, VULKAN_CPT_MIB, fixed))
+        setting = str(getattr(settings, "ocr_runs_on", "auto") or "auto")
+        if setting != "cpu":
+            fixed = setting == "gpu"
+            alone = bool(missing_readers(settings.models_dir))  # (charspot reads alone: one process, one network)
+            out.append(Need(READERS, VULKAN_CHARSPOT_MIB + (0 if alone else VULKAN_NAR_MIB + CONTEXT_MIB), fixed,
+                            unasked=True))
+            if not alone:
+                out.append(Need(CPT, VULKAN_CPT_MIB, fixed))
+        lama, layout = page_models_on_gpu(settings)  # (as with CUDA; each only after its check: `page_gpu`)
+        if lama:
+            out.append(Need(LAMA, VULKAN_LAMA_MIB, unasked=True))
+        if layout:
+            out.append(Need(LAYOUT, VULKAN_LAYOUT_MIB, unasked=True))
         return out
     if not cuda and not torchdev.mps():
         return out
@@ -825,7 +869,7 @@ def lama_room_mib() -> int:
     `LAMA_TALL_MIB`, as `needs` counts it) and what the session's plan left at the peak above `MARGIN_MIB` with
     everything it put on the GPU (`Plan.left`) - the one rule of the card's memory, nothing of the moment read. Where no
     plan put LaMa on the GPU or none measured what is left (a test, a tool), what it was counted at alone."""
-    counted = LAMA_TALL_MIB if tall_screen() else LAMA_MIB
+    counted = VULKAN_LAMA_MIB if page_gpu(LAMA) else LAMA_TALL_MIB if tall_screen() else LAMA_MIB
     plan = _plan
     if plan is None or LAMA not in plan.gpu or plan.left is None:
         return counted
