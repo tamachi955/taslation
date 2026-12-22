@@ -7,7 +7,8 @@ A computer whose torch has one never starts a helper.
 
 How: a `Helper` is the program's own Python running ``taslation.ocr.ggml.helper`` without a window, its standard
 input and output anonymous pipes that carry `wire`'s frames, its standard error read into the debug log
-(`ERROR_LINES` lines at the most). `EXACT` computes charspot and CPT, `FAST` nar (`helper`'s docstring says why two).
+(`ERROR_LINES` lines at the most). `EXACT` computes charspot and CPT, `FAST` nar, `PAGE` the page's models
+(`helper`'s docstring says why three).
 Each ends with the program, however the program ends: at its exit (`close_all`), by the job object Windows closes with
 the last handle of a process that is gone, and by its input's end.
 
@@ -35,7 +36,7 @@ from typing import Any
 import numpy as np
 
 from . import wire
-from .helper import CHARSPOT, CPT, EXACT, FAST, NAR, NO_HALF_FLOATS, SWITCHES
+from .helper import CHARSPOT, CPT, EXACT, FAST, LAMA, LAYOUT, NAR, NO_HALF_FLOATS, PAGE, SWITCHES
 from .lib import CPU, VULKAN, Device
 
 LOG = logging.getLogger(__name__)
@@ -47,7 +48,7 @@ READ_S = 10.0  # s: a read (some 60 ms; more while the translation program compu
 STOP_S = 1.0  # s: a helper's own end once its input is closed
 ERROR_LINES, ERROR_CHARS = 200, 300  # of a helper's standard error in the debug log
 CLOSED = "closed"  # (`Helper.failed` of one the program ended itself: another may take its place)
-NETWORKS = {CHARSPOT: EXACT, CPT: EXACT, NAR: FAST}
+NETWORKS = {CHARSPOT: EXACT, CPT: EXACT, NAR: FAST, LAYOUT: PAGE, LAMA: PAGE}
 
 
 class HelperFailed(RuntimeError):
@@ -60,11 +61,11 @@ def switched() -> str:
 
 def environment(kind: str) -> dict[str, str]:
     """The environment of the helper *kind*: this process's with `SWITCHES`, ggml-vulkan told not to compute in half
-    floats for `EXACT` alone."""
+    floats for `EXACT` and `PAGE`."""
     # (PYTHONSAFEPATH would keep the program's folder, the helper's working folder, off its path)
     env = {name: value for name, value in os.environ.items() if name.upper() not in (NO_HALF_FLOATS, "PYTHONSAFEPATH")}
     env.update(SWITCHES)
-    if kind == EXACT:
+    if kind != FAST:
         env[NO_HALF_FLOATS] = "1"
     env["OPENBLAS_NUM_THREADS"] = "1"  # (numpy's products there are small: no threads waiting for them)
     return env
@@ -83,8 +84,8 @@ def command(folder: Path | str, backend: str) -> list[str]:
 
 
 class Helper:
-    """One helper process (*kind*: `EXACT` or `FAST`) on the DLLs of *folder*. `device` waits for its start; `ask`
-    is one exchange, one at a time, from any thread."""
+    """One helper process (*kind*: `EXACT`, `FAST` or `PAGE`) on the DLLs of *folder*. `device` waits for
+    its start; `ask` is one exchange, one at a time, from any thread."""
 
     def __init__(self, kind: str, folder: Path | str, backend: str = VULKAN, arguments: Sequence[str] | None = None):
         from ...config import REPO_DIR

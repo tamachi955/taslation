@@ -149,10 +149,10 @@ def test_its_standard_error_is_drained_and_bounded(fake, caplog):
 # ------------------------------------------------------------------ what each is started with
 def test_only_the_exact_one_is_told_to_keep_to_full_floats(fake, monkeypatch):
     monkeypatch.setenv(helper.NO_HALF_FLOATS, "0")  # (whatever the computer has set)
-    for kind, told in ((client.EXACT, b"1"), (client.FAST, b"")):
+    for kind, told in ((client.EXACT, b"1"), (client.PAGE, b"1"), (client.FAST, b"")):
         one = fake("environment", kind)
         assert one.ask("read", {}, [])[1][0].tobytes() == told
-    assert client.NETWORKS == {"charspot": "exact", "cpt": "exact", "nar": "fast"}
+    assert client.NETWORKS == {"charspot": "exact", "cpt": "exact", "nar": "fast", "layout": "page", "lama": "page"}
 
 
 def test_its_command_is_the_programs_own_python(monkeypatch, tmp_path):

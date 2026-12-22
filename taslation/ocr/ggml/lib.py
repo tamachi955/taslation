@@ -49,8 +49,8 @@ class Unsupported(GgmlError):
     """The device has no way to compute an operation of a graph (*names*, ggml's)."""
 
 
-_UNARY = ("argmax", "cont", "gelu_erf", "hardsigmoid", "hardswish", "mean", "neg", "relu", "sigmoid", "swiglu",
-          "transpose")
+_UNARY = ("argmax", "cont", "gelu_erf", "hardsigmoid", "hardswish", "mean", "neg", "relu", "sigmoid", "silu",
+          "swiglu", "transpose")
 _BINARY = ("add", "cpy", "get_rows", "mul", "mul_mat")
 _FUNCTIONS: dict[str, tuple[Any, ...]] = {  # name -> (result, arguments...)
     "ggml_init": (_P, _Init), "ggml_free": (None, _P), "ggml_tensor_overhead": (_Z,),
@@ -75,6 +75,7 @@ _FUNCTIONS: dict[str, tuple[Any, ...]] = {  # name -> (result, arguments...)
     "ggml_view_1d": (_P, _P, _P, _L, _Z), "ggml_view_2d": (_P, _P, _P, _L, _L, _Z, _Z),
     "ggml_view_3d": (_P, _P, _P, _L, _L, _L, _Z, _Z, _Z),
     "ggml_conv_2d_direct": (_P, _P, _P, _P, *[_I] * 6), "ggml_conv_2d_dw_direct": (_P, _P, _P, _P, *[_I] * 6),
+    "ggml_conv_transpose_2d_p0": (_P, _P, _P, _P, _I), "ggml_pad_reflect_1d": (_P, _P, _P, _I, _I),
     "ggml_pad": (_P, _P, _P, _I, _I, _I, _I), "ggml_pool_2d": (_P, _P, _P, _I, _I, _I, _I, _I, _F, _F),
     "ggml_upscale": (_P, _P, _P, _I, _I),
     **{f"ggml_{name}": (_P, _P, _P) for name in _UNARY}, **{f"ggml_{name}": (_P, _P, _P, _P) for name in _BINARY},
@@ -287,10 +288,10 @@ class Graph:
 
 
 class Cache:
-    """A network's graphs by their inputs' shape, `KEPT` at the most; *build* makes one that is not there."""
+    """A network's graphs by their inputs' shape, *kept* at the most; *build* makes one that is not there."""
 
-    def __init__(self, lib: Library, build: Callable[..., Graph]):
-        self._build = build
+    def __init__(self, lib: Library, build: Callable[..., Graph], kept: int = KEPT):
+        self._build, self._kept = build, kept
         self._graphs: OrderedDict[tuple[Any, ...], Graph] = OrderedDict()
         lib.caches.append(self)
 
@@ -302,7 +303,7 @@ class Cache:
         if graph is None:
             graph = self._build(*key)  # (which clears the others where it needs a larger buffer: kept after it)
             self._graphs[key] = graph
-            while len(self._graphs) > KEPT:
+            while len(self._graphs) > self._kept:
                 self._graphs.popitem(last=False)[1].free()
         self._graphs.move_to_end(key)
         return graph
@@ -323,3 +324,20 @@ def attend(o: Ops, q: Any, k: Any, v: Any, head: int, heads: int, n: int, mask: 
     """`attention` with *k* [head, tokens, heads] and *v* [tokens, head, heads] laid out for it already."""
     weights = o.soft_max_ext(o.mul_mat(k, o.cont(o.permute(q, 0, 2, 1, 3))), mask, head ** -0.5, 0.0)
     return o.cont_2d(o.permute(o.mul_mat(v, weights), 0, 2, 1, 3), head * heads, n)
+
+
+def folded(w: dict[str, np.ndarray], conv: str, norm: str, eps: float = 1e-5, transposed: bool = False
+           ) -> tuple[np.ndarray, np.ndarray]:
+    """The weight and bias of the convolution *conv* of the tensors *w* with the batch norm *norm* right after it folded
+    in: the norm, in use, is a fixed scale and shift a channel. Computed in float64 (`detect.layout.fold_norms` is
+    torch's)."""
+    scale, shift = affine(w, norm, eps)
+    weight, bias = w[conv + ".weight"].astype(np.float64), w.get(conv + ".bias")
+    along = scale.reshape(1, -1, 1, 1) if transposed else scale.reshape(-1, 1, 1, 1)
+    return weight * along, shift if bias is None else bias * scale + shift
+
+
+def affine(w: dict[str, np.ndarray], norm: str, eps: float = 1e-5) -> tuple[np.ndarray, np.ndarray]:
+    """The scale and the shift a channel of the batch norm *norm*, float64."""
+    scale = w[norm + ".weight"] / np.sqrt(w[norm + ".running_var"].astype(np.float64) + eps)
+    return scale, w[norm + ".bias"] - w[norm + ".running_mean"].astype(np.float64) * scale

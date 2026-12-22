@@ -14,8 +14,10 @@ It reads frames (`wire`) from its standard input and answers each on its standar
 What fails is answered with "error" (*error*, the exception's type and text) and ends the process: what the device
 holds is not known then. The end of its input - the program closed it, or is gone - ends it too.
 
-Two of them run beside each other, for ggml reads their difference from the environment as it opens a device: `EXACT`,
-where it is told not to compute in half floats (charspot and CPT), and `FAST` (nar).
+Three of them run beside each other: `EXACT` (charspot and CPT) and `FAST` (nar), for ggml reads their difference from
+the environment as it opens a device - `EXACT` is told not to compute in half floats -, and `PAGE`, as exact, for the
+models of a whole page (LaMa, the layout model's backbone and encoder), so that a pass of theirs of some hundred
+milliseconds never holds a crop's read.
 
 No torch is imported, the network guard is in force (`taslation.netguard`), nothing is written to the disk; what ggml
 says goes to the standard error, which the program keeps in its debug log, and holds nothing of a page."""
@@ -31,14 +33,14 @@ import numpy as np
 
 from . import wire
 
-EXACT, FAST = "exact", "fast"
-NO_HALF_FLOATS = "GGML_VK_DISABLE_F16"  # ggml-vulkan's: set in EXACT's environment
-# ggml-vulkan's, set in both helpers' environment: no shader written for each group of operations a graph joins. Such a
+EXACT, FAST, PAGE = "exact", "fast", "page"
+NO_HALF_FLOATS = "GGML_VK_DISABLE_F16"  # ggml-vulkan's: set in the environment of EXACT and PAGE
+# ggml-vulkan's, set in every helper's environment: no shader written for each group of operations a graph joins. Such a
 # shader is one per shape: charspot's usual ones took 650 compilations and some 30 s of a GTX 1660 Ti's first minute, and
 # a page's first crop of a shape 0.1-0.5 s, against 0.03-0.06 s and passes 3-7 % slower without them (2026-12-22).
 # And none of the shaders readied that only the translation model's quantized matrices use.
 SWITCHES = {"GGML_VK_DISABLE_CODEGEN": "1", "TASLATION_VK_PRECOMPILE": "0"}
-NAR, CHARSPOT, CPT = "nar", "charspot", "cpt"
+NAR, CHARSPOT, CPT, LAYOUT, LAMA = "nar", "charspot", "cpt", "layout", "lama"
 SEM_QUIET = 0x8003  # SetErrorMode: no box for a missing disk, a crash or a file that does not open
 
 
@@ -63,6 +65,14 @@ class Networks:
             from .cpt import Cpt
 
             self.held[network] = Cpt(self.library, Path(folder))
+        elif network == LAYOUT:
+            from .layout import Layout
+
+            self.held[network] = Layout(self.library, Path(folder))
+        elif network == LAMA:
+            from .lama import Lama
+
+            self.held[network] = Lama(self.library, Path(folder))
         else:
             raise ValueError("no such network")
         return self.sizes()
@@ -70,16 +80,25 @@ class Networks:
     def sizes(self) -> dict[str, float]:
         return {"weights_mib": sum(n.mib for n in self.held.values()), "graphs_mib": self.library.arena_mib}
 
-    def read(self, network: str, arrays: list[np.ndarray], h: int = 0, w: int = 0) -> list[np.ndarray]:
+    def read(self, network: str, arrays: list[np.ndarray], h: int = 0, w: int = 0, raw: bool = False
+             ) -> list[np.ndarray]:
         net = self.held[network]
         if network == NAR:
             return [net.read(arrays[0], h, w)]
         if network == CHARSPOT:
             return list(net.read(arrays[0]))
+        if network == LAYOUT:
+            return net.maps(arrays[0])
+        if network == LAMA:
+            return [np.ascontiguousarray((net.raw if raw else net.read)(*arrays))]
         return [np.asarray(net.read(*arrays), np.int32)]
 
     def warm(self, network: str, sizes: list[int]) -> None:
         net = self.held[network]
+        if network == LAYOUT:
+            net.maps(np.zeros((*sizes, 3), np.uint8))
+        elif network == LAMA:
+            net.raw(np.zeros((*sizes, 3), np.uint8), np.ones(sizes, np.uint8))
         if network == NAR:
             h, w = sizes
             net.read(np.zeros((h * w, 588), np.float32), h, w)

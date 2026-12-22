@@ -56,7 +56,8 @@ def crops() -> list[Image.Image]:
 
 @dataclass(frozen=True)
 class Proof:
-    """What `check` found: the median crop's fastest read there and here (ms), and why the reader stays here ("": it goes there)."""
+    """What `check` found: the median crop's fastest read there and here (ms), and why the reader
+    stays here ("": it goes there)."""
 
     there_ms: float
     here_ms: float
@@ -90,4 +91,23 @@ def check(there: Callable[[Image.Image], str], here: Callable[[Image.Image], str
         if otherwise or there_ms * CLEARLY < here_ms:
             break
     why = "" if there_ms < here_ms else "slower there"
-    return Proof(there_ms, here_ms, f"{len(otherwise)} of {len(pictures)} crops read otherwise there" if otherwise else why)
+    if otherwise:
+        why = f"{len(otherwise)} of {len(pictures)} crops read otherwise there"
+    return Proof(there_ms, here_ms, why)
+
+
+def boxes_apart(a: Sequence[Sequence[Any]], b: Sequence[Sequence[Any]], least: Callable[[str], float]
+                ) -> tuple[int, float, float]:
+    """How the layout model's boxes *a* and *b* of one page unit (`detect.layout.Detection`: x0, y0, x1, y1, score,
+    class) differ, those of *least*(class) or surer alone: how many have no box of their class in the other, and of
+    the others the largest gap of a side (px) and of a score. Each of *a* is held to the nearest of *b*."""
+    mine, others = ([d for d in boxes if d[4] >= least(d[5])] for boxes in (a, b))
+    alone, side, score = max(0, len(others) - len(mine)), 0.0, 0.0
+    for d in mine:
+        near = [(max(abs(x - y) for x, y in zip(d[:4], e[:4])), i) for i, e in enumerate(others) if e[5] == d[5]]
+        if not near:
+            alone += 1
+            continue
+        gap, i = min(near)
+        side, score = max(side, gap), max(score, abs(d[4] - others.pop(i)[4]))
+    return alone, side, score

@@ -324,13 +324,30 @@ class LayoutModel:
         the same arithmetic as under ``torch.no_grad``) on `_pixels`, its scores and boxes taken there too."""
         import torch
 
-        h, w = rgb.shape[:2]
         with torch.inference_mode():
-            out = self._net(pixel_values=self._pixels(rgb))
-            scores, ids = out.logits.sigmoid()[0].max(-1)
-            keep = scores >= LOW_SCORE
-            scores, ids = scores[keep].cpu().numpy(), ids[keep].cpu().numpy()
-            boxes = out.pred_boxes[0][keep].cpu().numpy()
+            return self._detections(self._net(pixel_values=self._pixels(rgb)), *rgb.shape[:2])
+
+    def _forward_through_ggml(self, rgb: np.ndarray, maps: Any) -> list[Detection]:
+        """`_forward` with the backbone and the encoder computed elsewhere (*maps*: a page unit of `SIZE` x `SIZE`,
+        its bytes, to the encoder's three outputs, `ocr.ggml.layout.Layout.maps`): the model on the processor goes on
+        from them, its decoder and what follows the very code of a whole pass."""
+        import torch
+        from transformers.modeling_outputs import BaseModelOutput
+
+        found = maps(np.ascontiguousarray(cv2.resize(rgb, (SIZE, SIZE), interpolation=cv2.INTER_LINEAR)))
+        with torch.inference_mode():
+            encoded = BaseModelOutput(last_hidden_state=[torch.from_numpy(m)[None] for m in found])
+            # (with the encoder's outputs given, the model reads the batch's size of its "embeddings", nothing else)
+            out = self._net(pixel_values=None, inputs_embeds=torch.zeros(1), encoder_outputs=encoded)
+            return self._detections(out, *rgb.shape[:2])
+
+    @staticmethod
+    def _detections(out: Any, h: int, w: int) -> list[Detection]:
+        """The boxes of the model's output *out* on a page unit of *h* x *w* px (under inference mode)."""
+        scores, ids = out.logits.sigmoid()[0].max(-1)
+        keep = scores >= LOW_SCORE
+        scores, ids = scores[keep].cpu().numpy(), ids[keep].cpu().numpy()
+        boxes = out.pred_boxes[0][keep].cpu().numpy()
         cx, cy, bw, bh = boxes.T
         return [(float(a), float(b), float(c), float(d), float(s), CLASSES[int(i)])
                 for a, b, c, d, s, i in zip((cx - bw / 2) * w, (cy - bh / 2) * h, (cx + bw / 2) * w, (cy + bh / 2) * h,

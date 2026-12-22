@@ -9,7 +9,7 @@ import ggml_child
 import numpy as np
 import pytest
 
-from taslation.config import OCR_CHARSPOT, OCR_CPT, OCR_CPT_FLEX, OCR_NAR, REPO_DIR, Settings
+from taslation.config import LAMA_MODEL, LAYOUT_MODEL, OCR_CHARSPOT, OCR_CPT, OCR_CPT_FLEX, OCR_NAR, REPO_DIR, Settings
 from taslation.ocr.ggml import proof
 
 ENGINE = REPO_DIR / "engine"
@@ -154,3 +154,73 @@ def test_cpts_longest_line_ends_where_torchs_does(longest):
     assert network.read(np.zeros((4, 768), np.float32)).tolist() == list(range(100, 100 + longest))
     assert asked[0][0] == 2 and [token for token, _ in asked[1:]] == [100 + p[0] - 1 for _, p in asked[1:]]
     assert max(p[-1] for _, p in asked) < network.slots
+
+
+# ------------------------------------------------------------------ the page's models
+@pytest.mark.parametrize("h, w", [(8, 8), (33, 32), (9, 14)])
+def test_the_waves_are_the_fourier_transform_torch_computes(h, w):
+    """Forward and back, an odd width and an even one; back from a spectrum of no real picture too, as LaMa's units
+    give one."""
+    import torch
+
+    from taslation.ocr.ggml.lama import Waves
+
+    waves, x = Waves(h, w), noise((h, w), 3).astype(np.float64)
+    parts = (x @ waves.along.T).reshape(h, 2, waves.f)
+    parts = waves.down @ np.concatenate((parts[:, 0], parts[:, 1]))
+    want = np.fft.rfft2(x, norm="ortho")
+    assert parts == pytest.approx(np.concatenate((want.real, want.imag)), abs=1e-9)
+    any_ = noise((2 * h, waves.f), 4).astype(np.float64)
+    up = waves.up @ any_
+    back = np.concatenate((up[:h], up[h:]), 1) @ waves.back.T
+    spectrum = torch.complex(torch.from_numpy(any_[:h]), torch.from_numpy(any_[h:]))
+    wanted = torch.fft.irfft2(spectrum, s=(h, w), norm="ortho")
+    assert back == pytest.approx(wanted.numpy(), abs=1e-9)
+
+
+@installed(LAMA_MODEL)
+@pytest.mark.parametrize("h, w", [(128, 128), (99, 141)])
+def test_lamas_picture_is_torchs(ask, h, w):
+    from taslation.render.lama import LamaInpainter
+
+    picture = np.random.default_rng(5).integers(0, 256, (h, w, 3), np.uint8)
+    hole = np.zeros((h, w), np.uint8)
+    hole[h // 3:h // 2, w // 3:w // 2] = 1
+    model = LamaInpainter(MODELS / LAMA_MODEL.dirname / LAMA_MODEL.installed[0], "cpu")
+    assert 255 * np.abs(ask("lama", LAMA_MODEL, "raw", picture, hole) - model.raw(picture, hole)).max() < 0.5
+    filled = ask("lama", LAMA_MODEL, "read", picture, hole)
+    assert filled.dtype == np.uint8 and np.abs(filled.astype(int) - model.run(picture, hole)).max() <= 1
+
+
+@installed(LAYOUT_MODEL)
+def test_the_layout_models_maps_and_boxes_are_transformers(ask):
+    import torch
+    from PIL import Image
+
+    from taslation.detect import layout
+
+    model = layout.LayoutModel(MODELS)
+    model._load("cpu")
+    page = np.asarray(Image.open(REPO_DIR / "tests" / "fixtures" / "sample_page.png").convert("RGB"))
+    maps = []
+
+    def there(rgb):
+        maps.extend(ask("layout", LAYOUT_MODEL, "maps", rgb))
+        return maps
+
+    boxes, wanted = model._forward_through_ggml(page, there), model._forward(page)
+    with torch.inference_mode():
+        whole = model._net(pixel_values=model._pixels(page))
+    for mine, theirs in zip(maps, whole.encoder_last_hidden_state, strict=True):
+        assert np.abs(mine - theirs[0].numpy()).max() < 1e-3
+    assert len(boxes) == len(wanted) > 0
+    alone, side, score = proof.boxes_apart(boxes, wanted, lambda _kind: 0.3)
+    assert (alone, side < 0.1, score < 1e-3) == (0, True, True)
+
+
+def test_how_far_boxes_are_apart():
+    a = [(0, 0, 10, 10, 0.9, "text"), (50, 50, 90, 90, 0.8, "bubble"), (1, 1, 2, 2, 0.1, "text")]
+    b = [(50, 50, 90, 91.5, 0.75, "bubble"), (0, 0, 10, 10.5, 0.9, "text")]
+    assert proof.boxes_apart(a, b, lambda _k: 0.5) == (0, 1.5, pytest.approx(0.05))
+    assert proof.boxes_apart(a, b[:1], lambda _k: 0.5)[0] == 1 and proof.boxes_apart(b[:1], a, lambda _k: 0.5)[0] == 1
+    assert proof.boxes_apart([a[0]], [(0, 0, 10, 10, 0.9, "bubble")], lambda _k: 0.5)[0] == 1
