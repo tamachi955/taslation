@@ -11,6 +11,10 @@ What changed for someone who uses TASlation, newest first. The version is under 
   a line otherwise than the processor on this computer, or is not faster, stays on the processor. The speed on AMD and
   Intel GPUs has not been measured by the project. `ocr_runs_on = "cpu"` keeps them on the processor. With
   `install.cmd`'s version on an NVIDIA GPU nothing changes.
+- There, the layout model that finds the text and LaMa, which erases lettering on the drawing, run on the graphics card
+  too, as they do with `install.cmd`'s version on an NVIDIA GPU: the same bubbles are found and the same erases made
+  before the page is shown. Each is checked in the background after the start; until then, and on a computer where a
+  check fails, pages are read as without a GPU.
 - Reading on the processor no longer slows down many times over while another part of TASlation is computing.
 
 ## 2.13.0 - 2026-12-19

@@ -2720,12 +2720,13 @@ package (decided on 2026-12-17): `store-package.yml` builds with it by default, 
 ## The OCR readers on the GPU through ggml
 
 Where torch has no GPU - the lean torch of the Store package, or install.cmd's CPU build with an AMD or Intel GPU -
-the three OCR readers may still compute on the graphics card: the engine folder holds llama.cpp's ggml libraries with
-the Vulkan backend, and `taslation/ocr/ggml/` runs the readers' networks through them. Nothing more is downloaded, and
+the three OCR readers and the page's two models (the layout model, LaMa) may still compute on the graphics card: the
+engine folder holds llama.cpp's ggml libraries with the Vulkan backend, and `taslation/ocr/ggml/` runs their networks
+through them. Nothing more is downloaded, and
 there is no setting: `ocr_runs_on` means what it always did ("cpu" keeps them on the processor). On Windows only. With
 torch's CUDA, XPU or ROCm build in use nothing of it runs.
 
-MEASURED ON ONE CARD: a GeForce GTX 1660 Ti (6 GB), December 2026, with the prototypes this was made from. The project
+MEASURED ON ONE CARD: a GeForce GTX 1660 Ti (6 GB), December 2026. The project
 has not measured the speed on an AMD or Intel GPU, nor on another NVIDIA GPU; the check at the start (below) decides on
 each computer.
 
@@ -2746,6 +2747,36 @@ How it goes, at every start:
 4. The crops' usual shapes are readied by passes over empty crops in a thread behind the start (`client.ready`): the
    first pass of a shape may compile the card's programs, which was seen to take up to a second.
 
+The page's models go after the readers, behind the window's start (`ggml.pages.Behind`, from
+`Pipeline.warm_page_models`, on a thread below normal priority; every step waits until no page job, detection or
+request is under way): each is loaded into a helper of its own, readied (the layout model's programs take some seconds
+to compile the first time), and checked against torch's model on the processor - the layout model on a drawn page (the
+same boxes that count, sides within 1 px, scores within 0.01), LaMa on a drawn window (within 2 of 255) -, and must be
+the faster. UNTIL THEN, AND WHERE A CHECK SAYS NO, the page is read as on a computer without a GPU: no layout model on
+"auto", LaMa's fills after the page is shown. A model that passed is in force from the next page on: the window's worker
+makes the page models anew (`_job_settings_changed`), and `place.page_gpu` answers yes to everything that asks whether
+the page's models have a GPU - `artwork.runs_here` and `later_here`, `ArtEraser.mends`, `budget.seconds_now`,
+`devices.stage_devices` -, so that "auto" goes as with an NVIDIA GPU under CUDA. It stays yes after a failure there, as
+CUDA's does: that model then runs on the processor for the session, at once (`place.failed`). LaMa's windows of 512 x
+512, 640 x 512 and 512 x 640 are readied last; another size's first fill takes longer. Commands (`taslation page` and
+the like) do not check the page's models and read as without a GPU; `taslation doctor` runs the checks to say.
+
+What the processor still does there: capturing, the classical detectors, the preprocessing of every model, charspot's
+ordering, the tone and paper fills, the lettering; an erase in the region editor larger than the judgement leaves
+memory for (`place.lama_room_mib`); the references of the checks; and every model that did not pass or failed.
+
+The layout model is one graph (`ggml/layout.py`), its deformable attention's bilinear sampling written out with
+`floor`, a cast and `get_rows`: no way back to the processor between its layers. Measured before its decoder was
+part of it, on 40 pages of the sample set: no box missing either way, within 0.0002 px and 3.4e-6 of a score. LaMa
+(`ggml/lama.py`) computes its Fourier units as products with cosine and sine matrices; its picture was within 0.043 of
+255, in 129 / 440 / 1,105 ms at 256 / 512 / 768 px a side, against 285 / 1,297 / 3,166 on the processor and 53 / 154 /
+327 under CUDA. Tried and left: half floats, convolutions through im2col, cut by channels or by Winograd's products -
+none faster.
+
+The card is kept ready as under CUDA (`wake_gpu`, `gpuwake.py`), on an NVIDIA card alone (by its name): a read of
+nar's takes 20 ms on a busy card, 31 after 0.1 s of nothing, 54 after 0.3, 110 after 1 and 164 after 3. The work is
+the backbone's first stages (`detect.layout.WAKE_STAGES`), not the whole pass a detection would wait for.
+
 Why processes of their own: ggml ends the process on some errors (GGML_ASSERT, a lost device), which must not take the
 window with it, and a read there asks nothing of the interpreter lock the window's threads share. They are the
 program's own Python without a window, import no torch, and are asked over anonymous pipes; crops go from memory to
@@ -2753,14 +2784,14 @@ memory, never through a file, a socket or a log. Every exchange has a deadline (
 helper that dies, hangs or answers nonsense costs that crop its read on the processor, and that reader stays there for
 the session, as after any failure on a GPU.
 
-Why two of them: ggml's Vulkan backend computes matrix products in half floats wherever the card has them, whatever
+Why the readers have two of them: ggml's Vulkan backend computes matrix products in half floats wherever the card has them, whatever
 the tensors' type, unless `GGML_VK_DISABLE_F16` is set as the device is opened - for the whole process. charspot's
 attention multiplies up to some 7,600, where a half float's step is 4: it needs full floats, and its matrices made
 contiguous first (one that is not is turned into half floats all the same). charspot and CPT read in the helper with
 the variable (`EXACT`), nar in the one without (`FAST`), its weights as half floats and ggml's own attention.
-Measured with the prototypes over the sample set's 1,592 crops: charspot's dense network on the card, 0 read
-otherwise than on the processor and the scores within 2e-5; nar 30 ms a crop in half floats with 2 of 1,592 read
-otherwise, 52 ms in full floats. CPT's network and charspot's tail were not among them.
+Measured over the sample set's 1,592 crops: charspot 0 read otherwise than on the processor, the scores within
+2.4e-5; nar in half floats 2 (with the prototype). The page's models have a third helper (`PAGE`), in full floats too,
+so that a pass of theirs of a hundred milliseconds and more never holds a crop's read.
 
 For tests and tools, the environment variable `TASLATION_OCR_GGML`: "off" starts no helper at all (the test suite
 sets it, `tests/conftest.py`), "cpu" has the helpers compute on ggml's own processor backend, without a GPU.
@@ -2769,6 +2800,8 @@ there. torch's OpenMP and ggml's cannot share a process: a test that needs both 
 
     python tools/ocr_ggml_bench.py                      # every reader on the GPU against the processor, numbers only
     python tools/ocr_ggml_bench.py --readers cpt --limit 200 --busy
+    python tools/ocr_ggml_bench.py --readers layout lama
+    python tools/ocr_ggml_bench.py --keep-warm stages1:0.15 stages2:0.15 stages3:0.15 stages4:0.15 layout:0.15
 
 ## The experimental Intel GPU
 

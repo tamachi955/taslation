@@ -545,3 +545,23 @@ def test_the_check_is_not_decided_by_a_busy_moment(monkeypatch):
     there = reader([0.1] * 3 + [0.5] * 3 + [0.014])  # (readied, a busy round, then its own speed)
     assert proof.check(there, reader([0.024])).why == ""
     assert proof.check(reader([0.03]), reader([0.024])).why == "slower there"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only: the engine's ggml DLLs")
+def test_the_real_page_models_are_the_processors_on_the_drawn_page_and_window(monkeypatch):
+    """The checks' own page and window through the real helper: the same, and the page holds boxes that count."""
+    from taslation.config import LAMA_MODEL, LAYOUT_MODEL
+
+    s = settings()
+    if client.engine_folder(s) is None or LAMA_MODEL.missing(s.models_dir) or LAYOUT_MODEL.missing(s.models_dir):
+        pytest.skip("no engine folder with ggml's DLLs, or the page's models are not installed")
+    monkeypatch.setenv(client.SWITCH, "cpu")
+    client.device(s)
+    made = pages.Behind(s, lambda: "", lambda: False, lambda: None)
+    try:
+        for part, models in ((LAYOUT, pages._layout), (LAMA, pages._lama)):
+            there, here, apart = models(s.models_dir, client.network(part, made._folder(part)))
+            assert apart(there(), here()) == ""
+        assert client._helpers.keys() == {"exact", "page"}
+    finally:
+        client.close_all()

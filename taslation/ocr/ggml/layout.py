@@ -1,8 +1,8 @@
 # The network here follows transformers' RT-DETR v2 (https://github.com/huggingface/transformers,
 # models/rt_detr_v2/modeling_rt_detr_v2.py and models/rt_detr/modeling_rt_detr_resnet.py), Copyright 2025 The
-# HuggingFace Inc. team, under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Unless required by
-# applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# HuggingFace Inc. team, under the Apache License, Version 2.0 (docs/licenses/Apache-2.0-transformers.txt). Unless
+# required by applicable law or agreed to in writing, software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # Changed from the original: the network written as one ggml graph for one input size, the batch norms folded into their
 # convolutions and each pair of parallel convolutions into one, the bilinear sampling written out as the four cells
 # round each point.
