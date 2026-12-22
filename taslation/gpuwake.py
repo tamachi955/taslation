@@ -54,12 +54,16 @@ card - the vendor by the name its driver gives - a turn wakes the card as above,
 more than "turn" (`GpuWake.setting`): NO PASSES BETWEEN THE TURNS. Measured in December 2026 on a GTX 1660 Ti with
 driver 621.47: some seconds after the load on the card changed - another graph, or work after a rest -, the
 convolutions and products of a pass ran about 20 times slower for 1.5 to 4 s, at full clocks, the memory resident,
-plain element-wise work at its usual speed. ITS CAUSE IS NOT KNOWN: not the memory's pressure, the shape, the picture
-or the gap between the passes, nor any switch of ggml's Vulkan backend, and a CUDA context beside it does not prevent
-it. Kept warm, nearly every page met it (the layout model's pass 1,062 to 1,770 ms, the first bubble after up to
-5.2 s), whatever part of the model the passes ran; with "off" the pass takes 300 to 470 ms after a rest, some 0.2 s
-more a page; with the wake at the turn about one page in 20 met it (nar 500 ms a read, the first bubble after 2.3 s).
-On another maker's card nothing, as nothing was measured there.
+plain element-wise work at its usual speed. Seen from outside while a pass is slow: the card is busy, nothing crosses
+PCIe (the memory was not moved out), two copies of the model are slow alike, and a thread of the driver's own
+(nvoglv64.dll) uses about a processor core during the pass and just after it, next to nothing otherwise. That points to
+the driver profiling the shaders used most and building them anew; it is what was observed, not NVIDIA's word. The
+memory's pressure, the shape, the picture, the gap between the passes, the pipelines' creation flags, a CUDA context
+beside it and a small keep-alive work made no difference, and no switch for it was found. Kept warm, nearly every page
+met it (the layout model's pass 1,062 to 1,770 ms, the first bubble after up to 5.2 s), whatever part of the model the
+passes ran; with "off" the pass takes 300 to 470 ms after a rest, some 0.2 s more a page; with the wake at the turn
+about one page in 20 met it (nar 500 ms a read, the first bubble after 2.3 s). On another maker's card nothing, as
+nothing was measured there.
 
 NOT: with the setting "off"; for a layout model that is not there, failed, not loaded (it is never loaded for this) or
 not on the GPU; after a pass failed (none again this session, said once in the log). So never on a Mac: the layout
