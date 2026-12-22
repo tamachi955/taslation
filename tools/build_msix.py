@@ -287,6 +287,11 @@ PTH_LINES = ("DLLs", "Lib", "Lib\\site-packages", "..\\app")
 KNOWN_PTH = ("distutils-precedence.pth",)  # (setuptools': distutils for Python 3.12+, which nothing here imports)
 # The programs the package holds, and nothing else (the kit's "Blocked executables" looks at every other one)
 EXECUTABLES = ("python/python.exe", "python/pythonw.exe", "app/engine/llama-server.exe")
+# What the helper processes that compute the OCR and page models through ggml need besides Python and numpy
+# (taslation/ocr/ggml: `python -m taslation.ocr.ggml.helper`)
+HELPER_FILES = ("app/taslation/ocr/ggml/helper.py", "app/engine/ggml-base.dll", "app/engine/ggml.dll",
+                "python/python.exe", "python/Lib/site-packages/safetensors/numpy.py",
+                "python/Lib/site-packages/numpy/__init__.py")
 ARCHIVE_SUFFIXES = (".gz", ".bz2", ".xz", ".zip", ".whl", ".tar", ".tgz", ".7z", ".cab", ".zst", ".lzma", ".npz",
                     ".egg", ".jar", ".msi")
 
@@ -645,8 +650,8 @@ def _named_file_there(layout: Path, rel: str) -> bool:
 def check_layout(layout: Path) -> list[str]:
     """What is wrong with the package's folder: a file `forbidden` names, a file a form's manifest names that is not
     there, the marker or the ._pth file missing or not as written, a .pth file that would not be read, a logo too
-    large for the kit, the engine not the Vulkan build as its release has it or the pin naming TASlation's builds of one
-    file (`engine_problems`)."""
+    large for the kit, a file the models' helper processes need (`HELPER_FILES`), the engine not the Vulkan build as
+    its release has it or the pin naming TASlation's builds of one file (`engine_problems`)."""
     problems = []
     for path in sorted(layout.rglob("*")):
         if path.is_file():
@@ -683,9 +688,11 @@ def check_layout(layout: Path) -> list[str]:
             problems.append(f"Assets/{path.name}: {path.stat().st_size} bytes, the kit allows less than {IMAGE_LIMIT}")
     for rel in ("app/engine/llama-server.exe", "app/engine/ggml-vulkan.dll", "app/taslation/__main__.py",
                 "app/setup_models.py", "app/engine-pin.json", "app/" + LICENCES_FILE, "python/pythonw.exe",
-                "python/DLLs/_tkinter.pyd"):
+                "python/DLLs/_tkinter.pyd", *HELPER_FILES):
         if not (layout / rel).is_file():
             problems.append(f"{rel}: missing")
+    if not any((layout / "app" / "engine").glob("ggml-cpu-*.dll")):
+        problems.append("app/engine: no ggml-cpu-*.dll (the translation program's and the models' helpers' processor)")
     return problems + engine_problems(layout)
 
 

@@ -3,19 +3,18 @@
 What changed for someone who uses TASlation, newest first. The version is under Help → "About TASlation", and
 `update.cmd` shows it before it updates.
 
-## Unreleased
+## 2.14.0 - 2026-12-22
 
-- Reading the lettering is faster where PyTorch has no GPU - in the Windows package for the Microsoft Store, and with
-  an AMD or Intel GPU -: the three OCR models can now run on the graphics card there, through the Vulkan libraries of
-  the translation program, with nothing more to download. TASlation checks each of them at every start: one that reads
-  a line otherwise than the processor on this computer, or is not faster, stays on the processor. The speed on AMD and
-  Intel GPUs has not been measured by the project. `ocr_runs_on = "cpu"` keeps them on the processor. With
-  `install.cmd`'s version on an NVIDIA GPU nothing changes.
-- There, the layout model that finds the text and LaMa, which erases lettering on the drawing, run on the graphics card
-  too, as they do with `install.cmd`'s version on an NVIDIA GPU: the same bubbles are found and the same erases made
-  before the page is shown. Each is checked in the background after the start; until then, and on a computer where a
-  check fails, pages are read as without a GPU.
-- Reading on the processor no longer slows down many times over while another part of TASlation is computing.
+- Pages come up faster in the Windows package for the Microsoft Store: the three OCR models now run on the graphics
+  card there, as they do with `install.cmd`'s version on an NVIDIA GPU. The same goes for a computer with an AMD or
+  Intel GPU. Nothing more is downloaded: they use the translation program's Vulkan files.
+- The layout model, which finds the text, and LaMa, which erases lettering on the drawing, run on the graphics card
+  there too, where they are installed.
+- TASlation checks each model on your computer at every start. One that reads or draws otherwise than on the
+  processor, or is not faster, stays on the processor. The project has measured this on a GeForce GTX 1660 Ti only,
+  not on an AMD or Intel GPU. `ocr_runs_on = "cpu"` in the settings file keeps the OCR models on the processor.
+- Without a GPU, reading a page is no longer slowed down many times over while another part of TASlation is working.
+- With `install.cmd`'s version on an NVIDIA GPU nothing changes.
 
 ## 2.13.0 - 2026-12-19
 

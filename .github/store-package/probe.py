@@ -26,6 +26,12 @@ and whether it reads its own library once `taslation.packaged.leave_foreign_tcl`
 hooks: Windows' low-level keyboard and mouse hooks of the window (`taslation.capture.turnkeys.Hooks`) installed in the
 package, and whether a key (F24, which nothing uses) and a wheel tick sent with SendInput reach them.
 
+helpers: the helper processes that compute the OCR and page models through ggml (`taslation.ocr.ggml`), started by the
+program's own client in the package - on ggml's processor backend, the runner having no GPU (the step sets
+TASLATION_OCR_GGML=cpu) -, each of the five networks loaded from its model's file and asked once: the three readers for
+the drawn crops of the start's check, which must read as torch's do, the layout model and LaMa for their checks' drawn
+page and window, held to those checks' bounds. The page's models from --page-models.
+
 Counts and paths only. Exit code 0 when what the package must hold held, else 1 (the step says which).
 """
 
@@ -372,12 +378,64 @@ def hooks(out: Path) -> int:
     return 0 if ok else 1
 
 
+def helpers(page_models: Path, out: Path) -> int:
+    from taslation.config import OCR_CHARSPOT, OCR_NAR, Settings, third_reader
+    from taslation.ocr.charspot import CharspotEngine
+    from taslation.ocr.cpt import CptEngine
+    from taslation.ocr.ggml import client, pages, proof
+    from taslation.ocr.nar import NarEngine
+    from taslation.ocr.place import VULKAN
+
+    settings = Settings()
+    started = client.command("", "")[0]
+    facts: dict = {"package": package_identity(), "switch": client.switched(), "python": started,
+                   "engine": str(client.engine_folder(settings) or ""), "networks": {}}
+    try:
+        device = client.device(settings)
+        facts["device"] = device.name if device is not None else ""
+        models = Path(settings.models_dir)
+        readers = {"charspot": (CharspotEngine, OCR_CHARSPOT), "nar": (NarEngine, OCR_NAR),
+                   "cpt": (CptEngine, third_reader(models))}
+        for name, (engine_of, model) in readers.items():
+            began = time.perf_counter()
+            try:
+                engine = engine_of(models / model.dirname)
+                net = client.network(name, engine.model_dir)
+                there, here = engine._as((VULKAN, (net,))), engine._as(("cpu", engine._cpu_models))
+                crops = proof.crops()
+                same = sum(there(crop) == here(crop) != "" for crop in crops)
+                found = {"ok": same == len(crops), "said": f"{same} of {len(crops)} crops read as torch reads them"}
+            except Exception as e:  # noqa: BLE001 - said
+                found = {"ok": False, "said": f"{type(e).__name__}: {e}"[:300]}
+            facts["networks"][name] = {**found, "seconds": round(time.perf_counter() - began, 1)}
+        for name, made in (("layout", pages._layout), ("lama", pages._lama)):
+            began = time.perf_counter()
+            try:
+                folder = pages.Behind(SimpleNamespace(models_dir=page_models), None, None, None)._folder(name)
+                there, here, apart = made(page_models, client.network(name, folder))
+                why = apart(there(), here())
+                found = {"ok": not why, "said": why or "as torch's on its check's drawing"}
+            except Exception as e:  # noqa: BLE001
+                found = {"ok": False, "said": f"{type(e).__name__}: {e}"[:300]}
+            facts["networks"][name] = {**found, "seconds": round(time.perf_counter() - began, 1)}
+    finally:
+        client.close_all()
+    print(json.dumps(facts, indent=1))
+    out.write_text(json.dumps(facts, indent=1), "utf-8")
+    return 0 if len(facts["networks"]) == 5 and all(n["ok"] for n in facts["networks"].values()) else 1
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="what the trial package's program sees, run in the package")
-    ap.add_argument("what", choices=("paths", "isolation", "hooks"))
+    ap.add_argument("what", choices=("paths", "isolation", "hooks", "helpers"))
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--hostile", type=Path, help="isolation: the step's hostile folder (its markers are looked at)")
+    ap.add_argument("--page-models", type=Path, help="helpers: the folder with the layout model and LaMa")
     args = ap.parse_args()
+    if args.what == "helpers":
+        if args.page_models is None:
+            ap.error("helpers needs --page-models")
+        return helpers(args.page_models, args.out)
     if args.what == "isolation":
         if args.hostile is None:
             ap.error("isolation needs --hostile")

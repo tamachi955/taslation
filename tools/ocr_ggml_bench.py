@@ -19,11 +19,12 @@ without one of their class there, the largest gap of a side in px and of a score
 here. LaMa on windows of the pages at each of --windows px a side, a hole of a quarter
 of the side in its middle: the first pass of the size, the largest difference of the picture (of 255), and ms.
 
---keep-warm WORK:SECONDS ...: what keeps the card ready for the next page (`taslation.gpuwake`), candidates against each
-other. For each, --spells times: the work begun every SECONDS (start to start) for --spell seconds and nothing else,
-then at once a read of nar's; the same again, then a pass of the layout model's. WORK: "layout" (a pass of the
-layout model's) or "nar" (a read). Beside them always: back to back ("none left idle"), and after --spell seconds of nothing. Printed: ms of the
-work itself, of the read and of the pass (median and max), and the share of the time the card worked.
+--keep-warm WORK:SECONDS ...: what keeps the card ready for the next page, candidates against each other (the program
+wakes it at a turn and keeps nothing warm through ggml: `taslation.gpuwake` says why). For each, --spells times: the
+work begun every SECONDS (start to start) for --spell seconds and nothing else, then at once a read of nar's; the same
+again, then a pass of the layout model's. WORK: "layout" (a pass of the layout model's) or "nar" (a read). Beside them
+always: back to back, and after --spell seconds of nothing. Printed: ms of the work itself, of the read and of the pass
+(median, p90 and max), and the share of the time the card worked.
 
 --busy: a thread busy in Python beside the reads, as the window's threads are beside a page. --exact-nar: nar in full
 floats, in the helper of the other two. --backend cpu computes on ggml's processor backend: no GPU is touched.

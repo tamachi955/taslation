@@ -598,11 +598,25 @@ def test_what_may_be_in_the_package(build, rel):
     assert build.forbidden(rel) is None
 
 
+def test_the_check_wants_what_the_models_helpers_need(build, tmp_path):
+    """The helper processes of taslation/ocr/ggml: their module, ggml's libraries with a processor backend, safetensors'
+    numpy part."""
+    layout = _layout(build, tmp_path / "layout")
+    before = build.check_layout(layout)
+    for rel in build.HELPER_FILES:
+        (layout / rel).rename(layout / "aside")
+        assert f"{rel}: missing" in build.check_layout(layout) and f"{rel}: missing" not in before, rel
+        (layout / "aside").rename(layout / rel)
+    (layout / "app" / "engine" / "ggml-cpu-x64.dll").unlink()
+    assert any("no ggml-cpu-*.dll" in p for p in build.check_layout(layout))
+
+
 def _layout(build, folder: Path) -> Path:
     for rel in ("app/engine/llama-server.exe", "app/engine/ggml-vulkan.dll", "app/taslation/__main__.py",
                 "app/setup_models.py", "app/engine-pin.json", "app/docs/PACKAGE_LICENSES.txt", "python/pythonw.exe",
                 "python/python.exe", "python/python313.dll", "python/DLLs/_tkinter.pyd",
-                "python/Lib/site-packages/distutils-precedence.pth", *(f"Assets/{name}" for name in build.LOGOS)):
+                "python/Lib/site-packages/distutils-precedence.pth", "app/engine/ggml-cpu-x64.dll", *build.HELPER_FILES,
+                *(f"Assets/{name}" for name in build.LOGOS)):
         (folder / rel).parent.mkdir(parents=True, exist_ok=True)
         (folder / rel).write_bytes(b"x")
     (folder / "app" / packaged.MARKER).write_text(build.MARKER_TEXT, "utf-8")
@@ -1739,7 +1753,8 @@ def test_the_licences_are_agreed_in_the_models_step_only_with_install_ps1s_exact
 def test_each_fact_has_a_step_of_its_own_and_the_kit_runs_on_the_store_form():
     ids = [s.get("id") for s in _steps() if s.get("id")]
     assert ids == ["engine", "locked_wheel", "lean_wheel", "build", "sign", "vclibs", "install", "probe", "isolation", "models", "translate",
-                   "gui", "standin", "hooks", "runtime", "build_pypi", "page_models_cache", "page_models", "compare",
+                   "gui", "standin", "hooks", "runtime", "build_pypi", "page_models_cache", "page_models", "helpers",
+                   "compare",
                    "remove_trial", "install_store", "store_gui", "appcert", "remove", "framework_only"]
     assert _step("install")["if"] == "always() && steps.sign.outcome == 'success'"  # (the framework's findings aside)
     for step_id in ("probe", "isolation", "models", "gui", "hooks", "remove_trial"):
@@ -3024,3 +3039,14 @@ def test_the_engine_tool_refuses_a_pin_with_placeholders_before_any_download(eng
     finally:
         del os.environ["GITHUB_OUTPUT"]
     assert outputs.read_text("utf-8").splitlines() == ["zip=", "route=", "said=PLACEHOLDERS, said"]
+
+
+@pytestmark_workflow
+def test_the_models_helpers_are_asked_in_the_package_on_the_processor():
+    step = _step("helpers")
+    assert step["env"] == {"TASLATION_OCR_GGML": "cpu"}  # (never a GPU, nor a look for one)
+    assert "steps.models.outcome == 'success'" in step["if"] and "steps.page_models.outcome == 'success'" in step["if"]
+    assert "& $AliasPath -u .github/store-package/probe.py helpers" in step["run"]
+    assert "@('charspot', 'nar', 'cpt', 'layout', 'lama')" in step["run"]
+    probe = (HELPERS / "probe.py").read_text("utf-8")
+    assert "client.device(settings)" in probe and "client.close_all()" in probe

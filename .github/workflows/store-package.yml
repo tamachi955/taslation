@@ -933,6 +933,37 @@ jobs:
           Add-Check $step "LaMa's and the layout model's files are there (main's models cache: $cache; setup_models.py --skip-ocr: exit code $code)" $(if ($missing.Count -eq 0 -and $code -eq 0) { $true } else { $fail }) $(if ($missing.Count -gt 0) { 'missing: ' + ($missing -join ', ') } else { $sizes })
           Complete-Step $step
 
+      # The OCR and page models through ggml in helper processes (taslation/ocr/ggml), as the package's program starts
+      # them, on ggml's processor backend: the runner has no GPU, and none is asked for (TASLATION_OCR_GGML=cpu)
+      - name: The models' helper processes in the package (ggml's processor backend, one answer of each network)
+        id: helpers
+        if: always() && steps.install.outcome == 'success' && steps.models.outcome == 'success' && steps.page_models.outcome == 'success'
+        timeout-minutes: 10
+        env:
+          TASLATION_OCR_GGML: cpu
+        run: |
+          . .github/store-package/helpers.ps1
+          $step = 'Model helpers'
+          $out = Join-Path $CheckDir 'probe-helpers.json'
+          $ErrorActionPreference = 'Continue'
+          & $AliasPath -u .github/store-package/probe.py helpers --page-models (Join-Path $env:GITHUB_WORKSPACE 'models') --out $out 2>&1 | ForEach-Object { "$_" }
+          $code = $LASTEXITCODE
+          Add-Check $step 'the probe ran by the package''s Python through its alias' (Test-Path -LiteralPath $out) "exit code $code"
+          if (-not (Test-Path -LiteralPath $out)) { Complete-Step $step }
+          $seen = Get-Content -LiteralPath $out -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable
+          Set-Fact 'model_helpers' $seen
+          $inside = { param($path) [bool]$path -and "$path".StartsWith($env:PKG_DIR.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase) }
+          Add-Check $step 'it ran with the package identity' ($seen['package'] -eq $env:PKG_FULL) "$($seen['package'])"
+          Add-Check $step 'a helper is the package''s python.exe on the package''s ggml libraries, on the processor' ((& $inside $seen['python']) -and (& $inside $seen['engine']) -and $seen['switch'] -eq 'cpu' -and [bool]$seen['device']) "$($seen['python']); $($seen['engine']); $($seen['device'])"
+          foreach ($name in @('charspot', 'nar', 'cpt', 'layout', 'lama')) {
+            $net = $seen['networks'][$name]
+            Add-Check $step "$name answered through its helper" ($net -and $net['ok'] -eq $true) $(if ($net) { "$($net['said']) ($($net['seconds']) s)" } else { 'not asked' })
+          }
+          $left = @(Get-PackageProcesses)
+          Add-Check $step 'no process of the package is left running after it' ($left.Count -eq 0) (($left | ForEach-Object { "$($_.Program) (pid $($_.Id))" }) -join ', ')
+          foreach ($p in $left) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+          Complete-Step $step
+
       - name: The package's torch (conda-forge's or the lean build) against torch from PyPI (results, speed and every model on the processor)
         id: compare
         if: always() && steps.build_pypi.outcome == 'success' && steps.models.outcome == 'success'
