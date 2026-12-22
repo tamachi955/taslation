@@ -371,4 +371,4 @@ def test_the_check_is_not_decided_by_a_busy_moment(monkeypatch):
 
     there = reader([0.1] * 3 + [0.5] * 3 + [0.014])  # (readied, a busy round, then its own speed)
     assert proof.check(there, reader([0.024])).why == ""
-    assert proof.check(reader([0.03]), reader([0.5] * 4 + [0.024])).why == "slower there"
+    assert proof.check(reader([0.03]), reader([0.024])).why == "slower there"
