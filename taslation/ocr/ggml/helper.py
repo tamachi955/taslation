@@ -33,6 +33,11 @@ from . import wire
 
 EXACT, FAST = "exact", "fast"
 NO_HALF_FLOATS = "GGML_VK_DISABLE_F16"  # ggml-vulkan's: set in EXACT's environment
+# ggml-vulkan's, set in both helpers' environment: no shader written for each group of operations a graph joins. Such a
+# shader is one per shape: charspot's usual ones took 650 compilations and some 30 s of a GTX 1660 Ti's first minute, and
+# a page's first crop of a shape 0.1-0.5 s, against 0.03-0.06 s and passes 3-7 % slower without them (2026-12-22).
+# And none of the shaders readied that only the translation model's quantized matrices use.
+SWITCHES = {"GGML_VK_DISABLE_CODEGEN": "1", "TASLATION_VK_PRECOMPILE": "0"}
 NAR, CHARSPOT, CPT = "nar", "charspot", "cpt"
 SEM_QUIET = 0x8003  # SetErrorMode: no box for a missing disk, a crash or a file that does not open
 

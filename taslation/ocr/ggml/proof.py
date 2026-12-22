@@ -16,6 +16,8 @@ from PIL import Image, ImageDraw, ImageFont
 
 # Fonts with Japanese that every Windows has; without one the crops are digits, which the readers read too.
 FONTS = ("YuGothM.ttc", "YuGothB.ttc", "msgothic.ttc", "meiryo.ttc")
+ROUNDS = 3  # reads of a crop, each way
+CLEARLY = 2.0  # times as fast: no second round (a busy processor's read of a crop can take a second)
 SIZE = 28  # px: a character of the crops
 # a line, two columns and a wide box, the longest over eight characters (`cpt.STEPS`: a second graph of its decoder)
 LINES = ((("今日はいい天気ですね",), True), (("それは本当", "なのか"), True), (("ありがとう",), False))
@@ -54,7 +56,7 @@ def crops() -> list[Image.Image]:
 
 @dataclass(frozen=True)
 class Proof:
-    """What `check` found: the median read there and here (ms), and why the reader stays here ("": it goes there)."""
+    """What `check` found: the median crop's fastest read there and here (ms), and why the reader stays here ("": it goes there)."""
 
     there_ms: float
     here_ms: float
@@ -63,21 +65,29 @@ class Proof:
 
 def check(there: Callable[[Image.Image], str], here: Callable[[Image.Image], str]) -> Proof:
     """The crops read by *there* (the graphics card) and by *here* (the processor), each way readied by reads that
-    are not timed - on the card one of each crop, whose shape its programs may be compiled for."""
+    are not timed - on the card one of each crop, whose shape its programs may be compiled for. A crop's time is the
+    fastest of its reads, the two ways in turn: what else the computer does at the start only ever adds to one. One
+    round where the card is `CLEARLY` the faster, else `ROUNDS`."""
     pictures = crops()
     here(pictures[0])
     for picture in pictures:
         there(picture)
-
-    def timed(read: Callable[[Image.Image], str]) -> tuple[list[str], float]:
-        texts, times = [], []
-        for picture in pictures:
-            began = time.perf_counter()
-            texts.append(read(picture))
-            times.append(1000 * (time.perf_counter() - began))
-        return texts, statistics.median(times)
-
-    (read_there, there_ms), (read_here, here_ms) = timed(there), timed(here)
-    other = sum(a != b for a, b in zip(read_there, read_here))
+    otherwise: set[int] = set()
+    times: dict[tuple[int, int], float] = {}
+    first: list[str] = [""] * len(pictures)
+    for _ in range(ROUNDS):
+        for way, read in enumerate((here, there)):
+            for i, picture in enumerate(pictures):
+                began = time.perf_counter()
+                text = read(picture)
+                took = 1000 * (time.perf_counter() - began)
+                times[way, i] = min(took, times.get((way, i), took))
+                if not way:
+                    first[i] = text
+                elif text != first[i]:
+                    otherwise.add(i)
+        here_ms, there_ms = (statistics.median(times[way, i] for i in range(len(pictures))) for way in (0, 1))
+        if otherwise or there_ms * CLEARLY < here_ms:
+            break
     why = "" if there_ms < here_ms else "slower there"
-    return Proof(there_ms, here_ms, f"{other} of {len(pictures)} crops read otherwise there" if other else why)
+    return Proof(there_ms, here_ms, f"{len(otherwise)} of {len(pictures)} crops read otherwise there" if otherwise else why)

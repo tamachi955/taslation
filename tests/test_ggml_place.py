@@ -352,3 +352,23 @@ def test_the_real_readers_read_through_the_real_helpers(monkeypatch):
     finally:
         client.close_all()
     assert all(h._process.wait(5) is not None for h in helpers)
+
+
+def test_the_check_is_not_decided_by_a_busy_moment(monkeypatch):
+    """A crop's time is its fastest read: one slow read on the card, or on the processor, decides nothing."""
+    from taslation.ocr.ggml import proof
+
+    clock = [0.0]
+    monkeypatch.setattr(proof.time, "perf_counter", lambda: clock[0])
+
+    def reader(times):
+        left = list(times)
+
+        def read(_picture):
+            clock[0] += left.pop(0) if left else times[-1]
+            return "x"
+        return read
+
+    there = reader([0.1] * 3 + [0.5] * 3 + [0.014])  # (readied, a busy round, then its own speed)
+    assert proof.check(there, reader([0.024])).why == ""
+    assert proof.check(reader([0.03]), reader([0.5] * 4 + [0.024])).why == "slower there"

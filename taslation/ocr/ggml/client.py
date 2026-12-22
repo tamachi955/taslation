@@ -35,7 +35,7 @@ from typing import Any
 import numpy as np
 
 from . import wire
-from .helper import CHARSPOT, CPT, EXACT, FAST, NAR, NO_HALF_FLOATS
+from .helper import CHARSPOT, CPT, EXACT, FAST, NAR, NO_HALF_FLOATS, SWITCHES
 from .lib import CPU, VULKAN, Device
 
 LOG = logging.getLogger(__name__)
@@ -59,10 +59,11 @@ def switched() -> str:
 
 
 def environment(kind: str) -> dict[str, str]:
-    """The environment of the helper *kind*: this process's, ggml-vulkan told not to compute in half floats for
-    `EXACT` alone."""
+    """The environment of the helper *kind*: this process's with `SWITCHES`, ggml-vulkan told not to compute in half
+    floats for `EXACT` alone."""
     # (PYTHONSAFEPATH would keep the program's folder, the helper's working folder, off its path)
     env = {name: value for name, value in os.environ.items() if name.upper() not in (NO_HALF_FLOATS, "PYTHONSAFEPATH")}
+    env.update(SWITCHES)
     if kind == EXACT:
         env[NO_HALF_FLOATS] = "1"
     env["OPENBLAS_NUM_THREADS"] = "1"  # (numpy's products there are small: no threads waiting for them)

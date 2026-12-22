@@ -157,12 +157,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--backend", choices=("vulkan", "cpu"), default="vulkan")
     ap.add_argument("--busy", action="store_true", help="a thread busy in Python beside the reads")
     ap.add_argument("--exact-nar", action="store_true", help="nar in full floats")
-    ap.add_argument("--beside-running", action="store_true", help="start beside a running TASlation")
+    ap.add_argument("--beside-a-running-one", action="store_true", help="start beside a running TASlation")
     args = ap.parse_args(argv)
     if args.backend == "vulkan":
         import standin_viewer
 
-        refused = standin_viewer.refuse_beside_running(TOOL, args.beside_running)
+        refused = standin_viewer.refuse_beside_running(TOOL, args.beside_a_running_one)
         if refused is not None:
             return refused
     os.environ["TASLATION_OCR_GGML"] = "cpu" if args.backend == "cpu" else ""
