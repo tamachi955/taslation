@@ -24,10 +24,11 @@ import numpy as np
 
 from ..cpt_tensors import (D, DEC_LAYERS, ENC_LAYERS, END, EPS, FEAT, HEADS, MAX_NEW, SQUARE, START, VED_MAX_NEW,
                            from_ved, kind_of)
-from .lib import Cache, Graph, Library, Weights, attend, attention
+from .lib import Cache, Graph, Library, Weights, attend, attention, parted, product
 
 HEAD = D // HEADS
 STEPS = 8  # the decoder's steps a graph
+PARTS = 2  # of the products of the crop's tokens (`lib.product`)
 
 
 class Cpt:
@@ -45,7 +46,12 @@ class Cpt:
         patches = w["enc.pos"].shape[0]  # (the class token's row first)
         self.weights = store = Weights(lib)
         skipped = ("enc.cls", "enc.pos", "dec.type0", "dec.pos")
-        self.w = {name: store.add(value) for name, value in w.items() if name not in skipped}
+        # (what the encoder's tokens are multiplied by, 768 x 768: `lib.parted`)
+        self.parts = {name: parted(store, w[name + ".weight"], PARTS) for name in
+                      [f"enc.{i}.{n}" for i in range(ENC_LAYERS) for n in "qkvo"]
+                      + [f"dec.{i}.{n}" for i in range(DEC_LAYERS) for n in ("ck", "cv")]}
+        self.w = {name: store.add(value) for name, value in w.items()
+                  if name not in skipped and name.removesuffix(".weight") not in self.parts}
         self.first = store.add((w["enc.cls"] + w["enc.pos"][0])[None])
         self.places = store.add(w["dec.pos"][:self.slots] + w["dec.type0"])  # (every token is of type 0)
         self.table = w["enc.pos"][1:]
@@ -60,6 +66,9 @@ class Cpt:
 
     def _linear(self, o, name: str, x):
         return o.add(o.mul_mat(self.w[name + ".weight"], x), self.w[name + ".bias"])
+
+    def _tokens(self, o, name: str, x, n: int):
+        return o.add(product(o, self.parts[name], x, n), self.w[name + ".bias"])
 
     def _norm(self, o, name: str, x):
         return o.add(o.mul(o.norm(x, EPS), self.w[name + ".weight"]), self.w[name + ".bias"])
@@ -100,14 +109,15 @@ class Cpt:
         for i in range(ENC_LAYERS):
             p = f"enc.{i}."
             y = self._norm(o, p + "ln1", x)
-            q, k, v = (o.reshape_3d(self._linear(o, p + name, y), HEAD, HEADS, tokens) for name in "qkv")
-            x = o.add(x, self._linear(o, p + "o", attention(o, q, k, v, HEAD, HEADS, tokens)))
+            q, k, v = (o.reshape_3d(self._tokens(o, p + name, y, tokens), HEAD, HEADS, tokens) for name in "qkv")
+            x = o.add(x, self._tokens(o, p + "o", attention(o, q, k, v, HEAD, HEADS, tokens), tokens))
             y = o.gelu_erf(self._linear(o, p + "f1", self._norm(o, p + "ln2", x)))
             x = o.add(x, self._linear(o, p + "f2", y))
         x = self._norm(o, "enc.ln", x)
         crop = []
         for i, (keys, values) in enumerate(self.seen):
-            k, v = (o.reshape_3d(self._linear(o, f"dec.{i}.{name}", x), HEAD, HEADS, tokens) for name in ("ck", "cv"))
+            k, v = (o.reshape_3d(self._tokens(o, f"dec.{i}.{name}", x, tokens), HEAD, HEADS, tokens)
+                    for name in ("ck", "cv"))
             k, v = o.cont(o.permute(k, 0, 2, 1, 3)), o.cont(o.permute(v, 1, 2, 0, 3))
             g.also(o.cpy(k, o.view_1d(keys, tokens * D, 0)))
             g.also(o.cpy(v, o.view_1d(values, tokens * D, 0)))
