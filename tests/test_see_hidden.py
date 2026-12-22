@@ -639,7 +639,8 @@ def test_the_hidden_window_is_titled_for_its_taskbar_button_and_its_close_quits_
 
     calls = []
     menu = tk.Menu(hidden_root, tearoff=0)
-    window = SimpleNamespace(_on_close=lambda: calls.append("close"), _see_hidden=True, _see_through=None)
+    window = SimpleNamespace(_on_close=lambda: calls.append("close"), _see_hidden=True, _see_through=None,
+                             settings=SimpleNamespace())
     groups.build(window, "file", menu)
     menu.invoke(menu.index("end"))
     assert menu.entrycget("end", "label") == "Quit" and calls == ["close"]

@@ -2703,7 +2703,7 @@ def _driven(tk_root, tmp_path, monkeypatch, anew=False, agreed=True):
     settings = Settings(state_dir=tmp_path / "state", models_dir=tmp_path / "models")
     runs: list = []
 
-    def make_run(language, ocr_agreed=False, plamo_agreed=False):
+    def make_run(language, ocr_agreed=False, plamo_agreed=False, page_models=False):
         runs.append(FakeSetupRun(tmp_path / "models", monkeypatch, runs, language, ocr_agreed, plamo_agreed,
                                  pause=600_000, whole=1_200_000, anew=anew))
         return runs[-1]
