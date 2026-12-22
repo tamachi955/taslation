@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import __version__, errorlog, jurisdictions, netguard, notice
+from . import __version__, errorlog, jurisdictions, netguard, notice, threads
 from .config import ConfigError, Settings
 
 LOG = errorlog.LOG.getChild("cli")
@@ -2068,6 +2068,7 @@ COMMANDS = {
 
 def main(argv: list[str] | None = None) -> int:
     _utf8_console()
+    threads.quick_switch()  # (every command: a reader's many small steps beside a thread busy in Python)
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.command is None:

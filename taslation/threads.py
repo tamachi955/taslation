@@ -1,4 +1,6 @@
-"""The window's threads with Windows: a worker thread's lower priority (`lower_priority`: the pipeline's models
+"""The threads of TASlation's own process, and what Windows is told of them. The interpreter's switch interval
+(`quick_switch`, on every system, at the start of every command). The window's threads with Windows: a worker thread's
+lower priority (`lower_priority`: the pipeline's models
 warmed, so that the viewer and the window keep up with the reader) - but never while it holds what a page job waits
 for (`at_least_normal`) -, and the PC and the display kept awake while the window is open (`keep_awake`,
 `release_awake`).
@@ -29,6 +31,20 @@ from contextlib import contextmanager
 from typing import Iterator
 
 NICE_BELOW = 5  # Linux: how much nicer than the process's main thread a thread below normal is
+
+
+# s: how long a thread that computes in Python keeps the interpreter while another waits for it (Python's own: 0.005).
+# A read by an OCR reader on the processor is about a thousand small torch operations, each of which waits for the
+# interpreter again, and Windows' timer turns 5 ms into about 15. Measured in December 2026 beside one thread busy in
+# Python: a read of 89 ms took 23 s with Python's own interval and 114 ms with this one, and read the same.
+SWITCH_INTERVAL_S = 0.0005
+
+
+def quick_switch() -> None:
+    """The interpreter's switch interval set to `SWITCH_INTERVAL_S` for this process, once, at the start of every command
+    (`cli.main`); a shorter one already set stays."""
+    if sys.getswitchinterval() > SWITCH_INTERVAL_S:
+        sys.setswitchinterval(SWITCH_INTERVAL_S)
 
 
 def thread_priority() -> int | None:
