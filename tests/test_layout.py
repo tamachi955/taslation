@@ -942,6 +942,7 @@ def test_the_pass_runs_in_inference_mode_and_the_load_folds_but_on_an_experiment
             return SimpleNamespace(logits=torch.full((1, 4, 3), -9.0), pred_boxes=torch.zeros((1, 4, 4)))
 
     _transformers(monkeypatch, lambda path, **options: Net())
+    monkeypatch.setattr(torchdev, "cuda", lambda: False)  # (whatever this computer has)
     model = LayoutModel(tmp_path)
     assert model.detect(np.zeros((64, 64, 3), np.uint8)) == [] and seen == [True]
     assert model._device == "cpu" and model.folded == 1 and isinstance(model._net.proj[1], nn.Identity)

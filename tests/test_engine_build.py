@@ -515,7 +515,7 @@ def _vulkan_pack(monkeypatch):
 def test_the_pinned_vulkan_build_is_for_every_gpu_and_names_its_own_release_s_zip(monkeypatch):
     """engine-pin.json's gpu_builds.vulkan: ggml-vulkan.dll over the Vulkan build, for every computer that gets it
     (``gpus`` "all", no list of GPUs), its ZIP as the Vulkan build's pack.py names it, at the release of the version
-    that pins it (pyproject.toml's)."""
+    that first pinned it (pyproject.toml's or an earlier one)."""
     pin = setup_models.read_engine_pin(PIN)
     entry = pin[llama_server.BUILDS_KEY][llama_server.BUILD_VULKAN]
     assert (entry["variant"], entry["dll"], entry["gpus"]) == ("vulkan", "ggml-vulkan.dll", llama_server.BUILD_ALL_GPUS)
@@ -524,7 +524,11 @@ def test_the_pinned_vulkan_build_is_for_every_gpu_and_names_its_own_release_s_zi
     pack = _vulkan_pack(monkeypatch)
     assert entry["file"] == pack.zip_name(pin["tag"]) and pack.PATCHED == entry["dll"]
     version = re.search(r'(?m)^version = "([^"]+)"$', (ROOT / "pyproject.toml").read_text("utf-8")).group(1)
-    assert entry["url"] == f"{setup_models.ENGINE_BUILD_HOST}v{version}/{entry['file']}"
+    found = re.fullmatch(re.escape(setup_models.ENGINE_BUILD_HOST) + r"v(\d+\.\d+\.\d+)/" + re.escape(entry["file"]),
+                         entry["url"])
+    assert found, entry["url"]  # (a later version with the same file goes on naming the release that has it)
+    pinned, now = (tuple(int(n) for n in v.split(".")) for v in (found.group(1), version))
+    assert pinned <= now
     assert llama_server.build_fits(entry, []) and llama_server.build_fits(entry, [("NVIDIA GeForce RTX 4060", "8.9")])
     assert llama_server.build_name_fits(entry, "AMD Radeon RX 7600")
 
