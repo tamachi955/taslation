@@ -356,13 +356,18 @@ def let_go() -> None:
 
 
 def close_all() -> None:
-    """Every helper ended (the program's exit), and the GPU asked for anew by the next session (the tests)."""
+    """Every helper ended (the program's exit), and the GPU asked for anew by the next session (the tests). A thread
+    that still waits for one to start is not waited for."""
     global _asked, _folder, _found
-    with _lock:
-        for helper in _helpers.values():
+    free = _lock.acquire(timeout=STOP_S)
+    try:
+        for helper in list(_helpers.values()):
             helper.close()
         _helpers.clear()
         _asked, _folder, _found = False, None, None
+    finally:
+        if free:
+            _lock.release()
 
 
 atexit.register(close_all)

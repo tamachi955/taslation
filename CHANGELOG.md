@@ -3,6 +3,16 @@
 What changed for someone who uses TASlation, newest first. The version is under Help → "About TASlation", and
 `update.cmd` shows it before it updates.
 
+## Unreleased
+
+- Reading the lettering is faster where PyTorch has no GPU - in the Windows package for the Microsoft Store, and with
+  an AMD or Intel GPU -: the three OCR models can now run on the graphics card there, through the Vulkan libraries of
+  the translation program, with nothing more to download. TASlation checks each of them at every start: one that reads
+  a line otherwise than the processor on this computer, or is not faster, stays on the processor. The speed on AMD and
+  Intel GPUs has not been measured by the project. `ocr_runs_on = "cpu"` keeps them on the processor. With
+  `install.cmd`'s version on an NVIDIA GPU nothing changes.
+- Reading on the processor no longer slows down many times over while another part of TASlation is computing.
+
 ## 2.13.0 - 2026-12-19
 
 - One translation program for every GPU on Windows: NVIDIA's, AMD's and Intel's GPUs all get TASlation's Vulkan build

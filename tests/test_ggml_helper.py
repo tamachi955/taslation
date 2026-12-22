@@ -201,6 +201,24 @@ def test_the_gpu_is_asked_for_once_a_session(monkeypatch):
     client.close_all()
 
 
+def test_the_exit_does_not_wait_for_a_helper_that_is_still_starting(monkeypatch):
+    real = client.Helper
+    monkeypatch.setattr(client, "possible", lambda _s: True)
+    monkeypatch.setattr(client, "engine_folder", lambda _s: Path("engine"))
+    monkeypatch.setattr(client, "Helper", lambda kind, *_a: real(kind, "unused",
+                                                                 arguments=[sys.executable, str(FAKE), "silent"]))
+    asking = threading.Thread(target=client.device, args=(None,), daemon=True)
+    asking.start()
+    while not client._helpers:
+        time.sleep(0.05)
+    helper, began = client._helpers[client.EXACT], time.monotonic()
+    client.close_all()
+    assert time.monotonic() - began < 6 and helper._process.wait(5) is not None
+    asking.join(5)
+    assert not asking.is_alive()
+    client.close_all()
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows only: the job object")
 def test_a_helper_ends_with_the_program_that_started_it():
     """The program ended from outside, with nothing of its own run: its helper goes too."""

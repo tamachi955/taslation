@@ -120,6 +120,8 @@ build of the release `engine-pin.json` names from llama.cpp's official releases 
 computer it runs on, checks each file against the size and SHA-256 written there, and unpacks it into `<app>\engine`.
 Of the programs the release holds only `llama-server.exe` is kept, with its libraries and the release's licence files,
 which stay in `<app>\engine` beside it.
+On a Windows computer where PyTorch has no GPU, TASlation also computes the OCR models' networks with the ggml
+libraries among them (`ggml-base.dll`, `ggml.dll`, `ggml-vulkan.dll`), in helper processes of its own.
 
 * The Vulkan build (with a GPU of any maker: NVIDIA, AMD, Intel, ...): `llama-<release>-bin-win-vulkan-x64.zip`, the
   same MIT program built for Vulkan; it uses the Vulkan driver of the GPU's maker that is on the computer already. Its `ggml-vulkan.dll` holds

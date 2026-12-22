@@ -2717,6 +2717,59 @@ package (decided on 2026-12-17): `store-package.yml` builds with it by default, 
   image, whose Visual Studio, Windows SDK and tools' versions the wheel's `lean-torch.json` records. A change of how
   `tools/lean_torch.py` builds goes with the recipe's `revision` raised, which changes the key.
 
+## The OCR readers on the GPU through ggml
+
+Where torch has no GPU - the lean torch of the Store package, or install.cmd's CPU build with an AMD or Intel GPU -
+the three OCR readers may still compute on the graphics card: the engine folder holds llama.cpp's ggml libraries with
+the Vulkan backend, and `taslation/ocr/ggml/` runs the readers' networks through them. Nothing more is downloaded, and
+there is no setting: `ocr_runs_on` means what it always did ("cpu" keeps them on the processor). On Windows only. With
+torch's CUDA, XPU or ROCm build in use nothing of it runs.
+
+MEASURED ON ONE CARD: a GeForce GTX 1660 Ti (6 GB), December 2026, with the prototypes this was made from. The project
+has not measured the speed on an AMD or Intel GPU, nor on another NVIDIA GPU; the check at the start (below) decides on
+each computer.
+
+How it goes, at every start:
+
+1. The start's judgement (`ocr.place`) asks for the GPU (`ggml.client.device`): a helper process says the first
+   graphics card Vulkan finds, or else an integrated GPU, and its memory in all. None, or a helper that fails: the
+   processor, said once in the log.
+2. The readers are judged beside the translation model on the card's capacity, at `VULKAN_CHARSPOT_MIB`,
+   `VULKAN_NAR_MIB` and `VULKAN_CPT_MIB` and a second process's context. Short of room, CPT and then charspot and nar go
+   to the processor, unasked. On an NVIDIA card the capacity is NVML's and the translation model is judged as ever; on
+   another maker's the figure is Vulkan's, and the translation model's place stays the translation program's choice.
+   The figures are counted from the tensors' sizes, not measured on a card yet (tools/ocr_ggml_bench.py prints what an
+   NVIDIA card's used memory rises by).
+3. Each reader's network is loaded into its helper and CHECKED ON THIS COMPUTER (`ggml.proof`): three crops drawn in
+   memory must read the same as on the processor, and the median read must be faster. A reader that does not pass stays
+   on the processor for the session; the log says the two times and why.
+4. The crops' usual shapes are readied by passes over empty crops in a thread behind the start (`client.ready`): the
+   first pass of a shape may compile the card's programs, which was seen to take up to a second.
+
+Why processes of their own: ggml ends the process on some errors (GGML_ASSERT, a lost device), which must not take the
+window with it, and a read there asks nothing of the interpreter lock the window's threads share. They are the
+program's own Python without a window, import no torch, and are asked over anonymous pipes; crops go from memory to
+memory, never through a file, a socket or a log. Every exchange has a deadline (`client.READ_S`, 10 s for a read); a
+helper that dies, hangs or answers nonsense costs that crop its read on the processor, and that reader stays there for
+the session, as after any failure on a GPU.
+
+Why two of them: ggml's Vulkan backend computes matrix products in half floats wherever the card has them, whatever
+the tensors' type, unless `GGML_VK_DISABLE_F16` is set as the device is opened - for the whole process. charspot's
+attention multiplies up to some 7,600, where a half float's step is 4: it needs full floats, and its matrices made
+contiguous first (one that is not is turned into half floats all the same). charspot and CPT read in the helper with
+the variable (`EXACT`), nar in the one without (`FAST`), its weights as half floats and ggml's own attention.
+Measured with the prototypes over the sample set's 1,592 crops: charspot's dense network on the card, 0 read
+otherwise than on the processor and the scores within 2e-5; nar 30 ms a crop in half floats with 2 of 1,592 read
+otherwise, 52 ms in full floats. CPT's network and charspot's tail were not among them.
+
+For tests and tools, the environment variable `TASLATION_OCR_GGML`: "off" starts no helper at all (the test suite
+sets it, `tests/conftest.py`), "cpu" has the helpers compute on ggml's own processor backend, without a GPU.
+`tests/test_ggml_networks.py` compares every network with torch's that way, where the engine folder and the models are
+there. torch's OpenMP and ggml's cannot share a process: a test that needs both starts a process for ggml.
+
+    python tools/ocr_ggml_bench.py                      # every reader on the GPU against the processor, numbers only
+    python tools/ocr_ggml_bench.py --readers cpt --limit 200 --busy
+
 ## The experimental Intel GPU
 
 PyTorch's build for Intel GPUs (`whl/xpu`, torch's device "xpu") is an EXPERIMENTAL choice: install.cmd offers it
