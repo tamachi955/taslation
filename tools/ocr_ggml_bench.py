@@ -15,8 +15,8 @@ or kept; nothing is written to the disk.
 
 --readers layout lama: the page's two models instead, each through its helper against torch on the processor. The
 layout model on each page (whole, as one unit): the boxes that count (`detect.layout.TEXT_SCORE`, `BUBBLE_SCORE`)
-without one of their class there, the largest gap of a side in px and of a score, and ms there (the helper's pass, the
-decoder on the processor) and here. LaMa on windows of the pages at each of --windows px a side, a hole of a quarter
+without one of their class there, the largest gap of a side in px and of a score, and ms there and
+here. LaMa on windows of the pages at each of --windows px a side, a hole of a quarter
 of the side in its middle: the first pass of the size, the largest difference of the picture (of 255), and ms.
 
 --busy: a thread busy in Python beside the reads, as the window's threads are beside a page. --exact-nar: nar in full
@@ -121,13 +121,7 @@ def measure_layout(models: Path, dataset: Path | None, limit: int) -> bool:
     net.warm(layout.SIZE, layout.SIZE)
     print(f"  the first pass {1000 * (time.perf_counter() - began):.0f} ms; graphs' memory "
           f"{net.sizes['graphs_mib']:.0f} MiB, the card {rose(before)}")
-    ms: dict[str, list[float]] = {"there": [], "pass": [], "here": []}
-
-    def maps(rgb: Any) -> Any:
-        began = time.perf_counter()
-        out = net.read(rgb)
-        ms["pass"].append(1000 * (time.perf_counter() - began))
-        return out
+    ms: dict[str, list[float]] = {"there": [], "here": []}
 
     def least(kind: str) -> float:
         return layout.TEXT_SCORE if kind == layout.TEXT else layout.BUBBLE_SCORE
@@ -135,7 +129,7 @@ def measure_layout(models: Path, dataset: Path | None, limit: int) -> bool:
     count, other, alone, side, score = 0, 0, 0, 0.0, 0.0
     for page in pages_of(dataset, limit):
         found = []
-        for where, run in (("there", lambda: model._forward_through_ggml(page, maps)),
+        for where, run in (("there", lambda: model._through_ggml(page, net.read)),
                            ("here", lambda: model._forward(page))):
             began = time.perf_counter()
             found.append(run())
@@ -145,8 +139,8 @@ def measure_layout(models: Path, dataset: Path | None, limit: int) -> bool:
         side, score = max(side, gaps[1]), max(score, gaps[2])
     print(f"  {count} pages: {alone} boxes on {other} of them without one of their class in the other; the others "
           f"within {side:.4f} px and {score:.1e} of a score")
-    print(f"  median / p90 / max: there {times(ms['there'])} (the helper's pass {times(ms['pass'])}), here "
-          f"{times(ms['here'])}; the card {rose(before)}")
+    print(f"  median / p90 / max: there {times(ms['there'])}, here {times(ms['here'])}; "
+          f"the card {rose(before)}")
     return not alone
 
 

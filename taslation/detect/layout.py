@@ -29,7 +29,7 @@ import logging
 import threading
 import time
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Callable, Sequence
 
 import cv2
 import numpy as np
@@ -325,33 +325,12 @@ class LayoutModel:
         import torch
 
         with torch.inference_mode():
-            return self._detections(self._net(pixel_values=self._pixels(rgb)), *rgb.shape[:2])
-
-    def _forward_through_ggml(self, rgb: np.ndarray, maps: Any) -> list[Detection]:
-        """`_forward` with the backbone and the encoder computed elsewhere (*maps*: a page unit of `SIZE` x `SIZE`,
-        its bytes, to the encoder's three outputs, `ocr.ggml.layout.Layout.maps`): the model on the processor goes on
-        from them, its decoder and what follows the very code of a whole pass."""
-        import torch
-        from transformers.modeling_outputs import BaseModelOutput
-
-        found = maps(np.ascontiguousarray(cv2.resize(rgb, (SIZE, SIZE), interpolation=cv2.INTER_LINEAR)))
-        with torch.inference_mode():
-            encoded = BaseModelOutput(last_hidden_state=[torch.from_numpy(m)[None] for m in found])
-            # (with the encoder's outputs given, the model reads the batch's size of its "embeddings", nothing else)
-            out = self._net(pixel_values=None, inputs_embeds=torch.zeros(1), encoder_outputs=encoded)
-            return self._detections(out, *rgb.shape[:2])
-
-    @staticmethod
-    def _detections(out: Any, h: int, w: int) -> list[Detection]:
-        """The boxes of the model's output *out* on a page unit of *h* x *w* px (under inference mode)."""
-        scores, ids = out.logits.sigmoid()[0].max(-1)
-        keep = scores >= LOW_SCORE
-        scores, ids = scores[keep].cpu().numpy(), ids[keep].cpu().numpy()
-        boxes = out.pred_boxes[0][keep].cpu().numpy()
-        cx, cy, bw, bh = boxes.T
-        return [(float(a), float(b), float(c), float(d), float(s), CLASSES[int(i)])
-                for a, b, c, d, s, i in zip((cx - bw / 2) * w, (cy - bh / 2) * h, (cx + bw / 2) * w, (cy + bh / 2) * h,
-                                            scores, ids) if int(i) in CLASSES]
+            out = self._net(pixel_values=self._pixels(rgb))
+            scores, ids = out.logits.sigmoid()[0].max(-1)
+            keep = scores >= LOW_SCORE
+            scores, ids = scores[keep].cpu().numpy(), ids[keep].cpu().numpy()
+            boxes = out.pred_boxes[0][keep].cpu().numpy()
+        return _detections(scores, ids, boxes, *rgb.shape[:2])
 
     def raw(self, rgb: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """What `_forward` makes its boxes of, for every one of the model's queries, none left out: each query's best
@@ -370,6 +349,15 @@ class LayoutModel:
             boxes = out.pred_boxes[0].double().cpu().numpy()
         cx, cy, bw, bh = boxes.T
         return scores, ids, np.stack(((cx - bw / 2) * w, (cy - bh / 2) * h, (cx + bw / 2) * w, (cy + bh / 2) * h), -1)
+
+    @staticmethod
+    def _through_ggml(rgb: np.ndarray, read: Callable[[np.ndarray], Sequence[np.ndarray]]) -> list[Detection]:
+        """`_forward` by the model's graph in a helper process (`ocr.ggml.layout`): *read* takes the page unit's bytes
+        at `SIZE` x `SIZE` and gives each query's class scores and box."""
+        scores, boxes = read(np.ascontiguousarray(cv2.resize(rgb, (SIZE, SIZE), interpolation=cv2.INTER_LINEAR)))
+        ids, best = scores.argmax(1), scores.max(1)
+        keep = best >= LOW_SCORE
+        return _detections(best[keep], ids[keep], boxes[keep], *rgb.shape[:2])
 
     @analysis.timed("layout_model")
     def detect(self, rgb: np.ndarray, cancel: Any = None) -> list[Detection]:
@@ -486,6 +474,15 @@ class LayoutModel:
                 self._drop()
         finally:
             self._lock.release()
+
+
+def _detections(scores: np.ndarray, ids: np.ndarray, boxes: np.ndarray, h: int, w: int) -> list[Detection]:
+    """The model's queries (each its best score, that class's id and its box: middle, width and height, 0..1) as boxes
+    on a page unit of *h* x *w* px."""
+    cx, cy, bw, bh = boxes.T
+    return [(float(a), float(b), float(c), float(d), float(s), CLASSES[int(i)])
+            for a, b, c, d, s, i in zip((cx - bw / 2) * w, (cy - bh / 2) * h, (cx + bw / 2) * w, (cy + bh / 2) * h,
+                                        scores, ids) if int(i) in CLASSES]
 
 
 # ------------------------------------------------------------------ boxes to regions

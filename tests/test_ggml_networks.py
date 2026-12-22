@@ -194,6 +194,7 @@ def test_lamas_picture_is_torchs(ask, h, w):
 
 @installed(LAYOUT_MODEL)
 def test_the_layout_models_maps_and_boxes_are_transformers(ask):
+    import cv2
     import torch
     from PIL import Image
 
@@ -202,20 +203,40 @@ def test_the_layout_models_maps_and_boxes_are_transformers(ask):
     model = layout.LayoutModel(MODELS)
     model._load("cpu")
     page = np.asarray(Image.open(REPO_DIR / "tests" / "fixtures" / "sample_page.png").convert("RGB"))
-    maps = []
-
-    def there(rgb):
-        maps.extend(ask("layout", LAYOUT_MODEL, "maps", rgb))
-        return maps
-
-    boxes, wanted = model._forward_through_ggml(page, there), model._forward(page)
     with torch.inference_mode():
         whole = model._net(pixel_values=model._pixels(page))
-    for mine, theirs in zip(maps, whole.encoder_last_hidden_state, strict=True):
+    small = cv2.resize(page, (layout.SIZE, layout.SIZE), interpolation=cv2.INTER_LINEAR)
+    for mine, theirs in zip(ask("layout", LAYOUT_MODEL, "maps", small), whole.encoder_last_hidden_state, strict=True):
         assert np.abs(mine - theirs[0].numpy()).max() < 1e-3
+    boxes = model._through_ggml(page, lambda rgb: ask("layout", LAYOUT_MODEL, "read", rgb))
+    wanted = model._forward(page)
     assert len(boxes) == len(wanted) > 0
     alone, side, score = proof.boxes_apart(boxes, wanted, lambda _kind: 0.3)
-    assert (alone, side < 0.1, score < 1e-3) == (0, True, True)
+    assert (alone, side < 0.01, score < 1e-4) == (0, True, True)
+
+
+@installed(LAYOUT_MODEL)
+def test_the_anchors_and_the_sampling_are_transformers(ask):
+    """Every query of a page of noise, whose places lie all over the maps and past their edges, not only the sure
+    ones."""
+    import torch
+
+    from taslation.detect import layout
+    from taslation.ocr.ggml.layout import SIDES, anchors
+
+    model = layout.LayoutModel(MODELS)
+    model._load("cpu")
+    boxes, counts = model._net.model.generate_anchors(tuple((side, side) for side in SIDES))
+    mine = anchors()
+    assert np.array_equal(mine[1], counts[0].numpy()) and np.abs(mine[0] - boxes[0].numpy()).max() < 1e-5
+    page = np.random.default_rng(1).integers(0, 256, (layout.SIZE, layout.SIZE, 3), np.uint8)
+    with torch.inference_mode():
+        out = model._net(pixel_values=model._pixels(page))
+    scores, places = ask("layout", LAYOUT_MODEL, "read", page)
+    wanted = out.pred_boxes[0].numpy()
+    near = np.abs(places[:, None] - wanted[None]).max(-1).argmin(1)
+    assert places.shape == (300, 4) and np.abs(places - wanted[near]).max() < 1e-3
+    assert np.abs(scores - out.logits[0].sigmoid().numpy()[near]).max() < 1e-3
 
 
 def test_how_far_boxes_are_apart():

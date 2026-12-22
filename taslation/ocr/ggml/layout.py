@@ -3,13 +3,16 @@
 # HuggingFace Inc. team, under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Unless required by
 # applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS,
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# Changed from the original: the backbone and the hybrid encoder written as one ggml graph for one input size, the batch
-# norms folded into their convolutions and each pair of parallel convolutions into one.
-"""The layout model's backbone and hybrid encoder as a ggml graph (`taslation.detect.layout` runs the whole model with
-transformers, and says what it finds): a page unit's 640 x 640 pixels to the three feature maps its decoder looks
-at. The decoder stays transformers' own code on the processor (`taslation.detect.layout`), so that the boxes come from
-the very code they always did; its deformable sampling, at places the network itself computes, is what ggml has no
-operation for. `maps` is where a decoder here would go on from.
+# Changed from the original: the network written as one ggml graph for one input size, the batch norms folded into their
+# convolutions and each pair of parallel convolutions into one, the bilinear sampling written out as the four cells
+# round each point.
+"""The layout model as a ggml graph (`taslation.detect.layout` runs it with transformers, and says what it finds): a
+page unit's 640 x 640 pixels to its queries' scores and boxes, in one pass without a way back to the processor.
+
+The decoder's deformable attention looks at four places on each feature map for each query and head, places the
+network computes on the way. ggml has no operation for it: each place's four cells round it are told by `floor`, turned
+into row numbers and fetched as rows (`_sampled`), a cell outside the map with the weight 0. The queries come in the
+order the device found the encoder's surest cells in, not by their score; which they are is the same.
 
 In full precision (`helper.PAGE`)."""
 
@@ -19,13 +22,15 @@ from pathlib import Path
 
 import numpy as np
 
-from .lib import Cache, Graph, Library, Weights, attention, folded
+from .lib import I32, Cache, Graph, Library, Weights, attention, folded
 
 FILE = "model.safetensors"
 SIZE, D, HEADS, EPS = 640, 256, 8, 1e-5
 STAGES = (3, 4, 6, 3)  # the backbone's layers (a ResNet-50 with a stem of three convolutions)
 SIDES = (SIZE // 8, SIZE // 16, SIZE // 32)
 TEMPERATURE = 10000.0
+CELLS = sum(side * side for side in SIDES)  # 8,400: the three maps' cells, one after another, fine to coarse
+QUERIES, LAYERS, POINTS, CLASSES = 300, 6, 4, 3
 SAID = "the layout model's file does not hold the tensors this graph is of"
 
 
@@ -37,8 +42,23 @@ def places(side: int) -> np.ndarray:
     return np.concatenate((np.sin(rows), np.cos(rows), np.sin(cols), np.cos(cols)), 1)
 
 
+def anchors() -> tuple[np.ndarray, np.ndarray]:
+    """Each cell's box before the network moves it [`CELLS`, 4] (the logits of its middle and of a size that doubles
+    from map to map; the largest float where a side is within a hundredth of the edge), and whether it counts
+    [`CELLS`, 1]: transformers' ``generate_anchors``, in float32 as it computes them."""
+    out = []
+    for level, side in enumerate(SIDES):
+        middle = (np.arange(side, dtype=np.float32) + np.float32(0.5)) / np.float32(side)
+        x, y = np.tile(middle, side), np.repeat(middle, side)
+        size = np.full_like(x, np.float32(0.05) * np.float32(2 ** level))
+        out.append(np.stack((x, y, size, size), 1))
+    boxes = np.concatenate(out)
+    counts = ((boxes > np.float32(0.01)) & (boxes < np.float32(0.99))).all(1, keepdims=True)
+    return np.where(counts, np.log(boxes / (1 - boxes)), np.finfo(np.float32).max).astype(np.float32), counts
+
+
 class Layout:
-    """The two on *lib*'s device, their weights from *model_dir*."""
+    """The network on *lib*'s device, its weights from *model_dir*."""
 
     def __init__(self, lib: Library, model_dir: Path):
         from safetensors import safe_open
@@ -46,7 +66,7 @@ class Layout:
         w = {}
         with safe_open(str(Path(model_dir) / FILE), "np") as file:
             for name in file.keys():
-                if name.startswith(("model.backbone.", "model.encoder.", "model.encoder_input_proj.")):
+                if not name.endswith("num_batches_tracked"):
                     w[name] = file.get_tensor(name)
         self.lib = lib
         self.weights = store = Weights(lib)
@@ -100,7 +120,100 @@ class Layout:
         self.downward = [encoder(f"downsample_convs.{i}") for i in range(2)]
         self.pan = [blocks(f"pan_blocks.{i}") for i in range(2)]
 
-    def _build(self) -> Graph:
+        self.sources = [conv(*folded(w, f"model.decoder_input_proj.{i}.0", f"model.decoder_input_proj.{i}.1"))
+                        for i in range(3)]
+        heads = [f"model.{name}." for name in ("enc_output", "enc_score_head", "enc_bbox_head", "decoder.layers",
+                                               "decoder.query_pos_head", "decoder.bbox_embed", "decoder.class_embed")]
+        self.d = {name[6:]: store.add(value) for name, value in w.items() if name.startswith(tuple(heads))}
+        boxes, counts = anchors()
+        self.anchors, self.counts = store.add(boxes), store.add(counts)
+        sides = np.repeat(np.array(SIDES), POINTS)
+        starts = np.repeat(np.cumsum([0] + [side * side for side in SIDES[:2]]), POINTS)
+        self.sides, self.starts, self.edges = store.add(sides), store.add(starts), store.add(sides - 0.5)
+
+    # ------------------------------------------------------------------ the decoder
+    def _linear(self, o, name: str, x):
+        return o.add(o.mul_mat(self.d[name + ".weight"], x), self.d[name + ".bias"])
+
+    def _norm(self, o, name: str, x):
+        return o.add(o.mul(o.norm(x, EPS), self.d[name + ".weight"]), self.d[name + ".bias"])
+
+    def _head(self, o, name: str, x, layers: int):
+        """Upstream's ``MLPPredictionHead``."""
+        for i in range(layers - 1):
+            x = o.relu(self._linear(o, f"{name}.layers.{i}", x))
+        return self._linear(o, f"{name}.layers.{layers - 1}", x)
+
+    def _sampled(self, o, name: str, x, memory, box):
+        """Upstream's deformable attention of the queries *x* [D, `QUERIES`] with their boxes *box* [4, `QUERIES`]
+        (middle and size, 0..1) over the three maps' cells *memory* [D, `CELLS`]."""
+        n, head, points = QUERIES, D // HEADS, len(SIDES) * POINTS
+        value = o.reshape_3d(self._linear(o, name + ".value_proj", memory), head, HEADS, CELLS)
+        value = o.cont(o.permute(value, 0, 2, 1, 3))  # [head, CELLS, HEADS]
+        shares = o.reshape_3d(self._linear(o, name + ".attention_weights", x), points, HEADS, n)
+        shares = o.cont(o.permute(o.soft_max_ext(shares, None, 1.0, 0.0), 0, 2, 1, 3))  # [points, n, HEADS]
+        # the places, x and then y [points, n, HEADS, 2], in cells of the point's map
+        moved = o.reshape_4d(self._linear(o, name + ".sampling_offsets", x), 2, points, HEADS, n)
+        moved = o.cont(o.permute(moved, 3, 0, 2, 1))
+        by_side = o.cont(o.transpose(box))  # [n, 4]
+        middle, size = (o.view_4d(by_side, 1, n, 1, 2, 4, 4 * n, 4 * n, i * 2 * n * 4) for i in (0, 1))
+        at = o.add(o.scale(o.mul(moved, size), 0.5 / POINTS), middle)
+        at = o.scale_bias(o.mul(at, self.sides), 1.0, -0.5)
+        first = o.floor(at)
+        past = o.add(at, o.neg(first))
+        cells = []
+        for cell, near in ((first, o.scale_bias(past, -1.0, 1.0)), (o.scale_bias(first, 1.0, 1.0), past)):
+            inside = o.mul(o.step(o.scale_bias(cell, 1.0, 0.5)), o.step(o.add(o.neg(cell), self.edges)))
+            cell, near = o.mul(cell, inside), o.mul(near, inside)
+            plane = points * n * HEADS * 4
+            cells.append([[o.view_3d(t, points, n, HEADS, points * 4, points * n * 4, axis * plane)
+                           for t in (cell, near)] for axis in (0, 1)])
+        rows = weights = None
+        for down in cells:
+            for across in cells:
+                (cx, nx), (cy, ny) = across[0], down[1]
+                row = o.add(o.add(o.mul(cy, self.sides), cx), self.starts)
+                weight = o.mul(o.mul(nx, ny), shares)
+                rows = row if rows is None else o.concat(rows, row, 0)
+                weights = weight if weights is None else o.concat(weights, weight, 0)
+        count = 4 * points
+        found = o.get_rows(value, o.cast(o.reshape_2d(rows, count * n, HEADS), I32))  # [head, count * n, HEADS]
+        found = o.cont(o.permute(o.reshape_3d(found, head, count, n * HEADS), 1, 0, 2, 3))
+        y = o.reshape_3d(o.mul_mat(found, o.reshape_3d(weights, count, 1, n * HEADS)), head, n, HEADS)
+        return self._linear(o, name + ".output_proj", o.cont_2d(o.permute(y, 0, 2, 1, 3), D, n))
+
+    def _decoded(self, o, maps: list) -> tuple:
+        """The queries' class scores [CLASSES, `QUERIES`] (0..1) and boxes [4, `QUERIES`] from the encoder's *maps*."""
+        n, head, memory = QUERIES, D // HEADS, None
+        for tensor, by, side in zip(maps, self.sources, SIDES):
+            flat = o.reshape_2d(o.add(o.conv_2d_direct(by[0], tensor, 1, 1, 0, 0, 1, 1), by[1]), side * side, D)
+            flat = o.cont(o.transpose(flat))
+            memory = flat if memory is None else o.concat(memory, flat, 1)
+        looked = self._norm(o, "enc_output.1", self._linear(o, "enc_output.0", o.mul(memory, self.counts)))
+        scores = self._linear(o, "enc_score_head", looked)
+        best = o.get_rows(o.reshape_3d(scores, 1, CLASSES, CELLS), o.reshape_2d(o.argmax(scores), 1, CELLS))
+        chosen = o.top_k(o.reshape_1d(best, CELLS), n)
+        x = o.get_rows(looked, chosen)
+        box = o.sigmoid(o.add(self._head(o, "enc_bbox_head", x, 3), o.get_rows(self.anchors, chosen)))
+        for i in range(LAYERS):
+            p = f"decoder.layers.{i}."
+            place = self._head(o, "decoder.query_pos_head", box, 2)
+            placed = o.add(x, place)
+            q, k, v = (o.reshape_3d(self._linear(o, f"{p}self_attn.{part}_proj", src), head, HEADS, n)
+                       for part, src in (("q", placed), ("k", placed), ("v", x)))
+            y = self._linear(o, p + "self_attn.out_proj", attention(o, q, k, v, head, HEADS, n))
+            x = self._norm(o, p + "self_attn_layer_norm", o.add(x, y))
+            y = self._sampled(o, p + "encoder_attn", o.add(x, place), memory, box)
+            x = self._norm(o, p + "encoder_attn_layer_norm", o.add(x, y))
+            y = self._linear(o, p + "fc2", o.relu(self._linear(o, p + "fc1", x)))
+            x = self._norm(o, p + "final_layer_norm", o.add(x, y))
+            # (a box's logits again, no nearer to 0 and 1 than transformers' ``inverse_sigmoid`` lets them)
+            before = o.log(o.div(o.clamp(box, 1e-5, 1.0), o.clamp(o.scale_bias(box, -1.0, 1.0), 1e-5, 1.0)))
+            box = o.sigmoid(o.add(self._head(o, f"decoder.bbox_embed.{i}", x, 3), before))
+        return o.sigmoid(self._linear(o, f"decoder.class_embed.{LAYERS - 1}", x)), box
+
+    # ------------------------------------------------------------------ the whole
+    def _build(self, whole: bool) -> Graph:
         g = Graph(self.lib)
         o = g.ops
 
@@ -151,15 +264,26 @@ class Layout:
         fine = blocks(self.fpn[1], o.concat(o.upscale(second, 2, 0), found[0], 2))
         middle = blocks(self.pan[0], o.concat(o.silu(conv(self.downward[0], fine, 2)), second, 2))
         coarse = blocks(self.pan[1], o.concat(o.silu(conv(self.downward[1], middle, 2)), first, 2))
+        if whole:
+            scores, box = self._decoded(o, [fine, middle, coarse])
+            g.output(scores, (QUERIES, CLASSES))
+            g.output(box, (QUERIES, 4))
+            return g.finish()
         for tensor, side in zip((fine, middle, coarse), SIDES):
             g.output(tensor, (D, side, side))
         return g.finish()
 
-    def maps(self, rgb: np.ndarray) -> list[np.ndarray]:
-        """The encoder's three outputs [D, side, side] for a page unit of `SIZE` x `SIZE` (uint8 [h, w, 3]), fine to
-        coarse."""
+    def _run(self, whole: bool, rgb: np.ndarray) -> list[np.ndarray]:
         if rgb.shape != (SIZE, SIZE, 3):
             raise ValueError("not a page unit of the model's size")
-        return self.graphs.get().run(rgb.transpose(2, 0, 1).astype(np.float32) / np.float32(255))
+        return self.graphs.get(whole).run(rgb.transpose(2, 0, 1).astype(np.float32) / np.float32(255))
 
-    read = maps
+    def maps(self, rgb: np.ndarray) -> list[np.ndarray]:
+        """The encoder's three outputs [D, side, side] for a page unit of `SIZE` x `SIZE` (uint8 [h, w, 3]), fine to
+        coarse (the tests')."""
+        return self._run(False, rgb)
+
+    def read(self, rgb: np.ndarray) -> list[np.ndarray]:
+        """Each query's class scores [`QUERIES`, 3] (0..1; the classes the model's own) and box [`QUERIES`, 4]
+        (middle, width and height, 0..1 of the page unit), for a page unit of `SIZE` x `SIZE` (uint8 [h, w, 3])."""
+        return self._run(True, rgb)

@@ -49,9 +49,9 @@ class Unsupported(GgmlError):
     """The device has no way to compute an operation of a graph (*names*, ggml's)."""
 
 
-_UNARY = ("argmax", "cont", "gelu_erf", "hardsigmoid", "hardswish", "mean", "neg", "relu", "sigmoid", "silu",
-          "swiglu", "transpose")
-_BINARY = ("add", "cpy", "get_rows", "mul", "mul_mat")
+_UNARY = ("argmax", "cont", "floor", "gelu_erf", "hardsigmoid", "hardswish", "log", "mean", "neg", "relu", "sigmoid",
+          "silu", "step", "swiglu", "transpose")
+_BINARY = ("add", "cpy", "div", "get_rows", "mul", "mul_mat")
 _FUNCTIONS: dict[str, tuple[Any, ...]] = {  # name -> (result, arguments...)
     "ggml_init": (_P, _Init), "ggml_free": (None, _P), "ggml_tensor_overhead": (_Z,),
     "ggml_graph_overhead_custom": (_Z, _Z, _B), "ggml_new_graph_custom": (_P, _P, _Z, _B),
@@ -67,10 +67,13 @@ _FUNCTIONS: dict[str, tuple[Any, ...]] = {  # name -> (result, arguments...)
     "ggml_gallocr_new": (_P, _P), "ggml_gallocr_alloc_graph": (_B, _P, _P),
     "ggml_gallocr_get_buffer_size": (_Z, _P, _I),
     "ggml_rms_norm": (_P, _P, _P, _F), "ggml_norm": (_P, _P, _P, _F), "ggml_scale": (_P, _P, _P, _F),
+    "ggml_scale_bias": (_P, _P, _P, _F, _F), "ggml_clamp": (_P, _P, _P, _F, _F), "ggml_cast": (_P, _P, _P, _I),
+    "ggml_top_k": (_P, _P, _P, _I), "ggml_view_4d": (_P, _P, _P, _L, _L, _L, _L, _Z, _Z, _Z, _Z),
     "ggml_concat": (_P, _P, _P, _P, _I), "ggml_permute": (_P, _P, _P, _I, _I, _I, _I),
     "ggml_set_rows": (_P, _P, _P, _P, _P), "ggml_soft_max_ext": (_P, _P, _P, _P, _F, _F),
     "ggml_flash_attn_ext": (_P, _P, _P, _P, _P, _P, _F, _F, _F),
-    "ggml_reshape_2d": (_P, _P, _P, _L, _L), "ggml_reshape_3d": (_P, _P, _P, _L, _L, _L),
+    "ggml_reshape_1d": (_P, _P, _P, _L), "ggml_reshape_2d": (_P, _P, _P, _L, _L),
+    "ggml_reshape_3d": (_P, _P, _P, _L, _L, _L),
     "ggml_reshape_4d": (_P, _P, _P, _L, _L, _L, _L), "ggml_cont_2d": (_P, _P, _P, _L, _L),
     "ggml_view_1d": (_P, _P, _P, _L, _Z), "ggml_view_2d": (_P, _P, _P, _L, _L, _Z, _Z),
     "ggml_view_3d": (_P, _P, _P, _L, _L, _L, _Z, _Z, _Z),

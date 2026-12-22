@@ -16,7 +16,7 @@ holds is not known then. The end of its input - the program closed it, or is gon
 
 Three of them run beside each other: `EXACT` (charspot and CPT) and `FAST` (nar), for ggml reads their difference from
 the environment as it opens a device - `EXACT` is told not to compute in half floats -, and `PAGE`, as exact, for the
-models of a whole page (LaMa, the layout model's backbone and encoder), so that a pass of theirs of some hundred
+models of a whole page (LaMa, the layout model), so that a pass of theirs of some hundred
 milliseconds never holds a crop's read.
 
 No torch is imported, the network guard is in force (`taslation.netguard`), nothing is written to the disk; what ggml
@@ -88,7 +88,7 @@ class Networks:
         if network == CHARSPOT:
             return list(net.read(arrays[0]))
         if network == LAYOUT:
-            return net.maps(arrays[0])
+            return net.read(arrays[0])
         if network == LAMA:
             return [np.ascontiguousarray((net.raw if raw else net.read)(*arrays))]
         return [np.asarray(net.read(*arrays), np.int32)]
@@ -96,7 +96,7 @@ class Networks:
     def warm(self, network: str, sizes: list[int]) -> None:
         net = self.held[network]
         if network == LAYOUT:
-            net.maps(np.zeros((*sizes, 3), np.uint8))
+            net.read(np.zeros((*sizes, 3), np.uint8))
         elif network == LAMA:
             net.raw(np.zeros((*sizes, 3), np.uint8), np.ones(sizes, np.uint8))
         if network == NAR:
