@@ -93,6 +93,11 @@ MODES = ("on", "turn", "off")
 # 0.7 s, 80 at 0.4 s, 117 at 0.2 s, 58 at 0.1 s (45 back to back), the layout model 64 to 86 / 86 to 132 / 85 to 151 /
 # 64 to 130 ms (58 to 70 back to back); the card about 93 to 96 W against 27 idle. 0.15: between the two best
 KEEP_WARM_S = 0.15
+# through ggml so long after a pass ended, whatever it took: with 0.1 to 0.15 s between passes the driver of a GTX 1660
+# Ti took the card for a lightly used one some 4 s after the page's work and changed its clocks - a pass then stood for
+# 0.5 to 1 s, and a page turned to just then waited for it (its first bubble after 3.3 s instead of 0.9); with 0.05 s
+# none did in 27 s, the card at the same clocks and some 35 W (December 2026). Under CUDA the driver holds its clocks
+KEEP_WARM_GGML_S = 0.03
 # the keep-warm resumes so long after the card's work of TASlation's ended (a job, a detection, a request, a step): the
 # card is still awake then, and a page's next step - its translation after its reading - finds it free
 KEEP_WARM_AFTER_S = 0.3
@@ -144,6 +149,13 @@ class Wake:
     stop_at: float | None = None
     waited: float | None = None
     taken: bool = False
+
+
+def _through_ggml(layout: Any) -> bool:
+    """Whether the layout model's pass is the page helper's (`ocr.place.VULKAN`)."""
+    from .ocr import place
+
+    return getattr(layout, "_device", "") == place.VULKAN
 
 
 class GpuWake:
@@ -531,6 +543,8 @@ class GpuWake:
         elif ran == "released":
             with self._lock:
                 self._end_spell("released")
+        if _through_ggml(layout):
+            return KEEP_WARM_GGML_S
         return max(0.0, began + KEEP_WARM_S - self.clock())
 
     def _turn(self, asked: tuple[str, float, bool, float | None]) -> None:

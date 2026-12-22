@@ -118,6 +118,7 @@ def test_through_ggml_an_nvidia_card_is_kept_ready_by_the_backbones_first_stages
     if runs:
         assert wake.keep_refusal() == "" and wake._pass(model, None) == "ran"
         assert asked == [layout.WAKE_STAGES] and wake.counts["forwards"] == 1
+        assert wake._keep_tick() == gpuwake.KEEP_WARM_GGML_S  # (a pause after each pass, not a beat from its start)
 
 
 @pytest.fixture(autouse=True)
