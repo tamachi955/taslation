@@ -4,7 +4,9 @@ that have always watched and stopped it, moved here from that module unchanged. 
 with their parents (a Toolhelp snapshot, and the time taken just before it: `process_list`), the wait for a process's
 end and its termination (``WaitForSingleObject``, ``TerminateProcess``), its priority class (``GetPriorityClass``,
 ``SetPriorityClass``), a process held open by its number (`pinned`: Windows then gives that number to no other
-process), the Ctrl+Break helper (`ask_to_stop`) and the record's named mutex (`Mutex`, `record_lock`).
+process), the Ctrl+Break helper (`ask_to_stop`) and the record's named mutex (`Mutex`, `record_lock`). `Job` is not for
+the translation program, which outlives a TASlation another one shares it with: it ties a helper process of the OCR
+readers (`taslation.ocr.ggml.client`) to this one.
 
 The names are the interface `osys.procs` gives the other systems (its docstring, "The interface"): `llama_server` asks
 this module through `osys.procs.native` alone, and keeps the rules every system shares - which processes are the
@@ -61,6 +63,10 @@ def _kernel32() -> Any:
         k.CreateMutexW.restype = wintypes.HANDLE
         k.CreateMutexW.argtypes = (wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR)
         k.ReleaseMutex.argtypes = (wintypes.HANDLE,)
+        k.CreateJobObjectW.restype = wintypes.HANDLE
+        k.CreateJobObjectW.argtypes = (wintypes.LPVOID, wintypes.LPCWSTR)
+        k.SetInformationJobObject.argtypes = (wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD)
+        k.AssignProcessToJobObject.argtypes = (wintypes.HANDLE, wintypes.HANDLE)
         _kernel32_dll = k
     return _kernel32_dll
 
@@ -283,6 +289,37 @@ class Mutex:
             k.ReleaseMutex(self.handle)
         if self.handle:
             k.CloseHandle(self.handle)
+
+
+class Job:
+    """*process* (a `subprocess.Popen` just started) and whatever it starts, ended by Windows when this process ends,
+    however it ends, or at `close`: a job object that ends its processes with its last handle
+    (JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE), which this process alone holds. Where Windows makes none, nothing changes."""
+
+    _EXTENDED_LIMITS = 9  # JobObjectExtendedLimitInformation
+    _KILL_ON_CLOSE = 0x2000
+    _FLAGS_AT, _SIZE = 16, 144  # where the structure (JOBOBJECT_EXTENDED_LIMIT_INFORMATION, 64 bits) has its flags
+
+    def __init__(self, process: Any):
+        import ctypes
+        import threading
+
+        k = _kernel32()
+        self._lock = threading.Lock()
+        self._handle = k.CreateJobObjectW(None, None)
+        if not self._handle:
+            return
+        limits = ctypes.create_string_buffer(self._SIZE)
+        limits[self._FLAGS_AT:self._FLAGS_AT + 4] = self._KILL_ON_CLOSE.to_bytes(4, "little")
+        if not (k.SetInformationJobObject(self._handle, self._EXTENDED_LIMITS, limits, self._SIZE)
+                and k.AssignProcessToJobObject(self._handle, int(process._handle))):
+            self.close()
+
+    def close(self) -> None:
+        with self._lock:
+            handle, self._handle = self._handle, None
+        if handle:
+            _kernel32().CloseHandle(handle)
 
 
 def record_lock(path: Path, wait_s: float) -> Mutex:

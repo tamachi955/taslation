@@ -75,6 +75,7 @@ MEANT_TO_SHOW = {
 }
 # starts the walk must find, each with nothing missing (the walk is not blind)
 KNOWN_QUIET = frozenset({("llama_server.py", "_spawn", "subprocess.Popen"),
+                         ("ocr/ggml/client.py", "Helper.__init__", "subprocess.Popen"),
                          ("osys/winprocs.py", "ask_to_stop", "subprocess.run"),
                          ("translator_install.py", "Installer.run", "subprocess.Popen"),
                          ("ui/updates.py", "Check._run", "subprocess.Popen")})

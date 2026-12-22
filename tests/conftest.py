@@ -10,6 +10,10 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
+# No test, nor a command a test starts, opens a graphics card for the OCR readers through ggml: no helper process is
+# started (`taslation.ocr.ggml.client.SWITCH`). The tests of the helpers name ggml's processor backend themselves.
+os.environ["TASLATION_OCR_GGML"] = "off"
+
 if sys.platform != "win32":
     # Off Windows the saved files are sealed with a key the system's secret store keeps (taslation/osys/keystore.py),
     # and GitHub's Linux runners have none: the tests seal with the stand-in that keeps the keys in this process alone.
