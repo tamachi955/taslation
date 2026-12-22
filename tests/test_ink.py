@@ -99,8 +99,8 @@ def digest(array: np.ndarray) -> str:
     return hashlib.sha256(np.ascontiguousarray(array).tobytes()).hexdigest()[:16]
 
 
-def font_identity() -> tuple[str, int]:
-    path = Path(_font().split("#")[0])
+def font_identity(path: str = "") -> tuple[str, int]:
+    path = Path((path or _font()).split("#")[0])
     return path.name, path.stat().st_size if path.is_file() else 0
 
 
@@ -113,6 +113,8 @@ def font_identity() -> tuple[str, int]:
 # automatic font is another file letters other pixels, and checks the old arguments against the new ones only
 GOLDEN: dict[str, object] = {
     "font": ("comicbd.ttf", 255972),
+    # the two sample pages' font: the pipeline's automatic one from the models folder's fonts, where it is installed
+    "page-font": ("ComicNeue-Bold.ttf", 55716),
     "plain": "ea9a41b93ff6dee4",
     "dark": "b0b0504b7e1eab0a",
     "art": "8f976f27a5e09516",
@@ -166,7 +168,7 @@ def test_with_no_style_or_an_empty_one_both_fixture_pages_are_as_before(sample_p
             r.style = RegionStyle()
         p.rerender(result)
         assert np.array_equal(np.asarray(result.image), shown[name])
-        if font_identity() == GOLDEN["font"]:
+        if font_identity(find_font(fonts_dir=settings.fonts_dir).path) == GOLDEN["page-font"]:
             assert digest(shown[name]) == GOLDEN[name]
 
 

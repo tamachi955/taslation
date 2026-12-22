@@ -417,8 +417,8 @@ def test_the_persons_inpainting_on_a_tone_keeps_its_lines_and_the_reader_draws_t
     monkeypatch.setattr(layerdraw, "placement", placement)
     monkeypatch.setattr(layerdraw, "draw_item", lambda *a, **k: drawn.append(a[1]) or real_draw(*a, **k))
     settings.state_dir = tmp_path / "reader"
-    shown = _reader(settings, monkeypatch, record, page=page)
-    (r,) = shown.regions
+    shown = _reader(settings, monkeypatch, record, text=".", page=page)  # (its lettering, whatever font this computer
+    (r,) = shown.regions  # has, covers next to nothing of the lines measured below)
     assert r.kind == "cached" and r.layers.place.trusted is trusted
     assert any("url(#p0)" not in i["svg"] and i["role"] == "erase" for i in drawn) is trusted
     out = np.asarray(shown.image)
