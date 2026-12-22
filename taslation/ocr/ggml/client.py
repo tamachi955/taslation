@@ -241,10 +241,6 @@ class Network:
     def warm(self, *sizes: int) -> None:
         self.sizes, _ = self.helper.ask("warm", {"network": self.name, "sizes": list(sizes)}, seconds=LOAD_S)
 
-    def wake(self, stages: int) -> None:
-        """(the layout model's) Work that keeps the card ready (`layout.Layout.wake`)."""
-        self.helper.ask("wake", {"stages": stages})
-
     def close(self) -> None:
         """No more reads by it; its helper ends with the last network it holds."""
         self.helper.networks.discard(self.name)

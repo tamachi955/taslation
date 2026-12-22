@@ -2766,16 +2766,27 @@ ordering, the tone and paper fills, the lettering; an erase in the region editor
 memory for (`place.lama_room_mib`); the references of the checks; and every model that did not pass or failed.
 
 The layout model is one graph (`ggml/layout.py`), its deformable attention's bilinear sampling written out with
-`floor`, a cast and `get_rows`: no way back to the processor between its layers. Measured before its decoder was
-part of it, on 40 pages of the sample set: no box missing either way, within 0.0002 px and 3.4e-6 of a score. LaMa
+`floor`, a cast and `get_rows`: no way back to the processor between its layers. On 40 pages of the sample
+set: no box missing either way; 138 ms a page unit. LaMa
 (`ggml/lama.py`) computes its Fourier units as products with cosine and sine matrices; its picture was within 0.043 of
 255, in 129 / 440 / 1,105 ms at 256 / 512 / 768 px a side, against 285 / 1,297 / 3,166 on the processor and 53 / 154 /
 327 under CUDA. Tried and left: half floats, convolutions through im2col, cut by channels or by Winograd's products -
 none faster.
 
-The card is kept ready as under CUDA (`wake_gpu`, `gpuwake.py`), on an NVIDIA card alone (by its name): a read of
-nar's takes 20 ms on a busy card, 31 after 0.1 s of nothing, 54 after 0.3, 110 after 1 and 164 after 3. The work is
-the backbone's first stages (`detect.layout.WAKE_STAGES`), not the whole pass a detection would wait for.
+Through ggml an NVIDIA card (told by its name) is woken at a turn, by passes of the layout model, and never kept warm
+between the turns: `wake_gpu` "on" does there what "turn" does (`gpuwake.GpuWake.setting`). A rest costs the next work
+time there as under CUDA - a read of nar's took 20 ms on a busy card, 31 after 0.1 s of nothing, 54 after 0.3, 110
+after 1 and 164 after 3 -, but keeping it warm cost more. Measured on the GTX 1660 Ti with driver 621.47: some seconds
+after the load on the card changes (another graph, or work after a rest), the convolutions and products of a pass run
+about 20 times slower for 1.5 to 4 s, at full clocks, with the memory resident and plain element-wise work at its
+usual speed. THE CAUSE IS NOT KNOWN. Ruled out: the memory's pressure, the shape, the picture, the gap between passes,
+every switch of ggml's Vulkan backend; a CUDA context beside it does not prevent it.
+
+| `wake_gpu` through ggml | What the pages met |
+|---|---|
+| kept warm (as "on" under CUDA) | the slow spell at nearly every page: the layout model's pass 1,062 to 1,770 ms, the first bubble after up to 5.2 s; the same with a part of the model as with the whole pass |
+| "off" | the layout model's pass 300 to 470 ms after the rest, some 0.2 s more a page |
+| "turn" (and so "on") | about one page in 20 meets the slow spell: nar 500 ms a read, the first bubble after 2.3 s |
 
 Why processes of their own: ggml ends the process on some errors (GGML_ASSERT, a lost device), which must not take the
 window with it, and a read there asks nothing of the interpreter lock the window's threads share. They are the
@@ -2801,7 +2812,7 @@ there. torch's OpenMP and ggml's cannot share a process: a test that needs both 
     python tools/ocr_ggml_bench.py                      # every reader on the GPU against the processor, numbers only
     python tools/ocr_ggml_bench.py --readers cpt --limit 200 --busy
     python tools/ocr_ggml_bench.py --readers layout lama
-    python tools/ocr_ggml_bench.py --keep-warm stages1:0.15 stages2:0.15 stages3:0.15 stages4:0.15 layout:0.15
+    python tools/ocr_ggml_bench.py --keep-warm layout:0.15 nar:0.15
 
 ## The experimental Intel GPU
 

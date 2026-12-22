@@ -21,9 +21,8 @@ of the side in its middle: the first pass of the size, the largest difference of
 
 --keep-warm WORK:SECONDS ...: what keeps the card ready for the next page (`taslation.gpuwake`), candidates against each
 other. For each, --spells times: the work begun every SECONDS (start to start) for --spell seconds and nothing else,
-then at once a read of nar's; the same again, then a pass of the layout model's. WORK: "stages1" to "stages4" (the
-backbone's first stages on a white page that lies on the card), "layout" (a whole pass), "nar" (a read of an empty
-crop). Beside them always: back to back ("none left idle"), and after --spell seconds of nothing. Printed: ms of the
+then at once a read of nar's; the same again, then a pass of the layout model's. WORK: "layout" (a pass of the
+layout model's) or "nar" (a read). Beside them always: back to back ("none left idle"), and after --spell seconds of nothing. Printed: ms of the
 work itself, of the read and of the pass (median and max), and the share of the time the card worked.
 
 --busy: a thread busy in Python beside the reads, as the window's threads are beside a page. --exact-nar: nar in full
@@ -34,7 +33,7 @@ Close TASlation first: the tool does not start beside a running one (`standin_vi
     python tools/ocr_ggml_bench.py
     python tools/ocr_ggml_bench.py --readers cpt --limit 200 --busy
     python tools/ocr_ggml_bench.py --readers layout lama
-    python tools/ocr_ggml_bench.py --keep-warm stages1:0.15 stages2:0.15 stages3:0.15 stages4:0.15 layout:0.15
+    python tools/ocr_ggml_bench.py --keep-warm layout:0.15 nar:0.15
 """
 
 from __future__ import annotations
@@ -202,8 +201,7 @@ def measure_keep_warm(models: Path, candidates: list[str], spell: float, spells:
     def read() -> None:
         nar.read(patches[:h * w], h=h, w=w)
 
-    works = {"layout": lambda: layout.read(blank), "nar": read,
-             **{f"stages{n}": lambda n=n: layout.wake(n) for n in range(1, 5)}}
+    works = {"layout": lambda: layout.read(blank), "nar": read}
     timed = {"nar's read": read, "the layout model's pass": works["layout"]}
     asked = []
     for candidate in candidates:

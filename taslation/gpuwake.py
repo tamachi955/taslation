@@ -49,12 +49,17 @@ for the one pass in flight at the most, which is itself the slow first pass it w
 asks one as a key does (most clicks there turn the page; one that does not costs at most CAP_S of passes). With the
 card kept warm at the input nothing more is done (the wake "refused" as ``warm``).
 
-THROUGH GGML (`ocr.ggml`: torch has no GPU, the layout model in a helper process, `ocr.place.VULKAN`): the same on an
-NVIDIA card - the vendor by the name its driver gives -, whose clocks fall as they do under CUDA: a read of nar's that
-takes 20 ms on a busy card took 31 after 0.1 s of nothing, 54 after 0.3, 110 after 1 and 164 after 3 (GTX 1660 Ti,
-December 2026). The work there is not the whole pass, which takes about 100 ms, but the backbone's first stages
-(`LayoutModel.keep_awake`, `detect.layout.WAKE_STAGES`): a detection waits for less. On another maker's card nothing, as
-nothing was measured there.
+THROUGH GGML (`ocr.ggml`: torch has no GPU, the layout model in a helper process, `ocr.place.VULKAN`): on an NVIDIA
+card - the vendor by the name its driver gives - a turn wakes the card as above, by the whole pass, and "on" does no
+more than "turn" (`GpuWake.setting`): NO PASSES BETWEEN THE TURNS. Measured in December 2026 on a GTX 1660 Ti with
+driver 621.47: some seconds after the load on the card changed - another graph, or work after a rest -, the
+convolutions and products of a pass ran about 20 times slower for 1.5 to 4 s, at full clocks, the memory resident,
+plain element-wise work at its usual speed. ITS CAUSE IS NOT KNOWN: not the memory's pressure, the shape, the picture
+or the gap between the passes, nor any switch of ggml's Vulkan backend, and a CUDA context beside it does not prevent
+it. Kept warm, nearly every page met it (the layout model's pass 1,062 to 1,770 ms, the first bubble after up to
+5.2 s), whatever part of the model the passes ran; with "off" the pass takes 300 to 470 ms after a rest, some 0.2 s
+more a page; with the wake at the turn about one page in 20 met it (nar 500 ms a read, the first bubble after 2.3 s).
+On another maker's card nothing, as nothing was measured there.
 
 NOT: with the setting "off"; for a layout model that is not there, failed, not loaded (it is never loaded for this) or
 not on the GPU; after a pass failed (none again this session, said once in the log). So never on a Mac: the layout
@@ -93,11 +98,6 @@ MODES = ("on", "turn", "off")
 # 0.7 s, 80 at 0.4 s, 117 at 0.2 s, 58 at 0.1 s (45 back to back), the layout model 64 to 86 / 86 to 132 / 85 to 151 /
 # 64 to 130 ms (58 to 70 back to back); the card about 93 to 96 W against 27 idle. 0.15: between the two best
 KEEP_WARM_S = 0.15
-# through ggml so long after a pass ended, whatever it took: with 0.1 to 0.15 s between passes the driver of a GTX 1660
-# Ti took the card for a lightly used one some 4 s after the page's work and changed its clocks - a pass then stood for
-# 0.5 to 1 s, and a page turned to just then waited for it (its first bubble after 3.3 s instead of 0.9); with 0.05 s
-# none did in 27 s, the card at the same clocks and some 35 W (December 2026). Under CUDA the driver holds its clocks
-KEEP_WARM_GGML_S = 0.03
 # the keep-warm resumes so long after the card's work of TASlation's ended (a job, a detection, a request, a step): the
 # card is still awake then, and a page's next step - its translation after its reading - finds it free
 KEEP_WARM_AFTER_S = 0.3
@@ -197,8 +197,11 @@ class GpuWake:
 
     # ------------------------------------------------------------------ the setting
     def setting(self) -> str:
-        """``wake_gpu`` as set ("on", "turn", "off"; settings without the field - a stand-in's - "off")."""
+        """``wake_gpu`` as set ("on", "turn", "off"; settings without the field - a stand-in's - "off"), but "turn" for
+        "on" with the layout model on the card through ggml (the module's notes)."""
         value = str(getattr(getattr(self.pipeline, "settings", None), "wake_gpu", "off") or "off")
+        if value == "on" and _through_ggml(getattr(self.pipeline, "layout", None)):
+            return "turn"
         return value if value in MODES else "off"
 
     def wanted(self) -> bool:
@@ -543,8 +546,6 @@ class GpuWake:
         elif ran == "released":
             with self._lock:
                 self._end_spell("released")
-        if _through_ggml(layout):
-            return KEEP_WARM_GGML_S
         return max(0.0, began + KEEP_WARM_S - self.clock())
 
     def _turn(self, asked: tuple[str, float, bool, float | None]) -> None:
@@ -604,6 +605,11 @@ class GpuWake:
         """One pass of the layout model on a blank square under its lock, taken without waiting: "ran", "in_use" (the
         lock held), "stopped" (a turn's wake *w* stopped, or - for the keep-warm, *w* None - work begun, as it was
         about to run), "released" (a release asked meanwhile, done after it)."""
+        import numpy as np
+
+        from .detect.layout import SIZE
+
+        blank = np.full((SIZE, SIZE, 3), 255, np.uint8)
         lock = layout._lock
         if not lock.acquire(blocking=False):
             return "in_use"
@@ -618,7 +624,7 @@ class GpuWake:
                     w.flying = t0
             layout._holder = HOLDER
             try:
-                layout.keep_awake()
+                layout._forward(blank)
             finally:
                 t1 = self.clock()
                 with self._lock:

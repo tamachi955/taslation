@@ -82,7 +82,7 @@ Wayland では、デスクトップの画面共有のダイアログを通して
 
 TASlation が起動する翻訳プログラムは、このパソコンの中で TASlation にだけ応答し、TASlation を閉じると止まります。
 
-NVIDIA 以外のメーカーの GPU では、そのメーカーの最新のドライバーで、翻訳は Vulkan を通してその GPU で動きます。ページの読み取り（OCR と消字）は CPU で動きます。Intel Arc の GPU、または Radeon RX 7000 / RX 9000 の一部か、Ryzen AI の内蔵 GPU の一部があるパソコンでは、`install.cmd` が、ページの読み取りもその GPU で行う試験的なビルドを尋ねます（対象の GPU の一覧は [docs/INSTALL.ja.md](docs/INSTALL.ja.md)）。本プロジェクトでは、このようなハードウェアでの計測はいずれもしていません。設定ファイル（「ツール」→「設定ファイルを開く」）で `translator_device = "cpu"` にすると、翻訳は CPU で動きます。
+NVIDIA 以外のメーカーの GPU では、そのメーカーの最新のドライバーで、翻訳は Vulkan を通してその GPU で動きます。Windows では、ページの読み取り（OCR と消字）も、起動時の TASlation の確認を通れば Vulkan を通してその GPU で動き、通らなければ CPU で動きます。Intel Arc の GPU、または Radeon RX 7000 / RX 9000 の一部か、Ryzen AI の内蔵 GPU の一部があるパソコンでは、`install.cmd` が、ページの読み取りもその GPU で行う試験的なビルドを尋ねます（対象の GPU の一覧は [docs/INSTALL.ja.md](docs/INSTALL.ja.md)）。本プロジェクトでは、このようなハードウェアでの計測はいずれもしていません。設定ファイル（「ツール」→「設定ファイルを開く」）で `translator_device = "cpu"` にすると、翻訳は CPU で動きます。
 
 ペインを細くしても置けないとき（たとえば、表示スケール 200 % の 16:10 の画面で見開きを全画面表示したとき）は、「メニューを開く」のキーでメニューを開けます。キーは「ツール」→「ショートカットキー...」で確かめられます（変えていなければ Ctrl+F2）。
 

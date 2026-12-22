@@ -77,7 +77,7 @@ class Layout:
         except KeyError:
             raise ValueError(SAID) from None
         self.mib = store.load()
-        self.graphs = Cache(lib, self._build, 3)
+        self.graphs = Cache(lib, self._build, 1)
 
     def _take(self, w: dict[str, np.ndarray], store: Weights) -> None:
         def conv(weight: np.ndarray, bias: np.ndarray) -> tuple[int, int, int]:
@@ -226,15 +226,9 @@ class Layout:
         return o.sigmoid(self._linear(o, f"decoder.class_embed.{LAYERS - 1}", x)), box
 
     # ------------------------------------------------------------------ the whole
-    def _build(self, part: str | int) -> Graph:
-        """The graph of *part*: `WHOLE`, `MAPS` (up to the encoder's outputs) or a number of the backbone's stages on
-        a white page that lies on the device, whose outcome is one number (`wake`)."""
-        own = None
-        if part not in (WHOLE, MAPS):
-            own = Weights(self.lib, 4)
-            white = own.add(np.ones((3, SIZE, SIZE)))
-            own.load()
-        g = Graph(self.lib, own)
+    def _build(self, part: str) -> Graph:
+        """The graph of *part*: `WHOLE`, or `MAPS` (up to the encoder's outputs)."""
+        g = Graph(self.lib)
         o = g.ops
 
         def conv(by, x, stride: int = 1):
@@ -253,7 +247,7 @@ class Layout:
                 y = o.silu(conv(one, y))
             return o.add(y, o.silu(conv(by[1], x)))
 
-        x = white if own is not None else g.input((3, SIZE, SIZE))
+        x = g.input((3, SIZE, SIZE))
         for i, by in enumerate(self.stem):
             x = o.relu(conv(by, x, 2 if i == 0 else 1))
         x = o.pool_2d(x, 0, 3, 3, 2, 2, 1.0, 1.0)  # (0: the largest)
@@ -265,10 +259,6 @@ class Layout:
                 if short is not None:
                     x = conv(short, o.pool_2d(x, 1, 2, 2, 2, 2, 0.0, 0.0) if s else x)  # (1: the mean)
                 x = o.relu(o.add(y, x))
-            if s + 1 == part:
-                side = SIZE // 4 // 2 ** s
-                g.output(o.mean(o.reshape_1d(x, side * side * 256 * 2 ** s)), (1,))
-                return g.finish()
             if s:
                 found.append(conv(self.inputs[s - 1], x))
 
@@ -311,10 +301,3 @@ class Layout:
         """Each query's class scores [`QUERIES`, 3] (0..1; the classes the model's own) and box [`QUERIES`, 4]
         (middle, width and height, 0..1 of the page unit), for a page unit of `SIZE` x `SIZE` (uint8 [h, w, 3])."""
         return self._run(WHOLE, rgb)
-
-    def wake(self, stages: int) -> None:
-        """Work for the device that keeps it ready (`gpuwake`): the backbone's first *stages* (1 to 4) on a white page,
-        nothing sent there and next to nothing back."""
-        if stages not in range(1, len(STAGES) + 1):
-            raise ValueError("no such part of the backbone")
-        self.graphs.get(stages).run()

@@ -124,9 +124,6 @@ UNIT = np.arange(256, dtype=np.uint8).astype(np.float32) / 255.0
 # gets the model as it was tried there, unfolded; the processor gets it folded: 732 ms a call against 761 (median, 8
 # threads, 20 pages twice in turn, -3.3 % in all), the boxes within 0.0003 px.
 FOLD_NORMS = True
-# What keeps an NVIDIA card ready through ggml (`LayoutModel.keep_awake`): so many of the backbone's four stages. A
-# whole pass there takes about 100 ms, which a detection that comes meanwhile would wait for; 0 is that whole pass.
-WAKE_STAGES = 0
 # The modules whose forward is a convolution and then, on its output alone, its batch norm (then an activation, or
 # nothing), by class name and the names of the two: transformers' RT-DETR ResNet (its conv layers and shortcuts) and
 # RT-DETR v2's encoder (its conv-norm layers), read in transformers 5.24 and 5.26 - the same forwards. In an
@@ -377,16 +374,6 @@ class LayoutModel:
         ids, best = scores.argmax(1), scores.max(1)
         keep = best >= LOW_SCORE
         return _detections(best[keep], ids[keep], boxes[keep], *rgb.shape[:2])
-
-    def keep_awake(self) -> None:
-        """(`gpuwake`, under the model's lock) A pass thrown away that keeps the graphics card ready: of a blank page,
-        or, through ggml, of the backbone's first `WAKE_STAGES` on one that lies there already."""
-        from ..ocr.place import VULKAN
-
-        if self._device == VULKAN and WAKE_STAGES:
-            self._net.wake(WAKE_STAGES)
-        else:
-            self._forward(np.full((SIZE, SIZE, 3), 255, np.uint8))
 
     @analysis.timed("layout_model")
     def detect(self, rgb: np.ndarray, cancel: Any = None) -> list[Detection]:

@@ -104,21 +104,29 @@ def _ended(wake: GpuWake) -> bool:
 
 
 @pytest.mark.parametrize("name, runs", [("NVIDIA GeForce GTX 1660 Ti", True), ("AMD Radeon RX 6600", False)])
-def test_through_ggml_an_nvidia_card_is_kept_ready_by_the_backbones_first_stages(tmp_path, monkeypatch, name, runs):
-    from taslation.detect import layout
+def test_through_ggml_an_nvidia_card_is_woken_at_a_turn_and_never_kept_warm(tmp_path, monkeypatch, name, runs):
     from taslation.ocr.ggml import client
 
     monkeypatch.setattr(client, "_found", client.Device(name, False, 6144))
-    asked = []
     model = _model(tmp_path)
-    model._net, model._device = SimpleNamespace(wake=asked.append, read=None), place.VULKAN
-    wake = GpuWake(_pipeline(model, wake="on"))
+    passes = Passes(model, 0.01)
+    model._device = place.VULKAN
+    wake = GpuWake(_pipeline(model, wake="on"), cap_s=0.2)
     wake.front_of = lambda: True
-    assert wake.refusal() == ("" if runs else "processor")
-    if runs:
-        assert wake.keep_refusal() == "" and wake._pass(model, None) == "ran"
-        assert asked == [layout.WAKE_STAGES] and wake.counts["forwards"] == 1
-        assert wake._keep_tick() == gpuwake.KEEP_WARM_GGML_S  # (a pause after each pass, not a beat from its start)
+    try:
+        assert wake.setting() == "turn" and wake.wanted()
+        assert wake.refusal() == ("" if runs else "processor")
+        wake.start()
+        time.sleep(4 * KEEP_WARM_S)
+        assert not passes.of()  # (nothing between the turns)
+        wake.ask("key")
+        assert _until(lambda: _ended(wake))
+        assert bool(passes.of()) is runs and "keep_forwards" not in wake.counts
+        assert "keep_warm_s" not in wake.facts(None)
+        model._device = "cuda"
+        assert wake.setting() == "on"  # (CUDA's as ever)
+    finally:
+        wake.close()
 
 
 @pytest.fixture(autouse=True)
