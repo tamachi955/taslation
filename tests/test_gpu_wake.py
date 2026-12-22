@@ -226,7 +226,7 @@ def test_no_pass_begins_once_work_of_taslation_s_begins_and_it_resumes_after_the
     assert _until(lambda: [c for c in passes.of() if c[1] > ended], 3.0)
     first = min(c[1] for c in passes.of() if c[1] > ended)
     assert KEEP_WARM_AFTER_S - 0.02 <= first - ended < KEEP_WARM_AFTER_S + 0.5  # (resumed after the pause)
-    assert wake.counters()["keep_spells"] == 2
+    assert _until(lambda: wake.counters()["keep_spells"] == 2)  # (counted as the pass ends)
 
 
 @pytest.mark.parametrize("work", ["step", "lock"])
