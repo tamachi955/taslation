@@ -41,8 +41,8 @@ SWITCH_INTERVAL_S = 0.0005
 
 
 def quick_switch() -> None:
-    """The interpreter's switch interval set to `SWITCH_INTERVAL_S` for this process, once, at the start of every command
-    (`cli.main`); a shorter one already set stays."""
+    """The interpreter's switch interval set to `SWITCH_INTERVAL_S` for this process, once, at the start of every
+    command (`cli.main`); a shorter one already set stays."""
     if sys.getswitchinterval() > SWITCH_INTERVAL_S:
         sys.setswitchinterval(SWITCH_INTERVAL_S)
 

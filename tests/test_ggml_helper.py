@@ -206,7 +206,8 @@ def test_a_helper_ends_with_the_program_that_started_it():
     """The program ended from outside, with nothing of its own run: its helper goes too."""
     code = (f"import sys, time; sys.path.insert(0, {str(REPO_DIR)!r})\n"
             "from taslation.ocr.ggml import client\n"
-            f"one = client.Helper('exact', 'unused', arguments=[sys._base_executable, '-c', 'import time; time.sleep(60)'])\n"
+            "sleep = [sys._base_executable, '-c', 'import time; time.sleep(60)']\n"
+            "one = client.Helper('exact', 'unused', arguments=sleep)\n"
             "print(one._process.pid, flush=True); time.sleep(60)")
     program = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, stdin=subprocess.DEVNULL,
                                creationflags=subprocess.CREATE_NO_WINDOW)

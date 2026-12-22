@@ -80,7 +80,7 @@ def test_the_card_s_capacity_is_all_that_is_read_of_it(tmp_path, monkeypatch):
     """Nothing of the moment goes into the judgement: not the card's used or free memory, not this process's, not what
     the translation engine holds - the same card is judged the same whatever other programs hold, before a start or
     after it."""
-    assert [f.name for f in dataclasses.fields(GpuFacts)] == ["total"]
+    assert [f.name for f in dataclasses.fields(GpuFacts)] == ["total", "readers_only"]  # (whose card it is)
     monkeypatch.setattr(place, "_translator_need", lambda *a, **k: pytest.fail("the translator was counted as a fact"))
     s = _settings(tmp_path)
     for used in (300, 2700, 5900):  # (the desktop alone, a browser and a game, a card past full)

@@ -132,7 +132,7 @@ class Nar:
         angles = np.concatenate((angles, angles), -1)[:, None]
         cos, sin = own.add(np.cos(angles)), own.add(np.sin(angles))
         steps = (np.pi * 2.0 ** np.arange(8)).astype(np.float32)
-        where = [((rows + 0.5) / h).astype(np.float32)[:, None] * steps, ((cols + 0.5) / w).astype(np.float32)[:, None] * steps]
+        where = [((i + 0.5) / of).astype(np.float32)[:, None] * steps for i, of in ((rows, h), (cols, w))]
         waves = own.add(np.concatenate([fn(t) for t in where for fn in (np.sin, np.cos)], -1))
         own.load()
         g = Graph(self.lib, own)
@@ -175,8 +175,8 @@ class Nar:
             if j:
                 y = o.mul_mat(c["qkv"], norm(x, c["n1"]))
                 q, k, v = (o.view_3d(y, DEC_HEAD, DEC_HEADS, SLOTS, row, 3 * DEC * 4, i * DEC * 4) for i in range(3))
-                q, k = (turned(norm(o.cont(t), c[by]), DEC_HEAD, DEC_HEADS, SLOTS, DEC_HEAD // 2, self.turn, row, DEC * 4)
-                        for t, by in ((q, "sq"), (k, "sk")))
+                q, k = norm(o.cont(q), c["sq"]), norm(o.cont(k), c["sk"])
+                q, k = (turned(t, DEC_HEAD, DEC_HEADS, SLOTS, DEC_HEAD // 2, self.turn, row, DEC * 4) for t in (q, k))
                 y = self._attention(o, q, k, v, DEC_HEAD, DEC_HEADS, SLOTS)
                 x = o.add(x, o.mul(o.mul_mat(c["o1"], y), c["s1"]))
             q = norm(o.reshape_3d(o.mul_mat(c["q"], norm(x, c["n2"])), DEC_HEAD, DEC_HEADS, SLOTS), c["cq"])

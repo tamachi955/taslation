@@ -31,7 +31,7 @@ BACKENDS = (VULKAN, CPU)
 F32, F16, I32 = 0, 1, 26  # ggml_type
 DEV_CPU, DEV_GPU, DEV_IGPU = 0, 1, 2  # ggml_backend_dev_type
 NODES = 4096  # a graph's nodes at the most
-KEPT = 64  # the graphs of a network kept at the most, the longest unused dropped first
+KEPT = 96  # the graphs of a network kept at the most, the longest unused dropped first
 MiB = 1024 * 1024
 
 _P, _I, _L, _F, _Z, _B, _S = C.c_void_p, C.c_int, C.c_int64, C.c_float, C.c_size_t, C.c_bool, C.c_char_p
@@ -49,7 +49,8 @@ class Unsupported(GgmlError):
     """The device has no way to compute an operation of a graph (*names*, ggml's)."""
 
 
-_UNARY = ("argmax", "cont", "gelu_erf", "hardsigmoid", "hardswish", "mean", "neg", "relu", "sigmoid", "swiglu", "transpose")
+_UNARY = ("argmax", "cont", "gelu_erf", "hardsigmoid", "hardswish", "mean", "neg", "relu", "sigmoid", "swiglu",
+          "transpose")
 _BINARY = ("add", "cpy", "get_rows", "mul", "mul_mat")
 _FUNCTIONS: dict[str, tuple[Any, ...]] = {  # name -> (result, arguments...)
     "ggml_init": (_P, _Init), "ggml_free": (None, _P), "ggml_tensor_overhead": (_Z,),
@@ -63,7 +64,8 @@ _FUNCTIONS: dict[str, tuple[Any, ...]] = {  # name -> (result, arguments...)
     "ggml_backend_alloc_ctx_tensors": (_P, _P, _P), "ggml_backend_buffer_get_size": (_Z, _P),
     "ggml_backend_buffer_free": (None, _P), "ggml_backend_tensor_set": (None, _P, _P, _Z, _Z),
     "ggml_backend_tensor_get": (None, _P, _P, _Z, _Z), "ggml_backend_graph_compute": (_I, _P, _P),
-    "ggml_gallocr_new": (_P, _P), "ggml_gallocr_alloc_graph": (_B, _P, _P), "ggml_gallocr_get_buffer_size": (_Z, _P, _I),
+    "ggml_gallocr_new": (_P, _P), "ggml_gallocr_alloc_graph": (_B, _P, _P),
+    "ggml_gallocr_get_buffer_size": (_Z, _P, _I),
     "ggml_rms_norm": (_P, _P, _P, _F), "ggml_norm": (_P, _P, _P, _F), "ggml_scale": (_P, _P, _P, _F),
     "ggml_concat": (_P, _P, _P, _P, _I), "ggml_permute": (_P, _P, _P, _I, _I, _I, _I),
     "ggml_set_rows": (_P, _P, _P, _P, _P), "ggml_soft_max_ext": (_P, _P, _P, _P, _F, _F),

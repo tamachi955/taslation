@@ -45,7 +45,7 @@ from PIL import Image
 
 from ..config import OCR_REQUIRED_FILES
 from ..messages import Message, as_message
-from .place import DeviceModels, device_copy
+from .place import VULKAN, DeviceModels, device_copy
 
 # Hiragana, katakana, CJK ideographs (+ extension A), half-width katakana.
 JA_RE = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff66-\uff9f]")
@@ -719,6 +719,9 @@ class CharspotEngine(DeviceModels):
 
         from . import graphs
 
+        if device == VULKAN:  # (its helper process, which puts them in order itself)
+            boxes, scores, sure, ids = models[0].read(pixels)
+            return self._written_out(boxes, scores, sure.tolist(), ids.tolist(), range(len(ids)), fx, fy)
         dense, tail, *captured = models  # (the GPU's copy has its CUDA graphs beside it, or None)
         with torch.inference_mode(), graphs.held(captured[0] if captured else None) as held:
             x = torch.from_numpy(pixels)[None]
@@ -738,10 +741,17 @@ class CharspotEngine(DeviceModels):
                                                  torch.from_numpy(geo)[None].to(device))
             order = chain(pair[0].cpu().numpy(), st[0].cpu().numpy(), en[0].cpu().numpy())
             sure, ids = sure[0].tolist(), ids[0].tolist()
+        return self._written_out(boxes, scores, sure, ids, order, fx, fy)
+
+    def _written_out(self, boxes: np.ndarray, scores: np.ndarray, sure: list[float], ids: list[int],
+                     order: Iterable[int], fx: float, fy: float) -> CharspotReading:
+        """The characters in their *order*, their *boxes* (input pixels) as pixels of the crop as given."""
         chars = tuple(CharspotChar(self._out_str[int(ids[k])],
                                    (float(boxes[k, 0] * fx), float(boxes[k, 1] * fy),
                                     float(boxes[k, 2] * fx), float(boxes[k, 3] * fy)),
                                    float(scores[k]), sure[k]) for k in order)
+        if not chars:
+            return CharspotReading()
         return CharspotReading(written("".join(c.char for c in chars)), chars, confidence(chars))
 
     def read(self, image: Image.Image) -> str:

@@ -1,0 +1,354 @@
+"""Where the OCR readers go through ggml (`ocr.place.vulkan`), without a GPU: when a card is asked for, what the one
+judgement counts and moves, the check at the start (`ocr.ggml.proof`), and what a reader does whose helper fails. The
+helpers are stand-ins but in the last test, which has the real ones compute on ggml's processor backend."""
+from __future__ import annotations
+
+import sys
+import threading
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from taslation import devices, torchdev
+from taslation.config import Settings
+from taslation.ocr import Readers, place
+from taslation.ocr.charspot import CharspotReading, check_model_dir
+from taslation.ocr.ggml import client, proof
+from taslation.ocr.readers import missing_readers
+from taslation.ocr.place import CPT, READERS, TRANSLATOR, VULKAN, GpuFacts, Need
+from taslation.render import artwork
+
+CARD = client.Device("A card", False, 6144)
+GATHER = place.gather  # (the suite's own fixture puts a stand-in without a card in its place)
+CROP = Image.new("RGB", (40, 40), "white")
+
+
+@pytest.fixture(autouse=True)
+def a_new_session(monkeypatch):
+    place.reset()
+    client.close_all()
+    monkeypatch.setattr(artwork, "_cuda", False)
+    monkeypatch.setattr(place, "gather", GATHER)
+    yield
+    place.reset()
+    client.close_all()
+
+
+@pytest.fixture
+def card(monkeypatch, tmp_path):
+    """A GPU found through Vulkan, torch without one, no NVIDIA library; `.card` may be changed."""
+    found = SimpleNamespace(card=CARD, asked=0)
+
+    def device(_settings):
+        found.asked += 1
+        monkeypatch.setattr(client, "_found", found.card)
+        return found.card
+
+    monkeypatch.setattr(client, "possible", lambda s: s.ocr_runs_on != "cpu")
+    monkeypatch.setattr(client, "device", device)
+    monkeypatch.setattr(place, "card_total", lambda: None)
+    monkeypatch.setattr(place, "translator_need", lambda _s: 1970)
+    monkeypatch.setattr(place, "_translator_need", lambda _s, cache=None: 1970)
+    monkeypatch.setattr("taslation.ocr.readers.missing_readers", lambda _d: [])
+    return found
+
+
+def settings(**changes) -> Settings:
+    return Settings(**{"ocr_runs_on": "auto", **changes})
+
+
+# ------------------------------------------------------------------ the judgement
+def test_where_torch_has_a_gpu_no_card_is_asked_for(card, monkeypatch):
+    assert place.vulkan(settings(), cuda=True) is None
+    monkeypatch.setattr(artwork, "_cuda", True)
+    assert place.vulkan(settings()) is None
+    monkeypatch.setattr(artwork, "_cuda", False)
+    monkeypatch.setattr(torchdev, "mps", lambda: True)
+    assert place.vulkan(settings()) is None
+    monkeypatch.setattr(torchdev, "mps", lambda: False)
+    assert place.vulkan(settings(ocr_runs_on="cpu")) is None
+    assert card.asked == 0
+    assert place.vulkan(settings()) is CARD
+
+
+def test_another_makers_card_is_judged_for_the_readers_alone(card):
+    s = settings()
+    facts, needs = place.gather(s), place.needs(s)
+    assert facts == GpuFacts(6144, readers_only=True)
+    assert [(n.part, n.fixed) for n in needs] == [(TRANSLATOR, True), (READERS, False), (CPT, False)]
+    plan = place.judge(facts, needs)
+    assert plan.gpu == (TRANSLATOR, READERS, CPT) and not plan.cpu and not plan.short
+    assert not any(n.extra for n in needs)  # (no CUDA graphs)
+
+
+@pytest.mark.parametrize("total, gpu, cpu", [
+    (3400, (TRANSLATOR, READERS, CPT), ()), (3000, (TRANSLATOR, READERS), (CPT,)),
+    (2500, (TRANSLATOR,), (CPT, READERS)), (512, (TRANSLATOR,), (CPT, READERS))])
+@pytest.mark.parametrize("choice", ["ask", "processor"])
+def test_short_of_room_the_readers_go_first_and_unasked(card, total, gpu, cpu, choice):
+    plan = place.judge(GpuFacts(total, readers_only=True), place.needs(settings()), choice)
+    assert (plan.gpu, plan.cpu) == (gpu, cpu)
+    assert not plan.short and not plan.asks  # (the translation program chooses its device itself, as before)
+    place.settle(plan)
+    assert devices.plan_text() == ""
+
+
+def test_on_an_nvidia_card_the_translator_is_judged_as_before(card, monkeypatch):
+    monkeypatch.setattr(place, "card_total", lambda: 2300)
+    s = settings()
+    facts, needs = place.gather(s), place.needs(s)
+    assert facts == GpuFacts(2300) and not needs[0].fixed
+    plan = place.judge(facts, needs)
+    assert plan.cpu == (CPT, READERS) and plan.asks and plan.could == (TRANSLATOR,)
+    assert plan.short == place.MARGIN_MIB - (2300 - 1970)
+
+
+def test_the_setting_fixes_the_readers_there(card):
+    needs = place.needs(settings(ocr_runs_on="gpu"))
+    assert [n.fixed for n in needs] == [True, True, True]
+    plan = place.judge(GpuFacts(2500, readers_only=True), needs)
+    assert plan.gpu == (TRANSLATOR, READERS, CPT) and plan.short and not plan.asks
+    assert place.readers_placement(settings(ocr_runs_on="gpu")).device == "gpu"
+    assert place.readers_placement(settings(ocr_runs_on="cpu")) == place.Placement("cpu", place.SET)
+
+
+def test_without_a_card_everything_is_as_before(card):
+    card.card = None
+    s = settings()
+    assert place.gather(s) is None and [n.part for n in place.needs(s)] == [TRANSLATOR]
+    assert place.readers_placement(s) == place.Placement("cpu", place.NO_CUDA)
+    assert place.gpu_device() == "cuda"
+
+
+# ------------------------------------------------------------------ the check at the start
+def reads(text="a", seconds=0.0):
+    import time
+
+    def read(_picture):
+        time.sleep(seconds)
+        return text
+
+    return read
+
+
+def test_the_check_wants_the_same_lines_and_the_faster_card():
+    assert proof.check(reads(), reads(seconds=0.01)).why == ""
+    assert proof.check(reads(seconds=0.01), reads()).why == "slower there"
+    assert "3 of 3" in proof.check(reads("b"), reads(seconds=0.01)).why
+    assert [p.mode for p in proof.crops()] == ["RGB"] * 3
+
+
+# ------------------------------------------------------------------ the readers
+class FakeHelper:
+    failed = ""
+
+
+class Net:
+    """A network in a helper (`client.Network`); *wrong*: it fails at a read."""
+
+    def __init__(self, name):
+        self.name, self.helper, self.readied, self.closed, self.wrong = name, FakeHelper(), False, 0, None
+
+    def close(self):
+        self.closed += 1
+
+    def warm(self, *_sizes):
+        pass
+
+
+class Engine(place.DeviceModels):
+    def __init__(self, name):
+        super().__init__()
+        self.name, self._cpu_models, self.model_dir = name, ("cpu",), "folder"
+
+    def read(self, _image):
+        def one(device, models):
+            if device == VULKAN and models[0].wrong is not None:
+                raise models[0].wrong
+            return f"{self.name} on {device}"
+
+        return self.run(one)
+
+    def read_chars(self, image):
+        return CharspotReading(self.read(image))
+
+
+@pytest.fixture
+def readers(card, monkeypatch):
+    """`Readers` with stand-ins, `.nets` what was put in a helper, `.why` the check's answers by reader."""
+    made = object.__new__(Readers)
+    made.charspot, made._nar, made._cpt = Engine("charspot"), Engine("nar"), Engine("cpt")
+    made.third, made.missing, made.settings, made._placed_for = "cpt", [], None, None
+    made._lock = threading.RLock()
+    for engine in (made.charspot, made._nar):
+        engine.on_gpu_failure = made._gpu_failed
+    made._cpt.on_gpu_failure = made._cpt_failed
+    made.nets, made.why = {}, {}
+
+    def network(name, _folder):
+        if isinstance(made.why.get(name), Exception):
+            raise made.why[name]
+        made.nets[name] = Net(name)
+        return made.nets[name]
+
+    def check(there, _here):
+        name = there(CROP).split()[0]
+        return proof.Proof(1.0, 2.0, made.why.get(name, ""))
+
+    monkeypatch.setattr(client, "network", network)
+    monkeypatch.setattr(client, "start", lambda _names: None)
+    monkeypatch.setattr(proof, "check", check)
+    return made
+
+
+def test_the_readers_go_there_once_checked(readers):
+    readers.use(settings())
+    assert readers.on_gpu() == (True, True, True)
+    assert readers.placement == place.Placement("gpu", place.ROOM, place.session().left)
+    assert readers.charspot.read(CROP) == "charspot on vulkan"
+    readers.settings = settings(ocr_runs_on="cpu")
+    readers._check()
+    assert readers.on_gpu() == (False, False, False) and readers._nar.read(CROP) == "nar on cpu"
+    assert [net.closed for net in readers.nets.values()] == [1, 1, 1]
+
+
+def test_a_reader_the_check_refuses_stays_on_the_processor_alone(readers, caplog):
+    caplog.set_level("INFO")
+    readers.why = {"nar": "slower there", "cpt": "1 of 3 crops read otherwise there"}
+    readers.use(settings())
+    assert readers.on_gpu() == (True, False, False)
+    assert readers.placement.device == "gpu" and readers.cpt_placement == place.Placement("cpu", place.REFUSED)
+    assert readers.nets["nar"].closed == 1 and readers._nar.read(CROP) == "nar on cpu"
+    assert place.failure(READERS) == place.failure(CPT) == "" and devices.plan_text() == ""
+    readers.place()  # (never tried again)
+    assert readers.nets["nar"].closed == 1
+    assert sum("slower there" in r.getMessage() for r in caplog.records) == 1
+    row = devices.ocr_device(settings(), readers, False, "A card")
+    assert row.where() == "GPU (A card)"
+    assert [name.rsplit("(", 1)[1] for name in row.models] == ["GPU)", "Processor)", "Processor)"]
+
+
+def test_the_system_page_and_the_error_log_name_the_card(card, monkeypatch, tmp_path):
+    import torch
+
+    from taslation import errorlog
+
+    s = settings(models_dir=tmp_path)
+    row = next(r for r in devices.stage_devices(s, SimpleNamespace(), cuda=False) if r.stage == "ocr")
+    assert row.where() == "GPU (A card)" and all("(GPU)" in name for name in row.models)
+    rows = {r.stage: r.where() for r in devices.stage_devices(s, SimpleNamespace(), cuda=False)}
+    assert rows["detect"] == rows["erase"] == "Processor"
+    monkeypatch.setattr(torch.cuda, "is_initialized", lambda: False)
+    assert errorlog.torch_line().endswith("; the OCR readers' GPU through Vulkan: A card, 6144 MiB")
+    monkeypatch.setattr(client, "_found", None)
+    assert "Vulkan" not in errorlog.torch_line()
+
+
+def test_doctor_has_the_readers_checked_there(card, monkeypatch):
+    from taslation import cli
+
+    asked = []
+    monkeypatch.setattr("taslation.ocr.Readers", lambda *a: asked.append(a) or "the readers")
+    s = settings()
+    assert cli._readers_through_ggml(s) == {"ocr": "the readers"} and asked == [(s.models_dir, s.ocr_threads, s)]
+    card.card = None
+    assert cli._readers_through_ggml(s) == {} and len(asked) == 1
+
+
+def test_both_refused(readers):
+    readers.why = {"charspot": "slower there", "nar": "slower there", "cpt": "slower there"}
+    readers.use(settings())
+    assert readers.placement == place.Placement("cpu", place.REFUSED)
+    row = devices.ocr_device(settings(), readers, False, "A card")
+    assert (row.device, row.note, row.gpu) == ("cpu", "", "")
+
+
+@pytest.mark.parametrize("wrong", [client.HelperFailed("the pipe was closed"), IndexError("a frame of another shape")])
+def test_a_read_that_fails_there_is_read_on_the_processor_and_stays(readers, wrong):
+    readers.use(settings())
+    readers.nets["charspot"].wrong = wrong
+    assert readers.charspot.read(CROP) == "charspot on cpu"
+    assert readers.on_gpu() == (False, True, True) and readers.placement.device == "gpu"
+    assert readers.nets["charspot"].closed == 1 and place.failure(READERS) == ""
+    readers.nets["nar"].wrong = wrong
+    assert readers._nar.read(CROP) == "nar on cpu"
+    assert readers.placement == place.Placement("cpu", place.FAILED, error=type(wrong).__name__)
+    assert place.failure(READERS) == type(wrong).__name__ and readers.on_gpu() == (False, False, True)
+    readers.nets["cpt"].wrong = wrong
+    assert readers._cpt.read(CROP) == "cpt on cpu" and readers.cpt_placement.why == place.FAILED
+
+
+def test_a_reader_whose_network_does_not_load_leaves_the_other_there(readers):
+    readers.why = {"charspot": client.HelperFailed("out of memory")}
+    readers.use(settings())
+    assert readers.on_gpu() == (False, True, True) and readers.placement.device == "gpu"
+    assert place.failure(READERS) == ""
+
+
+def test_a_copy_dropped_during_a_read_is_closed_after_it(readers):
+    readers.use(settings())
+    net, closed_meanwhile = readers.nets["nar"], []
+
+    def one(device, _models):
+        readers._nar.to("cpu")
+        closed_meanwhile.append(net.closed)
+        return device
+
+    assert readers._nar.run(one) == VULKAN
+    assert closed_meanwhile == [0] and net.closed == 1
+
+
+def test_the_usual_shapes_are_readied_once_and_the_largest_first():
+    shapes = client.usual()
+    nar = [sizes for name, sizes in shapes if name == client.NAR]
+    assert nar[0][0] * nar[0][1] == max(h * w for h, w in nar) == 324 and len(nar) < 96
+    assert ("charspot", (256, 256)) in shapes and ("charspot", (1,)) in shapes
+    seen = []
+    net = SimpleNamespace(helper=FakeHelper(), warm=lambda *sizes: seen.append(sizes))
+    client.ready([(net, (2, 3)), (net, (4,))])
+    assert seen == [(2, 3), (4,)]
+    net.helper.failed = "closed"
+    client.ready([(net, (5,))])
+    assert len(seen) == 2
+
+
+# ------------------------------------------------------------------ the whole way, on ggml's processor backend
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only: the engine's ggml DLLs")
+def test_the_real_readers_read_through_the_real_helpers(monkeypatch):
+    s = settings()
+    if client.engine_folder(s) is None or check_model_dir(s.ocr_model_dir) or missing_readers(s.models_dir):
+        pytest.skip("no engine folder with ggml's DLLs, or the models are not installed")
+    monkeypatch.setenv(client.SWITCH, "cpu")
+    monkeypatch.setattr(place, "card_total", lambda: 6144)
+    checks = []
+
+    def check(there, here):  # (the lines alone: whether the processor is slower than itself is chance)
+        pictures = proof.crops()
+        checks.append([there(p) for p in pictures] == [here(p) for p in pictures])
+        return proof.Proof(1.0, 2.0)
+
+    monkeypatch.setattr(proof, "check", check)
+    monkeypatch.setattr(client, "usual", lambda: [("charspot", (256, 256)), ("charspot", (3,)), ("nar", (18, 18))])
+    readers = Readers(s.models_dir, settings=s)
+    try:
+        assert checks == [True, True, True] and readers.on_gpu() == (True, True, True)
+        assert readers.placement.why == place.ROOM
+        plain = Readers(s.models_dir)
+        for crop in proof.crops():
+            mine, processors = readers.read_chars(crop), plain.read_chars(crop)
+            assert mine.text == processors.text and mine.score == pytest.approx(processors.score, abs=1e-3)
+            assert np.array([c.box for c in mine.chars]) == pytest.approx(
+                np.array([c.box for c in processors.chars]), abs=0.05)
+            assert readers.unanimous(crop, mine.text)
+        helpers = list(client._helpers.values())
+        assert {h.kind for h in helpers} == {"exact", "fast"}
+        next(h for h in helpers if h.kind == "exact")._process.kill()
+        assert readers.charspot.read(proof.crops()[2]) == plain.charspot.read(proof.crops()[2])
+        assert readers.on_gpu() == (False, True, True)  # (CPT meets it at its own next read)
+        assert readers._cpt.read(proof.crops()[2]) == plain._cpt.read(proof.crops()[2])
+        assert readers.on_gpu() == (False, True, False)
+    finally:
+        client.close_all()
+    assert all(h._process.wait(5) is not None for h in helpers)

@@ -67,7 +67,8 @@ class Charspot:
                 value = value.reshape(-1, 1, 1)  # (a convolution's: one a channel)
             self.w[name] = store.add(value)
         self.shape = {name: value.shape for name, value in w.items()}
-        self.pc, self.pout, self.pout_bias = w["tail.pc.weight"], w["tail.pout.weight"][0], float(w["tail.pout.bias"][0])
+        self.pc, self.pout = w["tail.pc.weight"], w["tail.pout.weight"][0]
+        self.pout_bias = float(w["tail.pout.bias"][0])
         self.mean = np.array(MEAN, np.float32)[:, None, None] * 255
         self.std = np.array(STD, np.float32)[:, None, None] * 255
         self.mib = store.load()

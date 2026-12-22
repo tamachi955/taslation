@@ -126,6 +126,18 @@ Each judgement is said in numbers, in the log and in the analysis log's ``gpu`` 
 each need, the context and the margin, what is left and short, the MiB short as each part goes to the processor in
 turn, and the plan.
 
+THROUGH GGML (`vulkan`): where torch has no GPU - the torch without CUDA of an installed package, or a computer with
+another maker's card -, on Windows, charspot, nar and CPT may compute on the graphics card with the ggml DLLs of the
+translation program, in helper processes (`taslation.ocr.ggml`; the device `VULKAN` of `DeviceModels`). They are
+judged as above on the card's capacity - NVML's figure of an NVIDIA card, else what Vulkan says of the first card it
+finds, a graphics card before an integrated GPU -, at figures of their own (`VULKAN_CHARSPOT_MIB` and on); where the
+room is short they are the first to go to the processor, CPT and then charspot and nar, and nothing is asked. On a card
+of another maker the translation model is counted and never moved, and never said to be short: the translation
+program chooses its device there, as before. A reader goes there only after a check on this computer at the start
+(`ggml.proof`): the same lines as the processor's copy, and faster; else it stays on the processor (`REFUSED`), each
+reader for itself. LaMa and the layout model are torch's and stay on the processor there. Measured on a GeForce GTX
+1660 Ti alone: the project has not measured it on an AMD or Intel GPU.
+
 The three readers' weights move without being read from disk again: the CPU's copy stays where it is loaded, the
 GPU's is made from it (`DeviceModels.to`) and dropped only by the net or a release.
 """
@@ -256,6 +268,17 @@ UNKNOWN_SHARE = 1.6  # a model at a context not measured: its file's size times 
 FLOOR_MIB = 490
 MARGIN_MIB = FLOOR_MIB  # left free of the card's capacity at the peak with everything the plan puts on the GPU there
 
+# The readers on the graphics card through ggml's Vulkan backend (`taslation.ocr.ggml`), where torch has no GPU: what
+# their helper processes take there. COUNTED, NOT MEASURED ON A CARD: the weights as ggml lays them out (charspot 42
+# MiB, nar 104 as half floats, CPT 429) and the graphs' working memory (23 MiB in each of the two processes), read with
+# ggml's processor backend in December 2026, some room for what the driver holds for them and rounded up to 10 MiB; and
+# a second process's context, counted as this process's CUDA context is (the first one's is `CONTEXT_MIB` itself).
+# `tools/ocr_ggml_bench.py` prints what an NVIDIA card's used memory rises by.
+VULKAN_CHARSPOT_MIB = 80
+VULKAN_NAR_MIB = 160
+VULKAN_CPT_MIB = 440
+VULKAN = "vulkan"  # the device's name there, as "cuda" is torch's (`DeviceModels.to`)
+
 # the parts (`Need.part`, `Plan.gpu`: READERS are charspot and nar, CPT the third reader), and the order they go to the
 # processor in when the room is short: the least lost first (the module's docstring; docs/OFFLINE_VERIFICATION.md, "One
 # judgement at the start", 2026-11-22); the first of them, those of `UNASKED`, without asking, after the readers'
@@ -268,6 +291,7 @@ UNASKED = (CPT,)
 ROOM, SHORT, PROCESSOR, NO_GPU = "room", "short", "processor", "no_gpu"
 # why the readers are where they are (`Placement.why`)
 SET, NO_CUDA, UNKNOWN, FAILED, NOT_ASKED = "set", "no_cuda", "unknown", "failed", "not_asked"
+REFUSED = "refused"  # (through ggml: the check at the start found the card slower, or a line read otherwise there)
 
 
 @dataclass(frozen=True)
@@ -284,9 +308,13 @@ class Placement:
 
 @dataclass(frozen=True)
 class GpuFacts:
-    """What the judgement reads of the card: its *total* memory in MiB, its capacity - nothing of the moment."""
+    """What the judgement reads of the card: its *total* memory in MiB, its capacity - nothing of the moment.
+    *readers_only*: the figure is the OCR readers' alone, a card NVIDIA's library does not know and torch does not
+    compute on, as Vulkan says it: the translation model's place there stays the translation program's own choice, and
+    a card too small for it alone is not said to be short."""
 
     total: int
+    readers_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -294,16 +322,18 @@ class Need:
     """A part the settings put on the GPU (*part*: `TRANSLATOR`, `READERS`, `CPT`, `LAMA`, `LAYOUT`), its *mib* there
     at its peak, whether a setting *fixed* it there (never sent to the processor for the room), and the *extra* of
     *mib* it can do without and stay there (the readers' CUDA graphs: `judge` leaves it off, unasked, where the room
-    is short with it)."""
+    is short with it). *unasked*: a part that goes to the processor for the room without asking, as those of `UNASKED`
+    do (the readers through ggml: no session had them on the GPU before)."""
 
     part: str
     mib: int
     fixed: bool = False
     extra: int = 0
+    unasked: bool = False
 
     def bare(self) -> "Need":
         """The need without its *extra*."""
-        return Need(self.part, self.mib - self.extra, self.fixed) if self.extra else self
+        return Need(self.part, self.mib - self.extra, self.fixed, unasked=self.unasked) if self.extra else self
 
 
 @dataclass(frozen=True)
@@ -354,10 +384,11 @@ def judge(facts: GpuFacts | None, needs: Iterable[Need], choice: str = "ask") ->
     `TO_PROCESSOR`'s order that are not fixed go to the processor, one by one, until the rest is enough or none is left
     (`PROCESSOR`). Before any of that, nothing asked: short with the needs' *extra* (the readers' CUDA graphs), they are
     left off and the rest judged without them (`Plan.graphs` False) - the readers stay on the GPU without their graphs
-    rather than move -; still short with the parts of `UNASKED` (CPT) there, those not fixed go to the processor
-    (*cpu*), the graphs kept after all where the rest has room for them then, and the rest is judged without them (the
-    MiB *short* by and what *could* go are the rest's). Where parts went to the processor after all, the graphs are kept
-    if the rest has room for them there. Without facts (no NVIDIA GPU): as the settings say, nothing judged
+    rather than move -; still short with the parts of `UNASKED` (CPT; then those whose need says `Need.unasked`)
+    there, those not fixed go to the processor (*cpu*), the graphs kept after all where the rest has room for them
+    then, and the rest is judged without them (the MiB *short* by and what *could* go are the rest's). Where parts went
+    to the processor after all, the graphs are kept if the rest has room for them there. Without facts (no NVIDIA
+    GPU, no other for the readers): as the settings say, nothing judged
     (`NO_GPU`)."""
     needs = list(needs)
     forced = any(n.fixed for n in needs)
@@ -367,7 +398,8 @@ def judge(facts: GpuFacts | None, needs: Iterable[Need], choice: str = "ask") ->
     if any(n.extra for n in needs) and short_by(facts, needs):
         needs, graphs = [n.bare() for n in needs], False
     moved: list[str] = []
-    for part in UNASKED:  # (CPT: on the processor, as every session read with it before it had a place on the GPU)
+    unasked = [p for p in TO_PROCESSOR if p in UNASKED or any(n.part == p and n.unasked for n in needs)]
+    for part in unasked:  # (CPT: on the processor, as every session read with it before it had a place on the GPU)
         if short_by(facts, needs) and any(n.part == part and not n.fixed for n in needs):
             needs = [n for n in needs if n.part != part]
             moved.append(part)
@@ -376,7 +408,7 @@ def judge(facts: GpuFacts | None, needs: Iterable[Need], choice: str = "ask") ->
         if not short_by(facts, kept):
             needs, graphs = kept, True
     could = tuple(p for p in TO_PROCESSOR if p not in moved and any(n.part == p and not n.fixed for n in needs))
-    short = short_by(facts, needs)
+    short = 0 if facts.readers_only and not any(n.part in (READERS, CPT) for n in needs) else short_by(facts, needs)
     if not short or choice != "processor" or not could:
         return Plan(tuple(n.part for n in needs), tuple(moved), short, left_at_peak(facts, needs),
                     SHORT if short else ROOM, could, forced, graphs)
@@ -610,6 +642,29 @@ def cpt_placement(settings: Any, cuda: bool | None = None) -> Placement:
     return _placement(CPT, settings, cuda)
 
 
+def vulkan(settings: Any, cuda: bool | None = None) -> Any:
+    """The GPU the readers may use through ggml's Vulkan backend (`ggml.client.device`: a `ggml.lib.Device`), None
+    without one or where torch has a GPU (*cuda*: `artwork.has_cuda` when None; Apple silicon's), which is always the
+    readers' then. Asked for once a session: a helper process is started for it."""
+    from .ggml import client
+
+    if not client.possible(settings):
+        return None
+    if cuda is None:
+        from ..render.artwork import has_cuda
+
+        cuda = has_cuda()
+    return None if cuda or torchdev.mps() else client.device(settings)
+
+
+def gpu_device() -> str:
+    """The device "the GPU" is for a reader (`DeviceModels.to`): `VULKAN` where one was found for them through ggml
+    (`vulkan`: torch has none then), else torch's (`torchdev.gpu_device`)."""
+    from .ggml import client
+
+    return VULKAN if client.found() is not None else torchdev.gpu_device()
+
+
 def _placement(part: str, settings: Any, cuda: bool | None) -> Placement:
     if part in _failed:
         return Placement("cpu", FAILED, error=_failed[part])
@@ -620,7 +675,8 @@ def _placement(part: str, settings: Any, cuda: bool | None) -> Placement:
         from ..render.artwork import has_cuda
 
         cuda = has_cuda()
-    if not cuda and not torchdev.mps():  # (Apple silicon's GPU: the readers on the start's check, `torchdev.MPS_PARTS`)
+    # (Apple silicon's GPU: the readers on the start's check, `torchdev.MPS_PARTS`; a GPU through ggml: `vulkan`)
+    if not cuda and not torchdev.mps() and vulkan(settings, cuda) is None:
         return Placement("cpu", NO_CUDA)
     if setting == "gpu":
         return Placement("gpu", SET)
@@ -673,17 +729,31 @@ def needs(settings: Any, cuda: bool | None = None) -> list[Need]:
     of each remembered before the session (`mpscheck.passed`, `page_models_on_gpu`) -, and the translation model, on
     Metal (`llama_server.KIND_METAL`), is counted and placed as on an NVIDIA card: the GPU computes in the computer's
     memory, one pool for all of them (`card_total`). The figures were measured on CUDA: on MPS they stand in for what
-    was never measured there."""
+    was never measured there. Where torch has no GPU and the readers may use one through ggml (`vulkan`), they and CPT
+    are counted at their figures there (`VULKAN_CHARSPOT_MIB` and on), the first to go to the processor and unasked; the
+    translation model is judged beside them on an NVIDIA card as ever, and fixed on another maker's."""
     out: list[Need] = []
-    device = translator_device(settings)
-    if device != "cpu":
-        need = _translator_need(settings)
-        if need:
-            out.append(Need(TRANSLATOR, int(need), fixed=device == "gpu" or torchdev.experimental()))
     if cuda is None:
         from ..render.artwork import has_cuda
 
         cuda = has_cuda()
+    through_ggml = vulkan(settings, cuda)
+    device = translator_device(settings)
+    if device != "cpu":
+        need = _translator_need(settings)
+        if need:
+            own = torchdev.experimental() or (through_ggml is not None and card_total() is None)
+            out.append(Need(TRANSLATOR, int(need), fixed=device == "gpu" or own))
+    if through_ggml is not None:
+        from .readers import missing_readers
+
+        fixed = str(getattr(settings, "ocr_runs_on", "auto") or "auto") == "gpu"
+        alone = bool(missing_readers(settings.models_dir))  # (charspot reads alone: one process, one network)
+        out.append(Need(READERS, VULKAN_CHARSPOT_MIB + (0 if alone else VULKAN_NAR_MIB + CONTEXT_MIB), fixed,
+                        unasked=True))
+        if not alone:
+            out.append(Need(CPT, VULKAN_CPT_MIB, fixed))
+        return out
     if not cuda and not torchdev.mps():
         return out
     setting = str(getattr(settings, "ocr_runs_on", "auto") or "auto")
@@ -704,8 +774,11 @@ def needs(settings: Any, cuda: bool | None = None) -> list[Need]:
 
 def gather(settings: Any = None) -> GpuFacts | None:
     """What the judgement reads of the card (the module's docstring): its capacity (`card_total`); None when it cannot
-    be read (no NVIDIA GPU). *settings* are not needed for it (the needs are `needs`')."""
+    be read (no NVIDIA GPU, and none the readers of *settings* may use through ggml: `vulkan`)."""
     total = card_total()
+    if total is None and settings is not None:
+        found = vulkan(settings)  # (another maker's card, which the readers may use through ggml: as Vulkan says it)
+        return GpuFacts(found.total_mib, readers_only=True) if found is not None and found.total_mib else None
     return None if total is None else GpuFacts(total)
 
 
@@ -951,20 +1024,35 @@ def _cancelled(error: BaseException) -> bool:
     return isinstance(error, Cancelled)
 
 
+def _close(networks: tuple[Any, ...]) -> None:
+    """A dropped copy's networks closed where they lie in a helper process (`ggml.client.Network`)."""
+    for net in networks:
+        if hasattr(net, "helper"):
+            net.close()
+
+
 class DeviceModels:
     """A reader's networks: the CPU's (``_cpu_models``, as loaded) and, while `to` has put them there, a copy on the GPU
     (``_copy_to``, the reader's, with its CUDA graphs: `taslation.ocr.graphs`, which go with it). `run` reads with the
     copy in force; a failure on the GPU (out of memory, a CUDA error: any RuntimeError there) drops the GPU's copy,
     says so to `on_gpu_failure` (the type name) and reads on the CPU, as it does for the rest of the session
-    (``gpu_failed``)."""
+    (``gpu_failed``).
+
+    `VULKAN` is a device like the others: its copy is the network in a helper process (`ggml.client.Network`), and
+    whatever goes wrong there is a failure on the GPU. It is taken into force only after the check of `ggml.proof` on
+    this computer; a reader it refuses (``refused``) stays on the CPU for the session, which is no failure."""
 
     name = "reader"
+    model_dir: Any = None  # the model's folder, as its engine loaded it
+    refused = ""  # why the check at the start keeps it off `VULKAN` ("": it does not)
 
     def __init__(self) -> None:
         self._cpu_models: tuple[Any, ...] = ()
         self._gpu: tuple[str, tuple[Any, ...]] | None = None  # (device, the copy)
         self.gpu_failed = ""  # the type name of the GPU's failure this session ("" none)
         self.on_gpu_failure: Callable[[str, str], Any] | None = None  # (reader's name, failure's type name)
+        self._forced = threading.local()  # .held: (device, networks) a thread's reads use, whatever is in force (`_as`)
+        self._late: list[tuple[Any, ...]] = []  # copies dropped while one read with them: closed once it is done
         self._lock = threading.Lock()
         self._reading = 0  # reads on the GPU's copy under way
         self._give_back = False  # a copy was dropped while one read with it: its memory goes once that one is done
@@ -978,6 +1066,35 @@ class DeviceModels:
     def _copy_to(self, device: str) -> tuple[Any, ...]:
         raise NotImplementedError
 
+    def _as(self, held: tuple[str, tuple[Any, ...]]) -> Callable[[Any], str]:
+        """The reader's ``read`` with *held* (a device and its networks), whatever is in force, its failures raised."""
+        def read(image: Any) -> str:
+            self._forced.held = held
+            try:
+                return self.read(image)  # type: ignore[attr-defined]  # (every reader has it)
+            finally:
+                self._forced.held = None
+
+        return read
+
+    def _through_ggml(self) -> tuple[Any, ...] | None:
+        """The copy in the helper process, once the check on this computer let it read; None where it did not."""
+        from .ggml import client, proof
+
+        copy = (client.network(self.name, self.model_dir),)
+        try:
+            found = proof.check(self._as((VULKAN, copy)), self._as(("cpu", self._cpu_models)))
+        except BaseException:
+            _close(copy)
+            raise
+        LOG.info("the OCR reader %s: %.0f ms a crop on the GPU through Vulkan, %.0f on the processor%s", self.name,
+                 found.there_ms, found.here_ms, f"; it stays on the processor ({found.why})" if found.why else "")
+        if not found.why:
+            return copy
+        _close(copy)
+        self.refused = found.why
+        return None
+
     def to(self, device: str) -> bool:
         """The reads on *device* from now on: "cpu" drops the GPU's copy (its memory given back once no read uses
         it); another (a CUDA device) makes the copy from the CPU's, where it is not there already. Whether the reads
@@ -987,26 +1104,30 @@ class DeviceModels:
                 dropped, self._gpu = self._gpu, None
                 if dropped is not None and self._reading:
                     self._give_back = True
+                    self._late.append(dropped[1])
                     dropped = None
             if dropped is not None:
+                _close(dropped[1])
                 dropped = None
                 give_back()
             return True
-        if self.gpu_failed:
+        if self.gpu_failed or (self.refused and device == VULKAN):
             return False
         if self._gpu is not None and self._gpu[0] == device:
             return True
         why = ""
         try:
             with torchdev.serial(device):  # (on Apple silicon's GPU one piece of work at a time: `torchdev.serial`)
-                copy = self._copy_to(device)
+                copy = self._through_ggml() if device == VULKAN else self._copy_to(device)
         except RuntimeError as e:
             why = self._said(device, e)
         except Exception as e:  # noqa: BLE001 - on an experimental GPU any failure (`torchdev`); on NVIDIA's none
-            if not torchdev.on_experimental(device):
+            if not torchdev.on_experimental(device) and device != VULKAN:
                 raise
             why = self._said(device, e)
         else:
+            if copy is None:  # (`refused`)
+                return False
             with self._lock:
                 self._gpu = (device, copy)
             return True
@@ -1020,6 +1141,9 @@ class DeviceModels:
         the class)."""
         from .. import analysis
 
+        forced = getattr(self._forced, "held", None)
+        if forced is not None:
+            return read(*forced)
         with self._lock:
             copy = self._gpu
             beside = _translating > 0  # (a request under way as the read begins)
@@ -1041,7 +1165,7 @@ class DeviceModels:
         except RuntimeError as e:
             why = self._said(device, e)
         except Exception as e:  # noqa: BLE001 - on an experimental GPU any failure (`torchdev`), but a cancel
-            if not torchdev.on_experimental(device) or _cancelled(e):
+            if not (torchdev.on_experimental(device) or device == VULKAN) or _cancelled(e):
                 raise
             why = self._said(device, e)
         finally:
@@ -1050,9 +1174,14 @@ class DeviceModels:
             with self._lock:
                 self._reading -= 1
                 late = self._give_back and not self._reading
+                closing: list[tuple[Any, ...]] = []
                 if late:
                     self._give_back = False
+                    closing, self._late = self._late, []
             if late:
+                for networks in closing:
+                    _close(networks)
+                closing = []
                 give_back()
         self._failed(why)
         began = time.perf_counter()
@@ -1063,9 +1192,13 @@ class DeviceModels:
 
     def _said(self, device: str, error: BaseException) -> str:
         """*error*'s type name, and on an experimental GPU (the Intel GPU, or "cuda" on the AMD GPU) its text in the
-        log too, once a reader (`torchdev.failed`)."""
+        log too, once a reader (`torchdev.failed`); through ggml its text too, which is a helper's or this program's own
+        (it reads there no more this session)."""
         if torchdev.on_experimental(device):
             torchdev.failed(f"OCR reader {self.name}", error)
+        elif device == VULKAN:
+            LOG.warning("the OCR reader %s failed on the GPU through Vulkan (%s: %s)", self.name, type(error).__name__,
+                        str(error)[:300])
         return type(error).__name__
 
     def _failed(self, why: str) -> None:

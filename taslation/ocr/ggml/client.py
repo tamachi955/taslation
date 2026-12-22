@@ -46,6 +46,7 @@ LOAD_S = 60.0  # s: a network's weights from the disk to the device, or a pass t
 READ_S = 10.0  # s: a read (some 60 ms; more while the translation program computes on the same card)
 STOP_S = 1.0  # s: a helper's own end once its input is closed
 ERROR_LINES, ERROR_CHARS = 200, 300  # of a helper's standard error in the debug log
+CLOSED = "closed"  # (`Helper.failed` of one the program ended itself: another may take its place)
 NETWORKS = {CHARSPOT: EXACT, CPT: EXACT, NAR: FAST}
 
 
@@ -172,7 +173,8 @@ class Helper:
                 left = max(0.1, START_S - (time.monotonic() - self._begun))
                 kind, values, _ = self._exchange(left, None)
                 try:
-                    self._device = Device(str(values["name"])[:100], bool(values["integrated"]), int(values["total_mib"]))
+                    self._device = Device(str(values["name"])[:100], bool(values["integrated"]),
+                                          int(values["total_mib"]))
                 except (KeyError, TypeError, ValueError):
                     self._fail("no device was said")
                     raise HelperFailed(self.failed) from None
@@ -207,7 +209,7 @@ class Helper:
         free = self._lock.acquire(timeout=STOP_S)
         try:
             if not self.failed:
-                self.failed = "closed"
+                self.failed = CLOSED
             self._busy.set()  # (the watching thread sees it)
             if free:
                 try:
@@ -226,6 +228,7 @@ class Network:
 
     def __init__(self, helper: Helper, network: str, folder: Path | str):
         self.helper, self.name = helper, network
+        self.readied = False  # the usual shapes are being readied, or are (`ready`)
         self.sizes, _ = helper.ask("load", {"network": network, "folder": str(folder), "half": helper.kind == FAST},
                                    seconds=LOAD_S)
         helper.networks.add(network)
@@ -246,6 +249,7 @@ class Network:
 # ------------------------------------------------------------------ this session's helpers
 _lock = threading.RLock()
 _helpers: dict[str, Helper] = {}
+_folder: Path | None = None  # the engine folder the GPU was found with
 _found: Device | None = None
 _asked = False
 
@@ -264,21 +268,21 @@ def engine_folder(settings: Any) -> Path | None:
 
 def possible(settings: Any) -> bool:
     """Whether a helper may be started for *settings*, by the system and the files alone."""
-    return (sys.platform == "win32" and switched() != "off"
-            and str(getattr(settings, "ocr_runs_on", "auto") or "auto") != "cpu" and engine_folder(settings) is not None)
+    wanted = str(getattr(settings, "ocr_runs_on", "auto") or "auto") != "cpu"
+    return sys.platform == "win32" and switched() != "off" and wanted and engine_folder(settings) is not None
 
 
 def device(settings: Any) -> Device | None:
     """The GPU the helpers compute on, None without one: asked once a session, of the `EXACT` helper, which stays for
     the readers (`let_go` ends it where none reads there)."""
-    global _asked, _found
+    global _asked, _folder, _found
     if not possible(settings):
         return None
     with _lock:
         if not _asked:
-            _asked = True
+            _asked, _folder = True, engine_folder(settings)
             try:
-                _found = _helper(EXACT, settings).device()
+                _found = _helper(EXACT).device()
             except HelperFailed as e:
                 LOG.info("no GPU for the OCR readers through Vulkan (%s): on the processor", e)
             else:
@@ -292,29 +296,55 @@ def found() -> Device | None:
     return _found
 
 
-def _helper(kind: str, settings: Any) -> Helper:
+def _helper(kind: str) -> Helper:
     with _lock:
         helper = _helpers.get(kind)
-        if helper is None or helper.failed == "closed":
-            folder = engine_folder(settings)
-            if folder is None:
+        if helper is None or helper.failed == CLOSED:
+            if _folder is None:
                 raise HelperFailed("the engine folder has no ggml libraries")
-            helper = _helpers[kind] = Helper(kind, folder, CPU if switched() == CPU else VULKAN)
+            helper = _helpers[kind] = Helper(kind, _folder, CPU if switched() == CPU else VULKAN)
         return helper
 
 
-def start(settings: Any, networks: Sequence[str]) -> None:
+def start(networks: Sequence[str]) -> None:
     """The helpers of *networks* started, not waited for: they ready themselves beside each other."""
     for kind in dict.fromkeys(NETWORKS[n] for n in networks):
         try:
-            _helper(kind, settings)
+            _helper(kind)
         except HelperFailed:
             pass  # (`network` meets it again)
 
 
-def network(name: str, folder: Path | str, settings: Any) -> Network:
+def network(name: str, folder: Path | str) -> Network:
     """The reader *name*'s network of the model in *folder*, loaded into its helper."""
-    return Network(_helper(NETWORKS[name], settings), name, folder)
+    return Network(_helper(NETWORKS[name]), name, folder)
+
+
+def usual() -> list[tuple[str, tuple[int, ...]]]:
+    """The shapes a page's crops usually have, by network, for `Network.warm`: the grids of crops at most 8 times as
+    tall as wide or as wide as tall (`charspot.graph_grids`), the most patches first (the graphs' working memory then
+    grows once), and tails of up to 32 characters."""
+    from ..charspot import ASPECT, BUDGET, CELL, GRAPH_CHARS, graph_grids
+
+    def largest_first(grids: list[tuple[int, int]]) -> list[tuple[int, int]]:
+        return sorted(grids, key=lambda g: -g[0] * g[1])
+
+    shapes = [(CHARSPOT, (h * CELL, w * CELL)) for h, w in largest_first(graph_grids(BUDGET, ASPECT))]
+    shapes += [(CHARSPOT, (n,)) for n in range(GRAPH_CHARS, 0, -1)]
+    return shapes + [(NAR, grid) for grid in largest_first(graph_grids(324, ASPECT))]
+
+
+def ready(shapes: Sequence[tuple[Network, tuple[int, ...]]]) -> None:
+    """(a thread of its own, behind the reads) Each network's pass over an empty crop of each shape. A helper that
+    fails or is closed meanwhile ends it; the next read meets that."""
+    began = time.perf_counter()
+    try:
+        for net, sizes in shapes:
+            if not net.helper.failed:
+                net.warm(*sizes)
+    except HelperFailed:
+        return
+    LOG.info("the OCR readers' usual shapes were readied on the GPU in %.1f s", time.perf_counter() - began)
 
 
 def let_go() -> None:
@@ -327,12 +357,12 @@ def let_go() -> None:
 
 def close_all() -> None:
     """Every helper ended (the program's exit), and the GPU asked for anew by the next session (the tests)."""
-    global _asked, _found
+    global _asked, _folder, _found
     with _lock:
         for helper in _helpers.values():
             helper.close()
         _helpers.clear()
-        _asked, _found = False, None
+        _asked, _folder, _found = False, None, None
 
 
 atexit.register(close_all)

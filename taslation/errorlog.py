@@ -327,6 +327,13 @@ def gpu_line() -> str:
         return f"CUDA: {type(e).__name__}"
 
 
+def _ggml_gpu() -> str:
+    """The GPU found for the OCR readers through ggml's Vulkan backend, by name ("": none, or not asked for)."""
+    client = sys.modules.get(f"{__package__}.ocr.ggml.client")
+    found = client.found() if client is not None else None
+    return f"; the OCR readers' GPU through Vulkan: {found.name}, {found.total_mib} MiB" if found is not None else ""
+
+
 def torch_line() -> str:
     """torch and its GPU, when torch is loaded (nothing is loaded or started for it: CUDA is asked for its device
     only once torch has started it; an experimental GPU, the Intel GPU or the AMD GPU with its ROCm version, while
@@ -343,7 +350,7 @@ def torch_line() -> str:
         cuda = torch.cuda
         if cuda.is_initialized():
             return f"torch {version}, CUDA {torch.version.cuda}: {cuda.get_device_name(0)}"
-        return f"torch {version}, CUDA {'available' if cuda.is_available() else 'not available'}"
+        return f"torch {version}, CUDA {'available' if cuda.is_available() else 'not available'}{_ggml_gpu()}"
     except Exception as e:  # noqa: BLE001 - a broken CUDA: said, not raised
         return f"torch {version}, CUDA: {type(e).__name__}"
 

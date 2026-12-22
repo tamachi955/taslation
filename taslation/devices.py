@@ -21,9 +21,10 @@ stages run:
 * detection: the classical detectors on the CPU; with the layout model in use (`detect_model`, installed) the model
   runs on the GPU where torch has CUDA and the judgement at the start put it there (`ocr.place.on_gpu`), else on the
   CPU;
-* OCR: where the readers are (`ocr.Readers.placement`: charspot and nar where the judgement at the start put them,
-  and why; `ocr.Readers.cpt_placement`: CPT, a part of its own there), each reader named with where it reads when
-  any of them is on the GPU; without loaded readers (``taslation doctor``), where the session's plan puts them
+* OCR (where torch has no GPU, perhaps on one all the same, through the translation program's Vulkan libraries:
+  `ocr.place.vulkan`): where the readers are (`ocr.Readers.placement`: charspot and nar where the judgement at the start
+  put them, and why; `ocr.Readers.cpt_placement`: CPT, a part of its own there), each reader named with where it reads
+  when any of them is on the GPU; without loaded readers (``taslation doctor``), where the session's plan puts them
   (`ocr.place.readers_placement`, `ocr.place.cpt_placement`, which ask NVML, as above, for a plan not made yet);
 * translation: the engine's model all on the GPU or all on the CPU while it is served (`ChatTranslator.gpu_share`),
   by the name the reader knows it by (`translate.models.TranslatorModel.display_name`); a GPU the engine could not use
@@ -334,7 +335,9 @@ def stage_devices(settings: Any, translator: Any = None, cuda: bool | None = Non
     cuda = artwork.has_cuda() if cuda is None else cuda
     apple = torchdev.mps()  # (Apple silicon's GPU under torch: the OCR readers, LaMa and the layout model after this
     # Mac's own check of each; False elsewhere, nothing asked)
-    if cuda or apple:
+    # (torch has none: the GPU the OCR readers may use through ggml's Vulkan backend, None without one)
+    through_ggml = None if cuda or apple else place.vulkan(settings, bool(cuda))
+    if cuda or apple or through_ggml is not None:
         place.plan_for(settings)  # (the session's plan; a command's, ``taslation doctor``'s, made now as it would be)
     name = (gpu_name() if cuda or applegpu.facts() is not None else "") if gpu is None else gpu
     experimental = (bool(cuda) or apple) and torchdev.in_use()  # (the experimental Intel, AMD or Apple GPU)
@@ -353,7 +356,7 @@ def stage_devices(settings: Any, translator: Any = None, cuda: bool | None = Non
     layout_gpu = bool(layout_cuda and model and place.on_gpu(place.LAYOUT))  # (the session's plan: `ocr.place`)
     lama_gpu = bool(lama_cuda and lama and place.on_gpu(place.LAMA))
     classical = _("The classical detectors")
-    reading = ocr_device(settings, ocr, cuda, pages)
+    reading = ocr_device(settings, ocr, cuda, through_ggml.name if through_ggml is not None else pages)
     if experimental and reading.device == "gpu":
         reading = replace(reading, experimental=True)
     out = [StageDevice("detect", "gpu" if layout_gpu else "cpu",
@@ -460,7 +463,7 @@ def ocr_device(settings: Any, ocr: Any, cuda: bool, gpu: str) -> StageDevice:
     makes it). Each reader is named (`ocr_readers`), with where it reads when any of them is on the GPU; the note says
     why they are where they are (`OCR_NOTES`): charspot's and nar's why, else CPT's (on the processor while the other
     two are on the GPU: the start was short with it there, it failed there, ...)."""
-    from .ocr import place
+    from .ocr import Readers, place
 
     def where(attribute: str, rule: Any) -> place.Placement:
         found = getattr(ocr, attribute, None)
@@ -481,7 +484,9 @@ def ocr_device(settings: Any, ocr: Any, cuda: bool, gpu: str) -> StageDevice:
     cpt = where("cpt_placement", place.cpt_placement) if third else placement
     cpt_gpu = cpt.device == "gpu"
     if on_gpu or cpt_gpu:
-        names = tuple(f"{n} ({_('GPU') if (cpt_gpu if n == third else on_gpu) else _('Processor')})" for n in names)
+        # (through ggml each reader is there or not for itself: `ocr.Readers.on_gpu`)
+        each = ocr.on_gpu() if isinstance(ocr, Readers) else (on_gpu, on_gpu, cpt_gpu)
+        names = tuple(f"{n} ({_('GPU') if there else _('Processor')})" for n, there in zip(names, each))
     why = placement if placement.why in OCR_NOTES or cpt_gpu else cpt
     note = _(OCR_NOTES[why.why]).format(error=why.error or "?") if why.why in OCR_NOTES else ""
     return StageDevice("ocr", "gpu" if on_gpu or cpt_gpu else "cpu", names, gpu if on_gpu or cpt_gpu else "",

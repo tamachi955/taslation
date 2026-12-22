@@ -41,7 +41,7 @@ from PIL import Image
 from safetensors.torch import load_file
 from torch import Tensor, nn
 
-from .place import DeviceModels, device_copy
+from .place import VULKAN, DeviceModels, device_copy
 
 SLOTS = 65
 ENC_DIM, ENC_HEADS, ENC_FFN, ENC_LAYERS = 384, 6, 1536, 12
@@ -342,7 +342,7 @@ class NarEngine(DeviceModels):
 
     def __init__(self, model_dir: Path):
         super().__init__()
-        model_dir = Path(model_dir)
+        self.model_dir = model_dir = Path(model_dir)
         cfg = json.loads((model_dir / "config.json").read_text(encoding="utf-8"))
         net = NarNet()
         net.load_state_dict({k: v for k, v in load_file(str(model_dir / "model.safetensors")).items() if k not in UNUSED})
@@ -367,6 +367,8 @@ class NarEngine(DeviceModels):
         patches, valid, rows, cols, h, w = preprocess(image)
 
         def logits_of(device: str, models: tuple[Any, ...]) -> list[int]:
+            if device == VULKAN:  # (its helper process: the crop's own patches, no padding)
+                return models[0].read(patches[:h * w], h=h, w=w)[0].tolist()
             net, *captured = models  # (the GPU's copy has its CUDA graph beside it, or None)
             with torch.inference_mode(), graphs.held(captured[0] if captured else None) as held:
                 ids, = graphs.run(held, ("nar",), _passed(net),

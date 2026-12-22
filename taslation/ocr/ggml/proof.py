@@ -50,3 +50,34 @@ def crops() -> list[Image.Image]:
     """The crops of the check, drawn anew."""
     font, japanese = _font()
     return [drawn(lines, upright, font) for lines, upright in (LINES if japanese else PLAIN)]
+
+
+@dataclass(frozen=True)
+class Proof:
+    """What `check` found: the median read there and here (ms), and why the reader stays here ("": it goes there)."""
+
+    there_ms: float
+    here_ms: float
+    why: str = ""
+
+
+def check(there: Callable[[Image.Image], str], here: Callable[[Image.Image], str]) -> Proof:
+    """The crops read by *there* (the graphics card) and by *here* (the processor), each way readied by reads that
+    are not timed - on the card one of each crop, whose shape its programs may be compiled for."""
+    pictures = crops()
+    here(pictures[0])
+    for picture in pictures:
+        there(picture)
+
+    def timed(read: Callable[[Image.Image], str]) -> tuple[list[str], float]:
+        texts, times = [], []
+        for picture in pictures:
+            began = time.perf_counter()
+            texts.append(read(picture))
+            times.append(1000 * (time.perf_counter() - began))
+        return texts, statistics.median(times)
+
+    (read_there, there_ms), (read_here, here_ms) = timed(there), timed(here)
+    other = sum(a != b for a, b in zip(read_there, read_here))
+    why = "" if there_ms < here_ms else "slower there"
+    return Proof(there_ms, here_ms, f"{other} of {len(pictures)} crops read otherwise there" if other else why)

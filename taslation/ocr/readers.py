@@ -40,7 +40,6 @@ from typing import Any
 
 from PIL import Image
 
-from .. import torchdev
 from ..config import OCR_CHARSPOT, OCR_CPT, OCR_NAR, OCR_SECOND_READERS, reading_models, third_reader
 from . import place
 from .charspot import CharspotEngine, CharspotReading, written
@@ -136,6 +135,7 @@ class Readers:
     placement = place.Placement("cpu", place.NOT_ASKED)
     cpt_placement = place.Placement("cpu", place.NOT_ASKED)
     third = ""
+    _placing = False  # the readers are being put on the GPU through ggml: a failure is judged once all were tried
 
     def __init__(self, models_dir: Path, threads: int = 0, settings: Any = None):
         models_dir = Path(models_dir)
@@ -199,15 +199,73 @@ class Readers:
             self._placed_for = str(getattr(settings, "ocr_runs_on", "auto") or "auto")
             if self.placement.why != place.FAILED:
                 decided = self._decided(place.readers_placement, settings)
-                device = torchdev.gpu_device() if decided.device == "gpu" else "cpu"  # ("cuda" - the AMD GPU's too)
-                # (or the Intel GPU's "xpu")
-                if all(engine.to(device) for engine in self._movable()):  # (one that failed: `_gpu_failed` said why)
+                device = place.gpu_device() if decided.device == "gpu" else "cpu"  # ("cuda" - the AMD GPU's too)
+                # (or the Intel GPU's "xpu", or `place.VULKAN`)
+                if device == place.VULKAN:
+                    self._place_through_ggml(decided)
+                elif all(engine.to(device) for engine in self._movable()):  # (one that failed: `_gpu_failed` said why)
                     before, self.placement = self.placement, decided
                     if (before.device, before.why) != (decided.device, decided.why):
                         LOG.info("the OCR readers run on the %s (%s, %s MiB left at the peak)", decided.device.upper(),
                                  decided.why, decided.room)
             self._place_cpt(settings)
+            self._ready_through_ggml()
             return self.placement
+
+    def _place_through_ggml(self, decided: place.Placement) -> None:
+        """Charspot and nar on the GPU through ggml (under `_lock`), each for itself: one the check at the start
+        refuses, or that fails, stays on the processor and leaves the other there."""
+        from .ggml import client
+
+        client.start([engine.name for engine in self._movable()])
+        self._placing = True
+        try:
+            for engine in self._movable():
+                engine.to(place.VULKAN)
+        finally:
+            self._placing = False
+        self._through_ggml_now(decided)
+
+    def _through_ggml_now(self, decided: place.Placement) -> None:
+        """`placement` as charspot and nar are now (under `_lock`): *decided* while either reads on the GPU, else on
+        the processor, for the failure of one (`place.FAILED`) or the check's refusal (`place.REFUSED`)."""
+        if any(engine.device == place.VULKAN for engine in self._movable()):
+            now = decided
+        elif why := next((engine.gpu_failed for engine in self._movable() if engine.gpu_failed), ""):
+            place.failed(place.READERS, why)
+            now = place.Placement("cpu", place.FAILED, error=why)
+        else:
+            now = place.Placement("cpu", place.REFUSED)
+        before, self.placement = self.placement, now
+        if (before.device, before.why) != (now.device, now.why):
+            there = [engine.name for engine in self._movable() if engine.device == place.VULKAN]
+            LOG.info("the OCR readers on the GPU through Vulkan: %s (%s)", ", ".join(there) or "none", now.why)
+
+    def on_gpu(self) -> tuple[bool, ...]:
+        """Whether charspot, nar and CPT read on the GPU now, in this order (a stand-in as its placement says)."""
+        said = (self.placement, self.placement, self.cpt_placement)
+        return tuple(engine.device != "cpu" if isinstance(engine, place.DeviceModels) else placed.device == "gpu"
+                     for engine, placed in zip((self.charspot, self._nar, self._cpt), said))
+
+    def _ready_through_ggml(self) -> None:
+        """What reads on the GPU through ggml readied for the crops' usual shapes in a thread of its own (a shape's
+        programs are compiled at its first pass, up to a second), one pass at a time between the reads; helpers no
+        reader uses ended."""
+        from .ggml import client
+
+        if client.found() is None:
+            return
+        client.let_go()
+        copies = {}
+        for engine in (*self._movable(), self._cpt):
+            held = engine._gpu if isinstance(engine, place.DeviceModels) else None
+            if held is not None and held[0] == place.VULKAN and not held[1][0].readied:
+                copies[engine.name] = held[1][0]
+        todo = [(copies[name], sizes) for name, sizes in client.usual() if name in copies]
+        for copy in copies.values():
+            copy.readied = True
+        if todo:
+            threading.Thread(target=client.ready, args=(todo,), name="taslation-ocr-ready", daemon=True).start()
 
     def _place_cpt(self, settings: Any) -> None:
         """CPT put where `place.cpt_placement` has it (under `_lock`); a copy that fails leaves it on the CPU
@@ -216,8 +274,10 @@ class Readers:
         if not isinstance(engine, place.DeviceModels) or self.cpt_placement.why == place.FAILED:
             return
         decided = self._decided(place.cpt_placement, settings)
-        if not engine.to(torchdev.gpu_device() if decided.device == "gpu" else "cpu"):
-            return  # (`_cpt_failed` put it on the CPU, and why)
+        if not engine.to(place.gpu_device() if decided.device == "gpu" else "cpu"):
+            if not engine.refused:
+                return  # (`_cpt_failed` put it on the CPU, and why)
+            decided = place.Placement("cpu", place.REFUSED)  # (through ggml: the check at the start)
         before, self.cpt_placement = self.cpt_placement, decided
         if (before.device, before.why) != (decided.device, decided.why):
             LOG.info("the OCR reader CPT runs on the %s (%s, %s MiB left at the peak)", decided.device.upper(),
@@ -233,8 +293,12 @@ class Readers:
 
     def _gpu_failed(self, reader: str, why: str) -> None:
         """Charspot or nar failed on the GPU (`place.DeviceModels.run`): both on the CPU for the rest of the session
-        (`place.failed`)."""
+        (`place.failed`). Through ggml, the one that failed alone (`_through_ggml_now`)."""
         with self._lock:
+            if place.gpu_device() == place.VULKAN:
+                if not self._placing:
+                    self._through_ggml_now(self.placement)
+                return
             place.failed(place.READERS, why)
             for engine in self._movable():
                 engine.to("cpu")

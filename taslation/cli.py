@@ -827,6 +827,22 @@ def font_message(name: str, file: str | None) -> str:
             f"computer; the automatic font is used instead (install it, or set font_path)")
 
 
+def _readers_through_ggml(settings: Settings) -> dict[str, Any]:
+    """(doctor) The readers loaded and put on the GPU through ggml's Vulkan backend where there is one for them
+    (`ocr.place.vulkan`): only their check on this computer says whether they read there. Nothing elsewhere."""
+    from .ocr import place
+
+    if place.vulkan(settings) is None:
+        return {}
+    try:
+        from .ocr import Readers
+
+        return {"ocr": Readers(settings.models_dir, settings.ocr_threads, settings)}
+    except Exception as e:  # noqa: BLE001 - the models are not there: doctor said so
+        print(f"The OCR readers' check on the GPU: not made ({type(e).__name__})")
+        return {}
+
+
 def cmd_doctor(args: argparse.Namespace, settings: Settings) -> int:
     import importlib
 
@@ -972,7 +988,7 @@ def cmd_doctor(args: argparse.Namespace, settings: Settings) -> int:
         from . import devices
 
         print("Where each stage runs:")
-        for line in devices.lines(settings):
+        for line in devices.lines(settings, **_readers_through_ggml(settings)):
             print(line)
     except Exception as e:  # pragma: no cover - said, never fatal
         print(f"Where each stage runs: could not look ({type(e).__name__})")

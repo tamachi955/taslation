@@ -19,8 +19,8 @@ BUDGET, PATCH, FEAT = 196, 16, 768
 
 
 def kind_of(w: dict[str, Any]) -> str:
-    """`FLEX` for CPT-flex's tensors (named as `cpt.CptNet` reads them), `SQUARE` for manga-ocr-base-CPT's (transformers'
-    names); ValueError for anything else."""
+    """`FLEX` for CPT-flex's tensors (named as `cpt.CptNet` reads them), `SQUARE` for manga-ocr-base-CPT's
+    (transformers' names); ValueError for anything else."""
     if "enc.patch.weight" in w:
         return FLEX
     if all(name in w for name in ("encoder.embeddings.patch_embeddings.projection.weight",
@@ -41,8 +41,8 @@ _DEC = {"q": "attention.self.query", "k": "attention.self.key", "v": "attention.
 
 def from_ved(w: dict[str, Any]) -> dict[str, Any]:
     """manga-ocr-base-CPT's tensors (transformers' VisionEncoderDecoderModel: a ViTModel encoder, a BertLMHeadModel
-    decoder with cross-attention) under the names `cpt.CptNet` reads. The encoder's 16 x 16 convolution is the linear map
-    of a patch flattened as `square` flattens it; the class token, position table and token type 0 lose their batch
+    decoder with cross-attention) under the names `cpt.CptNet` reads. The encoder's 16 x 16 convolution is the linear
+    map of a patch flattened as `square` flattens it; the class token, position table and token type 0 lose their batch
     rows. The output layer's weight is the word embedding (tied: the file has none of its own) and its bias the
     output layer's own, cls.predictions.decoder.bias: the file also holds cls.predictions.bias, with other values,
     and transformers then leaves the two untied and reads with the output layer's (as it says when it loads the

@@ -63,7 +63,7 @@ from torch import Tensor
 
 from .cpt_tensors import (BUDGET, D, DEC_LAYERS, ENC_LAYERS, END, EPS, FEAT, FLEX, HEADS, MAX_NEW, NSPEC, PATCH, SQUARE,
                           START, VED_MAX_NEW, from_ved, kind_of)
-from .place import DeviceModels
+from .place import VULKAN, DeviceModels
 
 VOCAB = "nar_vocabulary_6817.json"  # CPT-flex's characters
 VED_VOCAB = "vocab.txt"
@@ -277,7 +277,7 @@ class CptEngine(DeviceModels):
 
     def __init__(self, model_dir: Path):
         super().__init__()
-        model_dir = Path(model_dir)
+        self.model_dir = model_dir = Path(model_dir)
         w = load_file(str(model_dir / "model.safetensors"))
         self.kind = kind_of(w)
         if self.kind == SQUARE:
@@ -303,6 +303,10 @@ class CptEngine(DeviceModels):
             pe = self._net.pe(gh, gw)  # (the CPU's rows, cached there: the GPU's copy reads them too)
 
         def ids_of(device: str, models: tuple[Any, ...]) -> list[int]:
+            if device == VULKAN:  # (its helper process, which has the square's position rows itself)
+                n = gh * gw
+                rows = () if self.kind == SQUARE else (pe[:n].numpy(),)
+                return models[0].read(patches[:n], *rows)[0].tolist()
             net, = models
             with torch.inference_mode():
                 return net.greedy(torch.from_numpy(patches)[None].to(device), torch.from_numpy(valid)[None].to(device),
