@@ -4,7 +4,8 @@ list) whose click opens the group's menu at the pane's right edge, level with th
 a cascade of the menu TASlation's taskbar button opens while the left pane has no room beside the page
 (`see_menu.build_button`). Both are filled by the one builder of the group here (`build`), anew before each opening.
 
-* File: the setup banner's buttons first while it has some (`see_menu.banner_actions`: Start translator again,
+* File: the setup banner's buttons first while it has some (in an installed package without the layout model and LaMa,
+  Download model for them: `package_setup.page_models_missing`; `see_menu.banner_actions`: Start translator again,
   Download model, Show viewer, Close - their lines are in the right pane), Viewer..., Set the reading area by
   hand... (`SET_AREA`), Series and Volume..., Book settings..., Translation bookshelf... (`BOOKSHELF`), Copy a report
   and its two entries for the regions chosen (`report.menu_entries`), Quit.
@@ -211,9 +212,14 @@ class Facts:
 
 # ------------------------------------------------------------------ the groups
 def file_entries(app: Any, menu: Any, facts: Facts) -> None:
+    from .. import package_setup
     from . import report, see_menu
 
     actions = see_menu.banner_actions(app)
+    # (an installed package without the layout model and LaMa, which its GPU would run: its setup window again)
+    download = _("Download model")
+    if download not in [text for text, _command in actions] and package_setup.page_models_missing(app.settings):
+        actions.append((download, app.download_page_models))
     for text, command in actions:
         menu.add_command(label=text, command=asking(app, command))
     if actions:

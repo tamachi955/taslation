@@ -752,7 +752,40 @@ def translator_device(settings: Any) -> str:
     return value if value in ("gpu", "cpu") else ""
 
 
-def needs(settings: Any, cuda: bool | None = None) -> list[Need]:
+def room_for_page_models(settings: Any) -> bool:
+    """Whether the start's judgement would put the layout model and LaMa on a GPU through ggml were every model of
+    *settings* installed: what an installed package's setup window asks before it offers the two
+    (`taslation.package_setup`; a package's torch has no GPU, so torch is not asked). The GPU is asked for once a
+    session, by a helper process (`ggml.client.device`)."""
+    from .ggml import client
+
+    if (getattr(settings, "erase_mode", "fill") != "fill" or getattr(settings, "art_erase", "auto") == "off"
+            or getattr(settings, "detect_model", "auto") == "off"):
+        return False
+    found = client.device(settings)
+    if found is None:
+        return False
+    total = card_total()
+    facts = GpuFacts(total) if total is not None else GpuFacts(found.total_mib, readers_only=True)
+    plan = judge(facts, needs(settings, cuda=False, installed=True), "processor")
+    return LAMA in plan.gpu and LAYOUT in plan.gpu
+
+
+def join_page_models(settings: Any) -> bool:
+    """The layout model and LaMa, downloaded during the session, taken into its plan where they fit beside every part
+    that is on the GPU now; whether they are. Else they come with the next start's judgement."""
+    plan = session()
+    facts = gather(settings)
+    if plan is None or facts is None or LAMA in plan.gpu or LAYOUT in plan.gpu:
+        return False
+    wider = judge(facts, needs(settings), "processor")
+    if not {*plan.gpu, LAMA, LAYOUT} <= set(wider.gpu):
+        return False
+    settle(wider)
+    return True
+
+
+def needs(settings: Any, cuda: bool | None = None, installed: bool = False) -> list[Need]:
     """What *settings* put on the GPU (`Need`s): the translation model unless ``translator_device`` is "cpu" (fixed
     with "gpu") or the engine was found unable to use the GPU this session (`llama_server.gpu_unusable`: it runs on the
     processor), and where torch has CUDA (*cuda*: `artwork.has_cuda` when None) charspot and nar unless
@@ -768,7 +801,8 @@ def needs(settings: Any, cuda: bool | None = None) -> list[Need]:
     memory, one pool for all of them (`card_total`). The figures were measured on CUDA: on MPS they stand in for what
     was never measured there. Where torch has no GPU and they may use one through ggml (`vulkan`), the
     readers, CPT and the page's models are counted at their figures there (`VULKAN_LAMA_MIB` and on), all unasked; the
-    translation model is judged beside them on an NVIDIA card as ever, and fixed on another maker's."""
+    translation model is judged beside them on an NVIDIA card as ever, and fixed on another maker's. *installed*: there,
+    every model counted as if its files were there (`room_for_page_models`)."""
     out: list[Need] = []
     if cuda is None:
         from ..render.artwork import has_cuda
@@ -787,12 +821,14 @@ def needs(settings: Any, cuda: bool | None = None) -> list[Need]:
         setting = str(getattr(settings, "ocr_runs_on", "auto") or "auto")
         if setting != "cpu":
             fixed = setting == "gpu"
-            alone = bool(missing_readers(settings.models_dir))  # (charspot reads alone: one process, one network)
+            # (charspot reads alone: one process, one network)
+            alone = not installed and bool(missing_readers(settings.models_dir))
             out.append(Need(READERS, VULKAN_CHARSPOT_MIB + (0 if alone else VULKAN_NAR_MIB + CONTEXT_MIB), fixed,
                             unasked=True))
             if not alone:
                 out.append(Need(CPT, VULKAN_CPT_MIB, fixed))
-        lama, layout = page_models_on_gpu(settings)  # (as with CUDA; each only after its check: `page_gpu`)
+        # (as with CUDA; each only after its check: `page_gpu`)
+        lama, layout = (True, True) if installed else page_models_on_gpu(settings)
         if lama:
             out.append(Need(LAMA, VULKAN_LAMA_MIB, unasked=True))
         if layout:

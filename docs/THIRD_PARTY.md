@@ -52,13 +52,14 @@ applies whatever the data's origin.
 ## The layout model and the inpainting model
 
 Two more models find lettering on the drawing and take it out (`taslation/detect/layout.py`,
-`taslation/render/artwork.py`, `taslation/render/lama.py`). Neither is in this repository, neither is ever bundled or
-fetched by the application: `setup_models.py` fetches them from fixed revisions, checks each file, and does so only
-after a person said yes (install.ps1 asks; run by hand, the script asks), with the terms and the unstated origin of
-their training images shown first. Enter is yes where TASlation will run the inpainting model on the GPU (install.ps1:
-an NVIDIA GPU the GPU build of PyTorch runs on; by hand: PyTorch has CUDA) and no elsewhere; a run without a console
-never agrees. TASlation works without them, as it did before them. Once installed, the inpainting model is used by
-default where PyTorch has a CUDA GPU (`art_erase = "auto"`; `"lama"` uses it on the CPU too, `"off"` never), and so is
+`taslation/render/artwork.py`, `taslation/render/lama.py`). Neither is in this repository, neither is ever bundled:
+`setup_models.py` fetches them from fixed revisions, checks each file, and does so only after a person said yes
+(install.ps1 asks; run by hand, the script asks; the Microsoft Store package's setup window names them, on a computer
+whose GPU will run them, with what its Download button fetches), with the terms and the unstated origin of their
+training images shown first. Enter is yes where TASlation will run the inpainting model on the GPU (an NVIDIA GPU the
+GPU build of PyTorch runs on, or a GPU of any maker the translation program's Vulkan build was installed for) and no
+elsewhere; a run without a console never agrees. TASlation works without them, as it did before them. Once installed, the inpainting model is used by
+default where it runs on a GPU (`art_erase = "auto"`; `"lama"` uses it on the CPU too, `"off"` never), and so is
 the layout model where the inpainting model runs (`detect_model = "auto"`; `"on"` always, `"off"` never).
 
 | Model | Licence, as its repository states it | Lineage | Training data |

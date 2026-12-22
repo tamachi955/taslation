@@ -4,7 +4,8 @@ target language needs are missing - a package comes without them, and without in
 
 One window says it all, in the window's language: the language to translate into ("To:", as the program chose it;
 another one shows the translation model and the size it needs), the OCR models with their licence (CC BY-NC-SA 4.0,
-non-commercial use only: its address, Open, and a tick of its own), the lettering fonts, the translation model as the
+non-commercial use only: its address, Open, and a tick of its own), the lettering fonts, the layout model and LaMa with
+their licences where this computer's GPU runs them (`package_setup.missing_page_models`), the translation model as the
 window offers it elsewhere (`model_switch.offer_text`) with PLaMo's licence in the words of its own dialog
 (`translator_model.LICENCE_TEXT`, its addresses and its tick) when it was not agreed to yet, the total download and the
 room it needs on the disk, then one button that downloads everything (`package_setup.SetupRun`: setup_models.py in a
@@ -50,6 +51,9 @@ OCR_TEXT = ("OCR models, which read the Japanese on the pages (about {size} MB).
 OCR_TICK = "I agree to the licence of the OCR models (CC BY-NC-SA 4.0)."
 PLAMO_TICK = ("I am 18 or older, or have a parent's or guardian's consent, and I agree to the PLaMo Community "
               "License.")
+PAGES_TEXT = ("Two models that find and erase lettering on the drawing, for this computer's graphics card (about "
+              "{size} MB): comic-text-and-bubble-detector, tagged Apache-2.0, and LaMa, MIT. Neither says where its "
+              "training images come from. TASlation also works without them.")
 FONTS_TEXT = "Lettering fonts: Noto Sans and Comic Neue (about {size} MB), under the SIL Open Font License."
 TOTALS = "About {size} GB to download; it needs about {room} GB of room on the disk ({free} GB free now)."
 DOWNLOADING = "Downloading: {done} of {total} GB"
@@ -91,8 +95,8 @@ class SetupDialog(tk.Toplevel):
     ``translator_model``); *language*: the target language the program chose. ``done`` turns True once everything
     reading needs is there (the start goes on, with ``language``, which the person may have changed); Quit, or closing
     the window while nothing downloads, leaves it False (nothing starts). *show* False keeps it off the screen (the
-    tests); *make_run* makes the download (``(language, ocr_agreed, plamo_agreed) -> SetupRun``: the tests' stand-in);
-    *opener* opens a licence's address (`open_address`)."""
+    tests); *make_run* makes the download (``(language, ocr_agreed, plamo_agreed, page_models) -> SetupRun``: the
+    tests' stand-in); *opener* opens a licence's address (`open_address`)."""
 
     def __init__(self, master: tk.Misc, settings: Any, language: str, show: bool = True,
                  make_run: Callable[..., Any] | None = None, opener: Callable[[str], None] | None = None):
@@ -191,6 +195,8 @@ class SetupDialog(tk.Toplevel):
             self.ocr_box.pack(anchor="w")
         if needs.fonts:
             self._label(self.body, _(FONTS_TEXT).format(size=max(1, round(needs.font_bytes / 1e6))), pady=(10, 0))
+        if needs.pages:
+            self._label(self.body, _(PAGES_TEXT).format(size=round(needs.page_bytes / 1e6)), pady=(10, 0))
         if needs.switch is not None:
             self._label(self.body, offer_text(needs.switch), pady=(10, 0))
             if needs.plamo_licence:
@@ -216,8 +222,18 @@ class SetupDialog(tk.Toplevel):
                                                                  room=f"{needs.room_gb:.1f}", free=free), width))
         if needs.too_little_room and not self.reason.cget("text"):
             self.tell(_(NO_ROOM))
+        self._name_quit()
         self._sync()
         self._fit()
+
+    def _name_quit(self) -> None:
+        """The other button: Quit while TASlation cannot start without what is missing, else Close (it starts without
+        the layout model and LaMa)."""
+        if not self.running:
+            self.quit_btn.configure(text=_("Close") if self._goes_on() else _("Quit"))
+
+    def _goes_on(self) -> bool:
+        return self.needs.ready and not self.needs.empty
 
     def _label(self, master: tk.Misc, text: str, pady: tuple[int, int] = (0, 0)) -> ttk.Label:
         label = ttk.Label(master, text=in_lines(text, self.text_width), justify="left")
@@ -327,16 +343,18 @@ class SetupDialog(tk.Toplevel):
         self._sync()
         self._show_progress({"phase": "download", "done": 0, "total": needs.total_bytes})
         self.run_now = self.make_run(self.language, ocr_agreed=bool(needs.ocr and self.ocr_var.get()),
-                                     plamo_agreed=plamo)
+                                     plamo_agreed=plamo, page_models=bool(needs.pages))
         self.run_now.on_progress = self._events.put
         worker = threading.Thread(target=self._work, args=(self.run_now, needs.switch), name="taslation-setup",
                                   daemon=True)
         worker.start()
         self.after(POLL_MS, self._poll)
 
-    def _new_run(self, language: str, ocr_agreed: bool = False, plamo_agreed: bool = False) -> Any:
+    def _new_run(self, language: str, ocr_agreed: bool = False, plamo_agreed: bool = False,
+                 page_models: bool = False) -> Any:
         return package_setup.SetupRun(language, self.settings.models_dir, self.settings.state_dir,
-                                      ocr_agreed=ocr_agreed, plamo_agreed=plamo_agreed, settings=self.settings)
+                                      ocr_agreed=ocr_agreed, plamo_agreed=plamo_agreed, page_models=page_models,
+                                      settings=self.settings)
 
     def _work(self, run: Any, switch: tinstall.Switch | None) -> None:
         try:
@@ -359,11 +377,15 @@ class SetupDialog(tk.Toplevel):
                 pass
 
     def _quit_or_cancel(self) -> None:
-        """Quit (nothing starts), or, while a download runs, Cancel: it stops, what came is kept, the window stays."""
+        """Quit (nothing starts), or, while a download runs, Cancel: it stops, what came is kept, the window stays.
+        With the layout model and LaMa alone missing it is Close: TASlation goes on without them, and the window does
+        not come for them by itself again (`package_setup.note_offered`)."""
         if self.running:
             self._cancel_download()
             return
-        self.done = False
+        self.done = self._goes_on()
+        if self.done:
+            package_setup.note_offered(self.settings.state_dir)
         self.destroy()
 
     # ------------------------------------------------------------------ how far the download is
@@ -416,13 +438,16 @@ class SetupDialog(tk.Toplevel):
             self.bar.configure(mode="determinate", value=0)
         except tk.TclError:
             pass
-        if outcome.state == "done" and package_setup.needs(self.settings, self.language).empty:
+        left = package_setup.needs(self.settings, self.language)
+        if outcome.state == "done" and left.ready:
+            if left.pages:  # (those two did not come: TASlation starts without them, File > Download model has them)
+                package_setup.note_offered(self.settings.state_dir)
             self.done = True
             self.destroy()
             return
         self.progress.configure(text="")
         self.lang_box.configure(state="readonly")
-        self.quit_btn.configure(text=_("Quit"), state="normal")
+        self.quit_btn.configure(state="normal")
         self.reason.configure(text="")
         self._render()  # (what is still missing, and what is left to download of it)
         for box in (self.ocr_box, self.plamo_box):

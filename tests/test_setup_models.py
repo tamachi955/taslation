@@ -430,12 +430,32 @@ def test_the_gpu_here_is_torch_s_answer_as_art_erase_auto_asks_it(monkeypatch, c
     import taslation.devices as devices
 
     monkeypatch.setattr(devices, "cuda_available", lambda: cuda)
-    assert load_module().gpu_here() is cuda
+    paged = load_module()
+    monkeypatch.setattr(paged.llama_server, "find_engine", lambda *_a: None)
+    assert paged.gpu_here() is cuda
+
+
+def test_the_vulkan_build_of_the_translation_program_is_a_gpu_too(monkeypatch, tmp_path):
+    """On Windows alone: the models run through its libraries there."""
+    import taslation.devices as devices
+
+    monkeypatch.setattr(devices, "cuda_available", lambda: False)
+    paged = load_module()
+    exe = tmp_path / "llama-server.exe"
+    monkeypatch.setattr(paged.llama_server, "find_engine", lambda *_a: exe)
+    monkeypatch.setattr(sys, "platform", "win32")
+    assert paged.gpu_here() is False  # (the processor's build)
+    (tmp_path / paged.llama_server.VULKAN_DLL).write_bytes(b"")
+    assert paged.gpu_here() is True
+    monkeypatch.setattr(sys, "platform", "linux")
+    assert paged.gpu_here() is False
 
 
 def test_a_torch_that_does_not_import_is_no_gpu(monkeypatch):
     monkeypatch.setitem(sys.modules, "torch", None)  # import torch raises ImportError
-    assert load_module().gpu_here() is False
+    paged = load_module()
+    monkeypatch.setattr(paged.llama_server, "find_engine", lambda *_a: None)
+    assert paged.gpu_here() is False
 
 
 def test_each_revision_is_a_full_commit_and_each_file_has_its_sum():

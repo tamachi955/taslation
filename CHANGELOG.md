@@ -7,9 +7,11 @@ What changed for someone who uses TASlation, newest first. The version is under 
 
 - Pages come up faster in the Windows package for the Microsoft Store: the three OCR models now run on the graphics
   card there, as they do with `install.cmd`'s version on an NVIDIA GPU. The same goes for a computer with an AMD or
-  Intel GPU. Nothing more is downloaded: they use the translation program's Vulkan files.
+  Intel GPU, through the translation program's Vulkan files.
 - The layout model, which finds the text, and LaMa, which erases lettering on the drawing, run on the graphics card
-  there too, where they are installed.
+  there too. The package now downloads both (about 360 MB) with the other models where the graphics card has room for
+  them; a package installed earlier offers them once, and File > "Download model" does afterwards. TASlation also works
+  without them. With an AMD or Intel GPU, Enter at `install.cmd`'s question about them now means yes, as with NVIDIA's.
 - TASlation checks each model on your computer at every start. One that reads or draws otherwise than on the
   processor, or is not faster, stays on the processor. The project has measured this on a GeForce GTX 1660 Ti only,
   not on an AMD or Intel GPU. `ocr_runs_on = "cpu"` in the settings file keeps the OCR models on the processor.

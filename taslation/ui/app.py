@@ -367,6 +367,26 @@ class App(StatusMixin, TurnFollowMixin, LiveViewMixin, JobsMixin, TranslatorMixi
             save_ui_entry(Path(settings.state_dir), TARGET_TABLE, TARGET_ENTRY, dialog.language)
         return True
 
+    def download_page_models(self) -> None:
+        """File > Download model of an installed package that lacks the layout model and LaMa alone
+        (`package_setup.page_models_missing`): the setup window again, for them. Once they are there the worker takes
+        them into the session, where the GPU has room beside what is on it, else the next start does."""
+        dialog = SetupDialog(self, self.settings, self.settings.target_language)
+        self.wait_window(dialog)
+        if dialog.done and dialog.language and dialog.language != self.settings.target_language:
+            self.lang_var.set(dialog.language)
+            self._target_chosen()
+        if not package_setup.missing_page_models(self.settings):
+            self._jobs.put(self._job_page_models_here)
+
+    def _job_page_models_here(self) -> None:
+        """(worker) The layout model and LaMa were downloaded: counted in the session's plan where they fit, then the
+        page models made anew (`ocr.ggml.pages` checks them first)."""
+        from ..ocr import place
+
+        if place.join_page_models(self.settings):
+            self._job_settings_changed()
+
     def _target_typed(self) -> None:
         """The "To:" box changed: the target language follows, by its English name."""
         language = stored_target(self.lang_shown.get())

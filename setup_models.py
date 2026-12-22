@@ -279,15 +279,20 @@ def gpu_here() -> bool:
     """Whether TASlation finds and erases lettering on the drawing with the two page models by default on this computer:
     torch has a CUDA GPU (`devices.cuda_available`, the answer art_erase "auto" asks for, and detect_model "auto" goes
     with it; no torch, or a CPU build, is no - with AMD's ROCm build, the experimental AMD GPU as `torchdev.amd` finds
-    it), or the experimental Intel GPU of torch's XPU build (`torchdev.xpu`, as `artwork.has_cuda` counts it).
+    it), or the experimental Intel GPU of torch's XPU build (`torchdev.xpu`, as `artwork.has_cuda` counts it), or, on
+    Windows, the installer chose the translation program's Vulkan build for a GPU of any maker: the models run on it
+    through that build's libraries where their check on the computer passes (`taslation.ocr.ggml`).
     Elsewhere an installed LaMa only fills in after the page is shown (`artwork.later_here`) and the layout model is
     not used by default, so Enter does not install them there. install.ps1 decides the same before torch is there,
-    from the NVIDIA GPU and the GPU build it installs for it (and from the person's yes to the Intel GPU's or the AMD
-    GPU's build)."""
+    from the NVIDIA GPU and the GPU build it installs for it, from the Vulkan build it chose (and from the person's yes
+    to the Intel GPU's or the AMD GPU's build)."""
     from taslation import torchdev
     from taslation.devices import cuda_available
 
-    return cuda_available() or torchdev.xpu()
+    if cuda_available() or torchdev.xpu():
+        return True
+    engine = llama_server.find_engine(APP_DIR)
+    return sys.platform == "win32" and llama_server.engine_kind(engine) == llama_server.KIND_VULKAN
 
 
 def agreed_to_page_models(default_yes: bool | None = None) -> bool:
@@ -341,7 +346,8 @@ def download_ocr(model: OcrModel, models_dir: Path, cancel: threading.Event | No
     return target
 
 
-def download_paged(model: PagedModel, models_dir: Path) -> Path:
+def download_paged(model: PagedModel, models_dir: Path, cancel: threading.Event | None = None,
+                   tally: "_Tally | None" = None) -> Path:
     """*model* into a folder of its own, as `download_ocr` does; these repositories keep no sums: the file's own are here."""
     target = models_dir / model.dirname
     part = models_dir / (model.dirname + ".part")
@@ -349,7 +355,7 @@ def download_paged(model: PagedModel, models_dir: Path) -> Path:
     _say(f"Downloading {model.repo} at {model.revision[:10]} ({model.licence}) from Hugging Face ...")
     for name, sha in model.files:
         path = part / name
-        _fetch(f"https://huggingface.co/{model.repo}/resolve/{model.revision}/{name}", path)
+        _fetch_for(f"https://huggingface.co/{model.repo}/resolve/{model.revision}/{name}", path, cancel, tally)
         if sha256_of(path) != sha:
             path.unlink()
             raise SystemExit(_t("{0} of {1} failed its checksum and was removed; please run this again.", name,
@@ -800,8 +806,24 @@ def _settings_for_translator() -> tuple[Path, Any, str]:
 # ---------------------------------------------------------------- the package's setup window
 
 
+def _optional_page_model(model: PagedModel, models_dir: Path, cancel: threading.Event, tally: "_Tally") -> bool:
+    """(`setup_package`) *model* downloaded, or said and left out, whatever went wrong but a cancel; whether it is
+    there. What a broken connection left stays for the next try, what a server refused does not."""
+    try:
+        download_paged(model, models_dir, cancel, tally)
+        return not model.missing(models_dir)
+    except Cancelled:
+        raise
+    except (SystemExit, Exception) as e:  # noqa: BLE001 - (a checksum that failed; torch's, in LaMa's conversion)
+        if refused_code(e) is not None:
+            shutil.rmtree(models_dir / (model.dirname + ".part"), ignore_errors=True)
+        _say(f"{model.dirname} was not installed: {e}. TASlation works without it.")
+        return False
+
+
 def setup_package(language: str, models_dir: Path, state_dir: Path, ocr_agreed: bool = False,
-                  plamo_agreed: str | None = None, cancel: threading.Event | None = None, setting: Any = AUTO) -> int:
+                  plamo_agreed: str | None = None, cancel: threading.Event | None = None, setting: Any = AUTO,
+                  page_models: bool = False) -> int:
     """--package-setup LANGUAGE, the run of an installed package's setup window (`taslation.package_setup`): what
     TASlation cannot read and letter pages without, in one run with one progress over it all (`_Tally`) - the OCR
     models that are missing (only with *ocr_agreed*: the person ticked their licence in the window), the lettering
@@ -812,7 +834,9 @@ def setup_package(language: str, models_dir: Path, state_dir: Path, ocr_agreed: 
     agreements that are needed. Each file is checked as by install.cmd's run (the OCR models' sums, the translation
     model's pinned size and SHA-256); a file the server refused (`refused_code`) ends the run, the translation model's
     part of what it was downloading removed with it. What a stop or another failure leaves stays - the ``.part`` files and folders, every
-    file already checked - and the next run goes on from there. The exit code: 0 ready, 1 failed or not agreed,
+    file already checked - and the next run goes on from there. With *page_models* (--page-models: the window found a
+    GPU that runs them) the layout model and LaMa come last; one of them that fails, however, is said and left out, and
+    the run is a success without it: TASlation works without them. The exit code: 0 ready, 1 failed or not agreed,
     CANCELLED, NO_ROOM, REFUSED."""
     from taslation import package_setup
 
@@ -821,6 +845,7 @@ def setup_package(language: str, models_dir: Path, state_dir: Path, ocr_agreed: 
     ocr = [model for model in OCR_MODELS if model.missing(models_dir)]
     fonts = [(url, path) for url, path in comic_downloads(models_dir) + noto_downloads(models_dir)
              if not path.is_file()]
+    pages = [model for model in PAGE_MODELS if model.missing(models_dir)] if page_models else []
     needed = model_needed(language, setting)
     translator = needed if model_file(needed, models_dir) is None else None
     if ocr and not ocr_agreed:
@@ -837,12 +862,13 @@ def setup_package(language: str, models_dir: Path, state_dir: Path, ocr_agreed: 
     switch = tinstall.Switch(language, translator) if translator is not None else None
     names = tuple(path.name for _url, path in fonts)
     total = (sum(model.mb * 1_000_000 for model in ocr) + sum(package_setup.FONT_SIZES.get(n, 0) for n in names)
+             + sum(model.mb * 1_000_000 for model in pages)
              + (translator.size_bytes if translator is not None else 0))
     if not total:
         _say("Everything TASlation needs is installed already.")
         _report("done", already=True)
         return 0
-    have = package_setup.part_bytes(models_dir, tuple(ocr), names, switch)
+    have = package_setup.part_bytes(models_dir, tuple(ocr), names, switch, tuple(pages))
     short = _room(max(0, total - have) / 1e9 + tinstall.ROOM_SPARE_GB, models_dir)
     if short:
         _say(f"Too little disk space: {short}. Nothing was downloaded.")
@@ -865,6 +891,8 @@ def setup_package(language: str, models_dir: Path, state_dir: Path, ocr_agreed: 
         if translator is not None:
             stage = "translator"
             download_model(translator, models_dir, cancel, tally)
+        for model in pages:
+            _optional_page_model(model, models_dir, cancel, tally)
     except (Cancelled, KeyboardInterrupt) as e:
         _say("Stopped. What was downloaded is kept, and the next try goes on from there.")
         if isinstance(e, Cancelled):
@@ -1685,6 +1713,7 @@ def main(argv: list[str] | None = None) -> int:
     # an installed package's setup window (taslation.package_setup): the OCR models (with --agreed), the fonts and the
     # translation model LANGUAGE needs (PLaMo with --plamo-agreed, or agreed to before), in one run
     ap.add_argument("--package-setup", metavar="LANGUAGE", help=argparse.SUPPRESS)
+    ap.add_argument("--page-models", action="store_true", help=argparse.SUPPRESS)  # ... the layout model and LaMa too
     # install.ps1, which tries a failed download again: what was downloaded so far stays for that try
     ap.add_argument("--keep-partial", action="store_true", help=argparse.SUPPRESS)
     # install.ps1 in a language other than English: its installer-texts.json and the language (`_t`)
@@ -1712,7 +1741,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.package_setup:
         state_dir, setting, _language = _settings_for_translator()
         return setup_package(args.package_setup, models_dir, state_dir, args.agreed, args.plamo_agreed,
-                             _watch_for_cancel(), setting)
+                             _watch_for_cancel(), setting, args.page_models)
 
     if args.translator_for:
         state_dir, setting, _language = _settings_for_translator()

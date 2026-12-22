@@ -40,8 +40,8 @@ The computer used for the measurements has an Intel Core i7-9700F (8 cores), 48 
    After a No, or when that permission is not given, it stops and shows Microsoft's address to install it yourself, https://aka.ms/vc14/vc_redist.x64.exe.
    The translation program needs no question: it is downloaded in the build for this computer (below), and the installer says which.
    It also asks whether to install the two models that find and erase lettering on the drawing (a layout model, about 170 MB, and an inpainting model, LaMa, about 200 MB).
-   On a computer with an NVIDIA GPU, Enter installs them ([Y/n]; TASlation uses both on the GPU by default),
-   and on a computer without a GPU, Enter does not ([y/N]; on such a computer the layout model is not used by default, and LaMa fills in the drawing only after the page is shown). A run without a console, and `-Yes`, do not install them on either kind of computer.
+   On a computer with a GPU TASlation can use (NVIDIA, or an AMD or Intel GPU with a Vulkan driver), Enter installs them ([Y/n]; TASlation uses both on the GPU by default),
+   and on a computer without one, Enter does not ([y/N]; on such a computer the layout model is not used by default, and LaMa fills in the drawing only after the page is shown). A run without a console, and `-Yes`, do not install them on either kind of computer.
    What the installer shows, its questions included, is in Japanese if Windows' display language is Japanese, and in English otherwise.
 4. Start it from "TASlation" in the Start menu. Open the book in its viewer first: at every start TASlation asks which window is the viewer
    (choose it in the list and press OK; the viewer you chose before comes first, already selected), then lays the translation

@@ -83,6 +83,25 @@ TEXTS: dict[str, dict[str, str]] = {
         "ko": "OCR 모델의 라이선스(CC BY-NC-SA 4.0)에 동의합니다.",
         "th": "ฉันยอมรับสัญญาอนุญาตของโมเดล OCR (CC BY-NC-SA 4.0)",
     },
+    # {size}: MB, a whole number; the models' names and licences as they are
+    "Two models that find and erase lettering on the drawing, for this computer's graphics card (about {size} MB): comic-text-and-bubble-detector, tagged Apache-2.0, and LaMa, MIT. Neither says where its training images come from. TASlation also works without them.": {
+        "ja": "絵の上の文字を見つけて消す2つのモデル（このパソコンのグラフィックカード用、約 {size} MB）: comic-text-and-bubble-detector（表示は Apache-2.0）と LaMa（MIT）。どちらも学習画像の出どころを明かしていません。TASlation はこれらがなくても動きます。",
+        "es": "Dos modelos que encuentran y borran el texto sobre el dibujo, para la tarjeta gráfica de este ordenador (unos {size} MB): comic-text-and-bubble-detector, etiquetado como Apache-2.0, y LaMa, MIT. Ninguno indica de dónde proceden sus imágenes de entrenamiento. TASlation también funciona sin ellos.",
+        "pt": "Dois modelos que encontram e apagam o texto sobre o desenho, para a placa de vídeo deste computador (cerca de {size} MB): comic-text-and-bubble-detector, marcado como Apache-2.0, e LaMa, MIT. Nenhum dos dois informa de onde vêm as imagens de treinamento. O TASlation também funciona sem eles.",
+        "fr": "Deux modèles qui trouvent et effacent le texte sur le dessin, pour la carte graphique de cet ordinateur (environ {size} MB) : comic-text-and-bubble-detector, indiqué sous Apache-2.0, et LaMa, sous MIT. Aucun des deux n'indique d'où viennent ses images d'entraînement. TASlation fonctionne aussi sans eux.",
+        "de": "Zwei Modelle, die Schrift auf der Zeichnung finden und entfernen, für die Grafikkarte dieses Computers (etwa {size} MB): comic-text-and-bubble-detector, als Apache-2.0 gekennzeichnet, und LaMa, MIT. Keines gibt an, woher seine Trainingsbilder stammen. TASlation funktioniert auch ohne sie.",
+        "it": "Due modelli che trovano e cancellano il testo sul disegno, per la scheda grafica di questo computer (circa {size} MB): comic-text-and-bubble-detector, contrassegnato come Apache-2.0, e LaMa, MIT. Nessuno dei due indica da dove provengono le immagini di addestramento. TASlation funziona anche senza di essi.",
+        "nl": "Twee modellen die tekst op de tekening vinden en wissen, voor de grafische kaart van deze computer (ongeveer {size} MB): comic-text-and-bubble-detector, aangeduid als Apache-2.0, en LaMa, MIT. Geen van beide vermeldt waar de trainingsafbeeldingen vandaan komen. TASlation werkt ook zonder deze modellen.",
+        "pl": "Dwa modele, które znajdują i usuwają napisy na rysunku, dla karty graficznej tego komputera (około {size} MB): comic-text-and-bubble-detector, oznaczony jako Apache-2.0, oraz LaMa, MIT. Żaden nie podaje, skąd pochodzą obrazy użyte do uczenia. TASlation działa także bez nich.",
+        "ru": "Две модели, которые находят и стирают надписи на рисунке, для видеокарты этого компьютера (около {size} MB): comic-text-and-bubble-detector, с пометкой Apache-2.0, и LaMa, MIT. Ни для одной не указано, откуда взяты изображения для обучения. TASlation работает и без них.",
+        "tr": "Bu bilgisayarın ekran kartı için, çizimin üzerindeki yazıyı bulup silen iki model (yaklaşık {size} MB): Apache-2.0 olarak etiketlenen comic-text-and-bubble-detector ve MIT lisanslı LaMa. İkisi de eğitim görüntülerinin nereden geldiğini belirtmiyor. TASlation bunlar olmadan da çalışır.",
+        "id": "Dua model yang menemukan dan menghapus tulisan di atas gambar, untuk kartu grafis komputer ini (sekitar {size} MB): comic-text-and-bubble-detector, bertanda Apache-2.0, dan LaMa, MIT. Keduanya tidak menyebutkan asal gambar pelatihannya. TASlation juga berjalan tanpa keduanya.",
+        "vi": "Hai mô hình tìm và xóa chữ trên hình vẽ, dành cho card đồ họa của máy tính này (khoảng {size} MB): comic-text-and-bubble-detector, được gắn nhãn Apache-2.0, và LaMa, MIT. Cả hai đều không cho biết ảnh huấn luyện lấy từ đâu. TASlation vẫn hoạt động khi không có chúng.",
+        "zh": "用于查找并擦除画面上文字的两个模型，供这台电脑的显卡使用（约 {size} MB）：comic-text-and-bubble-detector（标注为 Apache-2.0）和 LaMa（MIT）。两者都没有说明训练图像的来源。没有它们，TASlation 也能运行。",
+        "zh-tw": "用於尋找並擦除畫面上文字的兩個模型，供這台電腦的顯示卡使用（約 {size} MB）：comic-text-and-bubble-detector（標示為 Apache-2.0）和 LaMa（MIT）。兩者都沒有說明訓練圖像的來源。沒有它們，TASlation 也能執行。",
+        "ko": "이 컴퓨터의 그래픽 카드용으로, 그림 위의 글자를 찾아 지우는 두 모델(약 {size} MB): Apache-2.0으로 표시된 comic-text-and-bubble-detector와 MIT 라이선스의 LaMa. 둘 다 학습 이미지의 출처를 밝히지 않습니다. TASlation은 이 모델들 없이도 작동합니다.",
+        "th": "โมเดลสองตัวที่ค้นหาและลบตัวอักษรบนภาพวาด สำหรับการ์ดจอของคอมพิวเตอร์เครื่องนี้ (ประมาณ {size} MB): comic-text-and-bubble-detector ซึ่งระบุว่าเป็น Apache-2.0 และ LaMa ซึ่งเป็น MIT ทั้งสองไม่ได้บอกว่าภาพที่ใช้ฝึกมาจากที่ใด TASlation ทำงานได้โดยไม่มีโมเดลเหล่านี้",
+    },
     # {size}: MB, a whole number
     "Lettering fonts: Noto Sans and Comic Neue (about {size} MB), under the SIL Open Font License.": {
         "ja": "描画フォント: Noto Sans と Comic Neue（約 {size} MB）。ライセンスは SIL Open Font License です。",

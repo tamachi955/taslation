@@ -437,8 +437,119 @@ def test_the_command_line_reaches_the_package_run(served, monkeypatch):
     monkeypatch.setattr(served, "_watch_for_cancel", threading.Event)
     assert served.main(["--package-setup", "Turkish", "--progress", "--models-dir", str(served.models_dir),
                         "--agreed", "--plamo-agreed", "window"]) == 0
-    language, models_dir, _state, ocr_agreed, plamo_agreed, _cancel, _setting = seen[0]
+    language, models_dir, _state, ocr_agreed, plamo_agreed, _cancel, _setting, page_models = seen[0]
     assert (language, Path(models_dir), ocr_agreed, plamo_agreed) == ("Turkish", served.models_dir, True, "window")
+    assert page_models is False
+    assert served.main(["--package-setup", "Turkish", "--models-dir", str(served.models_dir), "--page-models"]) == 0
+    assert seen[1][-1] is True
+
+
+# ---------------------------------------------------------------- the layout model and LaMa
+@pytest.fixture
+def pages(served, monkeypatch):
+    """The two page models served too, small and with no conversion."""
+    models = []
+    for model in served.PAGE_MODELS:
+        data = f"{model.dirname}".encode() * 100
+        served.server.files[f"{model.dirname}/a.bin"] = data
+        models.append(dataclasses.replace(model, files=(("a.bin", hashlib.sha256(data).hexdigest()),), installed=()))
+    served.PAGE_MODELS = tuple(models)
+    real = served._fetch_for
+
+    def fetch(url, dest, cancel=None, tally=None):
+        if url.startswith("https://huggingface.co/"):
+            url = served.server.url(f"{dest.parent.name.removesuffix('.part')}/{dest.name}")
+        real(url, dest, cancel, tally)
+
+    monkeypatch.setattr(served, "_fetch_for", fetch)
+    return served
+
+
+def test_the_page_models_come_last_and_only_when_asked_for(pages, capsys):
+    assert _setup(pages, ocr_agreed=True) == 0
+    assert all(model.missing(pages.models_dir) for model in pages.PAGE_MODELS)
+    pages.server.asked.clear()
+    assert _setup(pages, page_models=True) == 0  # (their licences ask no agreement)
+    assert not any(model.missing(pages.models_dir) for model in pages.PAGE_MODELS)
+    assert [name for name, _range in pages.server.asked] == [f"{m.dirname}/a.bin" for m in pages.PAGE_MODELS]
+    lines = _lines(capsys)
+    assert lines[-1]["phase"] == "done" and lines[-2]["total"] == sum(m.mb for m in pages.PAGE_MODELS) * 1_000_000
+
+
+@pytest.mark.parametrize("wrong", ["refused", "changed", "broken"])
+def test_a_page_model_that_does_not_come_fails_nothing(pages, capsys, monkeypatch, wrong):
+    first, second = pages.PAGE_MODELS
+    monkeypatch.setattr(pages, "RETRIES", 0)
+    if wrong == "refused":
+        pages.server.refuse.add(f"{first.dirname}/a.bin")
+    elif wrong == "changed":
+        pages.server.files[f"{first.dirname}/a.bin"] = b"other bytes"
+    _install_ocr_and_fonts(pages)
+    path = model_path(QWEN, pages.models_dir)
+    if wrong == "broken":  # (the connection breaks in the first page model alone)
+        assert _setup(pages) == 0
+        pages.server.drops = [5]
+    assert _setup(pages, page_models=True) == 0
+    assert path.read_bytes() == MODEL[::-1]
+    assert first.missing(pages.models_dir) and not second.missing(pages.models_dir)
+    assert (pages.models_dir / (first.dirname + ".part") / "a.bin.part").exists() is (wrong == "broken")
+    assert _lines(capsys)[-1]["phase"] == "done"
+
+
+@pytest.fixture
+def gpu(monkeypatch):
+    """Whether this computer's GPU would run them (`place.room_for_page_models`), and how often it was asked."""
+    from types import SimpleNamespace
+
+    from taslation.ocr import place
+
+    found = SimpleNamespace(runs=True, asked=0)
+
+    def room(_settings):
+        found.asked += 1
+        return found.runs
+
+    monkeypatch.setattr(place, "room_for_page_models", room)
+    return found
+
+
+def test_the_window_has_them_only_where_the_gpu_runs_them(package, gpu, tmp_path):
+    from taslation.config import PAGE_MODELS
+
+    settings = _settings(tmp_path)
+    needs = package_setup.needs(settings, "English")
+    assert needs.pages == PAGE_MODELS and needs.page_bytes == sum(m.mb for m in PAGE_MODELS) * 1_000_000
+    gpu.runs = False
+    without = package_setup.needs(settings, "English")
+    assert without.pages == () and needs.total_bytes == without.total_bytes + needs.page_bytes
+
+
+def test_missing_alone_they_bring_the_window_once_and_stay_in_the_menu(package, gpu, tmp_path, monkeypatch):
+    settings = _settings(tmp_path)
+    _install_all(settings.models_dir, monkeypatch)
+    needs = package_setup.needs(settings, "English")
+    assert needs.ready and not needs.empty and package_setup.due(settings, "English")
+    package_setup.note_offered(settings.state_dir)
+    assert not package_setup.due(settings, "English") and package_setup.page_models_missing(settings)
+    assert package_setup.due(settings, "Turkish")  # (what it cannot start without, whatever was offered)
+    gpu.runs = False
+    assert not package_setup.page_models_missing(settings)
+    gpu.runs, gpu.asked = True, 0
+    for model in package_setup.PAGE_MODELS:
+        for name in model.installed or tuple(name for name, _sha in model.files):
+            path = settings.models_dir / model.dirname / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"x")
+    assert not package_setup.page_models_missing(settings) and gpu.asked == 0  # (no look for a GPU without a reason)
+
+
+def test_no_look_for_a_gpu_outside_a_package(program, gpu, tmp_path):
+    assert not package_setup.page_models_missing(_settings(tmp_path)) and gpu.asked == 0
+
+
+def test_the_run_is_told_of_them(tmp_path):
+    run = package_setup.SetupRun("English", tmp_path, tmp_path, page_models=True, python="py", script=Path("s.py"))
+    assert run.command()[-1] == "--page-models"
 
 
 # ---------------------------------------------------------------- the texts

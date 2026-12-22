@@ -30,7 +30,8 @@ helpers: the helper processes that compute the OCR and page models through ggml 
 program's own client in the package - on ggml's processor backend, the runner having no GPU (the step sets
 TASLATION_OCR_GGML=cpu) -, each of the five networks loaded from its model's file and asked once: the three readers for
 the drawn crops of the start's check, which must read as torch's do, the layout model and LaMa for their checks' drawn
-page and window, held to those checks' bounds. The page's models from --page-models.
+page and window, held to those checks' bounds; and a checkpoint of LaMa's form converted by the package's torch. The
+page's models from --page-models.
 
 Counts and paths only. Exit code 0 when what the package must hold held, else 1 (the step says which).
 """
@@ -378,6 +379,24 @@ def hooks(out: Path) -> int:
     return 0 if ok else 1
 
 
+def converted() -> dict:
+    """Whether the package's torch turns a checkpoint of LaMa's form into the file the program reads, as the setup
+    window's download does where a GPU runs LaMa (a network of random numbers, in the temporary folder: the runner has
+    no GPU, and the window offers it none)."""
+    import torch
+    from taslation.render import lama
+
+    try:
+        with tempfile.TemporaryDirectory() as folder:
+            checkpoint, target = Path(folder) / "a.ckpt", Path(folder) / "a.safetensors"
+            torch.save({"gen_state_dict": lama.Lama().state_dict()}, checkpoint)
+            lama.convert(checkpoint, target)
+            lama.check(target)
+        return {"ok": True, "said": "converted, and read as the program checks it"}
+    except Exception as e:  # noqa: BLE001 - said
+        return {"ok": False, "said": f"{type(e).__name__}: {e}"[:300]}
+
+
 def helpers(page_models: Path, out: Path) -> int:
     from taslation.config import OCR_CHARSPOT, OCR_NAR, Settings, third_reader
     from taslation.ocr.charspot import CharspotEngine
@@ -418,11 +437,13 @@ def helpers(page_models: Path, out: Path) -> int:
             except Exception as e:  # noqa: BLE001
                 found = {"ok": False, "said": f"{type(e).__name__}: {e}"[:300]}
             facts["networks"][name] = {**found, "seconds": round(time.perf_counter() - began, 1)}
+        began = time.perf_counter()
+        facts["networks"]["lama's checkpoint"] = {**converted(), "seconds": round(time.perf_counter() - began, 1)}
     finally:
         client.close_all()
     print(json.dumps(facts, indent=1))
     out.write_text(json.dumps(facts, indent=1), "utf-8")
-    return 0 if len(facts["networks"]) == 5 and all(n["ok"] for n in facts["networks"].values()) else 1
+    return 0 if len(facts["networks"]) == 6 and all(n["ok"] for n in facts["networks"].values()) else 1
 
 
 def main() -> int:

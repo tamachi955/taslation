@@ -2462,7 +2462,9 @@ name Windows gives the process, used only when the program folder lies in that p
 that path and Windows removes with the package, while the settings, the translations and the licence record stay in
 `~\.taslation`; a first-run window downloads what reading needs, after the
 legal notice (`taslation/package_setup.py`, `taslation/ui/dialogs/package_setup.py`: the OCR models with their licence
-ticked, the fonts, the translation model with PLaMo's licence ticked, through `setup_models.py --package-setup`, with
+ticked, the fonts, the layout model and LaMa where Vulkan finds a GPU whose memory holds them beside the other models
+(`ocr.place.room_for_page_models`; no tick, their licences said; one that does not come keeps nothing from starting),
+the translation model with PLaMo's licence ticked, through `setup_models.py --package-setup`, with
 Cancel and Try again from what came); no taslation.toml is looked for in the program folder; no look for a new
 version is offered; TCL_LIBRARY and TK_LIBRARY are left out (above). Without it nothing changes.
 
@@ -2566,8 +2568,11 @@ install.cmd, but for what a package cannot or need not do (each by `taslation.pa
   runtime is the framework package's, so doctor does not look for it in System32);
 * Python, PyTorch and the translation program (the engine above) are inside the package; nothing that runs is ever
   downloaded. The first-run window downloads the models and fonts alone (about 0.7 GB of OCR models, 0.05 GB of
-  fonts and the translation model, about 1.8 GB, or 2.7 GB for Portuguese (Brazil) and Turkish), and only after the
-  person ticks both licences; they go into the package's own data folder, which Windows removes with the package.
+  fonts and the translation model, about 1.8 GB, or 2.7 GB for Portuguese (Brazil) and Turkish; on a computer whose
+  GPU will run them also the layout model and LaMa, 0.36 GB, which install.cmd's Enter installs there too), and only
+  after the person ticks both licences; without those last two TASlation starts all the same, the window comes for them
+  alone once - in a package updated from a version that did not offer them too -, and File > Download model opens it
+  again. They go into the package's own data folder, which Windows removes with the package.
   Settings and translations stay in `~/.taslation`, as with install.cmd;
 * the package's version is pyproject.toml's, A.B.C.0 (2.13.0.0).
 
@@ -2779,8 +2784,15 @@ time there as under CUDA - a read of nar's took 20 ms on a busy card, 31 after 0
 after 1 and 164 after 3 -, but keeping it warm cost more. Measured on the GTX 1660 Ti with driver 621.47: some seconds
 after the load on the card changes (another graph, or work after a rest), the convolutions and products of a pass run
 about 20 times slower for 1.5 to 4 s, at full clocks, with the memory resident and plain element-wise work at its
-usual speed. THE CAUSE IS NOT KNOWN. Ruled out: the memory's pressure, the shape, the picture, the gap between passes,
-every switch of ggml's Vulkan backend; a CUDA context beside it does not prevent it.
+usual speed.
+
+What was observed from outside while a pass is slow (the same card and driver): the card runs at full clocks and is
+busy; nothing crosses PCIe, so the memory was not moved out; only convolutions and matrix products are slow, and two
+copies of the model are slow alike; a thread of the driver's own (nvoglv64.dll) uses about a processor core during the
+pass and just after it, next to nothing otherwise. What it points to: the driver profiling the shaders used most and
+building them anew. That is a conclusion from these observations, not NVIDIA's word. What made no difference: the
+memory's pressure, the shape, the picture, the gap between passes, the switches of ggml's Vulkan backend, the
+pipelines' creation flags, a CUDA context beside it, a small keep-alive work. No switch for it was found.
 
 | `wake_gpu` through ggml | What the pages met |
 |---|---|

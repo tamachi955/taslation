@@ -3047,6 +3047,6 @@ def test_the_models_helpers_are_asked_in_the_package_on_the_processor():
     assert step["env"] == {"TASLATION_OCR_GGML": "cpu"}  # (never a GPU, nor a look for one)
     assert "steps.models.outcome == 'success'" in step["if"] and "steps.page_models.outcome == 'success'" in step["if"]
     assert "& $AliasPath -u .github/store-package/probe.py helpers" in step["run"]
-    assert "@('charspot', 'nar', 'cpt', 'layout', 'lama')" in step["run"]
+    assert "@('charspot', 'nar', 'cpt', 'layout', 'lama', 'lama''s checkpoint')" in step["run"]
     probe = (HELPERS / "probe.py").read_text("utf-8")
     assert "client.device(settings)" in probe and "client.close_all()" in probe

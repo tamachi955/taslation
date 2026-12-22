@@ -41,8 +41,9 @@ class FakeRun:
         self.cancelled = False
         self.made: list[tuple] = []
 
-    def __call__(self, language, ocr_agreed=False, plamo_agreed=False):
+    def __call__(self, language, ocr_agreed=False, plamo_agreed=False, page_models=False):
         self.made.append((language, ocr_agreed, plamo_agreed))
+        self.pages = page_models
         return self
 
     def run(self):
@@ -296,3 +297,55 @@ def test_it_fits_a_low_screen_in_every_language(scaled_root, settings, scale):
         if scale == 2.0:
             assert d.page.scrolls(), lang  # (the page scrolls there; the ticks and the buttons stay)
         d.destroy()
+
+
+# ------------------------------------------------------------------ the layout model and LaMa
+@pytest.fixture
+def pages(monkeypatch):
+    """What `package_setup.missing_page_models` says: both, until `.clear()`."""
+    missing = list(package_setup.PAGE_MODELS)
+    monkeypatch.setattr(package_setup, "missing_page_models", lambda _settings: tuple(missing))
+    return missing
+
+
+def test_the_window_names_them_and_their_licences_without_a_tick(hidden_root, settings, pages):
+    d = _dialog(hidden_root, settings, run=FakeRun())
+    text = _texts(d)
+    assert "comic-text-and-bubble-detector, tagged Apache-2.0, and LaMa, MIT" in text
+    assert f"(about {sum(m.mb for m in package_setup.PAGE_MODELS)} MB)" in text
+    assert d._must() == [d.ocr_var, d.plamo_var] and d.quit_btn.cget("text") == "Quit"
+    d.destroy()
+
+
+def test_alone_they_are_downloaded_or_the_start_goes_on_without_them(hidden_root, settings, monkeypatch, pages):
+    _install_all(settings, monkeypatch)
+    d = _dialog(hidden_root, settings)
+    assert d.go_btn.cget("text") == "Download" and str(d.go_btn.cget("state")) == "normal"
+    assert d.quit_btn.cget("text") == "Close" and not package_setup.offered(settings.state_dir)
+    d.quit_btn.invoke()
+    assert d.done and package_setup.offered(settings.state_dir)
+    run = FakeRun(then=pages.clear)
+    d = _dialog(hidden_root, settings, run=run)
+    d.go_btn.invoke()
+    _wait(hidden_root, d, lambda: d.done)
+    assert run.pages is True
+
+
+def test_their_download_failing_keeps_nothing_from_starting(hidden_root, settings, monkeypatch, pages):
+    run = FakeRun(then=lambda: _install_all(settings, monkeypatch))  # (all but the two came)
+    d = _dialog(hidden_root, settings, run=run)
+    d.ocr_box.invoke()
+    d.plamo_box.invoke()
+    d.go_btn.invoke()
+    _wait(hidden_root, d, lambda: d.done)
+    assert run.pages is True and package_setup.offered(settings.state_dir)
+
+
+def test_a_cancel_in_their_download_leaves_the_window_with_close(hidden_root, settings, monkeypatch, pages):
+    _install_all(settings, monkeypatch)
+    d = _dialog(hidden_root, settings, run=FakeRun("cancelled"))
+    d.go_btn.invoke()
+    _wait(hidden_root, d, lambda: d.outcome is not None)
+    assert not d.done and d.quit_btn.cget("text") == "Close" and d.go_btn.cget("text") == "Try again"
+    d.quit_btn.invoke()
+    assert d.done

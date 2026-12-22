@@ -564,3 +564,25 @@ def test_tools_open_settings_file_makes_the_file_and_says_so(tmp_path, monkeypat
     monkeypatch.setattr(dlg, "open_in_editor", refused)
     app_mod.App.open_settings_file(w)
     assert boxes == ["Could not open the file: Access is denied"] and len(said) == 2
+
+
+def test_file_offers_the_page_models_a_package_lacks(hidden_root, stand_ins, monkeypatch):
+    from taslation import package_setup
+
+    def first(**more):
+        app = fake_app(hidden_root, **more)
+        app.download_page_models = lambda: app.done.append("download")
+        menu = tk.Menu(hidden_root, tearoff=0)
+        groups.build(app, "file", menu)
+        return app, menu, menu.entrycget(0, "label")
+
+    assert first()[2] == "Viewer..."  # (no package)
+    monkeypatch.setattr(package_setup, "page_models_missing", lambda _settings: True)
+    app, menu, label = first()
+    assert label == "Download model"
+    menu.invoke(0)
+    assert app.done == ["download"]
+    asked = []
+    app, menu, label = first(_see_banner_rows=[("a line", None, ("Download model", lambda: asked.append(1)))])
+    labels = [menu.entrycget(i, "label") for i in range(menu.index("end") + 1) if menu.type(i) == "command"]
+    assert labels.count("Download model") == 1  # (the setup banner's: its window offers the translation model)

@@ -937,10 +937,9 @@ def test_the_gpu_and_its_driver_choose_the_build(tmp_path, line, said):
     assert said in r.stdout
     if "GPU build:" in said:
         assert "--index-url https://download.pytorch.org/whl/cu130 (driver 580.00 or newer)" in r.stdout
-        assert PAGE_MODELS_QUESTION + " [Y/n]" in r.stdout
     else:
         assert "would: python -m pip " + CPU_TORCH in r.stdout and "cu1" not in r.stdout
-        assert PAGE_MODELS_QUESTION + " [y/N]" in r.stdout
+    assert PAGE_MODELS_QUESTION + " [Y/n]" in r.stdout  # (without torch's GPU build through the Vulkan build)
     if "driver" in said:
         assert "To use the GPU, update the driver and run install.cmd again." in r.stdout
 
@@ -1325,7 +1324,7 @@ def test_an_update_keeps_a_cpu_build_and_says_how_to_get_the_gpu_build(tmp_path,
     assert _pip_calls(tmp_path) == [] and "ok: already there; kept" in out
     assert "This computer has an NVIDIA GPU, but the program files here are their CPU build, which an update keeps." in out
     assert "To use the GPU, run install.cmd: it fetches their GPU build (about 2.6 GB)." in out
-    assert PAGE_MODELS_QUESTION + " [y/N] n (no console to ask)" in out  # LaMa would not run here by default
+    assert PAGE_MODELS_QUESTION + " [Y/n] n (no console to ask)" in out  # (LaMa runs through the Vulkan build here)
 
 
 @needs_venv
@@ -1400,7 +1399,7 @@ def test_an_intel_arc_gpu_without_an_nvidia_gpu_gets_one_question_whose_enter_is
     assert out.index(INTEL_SAID[-1]) < out.index(INTEL_QUESTION) < out.index(PAGE_MODELS_QUESTION) < out.index(
         "No more questions.")
     assert "would: python -m pip " + CPU_TORCH in out and "whl/xpu" not in out  # the no: as before
-    assert PAGE_MODELS_QUESTION + " [y/N] (dry run" in out
+    assert PAGE_MODELS_QUESTION + " [Y/n] (dry run" in out  # (the models run through the Vulkan build)
 
 
 def test_only_a_person_answers_the_question_on_the_intel_build(tmp_path):
@@ -1471,7 +1470,8 @@ def test_enter_on_the_intel_question_leaves_everything_as_before(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     out = r.stdout
     assert "asked:   " + INTEL_QUESTION + " [y/N] = " in out
-    assert "asked:   " + PAGE_MODELS_QUESTION + " [y/N] = " in out
+    assert "asked:   " + PAGE_MODELS_QUESTION + " [Y/n] = " in out  # (the models run through the Vulkan build)
+    assert "--skip-page-models" not in (co / "setup-args.txt").read_text().splitlines()[0]
     assert _pip_calls(tmp_path) == [CPU_TORCH] and "Intel GPU build" not in out and "TASlation is installed." in out
 
 
@@ -1669,7 +1669,7 @@ def test_an_amd_gpu_without_an_nvidia_gpu_gets_one_question_whose_enter_is_no(tm
     assert out.index(AMD_SAID[-1]) < out.index(AMD_QUESTION) < out.index(PAGE_MODELS_QUESTION) < out.index(
         "No more questions.")
     assert "would: python -m pip " + CPU_TORCH in out and "repo.amd.com/rocm" not in out  # the no: as before
-    assert PAGE_MODELS_QUESTION + " [y/N] (dry run" in out and INTEL_QUESTION not in out
+    assert PAGE_MODELS_QUESTION + " [Y/n] (dry run" in out and INTEL_QUESTION not in out
 
 
 def test_only_a_person_answers_the_question_on_the_amd_build(tmp_path):
@@ -1756,7 +1756,8 @@ def test_enter_on_the_amd_question_leaves_everything_as_before(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     out = r.stdout
     assert "asked:   " + AMD_QUESTION + " [y/N] = " in out
-    assert "asked:   " + PAGE_MODELS_QUESTION + " [y/N] = " in out
+    assert "asked:   " + PAGE_MODELS_QUESTION + " [Y/n] = " in out  # (the models run through the Vulkan build)
+    assert "--skip-page-models" not in (co / "setup-args.txt").read_text().splitlines()[0]
     assert _pip_calls(tmp_path) == [CPU_TORCH] and "AMD GPU build" not in out and "TASlation is installed." in out
 
 

@@ -138,6 +138,36 @@ def test_the_pages_models_are_counted_beside_them(card):
     assert [n.part for n in place.needs(settings(ocr_runs_on="cpu"))] == [TRANSLATOR, LAMA, LAYOUT]
 
 
+@pytest.mark.parametrize("total, nvml, room", [(6144, None, True), (6144, 6144, True), (2500, None, False),
+                                               (6144, 2500, False)])
+def test_whether_a_package_would_run_the_page_models(card, monkeypatch, total, nvml, room):
+    """Every model counted as if it were there; the card's memory NVIDIA's figure where there is one."""
+    card.card = client.Device("A card", False, total)
+    monkeypatch.setattr(place, "card_total", lambda: nvml)
+    monkeypatch.setattr("taslation.ocr.readers.missing_readers", lambda _d: ["nar", "cpt"])
+    monkeypatch.setattr(artwork, "has_cuda", lambda: pytest.fail("torch was asked"))
+    assert place.room_for_page_models(settings()) is room
+    assert not place.room_for_page_models(settings(art_erase="off"))
+    card.card = None
+    assert not place.room_for_page_models(settings())
+
+
+def test_page_models_downloaded_during_the_session_join_its_plan(card):
+    s = settings()
+    place.settle(place.judge(GpuFacts(6144, readers_only=True), place.needs(s)))
+    assert LAMA not in place.session().gpu and not pages.due()
+    card.pages = (True, True)
+    assert place.join_page_models(s) and pages.due() == [LAYOUT, LAMA]
+    assert not place.join_page_models(s)  # (there already)
+    # no room beside what is there: with the next start
+    card.pages = (False, False)
+    card.card = client.Device("A card", False, 3400)
+    place.settle(place.judge(GpuFacts(3400, readers_only=True), place.needs(s)))
+    assert CPT in place.session().gpu
+    card.pages = (True, True)
+    assert not place.join_page_models(s) and CPT in place.session().gpu
+
+
 # ------------------------------------------------------------------ the page's models
 class PageNet:
     def __init__(self, part):

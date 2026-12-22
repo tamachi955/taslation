@@ -955,9 +955,10 @@ jobs:
           $inside = { param($path) [bool]$path -and "$path".StartsWith($env:PKG_DIR.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase) }
           Add-Check $step 'it ran with the package identity' ($seen['package'] -eq $env:PKG_FULL) "$($seen['package'])"
           Add-Check $step 'a helper is the package''s python.exe on the package''s ggml libraries, on the processor' ((& $inside $seen['python']) -and (& $inside $seen['engine']) -and $seen['switch'] -eq 'cpu' -and [bool]$seen['device']) "$($seen['python']); $($seen['engine']); $($seen['device'])"
-          foreach ($name in @('charspot', 'nar', 'cpt', 'layout', 'lama')) {
+          foreach ($name in @('charspot', 'nar', 'cpt', 'layout', 'lama', 'lama''s checkpoint')) {
             $net = $seen['networks'][$name]
-            Add-Check $step "$name answered through its helper" ($net -and $net['ok'] -eq $true) $(if ($net) { "$($net['said']) ($($net['seconds']) s)" } else { 'not asked' })
+            $what = if ($name -like '*checkpoint') { "$name is converted by the package's torch (as the first-run window's download does with a GPU)" } else { "$name answered through its helper" }
+            Add-Check $step $what ($net -and $net['ok'] -eq $true) $(if ($net) { "$($net['said']) ($($net['seconds']) s)" } else { 'not asked' })
           }
           $left = @(Get-PackageProcesses)
           Add-Check $step 'no process of the package is left running after it' ($left.Count -eq 0) (($left | ForEach-Object { "$($_.Program) (pid $($_.Id))" }) -join ', ')
