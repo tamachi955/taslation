@@ -132,3 +132,25 @@ def test_cpt_writes_torchs_line(ask, model):
         assert ask("cpt", model, "read", patches[:n], table).tolist() == want
         lengths.append(len(want))
     assert max(lengths) > 8  # (past the first graph's steps)
+
+
+@pytest.mark.parametrize("longest", [65, 299])
+def test_cpts_longest_line_ends_where_torchs_does(longest):
+    """A line without an end token: `max_new` ids, every step at a place there is a slot for."""
+    from types import SimpleNamespace
+
+    from taslation.ocr.ggml.cpt import STEPS, Cpt
+
+    network, asked = object.__new__(Cpt), []
+
+    def go_on(token, places):
+        asked.append((int(token[0]), places.tolist()))
+        return [np.arange(places[0], places[0] + STEPS, dtype=np.int32) + 100]
+
+    network.max_new, network.table = longest, np.zeros((4, 768), np.float32)
+    network.slots = -(-(longest + 1) // 64) * 64
+    network.begins = SimpleNamespace(get=lambda _n: SimpleNamespace(run=lambda _p, _t, token, at: go_on(token, at)))
+    network.goes_on = SimpleNamespace(get=lambda _n: SimpleNamespace(run=go_on))
+    assert network.read(np.zeros((4, 768), np.float32)).tolist() == list(range(100, 100 + longest))
+    assert asked[0][0] == 2 and [token for token, _ in asked[1:]] == [100 + p[0] - 1 for _, p in asked[1:]]
+    assert max(p[-1] for _, p in asked) < network.slots
