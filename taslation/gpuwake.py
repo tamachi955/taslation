@@ -49,6 +49,13 @@ for the one pass in flight at the most, which is itself the slow first pass it w
 asks one as a key does (most clicks there turn the page; one that does not costs at most CAP_S of passes). With the
 card kept warm at the input nothing more is done (the wake "refused" as ``warm``).
 
+THROUGH GGML (`ocr.ggml`: torch has no GPU, the layout model in a helper process, `ocr.place.VULKAN`): the same on an
+NVIDIA card - the vendor by the name its driver gives -, whose clocks fall as they do under CUDA: a read of nar's that
+takes 20 ms on a busy card took 31 after 0.1 s of nothing, 54 after 0.3, 110 after 1 and 164 after 3 (GTX 1660 Ti,
+December 2026). The work there is not the whole pass, which takes about 100 ms, but the backbone's first stages
+(`LayoutModel.keep_awake`, `detect.layout.WAKE_STAGES`): a detection waits for less. On another maker's card nothing, as
+nothing was measured there.
+
 NOT: with the setting "off"; for a layout model that is not there, failed, not loaded (it is never loaded for this) or
 not on the GPU; after a pass failed (none again this session, said once in the log). So never on a Mac: the layout
 model is on the processor there, or on Apple silicon's GPU after this Mac's own check of it ("mps", not "cuda":
@@ -407,9 +414,10 @@ class GpuWake:
             return "no_model"  # ("auto" runs the model only with the inpainting: `Pipeline._detect`)
         if getattr(layout, "_net", None) is None:
             return "not_loaded"
-        if getattr(layout, "_device", "") != "cuda" or not _planned_on_gpu() or _experimental():
+        device = getattr(layout, "_device", "")
+        if (device != "cuda" and not _nvidia_through_ggml(device)) or not _planned_on_gpu() or _experimental():
             return "processor"  # (loaded elsewhere, or the session's plan - a failure there - sends it away; the
-            # experimental AMD GPU's "cuda" is not NVIDIA's: no pass there)
+            # experimental AMD GPU's "cuda" is not NVIDIA's: no pass there, nor on another maker's through ggml)
         return ""
 
     def keep_refusal(self) -> str:
@@ -582,11 +590,6 @@ class GpuWake:
         """One pass of the layout model on a blank square under its lock, taken without waiting: "ran", "in_use" (the
         lock held), "stopped" (a turn's wake *w* stopped, or - for the keep-warm, *w* None - work begun, as it was
         about to run), "released" (a release asked meanwhile, done after it)."""
-        import numpy as np
-
-        from .detect.layout import SIZE
-
-        blank = np.full((SIZE, SIZE, 3), 255, np.uint8)
         lock = layout._lock
         if not lock.acquire(blocking=False):
             return "in_use"
@@ -601,7 +604,7 @@ class GpuWake:
                     w.flying = t0
             layout._holder = HOLDER
             try:
-                layout._forward(blank)
+                layout.keep_awake()
             finally:
                 t1 = self.clock()
                 with self._lock:
@@ -648,6 +651,14 @@ def _planned_on_gpu() -> bool:
         return place.on_gpu(place.LAYOUT)
     except Exception:  # noqa: BLE001 - not known: no pass
         return False
+
+
+def _nvidia_through_ggml(device: str) -> bool:
+    """Whether the model on *device* is on an NVIDIA card through ggml, where torch has no GPU."""
+    from .ocr import place
+    from .ocr.ggml import client
+
+    return device == place.VULKAN and client.nvidia()
 
 
 def _experimental() -> bool:

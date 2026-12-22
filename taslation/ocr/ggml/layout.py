@@ -31,6 +31,7 @@ SIDES = (SIZE // 8, SIZE // 16, SIZE // 32)
 TEMPERATURE = 10000.0
 CELLS = sum(side * side for side in SIDES)  # 8,400: the three maps' cells, one after another, fine to coarse
 QUERIES, LAYERS, POINTS, CLASSES = 300, 6, 4, 3
+WHOLE, MAPS = "whole", "maps"
 SAID = "the layout model's file does not hold the tensors this graph is of"
 
 
@@ -75,7 +76,7 @@ class Layout:
         except KeyError:
             raise ValueError(SAID) from None
         self.mib = store.load()
-        self.graphs = Cache(lib, self._build, 1)
+        self.graphs = Cache(lib, self._build, 3)
 
     def _take(self, w: dict[str, np.ndarray], store: Weights) -> None:
         def conv(weight: np.ndarray, bias: np.ndarray) -> tuple[int, int, int]:
@@ -213,8 +214,15 @@ class Layout:
         return o.sigmoid(self._linear(o, f"decoder.class_embed.{LAYERS - 1}", x)), box
 
     # ------------------------------------------------------------------ the whole
-    def _build(self, whole: bool) -> Graph:
-        g = Graph(self.lib)
+    def _build(self, part: str | int) -> Graph:
+        """The graph of *part*: `WHOLE`, `MAPS` (up to the encoder's outputs) or a number of the backbone's stages on
+        a white page that lies on the device, whose outcome is one number (`wake`)."""
+        own = None
+        if part not in (WHOLE, MAPS):
+            own = Weights(self.lib, 4)
+            white = own.add(np.ones((3, SIZE, SIZE)))
+            own.load()
+        g = Graph(self.lib, own)
         o = g.ops
 
         def conv(by, x, stride: int = 1):
@@ -233,7 +241,7 @@ class Layout:
                 y = o.silu(conv(one, y))
             return o.add(y, o.silu(conv(by[1], x)))
 
-        x = g.input((3, SIZE, SIZE))
+        x = white if own is not None else g.input((3, SIZE, SIZE))
         for i, by in enumerate(self.stem):
             x = o.relu(conv(by, x, 2 if i == 0 else 1))
         x = o.pool_2d(x, 0, 3, 3, 2, 2, 1.0, 1.0)  # (0: the largest)
@@ -245,6 +253,10 @@ class Layout:
                 if short is not None:
                     x = conv(short, o.pool_2d(x, 1, 2, 2, 2, 2, 0.0, 0.0) if s else x)  # (1: the mean)
                 x = o.relu(o.add(y, x))
+            if s + 1 == part:
+                side = SIZE // 4 // 2 ** s
+                g.output(o.mean(o.reshape_1d(x, side * side * 256 * 2 ** s)), (1,))
+                return g.finish()
             if s:
                 found.append(conv(self.inputs[s - 1], x))
 
@@ -264,7 +276,7 @@ class Layout:
         fine = blocks(self.fpn[1], o.concat(o.upscale(second, 2, 0), found[0], 2))
         middle = blocks(self.pan[0], o.concat(o.silu(conv(self.downward[0], fine, 2)), second, 2))
         coarse = blocks(self.pan[1], o.concat(o.silu(conv(self.downward[1], middle, 2)), first, 2))
-        if whole:
+        if part == WHOLE:
             scores, box = self._decoded(o, [fine, middle, coarse])
             g.output(scores, (QUERIES, CLASSES))
             g.output(box, (QUERIES, 4))
@@ -273,17 +285,24 @@ class Layout:
             g.output(tensor, (D, side, side))
         return g.finish()
 
-    def _run(self, whole: bool, rgb: np.ndarray) -> list[np.ndarray]:
+    def _run(self, part: str, rgb: np.ndarray) -> list[np.ndarray]:
         if rgb.shape != (SIZE, SIZE, 3):
             raise ValueError("not a page unit of the model's size")
-        return self.graphs.get(whole).run(rgb.transpose(2, 0, 1).astype(np.float32) / np.float32(255))
+        return self.graphs.get(part).run(rgb.transpose(2, 0, 1).astype(np.float32) / np.float32(255))
 
     def maps(self, rgb: np.ndarray) -> list[np.ndarray]:
         """The encoder's three outputs [D, side, side] for a page unit of `SIZE` x `SIZE` (uint8 [h, w, 3]), fine to
         coarse (the tests')."""
-        return self._run(False, rgb)
+        return self._run(MAPS, rgb)
 
     def read(self, rgb: np.ndarray) -> list[np.ndarray]:
         """Each query's class scores [`QUERIES`, 3] (0..1; the classes the model's own) and box [`QUERIES`, 4]
         (middle, width and height, 0..1 of the page unit), for a page unit of `SIZE` x `SIZE` (uint8 [h, w, 3])."""
-        return self._run(True, rgb)
+        return self._run(WHOLE, rgb)
+
+    def wake(self, stages: int) -> None:
+        """Work for the device that keeps it ready (`gpuwake`): the backbone's first *stages* (1 to 4) on a white page,
+        nothing sent there and next to nothing back."""
+        if stages not in range(1, len(STAGES) + 1):
+            raise ValueError("no such part of the backbone")
+        self.graphs.get(stages).run()

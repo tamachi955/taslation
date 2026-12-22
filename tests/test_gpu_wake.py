@@ -103,6 +103,23 @@ def _ended(wake: GpuWake) -> bool:
     return w is not None and (w.ended is not None or bool(w.refused))
 
 
+@pytest.mark.parametrize("name, runs", [("NVIDIA GeForce GTX 1660 Ti", True), ("AMD Radeon RX 6600", False)])
+def test_through_ggml_an_nvidia_card_is_kept_ready_by_the_backbones_first_stages(tmp_path, monkeypatch, name, runs):
+    from taslation.detect import layout
+    from taslation.ocr.ggml import client
+
+    monkeypatch.setattr(client, "_found", client.Device(name, False, 6144))
+    asked = []
+    model = _model(tmp_path)
+    model._net, model._device = SimpleNamespace(wake=asked.append, read=None), place.VULKAN
+    wake = GpuWake(_pipeline(model, wake="on"))
+    wake.front_of = lambda: True
+    assert wake.refusal() == ("" if runs else "processor")
+    if runs:
+        assert wake.keep_refusal() == "" and wake._pass(model, None) == "ran"
+        assert asked == [layout.WAKE_STAGES] and wake.counts["forwards"] == 1
+
+
 @pytest.fixture(autouse=True)
 def on_the_gpu(monkeypatch):
     """The session's plan holds the layout model on the GPU."""

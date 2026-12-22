@@ -19,6 +19,13 @@ without one of their class there, the largest gap of a side in px and of a score
 here. LaMa on windows of the pages at each of --windows px a side, a hole of a quarter
 of the side in its middle: the first pass of the size, the largest difference of the picture (of 255), and ms.
 
+--keep-warm WORK:SECONDS ...: what keeps the card ready for the next page (`taslation.gpuwake`), candidates against each
+other. For each, --spells times: the work begun every SECONDS (start to start) for --spell seconds and nothing else,
+then at once a read of nar's; the same again, then a pass of the layout model's. WORK: "stages1" to "stages4" (the
+backbone's first stages on a white page that lies on the card), "layout" (a whole pass), "nar" (a read of an empty
+crop). Beside them always: back to back ("none left idle"), and after --spell seconds of nothing. Printed: ms of the
+work itself, of the read and of the pass (median and max), and the share of the time the card worked.
+
 --busy: a thread busy in Python beside the reads, as the window's threads are beside a page. --exact-nar: nar in full
 floats, in the helper of the other two. --backend cpu computes on ggml's processor backend: no GPU is touched.
 
@@ -27,6 +34,7 @@ Close TASlation first: the tool does not start beside a running one (`standin_vi
     python tools/ocr_ggml_bench.py
     python tools/ocr_ggml_bench.py --readers cpt --limit 200 --busy
     python tools/ocr_ggml_bench.py --readers layout lama
+    python tools/ocr_ggml_bench.py --keep-warm stages1:0.15 stages2:0.15 stages3:0.15 stages4:0.15 layout:0.15
 """
 
 from __future__ import annotations
@@ -179,6 +187,61 @@ def measure_lama(models: Path, dataset: Path | None, limit: int, windows: list[i
     return close
 
 
+def measure_keep_warm(models: Path, candidates: list[str], spell: float, spells: int) -> bool:
+    import numpy as np
+
+    from taslation.config import LAYOUT_MODEL, OCR_NAR
+    from taslation.ocr.ggml import proof
+    from taslation.ocr.nar import preprocess
+
+    layout, _ = loaded("layout", models / LAYOUT_MODEL.dirname)
+    nar, _ = loaded("nar", models / OCR_NAR.dirname)
+    patches, _valid, _rows, _cols, h, w = preprocess(proof.crops()[0])
+    blank = np.full((640, 640, 3), 255, np.uint8)
+
+    def read() -> None:
+        nar.read(patches[:h * w], h=h, w=w)
+
+    works = {"layout": lambda: layout.read(blank), "nar": read,
+             **{f"stages{n}": lambda n=n: layout.wake(n) for n in range(1, 5)}}
+    timed = {"nar's read": read, "the layout model's pass": works["layout"]}
+    asked = []
+    for candidate in candidates:
+        name, _, every = candidate.partition(":")
+        if name not in works:
+            print(f"no such work: {candidate}")
+            return False
+        asked.append((candidate, works[name], float(every or 0.15)))
+
+    def ms(run: Any) -> float:
+        began = time.perf_counter()
+        run()
+        return 1000 * (time.perf_counter() - began)
+
+    for run in works.values():  # (compiled before anything is timed)
+        for _ in range(3):
+            run()
+    for name, run in timed.items():
+        print(f"  {name}, back to back: {times([ms(run) for _ in range(20)])}")
+    for candidate, work, every in [(f"{spell:g} s of nothing", None, 0.0), *asked]:
+        took: list[float] = []
+        found: dict[str, list[float]] = {name: [] for name in timed}
+        for _ in range(spells):
+            for name, run in timed.items():
+                end = time.perf_counter() + spell
+                while (began := time.perf_counter()) < end:
+                    if work is None:
+                        time.sleep(spell)
+                        continue
+                    took.append(ms(work))
+                    time.sleep(max(0.0, every - (time.perf_counter() - began)))
+                found[name].append(ms(run))
+        share = 100 * sum(took) / 1000 / (2 * spells * spell)
+        said = f"work {times(took)}, {share:.0f} % of the time; " if took else ""
+        print(f"  {candidate}: {said}" + "; ".join(f"{name} {times(ms_)}" for name, ms_ in found.items()))
+    return True
+
+
 def used_mib() -> int | None:
     from taslation import devices
 
@@ -262,6 +325,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--limit", type=int, default=0, help="crops (or pages) at the most, spread over them "
                     "(0: all; LaMa: 5 windows a size)")
     ap.add_argument("--windows", type=int, nargs="+", default=list(WINDOWS), help="LaMa's window sizes, px")
+    ap.add_argument("--keep-warm", nargs="+", metavar="WORK:SECONDS", help="compare what keeps the card ready")
+    ap.add_argument("--spell", type=float, default=4.0, help="s of a keep-warm before what it is timed by")
+    ap.add_argument("--spells", type=int, default=5, help="how often each is tried")
     ap.add_argument("--models", type=Path, help="the models folder (the settings' by default)")
     ap.add_argument("--engine", default="", help="the folder with llama-server.exe and the ggml DLLs (engine\\ by default)")
     ap.add_argument("--backend", choices=("vulkan", "cpu"), default="vulkan")
@@ -282,7 +348,7 @@ def main(argv: list[str] | None = None) -> int:
     settings = Settings(engine_path=args.engine, **({"models_dir": args.models} if args.models else {}))
     if args.exact_nar:
         client.NETWORKS[client.NAR] = client.EXACT
-    readers = [name for name in args.readers if name in READERS]
+    readers = [] if args.keep_warm else [name for name in args.readers if name in READERS]
     said, crops = crops_of(args.dataset, args.limit) if readers else ("", [])
     engines = {name: engine_of(name, settings.models_dir) for name in readers}
     stop = threading.Event()
@@ -303,6 +369,8 @@ def main(argv: list[str] | None = None) -> int:
 
             threading.Thread(target=busy, daemon=True).start()
         same = [measure(name, engine, crops) for name, engine in engines.items()]
+        if args.keep_warm:
+            return 0 if measure_keep_warm(settings.models_dir, args.keep_warm, args.spell, args.spells) else 1
         if "layout" in args.readers:
             same.append(measure_layout(settings.models_dir, args.dataset, args.limit))
         if "lama" in args.readers:

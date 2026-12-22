@@ -241,6 +241,10 @@ class Network:
     def warm(self, *sizes: int) -> None:
         self.sizes, _ = self.helper.ask("warm", {"network": self.name, "sizes": list(sizes)}, seconds=LOAD_S)
 
+    def wake(self, stages: int) -> None:
+        """(the layout model's) Work that keeps the card ready (`layout.Layout.wake`)."""
+        self.helper.ask("wake", {"stages": stages})
+
     def close(self) -> None:
         """No more reads by it; its helper ends with the last network it holds."""
         self.helper.networks.discard(self.name)
@@ -290,6 +294,11 @@ def device(settings: Any) -> Device | None:
                 LOG.info("the GPU for the OCR readers through Vulkan: %s, %d MiB%s", _found.name, _found.total_mib,
                          ", integrated" if _found.integrated else "")
         return _found
+
+
+def nvidia() -> bool:
+    """Whether the GPU found is NVIDIA's, by the name its driver gives it."""
+    return _found is not None and "NVIDIA" in _found.name.upper()
 
 
 def found() -> Device | None:

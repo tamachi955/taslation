@@ -208,6 +208,8 @@ def test_the_layout_models_maps_and_boxes_are_transformers(ask):
     small = cv2.resize(page, (layout.SIZE, layout.SIZE), interpolation=cv2.INTER_LINEAR)
     for mine, theirs in zip(ask("layout", LAYOUT_MODEL, "maps", small), whole.encoder_last_hidden_state, strict=True):
         assert np.abs(mine - theirs[0].numpy()).max() < 1e-3
+    for stages in (1, 4):  # (the keep-warm's work leaves the graphs beside it as they are)
+        assert ask("layout", LAYOUT_MODEL, "wake", stages) is None
     boxes = model._through_ggml(page, lambda rgb: ask("layout", LAYOUT_MODEL, "read", rgb))
     wanted = model._forward(page)
     assert len(boxes) == len(wanted) > 0

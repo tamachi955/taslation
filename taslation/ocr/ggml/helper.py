@@ -9,7 +9,8 @@ It reads frames (`wire`) from its standard input and answers each on its standar
 * "load" (*network*, *folder*, *half*): the network's weights put on the device; "done" with what is held there;
 * "read" (*network*) with a crop's arrays: "done" with the network's;
 * "warm" (*network*, *sizes*): one pass over an empty crop of those sizes, so that the device has compiled what a
-  crop of them needs before a page has one; "done".
+  crop of them needs before a page has one; "done";
+* "wake" (*stages*): work that keeps the device ready, by the layout model (`gpuwake`); "done".
 
 What fails is answered with "error" (*error*, the exception's type and text) and ends the process: what the device
 holds is not known then. The end of its input - the program closed it, or is gone - ends it too.
@@ -133,6 +134,9 @@ def serve(source: Any, sink: Any, backend: str, folder: str) -> int:
             elif kind == "warm":
                 networks.warm(**values)
                 wire.write(sink, number, "done", networks.sizes())
+            elif kind == "wake":
+                networks.held[LAYOUT].wake(**values)
+                wire.write(sink, number, "done")
             elif kind == "load":
                 wire.write(sink, number, "done", networks.load(**values))
             else:
